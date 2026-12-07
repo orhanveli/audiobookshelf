@@ -32,11 +32,12 @@ export async function loginActors(server: ServerHandle, only?: Set<Actor>): Prom
 }
 
 export async function capture(server: ServerHandle, tokens: Tokens, c: ContractCase): Promise<Captured> {
-  const headers: Record<string, string> = { ...c.headers }
-  const token = tokens[c.as]
+  // Header names are case-insensitive: lower-case the case's, then add ours only where the case didn't set one (the case wins).
+  const headers: Record<string, string> = Object.fromEntries(Object.entries(c.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]))
   if (c.as !== 'anon') {
+    const token = tokens[c.as]
     if (!token) throw new Error(`no token for actor ${c.as}`)
-    headers['authorization'] = `Bearer ${token}`
+    headers['authorization'] ??= `Bearer ${token}`
   }
   if (c.body !== undefined) headers['content-type'] ??= 'application/json'
   const res = await fetch(`${server.baseUrl}${c.path}`, {

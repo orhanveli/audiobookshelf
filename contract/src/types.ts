@@ -2,11 +2,12 @@ export type Actor = 'root' | 'admin' | 'user' | 'restricted' | 'guest' | 'apikey
 
 export interface ContractCase {
   name: string
-  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
+  method: 'GET' | 'HEAD' | 'OPTIONS' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   /** Without the router base path; the runner prefixes it. */
   path: string
   as: Actor
   body?: unknown
+  /** Extra request headers, names are case-insensitive. An `Authorization` here wins over the runner's Bearer token for `as` (so a case can send a bad or malformed one). */
   headers?: Record<string, string>
   /** JSON pointers allowed to differ. Add a reason comment next to each. For `dbTables` diffs the pointer is `/<table>/<rowIndex>/<column>`. */
   allow?: string[]
