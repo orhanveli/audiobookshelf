@@ -1,11 +1,12 @@
+import { replacePathRoots } from './roots'
 import type { Captured, ContractCase, Diff } from './types'
 
-const EXACT_HEADERS = ['content-type', 'content-security-policy', 'referrer-policy', 'cache-control'] as const
-const TIME_ATTRS = new Set(['max-age', 'expires'])
+const EXACT_HEADERS = ['content-type', 'content-security-policy', 'referrer-policy', 'cache-control', 'location', 'content-disposition', 'www-authenticate', 'content-encoding']
+const CORS_PREFIX = 'access-control-'
 const ALLOWED = '\u0000allowed'
 const dec = new TextDecoder()
 
-/** Cookie names + attributes, without values (and without time-varying max-age/expires values). */
+/** Cookie names + attributes, without the cookie values and without the time-dependent Expires value (Max-Age is compared). */
 function cookieShape(raw: string | undefined): string[] | undefined {
   if (raw === undefined) return undefined
   return raw
@@ -15,7 +16,7 @@ function cookieShape(raw: string | undefined): string[] | undefined {
       const name = nameValue.split('=')[0]
       const flags = attrs.map((a) => {
         const [k = '', v] = a.split('=')
-        return TIME_ATTRS.has(k.toLowerCase()) || v === undefined ? k.toLowerCase() : `${k.toLowerCase()}=${v}`
+        return k.toLowerCase() === 'expires' || v === undefined ? k.toLowerCase() : `${k.toLowerCase()}=${v}`
       })
       return [name, ...flags.sort()].join(';')
     })
@@ -26,18 +27,22 @@ function isJson(c: Captured) {
   return (c.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')
 }
 
+const ARRAY_INDEX = /^(0|[1-9]\d*)$/
+
 function removePointer(root: unknown, pointer: string) {
   const parts = pointer.split('/').slice(1).map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'))
   let node: any = root
   for (const p of parts.slice(0, -1)) {
     if (node === null || typeof node !== 'object') return
+    // On an array only a canonical index is a valid segment (Number('') would be 0, Number('-0') 0, ...).
+    if (Array.isArray(node) && !ARRAY_INDEX.test(p)) return
     node = node[p]
   }
   const last = parts[parts.length - 1]
   if (node === null || typeof node !== 'object' || last === undefined) return
   // Arrays keep their length so later indexes in `allow` stay valid.
   if (Array.isArray(node)) {
-    if (Number(last) < node.length) node[Number(last)] = ALLOWED
+    if (ARRAY_INDEX.test(last) && Number(last) < node.length) node[Number(last)] = ALLOWED
   } else delete node[last]
 }
 
@@ -80,7 +85,8 @@ export function compareResponses(a: Captured, b: Captured, c: ContractCase): Dif
   const diffs: Diff[] = []
   if (a.status !== b.status) diffs.push({ kind: 'status', legacy: a.status, next: b.status })
 
-  for (const h of EXACT_HEADERS) {
+  const corsHeaders = [...new Set([...Object.keys(a.headers), ...Object.keys(b.headers)].filter((h) => h.startsWith(CORS_PREFIX)))].sort()
+  for (const h of [...EXACT_HEADERS, ...corsHeaders]) {
     if (a.headers[h] !== b.headers[h]) diffs.push({ kind: 'header', path: h, legacy: a.headers[h], next: b.headers[h] })
   }
   if ((a.headers['etag'] !== undefined) !== (b.headers['etag'] !== undefined)) {
@@ -115,12 +121,9 @@ export function compareResponses(a: Captured, b: Captured, c: ContractCase): Dif
   return diffs
 }
 
-/** Replace each server's own temp roots (real path -> placeholder, e.g. `<CONFIG>`) so per-server paths don't differ by construction. */
+/** Replace each server's own temp roots (real path -> placeholder, e.g. `<CONFIG>`) so per-server paths don't differ by construction. Path-boundary only, see `replacePathRoots`. */
 export function replaceRoots(text: string, roots: Record<string, string>): string {
-  // Longest root first so a root that is a prefix of another can't clip it.
-  return Object.entries(roots)
-    .sort((x, y) => y[0].length - x[0].length)
-    .reduce((t, [from, to]) => t.split(from).join(to), text)
+  return replacePathRoots(text, roots)
 }
 
 /** Normalize a capture before compareResponses: bodies (JSON/text only, on raw text) and header values. */

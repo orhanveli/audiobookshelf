@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { compareResponses, normalizeCaptured } from '../src/compare'
+import { compareResponses, diffParsed, normalizeCaptured, replaceRoots } from '../src/compare'
 import type { Captured, ContractCase } from '../src/types'
 
 const enc = (s: string) => new TextEncoder().encode(s)
@@ -72,6 +72,30 @@ describe('compareResponses', () => {
     expect(compareResponses(res('{}', { headers: cookie('aaa') }), res('{}', { headers: noHttpOnly }), kase()).map((d) => d.path)).toEqual(['set-cookie'])
   })
 
+  test('set-cookie compares Max-Age values but ignores the time-dependent Expires value', () => {
+    const cookie = (maxAge: string, expires: string) => ({ 'content-type': JSON_CT, 'set-cookie': `refresh_token=v; Max-Age=${maxAge}; Path=/; Expires=${expires}; HttpOnly` })
+    const exp = (d: string) => `${d} Jan 2031 00:00:00 GMT`
+    expect(compareResponses(res('{}', { headers: cookie('60', exp('01')) }), res('{}', { headers: cookie('60', exp('02')) }), kase())).toEqual([])
+    expect(compareResponses(res('{}', { headers: cookie('60', exp('01')) }), res('{}', { headers: cookie('61', exp('01')) }), kase()).map((d) => d.path)).toEqual(['set-cookie'])
+    // Expires present on one side only is still a difference.
+    const noExpires = { 'content-type': JSON_CT, 'set-cookie': 'refresh_token=v; Max-Age=60; Path=/; HttpOnly' }
+    expect(compareResponses(res('{}', { headers: cookie('60', exp('01')) }), res('{}', { headers: noExpires }), kase()).map((d) => d.path)).toEqual(['set-cookie'])
+  })
+
+  test.each(['location', 'content-disposition', 'www-authenticate', 'content-encoding', 'access-control-allow-origin', 'access-control-allow-credentials', 'access-control-expose-headers'])('%s is compared exactly', (h) => {
+    const a = res('{}', { headers: { 'content-type': JSON_CT, [h]: 'one' } })
+    expect(compareResponses(a, res('{}', { headers: { 'content-type': JSON_CT, [h]: 'two' } }), kase())).toEqual([{ kind: 'header', path: h, legacy: 'one', next: 'two' }])
+    // present on one side only
+    expect(compareResponses(a, res('{}'), kase())).toEqual([{ kind: 'header', path: h, legacy: 'one', next: undefined }])
+    expect(compareResponses(a, a, kase())).toEqual([])
+  })
+
+  test('a header carrying each server\'s own root compares equal after normalizing (location)', () => {
+    const l = normalizeCaptured(res('{}', { headers: { 'content-type': JSON_CT, location: '/tmp/x/legacy/config/a' } }), { '/tmp/x/legacy/config': '<CONFIG>' })
+    const n = normalizeCaptured(res('{}', { headers: { 'content-type': JSON_CT, location: '/tmp/x/next/config/a' } }), { '/tmp/x/next/config': '<CONFIG>' })
+    expect(compareResponses(l, n, kase())).toEqual([])
+  })
+
   test('csp, referrer-policy and cache-control are compared exactly', () => {
     const h = (csp: string) => ({ 'content-type': JSON_CT, 'content-security-policy': csp, 'referrer-policy': 'no-referrer', 'cache-control': 'no-cache' })
     const diffs = compareResponses(res('{}', { headers: h("frame-ancestors 'self'") }), res('{}', { headers: h("frame-ancestors 'none'") }), kase())
@@ -127,5 +151,45 @@ describe('normalizeCaptured (R14 placeholders)', () => {
   test('non-text bodies are left untouched', () => {
     const bin = res('/tmp/x/legacy/config', { headers: { 'content-type': 'audio/mpeg' } })
     expect(normalizeCaptured(bin, lroots).body).toEqual(bin.body)
+  })
+})
+
+describe('allow pointers', () => {
+  test('a trailing-slash pointer on an array does not blank element 0', () => {
+    // '/items/' addresses the key "" (absent in an array): nothing is allowed, so the element-0 difference is reported.
+    expect(diffParsed({ items: [1, 2] }, { items: [9, 2] }, ['/items/'])).toEqual({ path: '/items/0', legacy: 1, next: 9 })
+  })
+
+  test('non-index array segments (empty, signed, fractional, padded, "length") allow nothing, in the middle or at the end', () => {
+    for (const seg of ['', '-1', '1.5', '01', '1e0', 'length', ' 0']) {
+      expect(diffParsed({ items: [{ a: 1 }] }, { items: [{ a: 2 }] }, [`/items/${seg}`, `/items/${seg}/a`])).toEqual({ path: '/items/0/a', legacy: 1, next: 2 })
+    }
+  })
+
+  test('an empty segment still addresses the key "" of an object', () => {
+    expect(diffParsed({ '': 1, b: 1 }, { '': 2, b: 1 }, ['/'])).toBeNull()
+  })
+
+  test('valid indexes still work, including multi-digit ones', () => {
+    const arr = (n: number) => ({ items: Array.from({ length: 12 }, (_, i) => (i === 10 ? n : 0)) })
+    expect(diffParsed(arr(1), arr(2), ['/items/10'])).toBeNull()
+  })
+})
+
+describe('replaceRoots path boundary', () => {
+  const roots = { '/x/config': '<CONFIG>', '/x/metadata': '<METADATA>' }
+
+  test('a root that prefixes a sibling dir name does not clip it', () => {
+    expect(replaceRoots('/x/config2/a /x/config-old/b /x/config.bak /x/configs', roots)).toBe('/x/config2/a /x/config-old/b /x/config.bak /x/configs')
+  })
+
+  test('replaced at end of string, before "/", and before JSON or shell quotes, whitespace and punctuation', () => {
+    expect(replaceRoots('/x/config', roots)).toBe('<CONFIG>')
+    expect(replaceRoots('{"p":"/x/config/a","q":"/x/metadata"}', roots)).toBe('{"p":"<CONFIG>/a","q":"<METADATA>"}')
+    expect(replaceRoots("open '/x/config' and /x/metadata, /x/config:1 (/x/config)", roots)).toBe("open '<CONFIG>' and <METADATA>, <CONFIG>:1 (<CONFIG>)")
+  })
+
+  test('a root also inside a longer name earlier in the text is only replaced where it ends at a boundary', () => {
+    expect(replaceRoots('/x/config2 /x/config', roots)).toBe('/x/config2 <CONFIG>')
   })
 })
