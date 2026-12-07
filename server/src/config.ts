@@ -13,6 +13,8 @@ export class ConfigError extends Error {
 export interface AppConfig {
   port: number
   host?: string
+  /** Socket path when HOST is `unix/<path>` (legacy Server.js); `host` keeps the raw value. */
+  unixSocketPath?: string
   configPath: string
   metadataPath: string
   routerBasePath: string
@@ -59,6 +61,15 @@ const intOr = (raw: string | undefined, fallback: number): number => parseInt(ra
 // Empty string counts as unset for optional paths.
 const opt = (raw: string | undefined): string | undefined => raw || undefined
 
+const UNIX_SOCKET_PREFIX = 'unix/'
+
+function parseUnixSocketPath(host: string | undefined): string | undefined {
+  if (!host?.startsWith(UNIX_SOCKET_PREFIX)) return undefined
+  const path = host.slice(UNIX_SOCKET_PREFIX.length)
+  if (!path) throw new ConfigError('HOST', `"${host}" has no socket path after "${UNIX_SOCKET_PREFIX}"`)
+  return path
+}
+
 export function loadConfig(env: Env): AppConfig {
   const configPath = env.CONFIG_PATH || resolve('config')
   const sqlitePragmas: AppConfig['sqlitePragmas'] = {}
@@ -66,9 +77,11 @@ export function loadConfig(env: Env): AppConfig {
   if (env.SQLITE_CACHE_SIZE !== undefined) sqlitePragmas.cache_size = env.SQLITE_CACHE_SIZE
   if (env.SQLITE_TEMP_STORE !== undefined) sqlitePragmas.temp_store = env.SQLITE_TEMP_STORE
 
+  const host = opt(env.HOST)
   return {
     port: parsePort(env.PORT),
-    host: opt(env.HOST),
+    host,
+    unixSocketPath: parseUnixSocketPath(host),
     configPath,
     metadataPath: env.METADATA_PATH || resolve('metadata'),
     // `??` like legacy: an explicit empty string means "serve from root".

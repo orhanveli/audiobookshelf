@@ -129,3 +129,22 @@ describe('ALLOW_CORS and NODE_ENV', () => {
     ['test', true]
   ])('NODE_ENV=%j -> isDev %j', (raw, expected) => expect(loadConfig({ NODE_ENV: raw }).isDev).toBe(expected))
 })
+
+describe('HOST=unix/<path> (legacy unix socket listening)', () => {
+  test('is split into a socket path, host stays as given', () => {
+    const c = loadConfig({ HOST: 'unix//run/abs.sock' })
+    expect(c.unixSocketPath).toBe('/run/abs.sock')
+    expect(c.host).toBe('unix//run/abs.sock')
+  })
+  test('relative socket path', () => expect(loadConfig({ HOST: 'unix/abs.sock' }).unixSocketPath).toBe('abs.sock'))
+  test('a normal host or none is not a socket', () => {
+    expect(loadConfig({ HOST: '0.0.0.0' }).unixSocketPath).toBeUndefined()
+    expect(loadConfig({ HOST: '::1' }).unixSocketPath).toBeUndefined()
+    expect(loadConfig({}).unixSocketPath).toBeUndefined()
+  })
+  test('the prefix is case sensitive, like legacy startsWith', () => expect(loadConfig({ HOST: 'UNIX/x' }).unixSocketPath).toBeUndefined())
+  test('an empty path throws ConfigError naming HOST', () => {
+    expect(() => loadConfig({ HOST: 'unix/' })).toThrow(ConfigError)
+    expect(() => loadConfig({ HOST: 'unix/' })).toThrow(/HOST/)
+  })
+})

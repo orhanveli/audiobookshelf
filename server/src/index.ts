@@ -2,7 +2,12 @@ import { createApp } from './app'
 import { buildDeps } from './composition'
 import { ConfigError, loadConfig } from './config'
 import { SchemaVersionError } from './db/schema-version'
+import { startServer } from './serve'
+import { createShutdown, installProcessHandlers } from './shutdown'
 import { SERVER_VERSION } from './version'
+
+// Longest we wait for in-flight requests to finish before giving up and exiting 1.
+const SHUTDOWN_TIMEOUT_MS = 10_000
 
 async function main() {
   const config = loadConfig(process.env)
@@ -11,21 +16,19 @@ async function main() {
   const app = createApp(deps)
   console.log(`[Server] Serving from base path "${config.routerBasePath || '/'}"`)
 
-  const server = Bun.serve({ port: config.port, hostname: config.host, fetch: app.fetch })
-  console.log(`Listening on http://${server.hostname}:${server.port}`)
+  const server = startServer(app.fetch, config)
+  console.log(config.unixSocketPath ? `Listening on unix socket ${config.unixSocketPath}` : `Listening on http://${server.hostname}:${server.port}`)
 
-  let stopping = false
-  const shutdown = async (signal: string) => {
-    if (stopping) return
-    stopping = true
-    console.log(`${signal} received. Shutting down...`)
-    await server.stop()
-    deps.sqlite.close()
-    console.log('Server stopped. Exiting.')
-    process.exit(0)
-  }
-  process.on('SIGINT', () => void shutdown('SIGINT'))
-  process.on('SIGTERM', () => void shutdown('SIGTERM'))
+  const shutdown = createShutdown({
+    stop: async () => {
+      await server.stop()
+      deps.sqlite.close()
+    },
+    exit: (code) => process.exit(code),
+    log: (message) => console.log(message),
+    timeoutMs: SHUTDOWN_TIMEOUT_MS
+  })
+  installProcessHandlers(process, { shutdown, log: (message) => console.error(message), exit: (code) => process.exit(code) })
 }
 
 main().catch((error) => {
