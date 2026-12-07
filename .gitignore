@@ -23,15 +23,22 @@
 # legacy app (moved to legacy/)
 /legacy/dev.js
 /legacy/config/
+/legacy/audiobooks/
+/legacy/audiobooks2/
+/legacy/podcasts/
+/legacy/media/
 /legacy/metadata/
+/legacy/plugins/
 /legacy/client/.nuxt/
 /legacy/client/dist/
 /legacy/dist/
 /legacy/dist-server/
+/legacy/deploy/
 /legacy/coverage/
 /legacy/.nyc_output/
 /legacy/ffmpeg*
 /legacy/ffprobe*
+/legacy/unicode*
 /legacy/libnusqlite3*
 
 sw.*
