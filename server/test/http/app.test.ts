@@ -102,11 +102,58 @@ describe('parity headers and base path', () => {
     expect(res.headers.get('referrer-policy')).toBe('no-referrer')
   })
 
-  test('unknown path under the base path is a 404 that still carries the parity headers', async () => {
+})
+
+// Express falls through to finalhandler for an unknown path: an HTML page naming the ORIGINAL url (before the base
+// path rewrite), its own CSP (replacing frame-ancestors), nosniff, and no ETag because it is not sent via res.send.
+const page = (message: string) =>
+  `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Error</title>\n</head>\n<body>\n<pre>${message}</pre>\n</body>\n</html>\n`
+
+describe('unknown paths (finalhandler 404)', () => {
+  test('GET under the base path', async () => {
     const { app } = await appFor()
     const res = await app.request('/audiobookshelf/nope')
+    const body = page('Cannot GET /audiobookshelf/nope')
     expect(res.status).toBe(404)
+    expect(await res.text()).toBe(body)
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(res.headers.get('content-length')).toBe(String(Buffer.byteLength(body)))
+    expect(res.headers.get('content-security-policy')).toBe("default-src 'none'")
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
     expect(res.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(res.headers.get('etag')).toBeNull()
+    expect(res.headers.get('x-powered-by')).toBeNull()
+  })
+
+  test('names the path as requested, not the base-path-rewritten one', async () => {
+    const { app } = await appFor()
+    expect(await (await app.request('/nope')).text()).toBe(page('Cannot GET /nope'))
+  })
+
+  test('the CSP is default-src none even when allowIframe is on', async () => {
+    seedSettings({ id: 'server-settings', tokenSecret: 'x', metadataFileFormat: 'json', bookshelfView: 1, allowIframe: true })
+    const { app } = await appFor()
+    expect((await app.request('/nope')).headers.get('content-security-policy')).toBe("default-src 'none'")
+  })
+
+  test('other methods: Cannot POST, and HEAD has the headers without a body', async () => {
+    const { app } = await appFor()
+    expect(await (await app.request('/ping', { method: 'POST' })).text()).toBe(page('Cannot POST /ping'))
+    const head = await app.request('/nope', { method: 'HEAD' })
+    expect(head.status).toBe(404)
+    expect(await head.text()).toBe('')
+    expect(head.headers.get('content-length')).toBe(String(Buffer.byteLength(page('Cannot HEAD /nope'))))
+  })
+
+  test('keeps the trailing slash and query is not part of the name', async () => {
+    const { app } = await appFor()
+    expect(await (await app.request('/nope/?a=1')).text()).toBe(page('Cannot GET /nope/'))
+  })
+
+  test('encodes and escapes the path like encodeurl + escape-html', async () => {
+    const { app } = await appFor()
+    expect(await (await app.request("/a'b&c<d>e%22f")).text()).toBe(page('Cannot GET /a&#39;b&amp;c%3Cd%3Ee%22f'))
+    expect(await (await app.request('/%C3%BC%20x')).text()).toBe(page('Cannot GET /%C3%BC%20x'))
   })
 })
 

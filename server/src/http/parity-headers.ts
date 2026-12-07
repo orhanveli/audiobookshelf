@@ -8,6 +8,9 @@ import type { AppEnv } from '../app'
  */
 export const parityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next()
-  if (!c.get('deps').settings.serverSettings.allowIframe) c.res.headers.set('content-security-policy', "frame-ancestors 'self'")
+  // Legacy sets this before the handlers run, so a handler (finalhandler's 404 page) can replace it: only fill the gap.
+  if (!c.res.headers.has('content-security-policy') && !c.get('deps').settings.serverSettings.allowIframe) {
+    c.res.headers.set('content-security-policy', "frame-ancestors 'self'")
+  }
   c.res.headers.set('referrer-policy', 'no-referrer')
 }

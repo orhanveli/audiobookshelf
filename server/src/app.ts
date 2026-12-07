@@ -4,6 +4,7 @@ import type { Db } from './db'
 import type { users } from './db/schema'
 import { withBasePath } from './http/base-path'
 import { expressEtag } from './http/etag'
+import { notFound } from './http/not-found'
 import { parityHeaders } from './http/parity-headers'
 import { systemRoutes } from './routes/system'
 import type { SettingsService } from './services/settings'
@@ -32,5 +33,6 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.use(expressEtag)
 
   app.route(deps.config.routerBasePath, systemRoutes)
+  app.notFound(notFound)
   return app
 }
