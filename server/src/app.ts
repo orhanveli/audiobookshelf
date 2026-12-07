@@ -5,6 +5,7 @@ import type { users } from './db/schema'
 import { withBasePath } from './http/base-path'
 import { cors } from './http/cors'
 import { expressEtag } from './http/etag'
+import { implicitOptions } from './http/implicit-options'
 import { notFound } from './http/not-found'
 import { parityHeaders } from './http/parity-headers'
 import { systemRoutes } from './routes/system'
@@ -35,6 +36,6 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.use(cors)
 
   app.route(deps.config.routerBasePath, systemRoutes)
-  app.notFound(notFound)
+  app.notFound((c) => implicitOptions(app, c) ?? notFound(c))
   return app
 }

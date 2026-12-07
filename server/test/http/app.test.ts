@@ -443,3 +443,33 @@ describe('CORS (legacy Server.js middleware)', () => {
     expect(cors(res)).toEqual(allowed('http://localhost'))
   })
 })
+
+// Express answers OPTIONS on a known route itself (router sendOptionsResponse), via res.send: Allow, body = Allow, ETag.
+// Expected values were read from legacy over a real socket (OPTIONS /audiobookshelf/ping and /status).
+describe('implicit OPTIONS on known routes', () => {
+  test.each(['/ping', '/status', '/audiobookshelf/ping', '/ping/'])('OPTIONS %s', async (path) => {
+    const { app } = await appFor()
+    const res = await app.request(path, { method: 'OPTIONS' })
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('GET,HEAD')
+    expect(res.headers.get('allow')).toBe('GET,HEAD')
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(res.headers.get('etag')).toBe('W/"8-ZRAf8oNBS3Bjb/SU2GYZCmbtmXg"')
+    expect(res.headers.get('content-security-policy')).toBe("frame-ancestors 'self'")
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer')
+  })
+
+  test('OPTIONS on an unknown path is still the finalhandler 404', async () => {
+    const { app } = await appFor()
+    const res = await app.request('/nope', { method: 'OPTIONS' })
+    expect(res.status).toBe(404)
+    expect(await res.text()).toContain('Cannot OPTIONS /nope')
+  })
+
+  test('the CORS preflight answer (allowed origin) still wins over the implicit one', async () => {
+    const { app } = await appFor({ env: { ALLOW_CORS: '1' } })
+    const res = await app.request('/ping', { method: 'OPTIONS', headers: { origin: 'http://x' } })
+    expect(await res.text()).toBe('OK')
+    expect(res.headers.get('allow')).toBeNull()
+  })
+})
