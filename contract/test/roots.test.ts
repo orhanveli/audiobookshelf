@@ -39,6 +39,10 @@ describe('replacePathRoots', () => {
     for (const t of keep) expect(replacePathRoots(t, roots)).toBe(t)
   })
 
+  test('a malformed \\u escape (non-hex digits) is not a name continuation', () => {
+    expect(replacePathRoots('\\/x\\/config\\u00zz \\/x\\/config\\u12', roots)).toBe('\\/new\\/c\\u00zz \\/new\\/c\\u12')
+  })
+
   test('an escaped non-name character is still a boundary', () => {
     expect(replacePathRoots('/x/config%2Fa /x/config%20b /x/config%22 /x/config%3Fq /x/config%23h', roots)).toBe('/new/c%2Fa /new/c%20b /new/c%22 /new/c%3Fq /new/c%23h')
     expect(replacePathRoots('\\/x\\/config\\u0022 \\/x\\/config\\u002f', roots)).toBe('\\/new\\/c\\u0022 \\/new\\/c\\u002f')

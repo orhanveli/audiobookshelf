@@ -19,7 +19,7 @@ const encoders: ((s: string) => string)[] = [
 const ASCII_NAME_HEX = '2[DdEe]|5[Ff]|7[Ee]|3[0-9]|[46][1-9A-Fa-f]|[57][0-9Aa]'
 // A name also continues in escaped form: any percent-encoded byte >= 0x80 (start of a non-ASCII UTF-8 character), a percent-encoded
 // ASCII name character, or a JSON `\uXXXX` escape of a non-ASCII or ASCII name character.
-const ESCAPED_NAME = String.raw`%(?:[89A-Fa-f][0-9A-Fa-f]|${ASCII_NAME_HEX})|\\u(?:00(?:${ASCII_NAME_HEX})|(?!00[0-7]).{4})`
+const ESCAPED_NAME = String.raw`%(?:[89A-Fa-f][0-9A-Fa-f]|${ASCII_NAME_HEX})|\\u(?:00(?:${ASCII_NAME_HEX})|(?!00[0-7])[0-9A-Fa-f]{4})`
 
 /** Each root and its replacement in every written form (raw, `\/`-escaped, URL-encoded), keyed by the text to find. First form wins on a collision. */
 export function expandRoots(replacements: Record<string, string>): Record<string, string> {
