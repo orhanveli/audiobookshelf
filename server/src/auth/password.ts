@@ -9,7 +9,7 @@ const BCRYPT_COST = 8
  * itself (TextEncoder would write U+FFFD there, and the hashes would differ).
  */
 function bcryptInput(password: string): Uint8Array {
-  // The loop body runs only while n <= 71 and writes at most one 4-byte sequence, so n <= 75 and 76 bytes always fit.
+  // Each iteration writes at most 4 bytes (3 for a lone surrogate) and the body runs only while n <= 71, so n <= 75 < 76.
   const out = new Uint8Array(76)
   let n = 0
   for (let i = 0; i < password.length && n < 72; i++) {
