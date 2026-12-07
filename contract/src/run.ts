@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { cases } from '../cases/index'
 import { FIXTURE_USERS } from '../fixtures/users'
-import { compareResponses, diffParsed } from './compare'
-import { startServers, type ServerHandle } from './servers'
+import { compareResponses, diffParsed, normalizeCaptured, replaceRoots } from './compare'
+import { rootPlaceholders, startServers, type ServerHandle } from './servers'
 import type { Actor, Captured, ContractCase, Diff } from './types'
 
 export type Tokens = Partial<Record<Actor, string>>
@@ -50,13 +50,16 @@ export async function capture(server: ServerHandle, tokens: Tokens, c: ContractC
   })
   const cookies = res.headers.getSetCookie()
   if (cookies.length) out['set-cookie'] = cookies.join('\n')
-  return { status: res.status, headers: out, body: new Uint8Array(await res.arrayBuffer()) }
+  // R14: each server's own config/metadata roots become <CONFIG>/<METADATA> before comparing.
+  return normalizeCaptured({ status: res.status, headers: out, body: new Uint8Array(await res.arrayBuffer()) }, rootPlaceholders(server))
 }
 
 function readTables(server: ServerHandle, tables: string[]) {
   const db = new Database(path.join(server.configDir, 'absdatabase.sqlite'), { readonly: true })
   try {
-    return Object.fromEntries(tables.map((t) => [t, db.query(`SELECT * FROM "${t}" ORDER BY rowid`).all()]))
+    const roots = rootPlaceholders(server)
+    const norm = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'string' ? replaceRoots(v, roots) : v]))
+    return Object.fromEntries(tables.map((t) => [t, db.query<Record<string, unknown>, []>(`SELECT * FROM "${t}" ORDER BY rowid`).all().map(norm)]))
   } finally {
     db.close()
   }

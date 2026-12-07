@@ -23,3 +23,10 @@ Legacy stores absolute paths in the DB: the media root (`FIXTURE_MEDIA_ROOT_AT_B
 The harness (Task 6) copies `fixtures/media` and `fixtures/data` to temp dirs and rewrites EVERY recorded prefix (media, config, metadata) in every TEXT column of its temp DB copy before starting either server. Never run against `fixtures/data` in place.
 
 Rebuilding on Linux needs those `/private/tmp` dirs created (or the constants changed).
+
+## Placeholders in compared output (for case authors)
+Each server runs on its own temp copy of config and metadata, so their real paths differ by construction. Before comparing, `normalizeCaptured` (`src/compare.ts`) replaces each server's OWN config and metadata real paths with `<CONFIG>` and `<METADATA>` in textual bodies (JSON, `text/*`; on the raw text, before any parse), in all header values, and in DB snapshot values for `dbTables` (the longer root first). `allow` pointers and expectations therefore see `<CONFIG>/...` and `<METADATA>/...`, never the temp paths. Media is one shared copy, so media paths are compared as-is and have no placeholder.
+
+## Body parity under `allow`
+With `allow` set on a JSON response, if no allowed value actually differs the bodies must still be byte-identical (this catches number formatting, escapes, whitespace and integer-like key order that `JSON.parse` hides). Where an allowed value does differ, the rest is compared parsed and order-sensitive.
+

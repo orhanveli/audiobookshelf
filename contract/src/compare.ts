@@ -101,10 +101,35 @@ export function compareResponses(a: Captured, b: Captured, c: ContractCase): Dif
     }
     if (parsed) {
       const d = diffParsed(parsed[0], parsed[1], c.allow)
-      if (d) diffs.push({ kind: 'body', ...d })
-      return diffs
+      if (d) {
+        diffs.push({ kind: 'body', ...d })
+        return diffs
+      }
+      // An allowed value really differs, so bytes must differ there: parsed compare is all we can ask.
+      if (diffParsed(parsed[0], parsed[1], [])) return diffs
+      // Nothing allowed differs, so fall through to the byte compare. It catches what JSON.parse hides:
+      // number formatting, escapes, whitespace, duplicate keys, big ints, and order of integer-like keys.
     }
   }
   if (Buffer.compare(a.body, b.body) !== 0) diffs.push({ kind: 'body', legacy: textA, next: textB })
   return diffs
+}
+
+/** Replace each server's own temp roots (real path -> placeholder, e.g. `<CONFIG>`) so per-server paths don't differ by construction. */
+export function replaceRoots(text: string, roots: Record<string, string>): string {
+  // Longest root first so a root that is a prefix of another can't clip it.
+  return Object.entries(roots)
+    .sort((x, y) => y[0].length - x[0].length)
+    .reduce((t, [from, to]) => t.split(from).join(to), text)
+}
+
+/** Normalize a capture before compareResponses: bodies (JSON/text only, on raw text) and header values. */
+export function normalizeCaptured(c: Captured, roots: Record<string, string>): Captured {
+  const type = (c.headers['content-type'] ?? '').toLowerCase()
+  const textual = type.startsWith('application/json') || type.startsWith('text/')
+  return {
+    status: c.status,
+    headers: Object.fromEntries(Object.entries(c.headers).map(([k, v]) => [k, replaceRoots(v, roots)])),
+    body: textual ? new TextEncoder().encode(replaceRoots(dec.decode(c.body), roots)) : c.body
+  }
 }

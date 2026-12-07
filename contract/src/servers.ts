@@ -17,6 +17,7 @@ export interface ServerHandle {
   baseUrl: string
   /** Temp config dir holding this server's own copy of absdatabase.sqlite. */
   configDir: string
+  metadataDir: string
   logFile: string
 }
 
@@ -27,11 +28,21 @@ export interface StartOpts {
   only?: 'legacy' | 'next'
 }
 
+/** The server's own temp roots mapped to placeholders; see `normalizeCaptured` and contract/README.md. */
+export function rootPlaceholders(s: Pick<ServerHandle, 'configDir' | 'metadataDir'>): Record<string, string> {
+  return { [s.configDir]: '<CONFIG>', [s.metadataDir]: '<METADATA>' }
+}
+
 /**
  * Replace every recorded build root with its real temp path in every text value of every table.
- * Columns are discovered, not hardcoded; typeof() skips non-text values. instr() (not LIKE) so `_`/`%` in paths aren't wildcards.
+ * Columns are discovered, not hardcoded; typeof() skips non-text values. instr() (not LIKE) so `_`/`%` in paths aren't
+ * wildcards and matching is case-sensitive. Two passes through unique tokens, longest root first: a root that is a
+ * prefix of another can't clip it, and a new path containing another old root isn't rewritten twice.
  */
 export function rewriteBuildRoots(dbFile: string, replacements: Record<string, string>) {
+  const roots = Object.entries(replacements)
+    .sort((x, y) => y[0].length - x[0].length)
+    .map(([from, to], i) => ({ from, to, token: `\u0001root${i}\u0001` }))
   const db = new Database(dbFile)
   try {
     const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()
@@ -39,8 +50,10 @@ export function rewriteBuildRoots(dbFile: string, replacements: Record<string, s
       for (const { name: t } of tables) {
         const cols = db.query<{ name: string }, [string]>('SELECT name FROM pragma_table_info(?)').all(t)
         for (const { name: c } of cols) {
-          for (const [from, to] of Object.entries(replacements)) {
-            db.query(`UPDATE "${t}" SET "${c}" = REPLACE("${c}", ?1, ?2) WHERE typeof("${c}") = 'text' AND instr("${c}", ?1) > 0`).run(from, to)
+          for (const [a, b] of [['from', 'token'], ['token', 'to']] as const) {
+            for (const r of roots) {
+              db.query(`UPDATE "${t}" SET "${c}" = REPLACE("${c}", ?1, ?2) WHERE typeof("${c}") = 'text' AND instr("${c}", ?1) > 0`).run(r[a], r[b])
+            }
           }
         }
       }
@@ -162,7 +175,7 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
       children.push(child)
       const baseUrl = `http://127.0.0.1:${port}${BASE_PATH}`
       await waitHealthy(baseUrl, child, name, logFile)
-      handles[name] = { name, baseUrl, configDir, logFile }
+      handles[name] = { name, baseUrl, configDir, metadataDir, logFile }
     }
     return { ...handles, stop: wrappedStop }
   } catch (err) {

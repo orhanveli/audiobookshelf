@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { compareResponses } from '../src/compare'
+import { compareResponses, normalizeCaptured } from '../src/compare'
 import type { Captured, ContractCase } from '../src/types'
 
 const enc = (s: string) => new TextEncoder().encode(s)
@@ -82,5 +82,50 @@ describe('compareResponses', () => {
     const a = res('abc', { headers: { 'content-type': 'text/plain' } })
     const b = res('abd', { headers: { 'content-type': 'text/plain' } })
     expect(compareResponses(a, b, kase({ allow: ['/x'] })).map((d) => d.kind)).toEqual(['body'])
+  })
+
+  test('allow set, nothing allowed differs, bytes differ: serialization difference is a body diff', () => {
+    const diffs = compareResponses(res('{"a":1.0,"t":1}'), res('{"a":1,"t":1}'), kase({ allow: ['/t'] }))
+    expect(diffs.map((d) => d.kind)).toEqual(['body'])
+  })
+
+  test('allow set: whitespace and unicode-escape differences are body diffs', () => {
+    expect(compareResponses(res('{"a":"é"}'), res('{"a":"\\u00e9"}'), kase({ allow: ['/t'] })).map((d) => d.kind)).toEqual(['body'])
+    expect(compareResponses(res('{"a":1}'), res('{ "a": 1 }'), kase({ allow: ['/t'] })).map((d) => d.kind)).toEqual(['body'])
+  })
+
+  test('allow set: order of integer-like keys (reordered by JSON.parse) is caught by the byte check', () => {
+    expect(compareResponses(res('{"2":1,"1":1}'), res('{"1":1,"2":1}'), kase({ allow: ['/t'] })).map((d) => d.kind)).toEqual(['body'])
+  })
+
+  test('allow set: an allowed value differing alone still passes', () => {
+    expect(compareResponses(res('{"a":1,"t":"x"}'), res('{"a":1,"t":"yy"}'), kase({ allow: ['/t'] }))).toEqual([])
+  })
+})
+
+describe('normalizeCaptured (R14 placeholders)', () => {
+  const lroots = { '/tmp/x/legacy/config': '<CONFIG>', '/tmp/x/legacy/metadata': '<METADATA>' }
+  const nroots = { '/tmp/x/next/config': '<CONFIG>', '/tmp/x/next/metadata': '<METADATA>' }
+
+  test('bodies and headers that differ only by each server\'s own roots compare equal', () => {
+    const l = res('{"backupPath":"/tmp/x/legacy/metadata/backups","cfg":"/tmp/x/legacy/config"}', { headers: { 'content-type': JSON_CT, 'x-path': '/tmp/x/legacy/config/a' } })
+    const n = res('{"backupPath":"/tmp/x/next/metadata/backups","cfg":"/tmp/x/next/config"}', { headers: { 'content-type': JSON_CT, 'x-path': '/tmp/x/next/config/a' } })
+    expect(compareResponses(normalizeCaptured(l, lroots), normalizeCaptured(n, nroots), kase())).toEqual([])
+  })
+
+  test('a difference elsewhere still fails', () => {
+    const l = res('{"backupPath":"/tmp/x/legacy/metadata/backups","n":1}')
+    const n = res('{"backupPath":"/tmp/x/next/metadata/backups","n":2}')
+    expect(compareResponses(normalizeCaptured(l, lroots), normalizeCaptured(n, nroots), kase()).map((d) => d.kind)).toEqual(['body'])
+  })
+
+  test('the longer root is replaced first when one root is a prefix of another', () => {
+    const r = { '/t/config': '<CONFIG>', '/t/config/metadata': '<METADATA>' }
+    expect(new TextDecoder().decode(normalizeCaptured(res('"/t/config/metadata/x /t/config/y"'), r).body)).toBe('"<METADATA>/x <CONFIG>/y"')
+  })
+
+  test('non-text bodies are left untouched', () => {
+    const bin = res('/tmp/x/legacy/config', { headers: { 'content-type': 'audio/mpeg' } })
+    expect(normalizeCaptured(bin, lroots).body).toEqual(bin.body)
   })
 })
