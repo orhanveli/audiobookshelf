@@ -25,6 +25,20 @@ const providerMap = {
   'audible.it': 'Audible.it',
   'audible.in': 'Audible.in',
   'audible.es': 'Audible.es',
+  'storytel.se': 'Storytel (SE)',
+  'storytel.no': 'Storytel (NO)',
+  'storytel.dk': 'Storytel (DK)',
+  'storytel.fi': 'Storytel (FI)',
+  'storytel.is': 'Storytel (IS)',
+  'storytel.nl': 'Storytel (NL)',
+  'storytel.de': 'Storytel (DE)',
+  'storytel.es': 'Storytel (ES)',
+  'storytel.pl': 'Storytel (PL)',
+  'storytel.tr': 'Storytel (TR)',
+  'storytel.bg': 'Storytel (BG)',
+  'storytel.it': 'Storytel (IT)',
+  'storytel.th': 'Storytel (TH)',
+  'storytel.id': 'Storytel (ID)',
   audnexus: 'Audnexus'
 }
 
