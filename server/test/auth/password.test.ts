@@ -56,7 +56,9 @@ describe('verifyPassword', () => {
     'a password with a lone high surrogate': 'pw\ud800x',
     'a password with a lone low surrogate': 'pw\udc00x',
     'a long password with a lone surrogate before byte 72': 'a'.repeat(60) + '\ud800' + 'b'.repeat(20),
-    'a password with a valid surrogate pair (emoji) straddling byte 72': 'a'.repeat(70) + '😀' + 'tail'
+    'a password with a valid surrogate pair (emoji) straddling byte 72': 'a'.repeat(70) + '😀' + 'tail',
+    // The 4-byte worst case: starts at byte 71, ends at byte 75 (fills the 76-byte buffer in bcryptInput).
+    'a password with an emoji starting at UTF-8 byte offset 71': 'a'.repeat(71) + '😀' + 'tail'
   }
   for (const [label, password] of Object.entries(long)) {
     test(`verifies a legacy bcryptjs hash of ${label}`, async () => {
