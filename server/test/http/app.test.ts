@@ -176,14 +176,42 @@ describe('GET /status', () => {
 })
 
 describe('ETag', () => {
-  test('second request with If-None-Match of the first ETag is a 304', async () => {
+  test('ETag is the Express (etag package) weak format, same value legacy sends for /ping', async () => {
+    const { app } = await appFor()
+    const res = await app.request('/audiobookshelf/ping')
+    expect(res.headers.get('etag')).toBe('W/"10-oV4hJxRVSENxc/wX8+mA4/Pe4tA"')
+  })
+
+  test('second request with If-None-Match of the first ETag is a 304 that keeps the parity headers', async () => {
     const { app } = await appFor()
     const first = await app.request('/audiobookshelf/ping')
     const etag = first.headers.get('etag')
     expect(etag).toMatch(/^W\//)
     const second = await app.request('/audiobookshelf/ping', { headers: { 'if-none-match': etag! } })
     expect(second.status).toBe(304)
+    expect(second.headers.get('etag')).toBe(etag!)
     expect(second.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(second.headers.get('content-security-policy')).toBe("frame-ancestors 'self'")
+    expect(second.headers.get('content-type')).toBeNull()
+    expect(second.headers.get('x-powered-by')).toBeNull()
+  })
+
+  test('the 304 omits the CSP when allowIframe is on, like the 200', async () => {
+    seedSettings({ id: 'server-settings', tokenSecret: 'x', metadataFileFormat: 'json', bookshelfView: 1, allowIframe: true })
+    const { app } = await appFor()
+    const etag = (await app.request('/ping')).headers.get('etag')!
+    const res = await app.request('/ping', { headers: { 'if-none-match': etag } })
+    expect(res.status).toBe(304)
+    expect(res.headers.get('content-security-policy')).toBeNull()
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer')
+  })
+
+  test('request Cache-Control: no-cache gets the full 200 (browser hard reload)', async () => {
+    const { app } = await appFor()
+    const etag = (await app.request('/audiobookshelf/ping')).headers.get('etag')!
+    const res = await app.request('/audiobookshelf/ping', { headers: { 'if-none-match': etag, 'cache-control': 'no-cache' } })
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('{"success":true}')
   })
 
   test('a different ETag is a 200', async () => {

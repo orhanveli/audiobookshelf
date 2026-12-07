@@ -1,9 +1,9 @@
 import { Hono } from 'hono'
-import { etag } from 'hono/etag'
 import type { AppConfig } from './config'
 import type { Db } from './db'
 import type { users } from './db/schema'
 import { withBasePath } from './http/base-path'
+import { expressEtag } from './http/etag'
 import { parityHeaders } from './http/parity-headers'
 import { systemRoutes } from './routes/system'
 import type { SettingsService } from './services/settings'
@@ -18,7 +18,7 @@ export interface AppDeps {
   settings: SettingsService
 }
 
-export type AppEnv = { Variables: { user?: UserRow; deps: AppDeps } }
+export type AppEnv = { Variables: { user?: UserRow; deps: AppDeps; skipEtag?: boolean } }
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>({ getPath: withBasePath(deps.config.routerBasePath) })
@@ -28,8 +28,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     await next()
   })
   app.use(parityHeaders)
-  // Express generates a weak ETag for every GET body and answers 304 on a match.
-  app.use(etag({ weak: true }))
+  // Express generates a weak ETag for every res.send body and answers 304 on a fresh GET/HEAD.
+  app.use(expressEtag)
 
   app.route(deps.config.routerBasePath, systemRoutes)
   return app
