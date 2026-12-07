@@ -39,6 +39,8 @@ const providerMap = {
   'storytel.it': 'Storytel (IT)',
   'storytel.th': 'Storytel (TH)',
   'storytel.id': 'Storytel (ID)',
+  dr: 'D&R (dr.com.tr)',
+  kitapyurdu: 'Kitapyurdu',
   audnexus: 'Audnexus'
 }
 

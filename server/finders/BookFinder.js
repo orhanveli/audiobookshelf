@@ -5,6 +5,8 @@ const iTunes = require('../providers/iTunes')
 const Audnexus = require('../providers/Audnexus')
 const FantLab = require('../providers/FantLab')
 const Storytel = require('../providers/Storytel')
+const DR = require('../providers/DR')
+const Kitapyurdu = require('../providers/Kitapyurdu')
 const AudiobookCovers = require('../providers/AudiobookCovers')
 const CustomProviderAdapter = require('../providers/CustomProviderAdapter')
 const Logger = require('../Logger')
@@ -22,10 +24,12 @@ class BookFinder {
     this.audnexus = new Audnexus()
     this.fantLab = new FantLab()
     this.storytel = new Storytel()
+    this.dr = new DR()
+    this.kitapyurdu = new Kitapyurdu()
     this.audiobookCovers = new AudiobookCovers()
     this.customProviderAdapter = new CustomProviderAdapter()
 
-    this.providers = ['google', 'itunes', 'openlibrary', 'fantlab', 'audiobookcovers', 'audible', 'audible.ca', 'audible.uk', 'audible.au', 'audible.fr', 'audible.de', 'audible.jp', 'audible.it', 'audible.in', 'audible.es', 'storytel.se', 'storytel.no', 'storytel.dk', 'storytel.fi', 'storytel.is', 'storytel.nl', 'storytel.de', 'storytel.es', 'storytel.pl', 'storytel.tr', 'storytel.bg', 'storytel.it', 'storytel.th', 'storytel.id']
+    this.providers = ['google', 'itunes', 'openlibrary', 'fantlab', 'audiobookcovers', 'audible', 'audible.ca', 'audible.uk', 'audible.au', 'audible.fr', 'audible.de', 'audible.jp', 'audible.it', 'audible.in', 'audible.es', 'storytel.se', 'storytel.no', 'storytel.dk', 'storytel.fi', 'storytel.is', 'storytel.nl', 'storytel.de', 'storytel.es', 'storytel.pl', 'storytel.tr', 'storytel.bg', 'storytel.it', 'storytel.th', 'storytel.id', 'dr', 'kitapyurdu']
 
     this.verbose = false
   }
@@ -607,6 +611,10 @@ class BookFinder {
       books = await this.getFantLabResults(title, author)
     } else if (provider.startsWith('storytel.')) {
       books = await this.getStorytelResults(title, author, provider)
+    } else if (provider === 'dr') {
+      books = await this.dr.search(title, author, this.#providerResponseTimeout)
+    } else if (provider === 'kitapyurdu') {
+      books = await this.kitapyurdu.search(title, author, this.#providerResponseTimeout)
     } else if (provider === 'audiobookcovers') {
       books = await this.getAudiobookCoversResults(title)
     } else {
