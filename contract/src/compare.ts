@@ -1,7 +1,7 @@
 import { replacePathRoots } from './roots'
 import type { Captured, ContractCase, Diff } from './types'
 
-const EXACT_HEADERS = ['content-type', 'content-security-policy', 'referrer-policy', 'cache-control', 'location', 'content-disposition', 'www-authenticate', 'content-encoding']
+const EXACT_HEADERS = ['content-type', 'content-security-policy', 'referrer-policy', 'cache-control', 'location', 'content-disposition', 'www-authenticate', 'content-encoding', 'vary', 'allow']
 const CORS_PREFIX = 'access-control-'
 const ALLOWED = '\u0000allowed'
 const dec = new TextDecoder()

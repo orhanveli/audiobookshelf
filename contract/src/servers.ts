@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { FIXTURE_BUILD_ROOTS } from '../fixtures/roots'
-import { replacePathRoots } from './roots'
+import { expandRoots, replacePathRoots } from './roots'
 
 export const BASE_PATH = '/audiobookshelf'
 const REPO_ROOT = path.resolve(import.meta.dir, '../..')
@@ -20,6 +20,7 @@ export interface ServerHandle {
   configDir: string
   metadataDir: string
   logFile: string
+  pid: number
 }
 
 export interface StartOpts {
@@ -27,6 +28,8 @@ export interface StartOpts {
   area?: string
   /** Start only one server (the other entry may not exist yet). */
   only?: 'legacy' | 'next'
+  /** Test seam: called with `prepare:<name>` once a server's data is copied and rewritten, `spawn:<name>` just before it starts. */
+  onStep?: (step: string) => void
 }
 
 /** The server's own temp roots mapped to placeholders; see `normalizeCaptured` and contract/README.md. */
@@ -42,7 +45,7 @@ export function rootPlaceholders(s: Pick<ServerHandle, 'configDir' | 'metadataDi
  * shortcut: rows are addressed by rowid, so a WITHOUT ROWID table would throw (loudly); the ABS schema has none.
  */
 export function rewriteBuildRoots(dbFile: string, replacements: Record<string, string>) {
-  const roots = Object.keys(replacements)
+  const roots = Object.keys(expandRoots(replacements)) // every written form, so instr() preselects them all
   const db = new Database(dbFile)
   try {
     const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()
@@ -78,6 +81,17 @@ async function freePort(): Promise<number> {
 }
 
 type Child = ReturnType<typeof Bun.spawn>
+
+// Only these ambient variables reach a server: enough to find binaries and temp space, and the optional native-library paths.
+// Everything else the servers read (ALLOW_CORS, ALLOW_IFRAME, BACKUP_PATH, JWT_SECRET_KEY, SQLITE_*, SOURCE, NODE_ENV, ...) would
+// silently change behaviour between runs, so it is dropped; `overrides` are the harness's own settings.
+const AMBIENT_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'FFMPEG_PATH', 'FFPROBE_PATH', 'NUSQLITE3_PATH', 'SQLITE_CUSTOM_LIB_PATH']
+
+export function serverEnv(ambient: Record<string, string | undefined>, overrides: Record<string, string>): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const k of AMBIENT_ENV) if (ambient[k] !== undefined) env[k] = ambient[k]!
+  return { ...env, ...overrides }
+}
 
 /**
  * Healthy means: our child is alive, it logged that it bound this exact port (printed only after a successful listen, so a
@@ -141,7 +155,11 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
         process.off('exit', onExit)
       }
     })())
-  const onSignal = () => void stop().finally(() => process.exit(130))
+  const onSignal = () => {
+    stop()
+      .catch((err) => console.error('contract: stopping servers failed:', err))
+      .finally(() => process.exit(130))
+  }
   // Last resort (crash, process.exit): no time to wait for graceful shutdown.
   const onExit = () => {
     for (const c of children) c.kill('SIGKILL')
@@ -168,6 +186,7 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
         [FIXTURE_BUILD_ROOTS.config]: configDir,
         [FIXTURE_BUILD_ROOTS.metadata]: metadataDir
       })
+      opts.onStep?.(`prepare:${name}`)
       return { name, dir, configDir, metadataDir }
     })
 
@@ -175,8 +194,7 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
     for (const { name, dir, configDir, metadataDir } of prepared) {
       const port = await freePort()
       const logFile = path.join(dir, 'server.log')
-      const env: Record<string, string> = {
-        ...(process.env as Record<string, string>),
+      const env = serverEnv(process.env, {
         NODE_ENV: 'production',
         SKIP_BINARIES_CHECK: '1',
         PORT: String(port),
@@ -184,13 +202,14 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
         CONFIG_PATH: configDir,
         METADATA_PATH: metadataDir,
         ROUTER_BASE_PATH: BASE_PATH
-      }
+      })
       const cmd = name === 'legacy' ? ['node', LEGACY_ENTRY] : ['bun', NEXT_ENTRY]
+      opts.onStep?.(`spawn:${name}`)
       const child = Bun.spawn(cmd, { cwd: dir, env, stdout: Bun.file(logFile), stderr: Bun.file(logFile) })
       children.push(child)
       const baseUrl = `http://127.0.0.1:${port}${BASE_PATH}`
       await waitHealthy(baseUrl, port, child, name, logFile)
-      handles[name] = { name, baseUrl, configDir, metadataDir, logFile }
+      handles[name] = { name, baseUrl, configDir, metadataDir, logFile, pid: child.pid }
     }
     return { ...handles, stop }
   } catch (err) {

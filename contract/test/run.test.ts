@@ -9,9 +9,10 @@ let handle: ServerHandle
 beforeAll(() => {
   echo = Bun.serve({
     port: 0,
-    fetch: (req) => Response.json({ method: req.method, headers: [...req.headers.entries()].filter(([k]) => ['authorization', 'origin', 'content-type', 'x-a'].includes(k)) })
+    // x-seen-method makes the method visible on HEAD too (no body).
+    fetch: (req) => Response.json({ method: req.method, headers: [...req.headers.entries()].filter(([k]) => ['authorization', 'origin', 'content-type', 'x-a'].includes(k)) }, { headers: { 'x-seen-method': req.method } })
   })
-  handle = { name: 'legacy', baseUrl: `http://127.0.0.1:${echo.port}`, configDir: '/c', metadataDir: '/m', logFile: '/l' }
+  handle = { name: 'legacy', baseUrl: `http://127.0.0.1:${echo.port}`, configDir: '/c', metadataDir: '/m', logFile: '/l', pid: 0 }
 })
 afterAll(() => echo.stop(true))
 
@@ -22,6 +23,7 @@ describe('capture', () => {
   test.each(['OPTIONS', 'HEAD'] as const)('sends %s', async (method) => {
     const res = await capture(handle, {}, kase({ method, as: 'anon' }))
     expect(res.status).toBe(200)
+    expect(res.headers['x-seen-method']).toBe(method) // the echo server answers any method, so check what it received
   })
 
   test('OPTIONS reaches the server with its method and Origin header', async () => {

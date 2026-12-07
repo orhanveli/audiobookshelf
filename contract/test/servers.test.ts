@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { loginActors } from '../src/run'
-import { rewriteBuildRoots, startServers, type ServerHandle } from '../src/servers'
+import { rewriteBuildRoots, serverEnv, startServers, type ServerHandle } from '../src/servers'
 
 describe('rewriteBuildRoots', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'abs-rewrite-test-'))
@@ -93,6 +93,19 @@ describe('rewriteBuildRoots', () => {
     )
   })
 
+  test('also rewrites JSON-escaped and URL-encoded spellings of a root, and not a root glued to a name or to a preceding path', () => {
+    run(
+      (db) => {
+        db.run('CREATE TABLE t (v TEXT)')
+        for (const v of ['{"p":"\\/x\\/media\\/a"}', 'u?p=%2Fx%2Fmedia', '/y/x/media /x/mediaé abc/x/media']) db.run('INSERT INTO t VALUES (?)', [v])
+      },
+      { '/x/media': '/new' },
+      (r) => {
+        expect(r.query('SELECT v FROM t ORDER BY rowid').all()).toEqual([{ v: '{"p":"\\/new\\/a"}' }, { v: 'u?p=%2Fnew' }, { v: '/y/x/media /x/mediaé abc/x/media' }])
+      }
+    )
+  })
+
   test('a root that prefixes a sibling root rewrites each at its own boundary', () => {
     run(
       (db) => {
@@ -104,6 +117,21 @@ describe('rewriteBuildRoots', () => {
         expect(r.query('SELECT v FROM t').get()).toEqual({ v: '/new/c2/a /new/c/b' })
       }
     )
+  })
+})
+
+describe('serverEnv', () => {
+  const ambient = { PATH: '/bin', HOME: '/h', TMPDIR: '/t', FFMPEG_PATH: '/f', NUSQLITE3_PATH: '/n', ALLOW_CORS: '1', ALLOW_IFRAME: '1', BACKUP_PATH: '/b', JWT_SECRET_KEY: 's', SQLITE_MMAP_SIZE: '1', NODE_ENV: 'development', SOURCE: 'x', PORT: '1', CONFIG_PATH: '/c' }
+
+  test('ambient behaviour switches never reach a server', () => {
+    const env = serverEnv(ambient, { NODE_ENV: 'production' })
+    for (const k of ['ALLOW_CORS', 'ALLOW_IFRAME', 'BACKUP_PATH', 'JWT_SECRET_KEY', 'SQLITE_MMAP_SIZE', 'SOURCE', 'PORT', 'CONFIG_PATH']) expect(env[k]).toBeUndefined()
+    expect(env.NODE_ENV).toBe('production')
+  })
+
+  test('only the allow-list passes, unset ones stay unset, overrides win', () => {
+    expect(serverEnv(ambient, {})).toEqual({ PATH: '/bin', HOME: '/h', TMPDIR: '/t', FFMPEG_PATH: '/f', NUSQLITE3_PATH: '/n' })
+    expect(serverEnv(ambient, { HOME: '/other' }).HOME).toBe('/other')
   })
 })
 
@@ -140,4 +168,35 @@ describe.skipIf(!legacyBuilt)('startServers legacy-only smoke', () => {
     await t.stop() // after completion: still fine
     await expect(fetch(`${t.legacy.baseUrl}/healthcheck`)).rejects.toThrow()
   }, 90_000)
+
+  test('both servers are copied and rewritten before either one starts', async () => {
+    const steps: string[] = []
+    const t = await startServers({ area: 'order', onStep: (step) => steps.push(step) })
+    await t.stop()
+    expect(steps).toEqual(['prepare:legacy', 'prepare:next', 'spawn:legacy', 'spawn:next'])
+  }, 90_000)
+
+  // Real signals, in a separate process (the handlers call process.exit(130)).
+  describe.each([
+    ['one SIGINT', 1],
+    ['a second SIGINT while stopping', 2]
+  ])('%s', (_label, signals) => {
+    test('stops the server, removes the temp dir and exits 130', async () => {
+      const proc = Bun.spawn(['bun', path.resolve(import.meta.dir, 'fixtures/stop-harness.ts')], { env: process.env, stdout: 'pipe', stderr: 'inherit' })
+      const reader = proc.stdout.getReader()
+      let out = ''
+      while (!out.includes('\n')) {
+        const { value, done } = await reader.read()
+        if (done) break
+        out += new TextDecoder().decode(value)
+      }
+      const { tmpRoot, pid } = JSON.parse(out) as { tmpRoot: string; pid: number }
+      expect(existsSync(tmpRoot)).toBe(true)
+      process.kill(pid, 0) // the server is alive
+      for (let i = 0; i < signals; i++) proc.kill('SIGINT')
+      expect(await proc.exited).toBe(130)
+      expect(existsSync(tmpRoot)).toBe(false)
+      expect(() => process.kill(pid, 0)).toThrow()
+    }, 90_000)
+  })
 })

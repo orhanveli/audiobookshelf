@@ -20,7 +20,7 @@ The fixture DB keeps the `tokenSecret` legacy generated. It must: the saved API 
 ### Build roots
 Legacy stores absolute paths in the DB: the media root (also `fixtures/data/media-root.txt`) plus the config and metadata dirs it ran with (e.g. `serverSettings.backupPath`). All three are recorded in `fixtures/data/build-roots.json`, which `FIXTURE_BUILD_ROOTS` (`fixtures/roots.ts`) reads, so the harness works whatever OS built the committed fixture. Legacy scans with realpath, so the media root must be symlink-free at build time (macOS `/tmp` is not).
 
-The harness copies `fixtures/media` and `fixtures/data` to temp dirs and rewrites EVERY recorded prefix (media, config, metadata) in every TEXT column of its temp DB copy, for both servers, before starting either one. A root is only matched at a path boundary: followed by `/`, a quote, whitespace, other punctuation or the end of the text, never by a name character (`/x/config` does not match `/x/config2`, `/x/config-old` or `/x/config.bak`). The `<CONFIG>`/`<METADATA>` placeholders below use the same rule. Never run against `fixtures/data` in place.
+The harness copies `fixtures/media` and `fixtures/data` to temp dirs and rewrites EVERY recorded prefix (media, config, metadata) in every TEXT column of its temp DB copy, for both servers, before starting either one. A root is only matched as a whole path: not glued to a name character (letters and digits in any script, `_ . ~ -`) on the right, and not preceded by one or by `/` (`/x/config` does not match `/x/config2`, `/x/configé`, `/x/config-old`, `/x/config.bak` or `/y/x/config`). The JSON-escaped (`\/x\/config`) and URL-encoded (`%2Fx%2Fconfig`, `%C3%A9`) spellings are rewritten too, with the new path written the same way. The `<CONFIG>`/`<METADATA>` placeholders below use the same rule. Never run against `fixtures/data` in place.
 
 ### Rebuilding the fixture (Linux and macOS)
 Only needed when the fixture's content must change; the committed one works on any OS. The builder runs legacy under `$CONTRACT_BUILD_TMP` (default `os.tmpdir()`), resolved with `realpath`, in `abs-contract-media/` and `abs-contract-build/{config,metadata}`. It recreates those two dirs, so point it at a base you don't mind it using.
@@ -29,8 +29,9 @@ Only needed when the fixture's content must change; the committed one works on a
 cd legacy && npm ci && npm run build:server && cd ..
 # Linux: /tmp is not a symlink, nothing else to set
 FFMPEG_PATH=/abs/ffmpeg FFPROBE_PATH=/abs/ffprobe bun contract/fixtures/build.ts
-# macOS: os.tmpdir() is /var/folders/... (a symlink), realpath turns it into /private/var/folders/...; or choose a base
-CONTRACT_BUILD_TMP=/private/tmp FFMPEG_PATH=/abs/ffmpeg FFPROBE_PATH=/abs/ffprobe bun contract/fixtures/build.ts
+# macOS: os.tmpdir() is /var/folders/... (a symlink); realpath turns it into /private/var/folders/..., so the default works too.
+# To pick the base yourself (any existing or creatable dir):
+CONTRACT_BUILD_TMP="$HOME/abs-contract-tmp" FFMPEG_PATH=/abs/ffmpeg FFPROBE_PATH=/abs/ffprobe bun contract/fixtures/build.ts
 ```
 It needs the `sqlite3` CLI. The roots it used are written to `data/build-roots.json`; commit that with the new DB. Check the printed counts (5 users, 2 libraries, 4 items, 2 episodes) and that `git status` shows only intended changes under `contract/fixtures`.
 
@@ -40,12 +41,14 @@ Each server runs on its own temp copy of config and metadata, so their real path
 ## Body parity under `allow`
 With `allow` set on a JSON response, if no allowed value actually differs the bodies must still be byte-identical (this catches number formatting, escapes, whitespace and integer-like key order that `JSON.parse` hides). Where an allowed value does differ, the rest is compared parsed and order-sensitive.
 
-
 ## Request details
 `method` is any of GET, HEAD, OPTIONS, POST, PATCH, PUT, DELETE. Header names in a case's `headers` are case-insensitive. For an actor other than `anon` the runner adds `Authorization: Bearer <token>` unless the case sets its own `Authorization` (any casing): the case wins, so a case can send a bad or malformed one.
 
 ## Compared headers
-`content-type`, `content-security-policy`, `referrer-policy`, `cache-control`, `location`, `content-disposition`, `www-authenticate`, `content-encoding`, every `access-control-*` header either side sent (exact values, after the placeholders), `etag` (presence only) and `set-cookie` (names, flags and `Max-Age` values; the `Expires` value is time-dependent and ignored, only its presence counts).
+`content-type`, `content-security-policy`, `referrer-policy`, `cache-control`, `location`, `content-disposition`, `www-authenticate`, `content-encoding`, `vary`, `allow`, every `access-control-*` header either side sent (exact values, after the placeholders), `etag` (presence only) and `set-cookie` (names, flags and `Max-Age` values; the `Expires` value is time-dependent and ignored, only its presence counts).
+
+## Server environment
+A server only gets `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_ALL`, `FFMPEG_PATH`, `FFPROBE_PATH`, `NUSQLITE3_PATH` and `SQLITE_CUSTOM_LIB_PATH` from the ambient environment, plus the harness's own settings (`NODE_ENV=production`, `PORT`, `HOST`, `CONFIG_PATH`, `METADATA_PATH`, `ROUTER_BASE_PATH`, `SKIP_BINARIES_CHECK`). An ambient `ALLOW_CORS`, `ALLOW_IFRAME`, `BACKUP_PATH`, `JWT_SECRET_KEY` etc. therefore can't change a run (`serverEnv` in `src/servers.ts`).
 
 ## Shutdown
 `startServers().stop()` is idempotent: repeated and concurrent calls (a second Ctrl-C included) share one shutdown. Each child gets SIGINT, then SIGKILL after 5s; the temp dir is removed after the children exit. A server counts as started only when it logged `Listening on http://127.0.0.1:<port>` for the port the harness picked and answers `/healthcheck`, so a stranger that grabbed the port between probing and spawn can't be mistaken for it.
