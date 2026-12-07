@@ -1,0 +1,18 @@
+# Stack Modernization — Plan Roadmap
+
+**Spec:** `docs/superpowers/specs/2026-12-07-stack-modernization-design.md`
+
+The spec spans several subsystems, so it is delivered as a sequence of plans. Each plan produces working, tested software on its own. Later plans are written when their predecessor lands, because they build on its interfaces (they are not pre-written so they don't drift).
+
+| # | Plan | Branch | Depends on | Parallel workers | Status |
+|---|---|---|---|---|---|
+| 0 | GHCR publishing + legacy `2.38.0` rollback image | `chore/ghcr-publish` → `master` | — | 1 | written |
+| 1 | Backend foundation: layout move, Bun workspace, config, SQLite/Drizzle, contract harness + fixtures, HTTP skeleton, auth, first endpoints, porting guide, CI | `feat/modernize-stack` | — | 1 (sequential) | written |
+| 2 | Backend API areas: every remaining `/api`, `/hls`, `/public`, `/feed`, OIDC route ported to contract parity; shared SSRF-safe `fetch` wrapper and the static/media Range helper come first | sub-branches of `feat/modernize-stack` | 1 | one worker per area (≈6–8) | after 1 |
+| 3 | Realtime + background: Socket.IO service, scanner, watcher, cron, tasks, podcasts, backups, ffmpeg, email/notifications | sub-branches | 1 (parts of 2) | 3–4 | after 1 |
+| 4 | Frontend: Nuxt 4 port of `legacy/client` | sub-branches | 1 (runs against legacy server; API unchanged) | 3–5 | after 1, parallel with 2–3 |
+| 5 | Docker image, full parity sweep, rollback check, cutover | `feat/modernize-stack` → `master` | 2, 3, 4 | 1 | last |
+
+**Gates between plans:** contract suite green for everything ported so far; `bun test` green; no macOS-specific code (`grep` gate from Plan 1 Task 10).
+
+**Owner-only steps** (never done by agents without asking): pushing tags, publishing releases, changing GHCR package visibility, merging to `master`, the mobile-app test pass before cutover.
