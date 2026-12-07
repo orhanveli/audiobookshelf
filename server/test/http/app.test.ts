@@ -343,3 +343,93 @@ describe('BACKUP_PATH override', () => {
     expect(deps.settings.serverSettings.backupPath).toBe(join(dir, 'meta', 'backups'))
   })
 })
+
+describe('CORS (legacy Server.js middleware)', () => {
+  const ITEM = '2931a0f4-0000-4000-8000-000000000001'
+  const cors = (res: Response) => ({
+    origin: res.headers.get('access-control-allow-origin'),
+    methods: res.headers.get('access-control-allow-methods'),
+    headers: res.headers.get('access-control-allow-headers'),
+    credentials: res.headers.get('access-control-allow-credentials')
+  })
+  const none = { origin: null, methods: null, headers: null, credentials: null }
+  const allowed = (origin: string) => ({ origin, methods: 'GET, POST, PATCH, PUT, DELETE, OPTIONS', headers: '*', credentials: 'true' })
+
+  test('off by default: no CORS headers, even for a known origin', async () => {
+    const { app } = await appFor()
+    expect(cors(await app.request('/ping', { headers: { origin: 'http://localhost' } }))).toEqual(none)
+  })
+
+  test.each([
+    [`/audiobookshelf/api/items/${ITEM}/cover`, 'capacitor://localhost'],
+    [`/audiobookshelf/api/items/${ITEM}/ebook/12`, 'http://localhost'],
+    [`/api/items/${ITEM}/cover/3`, 'http://localhost'], // before the base path is added
+    [`/api/items/${ITEM}/covers`, 'http://localhost'] // legacy regex is not anchored
+  ])('cover/ebook path %s allows %s', async (path, origin) => {
+    const { app } = await appFor()
+    const res = await app.request(path, { headers: { origin } })
+    expect(cors(res)).toEqual(allowed(origin))
+    expect(res.status).toBe(404) // no api routes yet; the headers still ride along, as on legacy's 404
+  })
+
+  test('cover path with an unknown origin gets nothing', async () => {
+    const { app } = await appFor()
+    expect(cors(await app.request(`/audiobookshelf/api/items/${ITEM}/cover`, { headers: { origin: 'http://evil' } }))).toEqual(none)
+  })
+
+  test('other paths and a request without Origin get nothing; the regex only looks at the path, not the query', async () => {
+    const { app } = await appFor()
+    expect(cors(await app.request(`/audiobookshelf/api/items/${ITEM}/cover`))).toEqual(none)
+    expect(cors(await app.request(`/ping?u=/api/items/${ITEM}/cover`, { headers: { origin: 'http://localhost' } }))).toEqual(none)
+    expect(cors(await app.request(`/audiobookshelf/api/items/${ITEM.slice(1)}/cover`, { headers: { origin: 'http://localhost' } }))).toEqual(none)
+  })
+
+  test('allowedOrigins setting enables CORS on every path for those origins (and the two built-in ones)', async () => {
+    seedSettings({ id: 'server-settings', tokenSecret: 'x', metadataFileFormat: 'json', bookshelfView: 1, allowedOrigins: ['https://my.app'] })
+    const { app } = await appFor()
+    expect(cors(await app.request('/ping', { headers: { origin: 'https://my.app' } }))).toEqual(allowed('https://my.app'))
+    expect(cors(await app.request('/ping', { headers: { origin: 'http://localhost' } }))).toEqual(allowed('http://localhost'))
+    expect(cors(await app.request('/ping', { headers: { origin: 'http://evil' } }))).toEqual(none)
+    expect(cors(await app.request('/ping'))).toEqual(none)
+  })
+
+  test('allowedOrigins is read per request, so a settings change applies without a restart', async () => {
+    const { app, deps } = await appFor()
+    expect(cors(await app.request('/ping', { headers: { origin: 'https://my.app' } }))).toEqual(none)
+    deps.settings.serverSettings.allowedOrigins = ['https://my.app']
+    expect(cors(await app.request('/ping', { headers: { origin: 'https://my.app' } }))).toEqual(allowed('https://my.app'))
+  })
+
+  test.each([
+    ['ALLOW_CORS=1', { ALLOW_CORS: '1' }],
+    ['NODE_ENV=development', { NODE_ENV: 'development' }]
+  ])('%s reflects any origin', async (_label, env) => {
+    const { app } = await appFor({ env })
+    expect(cors(await app.request('/ping', { headers: { origin: 'http://evil' } }))).toEqual(allowed('http://evil'))
+  })
+
+  test('ALLOW_CORS=1 without an Origin header sends the literal "undefined", as Express res.header does', async () => {
+    const { app } = await appFor({ env: { ALLOW_CORS: '1' } })
+    expect(cors(await app.request('/ping')).origin).toBe('undefined')
+  })
+
+  test('OPTIONS from an allowed origin is answered 200 OK before routing, with the parity headers', async () => {
+    const { app } = await appFor({ env: { ALLOW_CORS: '1' } })
+    const res = await app.request('/anything/at/all', { method: 'OPTIONS', headers: { origin: 'http://evil' } })
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('OK')
+    expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(res.headers.get('etag')).toBe('W/"2-nOO9QiTIwXgNtWtBJezz8kv3SLc"')
+    expect(cors(res)).toEqual(allowed('http://evil'))
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(res.headers.get('content-security-policy')).toBe("frame-ancestors 'self'")
+  })
+
+  test('CORS headers survive the 304', async () => {
+    const { app } = await appFor({ env: { ALLOW_CORS: '1' } })
+    const etag = (await app.request('/ping', { headers: { origin: 'http://localhost' } })).headers.get('etag')!
+    const res = await app.request('/ping', { headers: { origin: 'http://localhost', 'if-none-match': etag } })
+    expect(res.status).toBe(304)
+    expect(cors(res)).toEqual(allowed('http://localhost'))
+  })
+})

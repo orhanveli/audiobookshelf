@@ -17,7 +17,9 @@ describe('loadConfig defaults', () => {
       refreshTokenExpiry: 2592000,
       sqlitePragmas: {},
       source: 'debian',
-      allowIframe: false
+      allowIframe: false,
+      allowCors: false,
+      isDev: false
     })
     for (const key of ['host', 'nusqlite3Path', 'sqliteCustomLibPath', 'ffmpegPath', 'ffprobePath', 'jwtSecretKey', 'backupPathOverride'] as const) {
       expect([key, c[key]]).toEqual([key, undefined])
@@ -108,4 +110,22 @@ describe('other env', () => {
   })
   test('empty BACKUP_PATH is unset', () => expect(loadConfig({ BACKUP_PATH: '' }).backupPathOverride).toBeUndefined())
   test('version', () => expect(SERVER_VERSION).toBe('2.39.0'))
+})
+
+describe('ALLOW_CORS and NODE_ENV', () => {
+  test.each([
+    ['1', true],
+    ['0', false],
+    ['true', false], // legacy: process.env.ALLOW_CORS === '1'
+    ['', false]
+  ])('ALLOW_CORS=%j -> %j', (raw, expected) => expect(loadConfig({ ALLOW_CORS: raw }).allowCors).toBe(expected))
+
+  // Legacy index.js: NODE_ENV = NODE_ENV || 'production'; Logger.isDev = NODE_ENV !== 'production'.
+  test.each([
+    [undefined, false],
+    ['', false],
+    ['production', false],
+    ['development', true],
+    ['test', true]
+  ])('NODE_ENV=%j -> isDev %j', (raw, expected) => expect(loadConfig({ NODE_ENV: raw }).isDev).toBe(expected))
 })

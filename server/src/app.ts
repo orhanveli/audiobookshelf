@@ -3,6 +3,7 @@ import type { AppConfig } from './config'
 import type { Db } from './db'
 import type { users } from './db/schema'
 import { withBasePath } from './http/base-path'
+import { cors } from './http/cors'
 import { expressEtag } from './http/etag'
 import { notFound } from './http/not-found'
 import { parityHeaders } from './http/parity-headers'
@@ -31,6 +32,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.use(parityHeaders)
   // Express generates a weak ETag for every res.send body and answers 304 on a fresh GET/HEAD.
   app.use(expressEtag)
+  app.use(cors)
 
   app.route(deps.config.routerBasePath, systemRoutes)
   app.notFound(notFound)

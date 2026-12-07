@@ -27,6 +27,10 @@ export interface AppConfig {
   sqlitePragmas: { mmap_size?: string; cache_size?: string; temp_store?: string }
   source: string
   allowIframe: boolean
+  /** ALLOW_CORS=1: reflect every Origin (legacy `global.AllowCors`). */
+  allowCors: boolean
+  /** Legacy `Logger.isDev`: NODE_ENV (default production, as in legacy index.js) is not `production`. */
+  isDev: boolean
   /** BACKUP_PATH env; overrides the stored backupPath when a settings row exists (legacy ServerSettings.construct). */
   backupPathOverride?: string
 }
@@ -80,6 +84,8 @@ export function loadConfig(env: Env): AppConfig {
     sqlitePragmas,
     source: env.SOURCE || 'debian',
     allowIframe: env.ALLOW_IFRAME === '1',
+    allowCors: env.ALLOW_CORS === '1',
+    isDev: (env.NODE_ENV || 'production') !== 'production',
     backupPathOverride: opt(env.BACKUP_PATH)
   }
 }
