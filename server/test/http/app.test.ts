@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -6,8 +7,30 @@ import { createApp } from '../../src/app'
 import { loadConfig } from '../../src/config'
 import { buildDeps } from '../../src/composition'
 import type { AppDeps } from '../../src/app'
+import baselineSql from '../../src/db/baseline.sql' with { type: 'text' }
 
 const FIXTURE_DB = join(import.meta.dir, '../../../contract/fixtures/data/config/absdatabase.sqlite')
+
+const LEGACY_KEYS = [
+  'id', 'tokenSecret', 'scannerFindCovers', 'scannerCoverProvider', 'scannerParseSubtitle', 'scannerPreferMatchedMetadata',
+  'scannerDisableWatcher', 'storeCoverWithItem', 'storeMetadataWithItem', 'metadataFileFormat', 'rateLimitLoginRequests',
+  'rateLimitLoginWindow', 'allowIframe', 'backupPath', 'backupSchedule', 'backupsToKeep', 'maxBackupSize', 'loggerDailyLogsToKeep',
+  'loggerScannerLogsToKeep', 'homeBookshelfView', 'bookshelfView', 'podcastEpisodeSchedule', 'sortingIgnorePrefix', 'sortingPrefixes',
+  'chromecastEnabled', 'dateFormat', 'timeFormat', 'language', 'allowedOrigins', 'logLevel', 'version', 'buildNumber',
+  'authLoginCustomMessage', 'authActiveAuthMethods', 'authOpenIDIssuerURL', 'authOpenIDAuthorizationURL', 'authOpenIDTokenURL',
+  'authOpenIDUserInfoURL', 'authOpenIDJwksURL', 'authOpenIDLogoutURL', 'authOpenIDClientID', 'authOpenIDClientSecret',
+  'authOpenIDTokenSigningAlgorithm', 'authOpenIDButtonText', 'authOpenIDAutoLaunch', 'authOpenIDAutoRegister',
+  'authOpenIDMatchExistingBy', 'authOpenIDMobileRedirectURIs', 'authOpenIDGroupClaim', 'authOpenIDAdvancedPermsClaim'
+]
+
+/** Seed a settings row before buildDeps so load() goes through the stored-row path. */
+function seedSettings(value: Record<string, unknown>) {
+  const db = new Database(join(dir, 'absdatabase.sqlite'), { create: true })
+  db.run(baselineSql)
+  db.run("INSERT INTO migrationsMeta (key, value) VALUES ('version', '2.35.0'), ('maxVersion', '2.35.0')")
+  db.run("INSERT INTO settings (key, value, createdAt, updatedAt) VALUES ('server-settings', ?, '2022-01-01 00:00:00.000 +00:00', '2022-01-01 00:00:00.000 +00:00')", [JSON.stringify(value)])
+  db.close()
+}
 
 let dir: string
 const opened: AppDeps[] = []
@@ -109,7 +132,8 @@ describe('GET /status', () => {
     const { deps } = await appFor()
     const row = deps.sqlite.query<{ value: string }, []>("SELECT value FROM settings WHERE key = 'server-settings'").get()
     const value = JSON.parse(row!.value)
-    expect(Object.keys(value).slice(0, 6)).toEqual(['id', 'tokenSecret', 'scannerFindCovers', 'scannerCoverProvider', 'scannerParseSubtitle', 'scannerPreferMatchedMetadata'])
+    // Legacy ServerSettings.toJSON() order; authOpenIDSubfolderForRedirectURLs is undefined (omitted) by default.
+    expect(Object.keys(value)).toEqual(LEGACY_KEYS)
     expect(value).toMatchObject({
       id: 'server-settings',
       tokenSecret: null,
@@ -156,5 +180,45 @@ describe('ETag', () => {
     const { app } = await appFor()
     const res = await app.request('/audiobookshelf/ping', { headers: { 'if-none-match': 'W/"nope"' } })
     expect(res.status).toBe(200)
+  })
+})
+
+describe('stored rows from older versions', () => {
+  const openid = {
+    authOpenIDIssuerURL: 'https://i', authOpenIDAuthorizationURL: 'https://a', authOpenIDTokenURL: 'https://t',
+    authOpenIDUserInfoURL: 'https://u', authOpenIDJwksURL: 'https://j', authOpenIDClientID: 'id', authOpenIDClientSecret: 'secret'
+  }
+
+  test('/status adds the OpenID button fields only when openid is active', async () => {
+    seedSettings({ id: 'server-settings', tokenSecret: 'x', metadataFileFormat: 'json', homeBookshelfView: 1, bookshelfView: 1, ...openid, authActiveAuthMethods: ['local', 'openid'], authOpenIDButtonText: 'Go', authOpenIDAutoLaunch: true })
+    const { app } = await appFor()
+    const body = (await (await app.request('/status')).json()) as any
+    expect(body.authMethods).toEqual(['local', 'openid'])
+    expect(body.authFormData).toEqual({ authLoginCustomMessage: '', authOpenIDButtonText: 'Go', authOpenIDAutoLaunch: true })
+  })
+
+  test('openid is dropped when its settings are incomplete', async () => {
+    seedSettings({ id: 'server-settings', tokenSecret: 'x', metadataFileFormat: 'json', bookshelfView: 1, authActiveAuthMethods: ['openid'] })
+    const { app } = await appFor()
+    const body = (await (await app.request('/status')).json()) as any
+    expect(body.authMethods).toEqual(['local'])
+    expect(body.authFormData).toEqual({ authLoginCustomMessage: '' })
+  })
+
+  test('legacy migrations: renamed keys, missing homeBookshelfView/metadataFileFormat, defaults for absent keys', async () => {
+    seedSettings({ id: 'server-settings', tokenSecret: 'x', storeCoverWithBook: true, storeMetadataWithBook: true, bookshelfView: 1 })
+    const { deps } = await appFor()
+    expect(deps.settings.serverSettings).toMatchObject({
+      storeCoverWithItem: true,
+      storeMetadataWithItem: true,
+      homeBookshelfView: 1, // copied from bookshelfView (added in 2.1.3)
+      metadataFileFormat: 'json', // 'abs' for old rows, then forced to json
+      sortingPrefixes: ['the'],
+      backupsToKeep: 2,
+      language: 'en-us',
+      buildNumber: 1,
+      version: '2.39.0'
+    })
+    expect(deps.settings.serverSettings.tokenSecret).toBe('x')
   })
 })
