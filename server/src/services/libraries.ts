@@ -11,11 +11,12 @@ export class LibraryService {
   /** Legacy `Library.getAllWithFolders`: ordered by `displayOrder`. */
   async getAllWithFolders(): Promise<LibraryWithFolders[]> {
     const rows = await this.db.select().from(libraries).orderBy(asc(libraries.displayOrder))
-    const folders = await this.db.select().from(libraryFolders)
+    // Legacy's order is a query-planner effect (automatic index on libraryId, id), not a declared ORDER BY: by folder id.
+    const folders = await this.db.select().from(libraryFolders).orderBy(asc(libraryFolders.id))
     return rows.map((lib) => ({ ...lib, folders: folders.filter((f) => f.libraryId === lib.id) }))
   }
 
-  /** Legacy `Library.findByIdWithFolders`. */
+  /** Legacy `Library.findByIdWithFolders`: folders in rowid order (no ORDER BY, no covering index there). */
   async findByIdWithFolders(id: string): Promise<LibraryWithFolders | null> {
     const lib = (await this.db.select().from(libraries).where(eq(libraries.id, id)).limit(1))[0]
     if (!lib) return null

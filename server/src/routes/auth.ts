@@ -5,6 +5,7 @@ import { createAuthRateLimiter } from '../auth/rate-limit'
 import { hashPassword, verifyPassword } from '../auth/password'
 import { clearCookie, readCookie, REFRESH_COOKIE, setRefreshCookie } from '../http/cookies'
 import { json } from '../http/json'
+import { logName } from '../http/log'
 import { errorPage } from '../http/not-found'
 import { endStatus, sendStatus } from '../http/send-status'
 import { userLoginResponse } from '../serializers/user'
@@ -19,7 +20,6 @@ const clientOf = (c: Context<AppEnv>) => ({
 
 // Legacy `logFailedLoginAttempt` / success line, which operators feed to fail2ban or CrowdSec. Never the password.
 // The username is client-controlled: control characters are replaced so it cannot forge a second log line.
-const logName = (name: string) => name.replace(/[\x00-\x1f\x7f]/g, ' ')
 const logFailedLogin = (name: string, ip: string | null, reason: string) =>
   name && console.error(`[LocalAuth] Failed login attempt for username "${logName(name)}" from ip ${ip} (${reason})`)
 

@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from 'hono'
 import type { AppEnv, UserRow } from '../app'
+import { logName } from './log'
 import { sendStatus } from './send-status'
 
 /** Legacy `User.checkCanAccessLibrary`. */
@@ -19,7 +20,7 @@ export const requireLibraryAccess: MiddlewareHandler<AppEnv> = async (c, next) =
   const id = c.req.param('id')!
   const user = c.get('user')!
   if (!canAccessLibrary(user, id)) {
-    console.warn(`[LibraryController] Library ${id} not accessible to user ${user.username}`)
+    console.warn(`[LibraryController] Library ${logName(id)} not accessible to user ${logName(user.username!)}`)
     return sendStatus(c, 403)
   }
 
@@ -29,7 +30,7 @@ export const requireLibraryAccess: MiddlewareHandler<AppEnv> = async (c, next) =
 
   for (const key of ['limit', 'page']) {
     const values = c.req.queries(key)
-    // shortcut: a repeated key is an array in Express and always coerces to 0, so it passes; `limit[]=` is not read.
+    // shortcut: a repeated key is an array in Express and always coerces to 0, so it passes; `limit[]=` / `limit[0]=` (qs arrays) are not read, so legacy's 400 is a 200 here. Upgrade when a qs-style query parser lands.
     if (!values || values.length > 1) continue
     const n = Number(values[0])
     const value = Number.isNaN(n) ? 0 : n

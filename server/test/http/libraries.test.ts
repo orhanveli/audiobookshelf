@@ -1,15 +1,25 @@
 import { describe, expect, test } from 'bun:test'
-import { BASE, login, makeApp, useTempDir } from '../auth/helpers'
+import { Database } from 'bun:sqlite'
+import { BASE, FIXTURE_DB, login, logs, makeApp, useTempDir } from '../auth/helpers'
 
 useTempDir()
 
-const BOOKS = '379af2fa-e5c0-4e75-9552-b427a18f85b5'
-const PODCASTS = 'e17e72da-5a38-402d-b23a-78f7976b9cff'
+// Read from the fixture so a rebuilt fixture keeps the tests valid.
+const [BOOKS, PODCASTS] = (() => {
+  const db = new Database(FIXTURE_DB, { readonly: true })
+  try {
+    const idOf = (mediaType: string) => db.query<{ id: string }, [string]>('SELECT id FROM libraries WHERE mediaType = ?').get(mediaType)!.id
+    return [idOf('book'), idOf('podcast')] as const
+  } finally {
+    db.close()
+  }
+})()
 
 async function as(username: 'root' | 'user' | 'restricted') {
-  const { app } = await makeApp()
+  const { app, deps } = await makeApp()
   const token = ((await (await login(app, username)).json()) as any).user.accessToken as string
-  return (path: string) => app.request(`${BASE}/api${path}`, { headers: { authorization: `Bearer ${token}` } })
+  const get = (path: string) => app.request(`${BASE}/api${path}`, { headers: { authorization: `Bearer ${token}` } })
+  return Object.assign(get, { deps })
 }
 
 describe('GET /api/libraries', () => {
@@ -39,6 +49,10 @@ describe('GET /api/libraries/:id', () => {
     const denied = await restricted(`/libraries/${PODCASTS}`)
     expect([denied.status, await denied.text()]).toEqual([403, 'Forbidden'])
     expect((await restricted('/libraries/nope')).status).toBe(403)
+    // The id is client-controlled: control characters must not reach the log as a second line.
+    logs.warn.mockClear()
+    await restricted('/libraries/x%0A[Server]%20forged')
+    expect(logs.warn).toHaveBeenCalledWith('[LibraryController] Library x [Server] forged not accessible to user restricted')
     const missing = await (await as('user'))('/libraries/nope')
     expect([missing.status, await missing.text(), missing.headers.get('content-type')]).toEqual([404, 'Library not found', 'text/html; charset=utf-8'])
   })
@@ -50,5 +64,22 @@ describe('GET /api/libraries/:id', () => {
       expect(await res.text()).toBe(`Invalid request. ${q.split('=')[0]} must be a positive integer`)
     }
     for (const q of ['limit=abc', 'limit=0', 'page=3', 'limit=-1&limit=2']) expect([q, (await get(`/libraries/${BOOKS}?${q}`)).status]).toEqual([q, 200])
+  })
+})
+
+describe('folder order', () => {
+  test('list orders folders by id (legacy planner order), a single library keeps rowid order', async () => {
+    const get = await as('user')
+    // Inserted zzz then aaa, so id order and rowid order differ.
+    for (const id of ['zzz-folder', 'aaa-folder']) {
+      get.deps.sqlite.run("INSERT INTO libraryFolders (id, path, createdAt, updatedAt, libraryId) VALUES (?, '/x', '2026-12-07 00:00:00.000 +00:00', '2026-12-07 00:00:00.000 +00:00', ?)", [id, BOOKS])
+    }
+    const ids = (folders: any[]) => folders.map((f) => f.id)
+    const list = ((await (await get('/libraries')).json()) as any).libraries.find((l: any) => l.id === BOOKS)
+    const one = (await (await get(`/libraries/${BOOKS}`)).json()) as any
+    expect(ids(list.folders)).toEqual([...ids(list.folders)].sort())
+    expect(ids(list.folders)).toHaveLength(3)
+    expect(ids(one.folders).slice(1)).toEqual(['zzz-folder', 'aaa-folder'])
+    expect(ids(one.folders)).not.toEqual(ids(list.folders))
   })
 })

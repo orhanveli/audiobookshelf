@@ -1,7 +1,12 @@
-// NOT registered in cases/index.ts: each needs routes that are Plan 2 scope. Register a case when its route exists.
+// NOT registered in cases/index.ts: each needs behaviour that is Plan 2 scope or a recorded deviation (server/PORTING.md).
+// Register a case when its route exists / the deviation is closed.
+import { Database } from 'bun:sqlite'
+import path from 'node:path'
 import type { ContractCase } from '../../src/types'
 
-const books = '379af2fa-e5c0-4e75-9552-b427a18f85b5' // fixture "Books" library id
+const db = new Database(path.resolve(import.meta.dir, '../../fixtures/data/config/absdatabase.sqlite'), { readonly: true })
+const books = db.query<{ id: string }, []>("SELECT id FROM libraries WHERE mediaType = 'book'").get()!.id
+db.close()
 
 export const librariesPending: ContractCase[] = [
   // Legacy also registers POST on /libraries and PATCH, DELETE on /libraries/:id, so Express answers
@@ -9,7 +14,13 @@ export const librariesPending: ContractCase[] = [
   // Both match once the write routes are ported, registered in legacy order.
   { name: 'libraries: OPTIONS list as user', method: 'OPTIONS', path: '/api/libraries', as: 'user' },
   { name: 'libraries: OPTIONS one as user', method: 'OPTIONS', path: `/api/libraries/${books}`, as: 'user' },
+  // Legacy's `router.get(/^\/libraries/, apiCacheManager.middleware)` is a route: OPTIONS is 200 `Allow: GET,HEAD` on any path starting with /libraries.
+  { name: 'libraries: OPTIONS unknown sub-path as user', method: 'OPTIONS', path: `/api/libraries/${books}/nope`, as: 'user' },
+  // Express routes ignore path case (no `caseSensitive`); Hono's do not. See the deviations table (R22).
+  { name: 'libraries: list, mixed-case path', method: 'GET', path: '/api/Libraries', as: 'user' },
   // Plan 2's libraries worker: stats come from libraryItemsBookFilters / libraryItemsPodcastFilters.
   { name: 'libraries: list include=stats', method: 'GET', path: '/api/libraries?include=stats', as: 'user' },
-  { name: 'libraries: get include=filterdata', method: 'GET', path: `/api/libraries/${books}?include=filterdata`, as: 'user' }
+  { name: 'libraries: get include=filterdata', method: 'GET', path: `/api/libraries/${books}?include=filterdata`, as: 'user' },
+  // qs parses `limit[]=-1` to an array; Number(['-1']) is -1, so legacy answers 400 (here 200, see deviations).
+  { name: 'libraries: get, limit[] array form', method: 'GET', path: `/api/libraries/${books}?limit[]=-1`, as: 'user' }
 ]
