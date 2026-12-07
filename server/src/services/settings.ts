@@ -200,6 +200,10 @@ function fromStored(s: Stored, config: AppConfig, logLevel: number): ServerSetti
   if (s.metadataFileFormat == undefined) out.metadataFileFormat = 'abs' // added in 2.2.21
   if (out.metadataFileFormat !== 'json') out.metadataFileFormat = 'json' // only json since 2.4.5
 
+  // Env overrides live in legacy construct(), so they only apply when a row exists.
+  if (config.backupPathOverride && out.backupPath !== config.backupPathOverride) out.backupPath = config.backupPathOverride
+  if (config.allowIframe && !out.allowIframe) out.allowIframe = true
+
   return out
 }
 
@@ -222,8 +226,6 @@ export class SettingsService {
     const [row] = await this.db.select().from(settings).where(eq(settings.key, SETTINGS_KEY)).limit(1)
     const stored = row?.value as Stored | null | undefined
     const loaded = stored ? fromStored(stored, this.config, logLevel) : defaults(this.config, logLevel)
-
-    if (this.config.allowIframe) loaded.allowIframe = true // ALLOW_IFRAME=1 overrides the stored value
 
     let dirty = !stored
     if (loaded.version !== SERVER_VERSION) {

@@ -85,9 +85,19 @@ describe('parity headers and base path', () => {
     expect((await app.request('/ping')).status).toBe(200)
   })
 
-  test('ALLOW_IFRAME=1 omits the CSP header', async () => {
-    const { app } = await appFor({ env: { ALLOW_IFRAME: '1' } })
+  test('ALLOW_IFRAME=1 on a fresh DB keeps the CSP on first boot (legacy applies the override only in construct())', async () => {
+    const { app, deps } = await appFor({ env: { ALLOW_IFRAME: '1' } })
     const res = await app.request('/ping')
+    expect(deps.settings.serverSettings.allowIframe).toBe(false)
+    expect(res.headers.get('content-security-policy')).toBe("frame-ancestors 'self'")
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer')
+  })
+
+  test('ALLOW_IFRAME=1 with a stored row sets allowIframe and omits the CSP', async () => {
+    seedSettings({ id: 'server-settings', tokenSecret: 'x', metadataFileFormat: 'json', bookshelfView: 1, allowIframe: false })
+    const { app, deps } = await appFor({ env: { ALLOW_IFRAME: '1' } })
+    const res = await app.request('/ping')
+    expect(deps.settings.serverSettings.allowIframe).toBe(true)
     expect(res.headers.get('content-security-policy')).toBeNull()
     expect(res.headers.get('referrer-policy')).toBe('no-referrer')
   })
@@ -220,5 +230,29 @@ describe('stored rows from older versions', () => {
       version: '2.39.0'
     })
     expect(deps.settings.serverSettings.tokenSecret).toBe('x')
+  })
+})
+
+describe('BACKUP_PATH override', () => {
+  test('stored row: env value replaces the stored backupPath', async () => {
+    seedSettings({ id: 'server-settings', tokenSecret: 'x', metadataFileFormat: 'json', bookshelfView: 1, backupPath: '/stored/backups' })
+    const { deps } = await appFor({ env: { BACKUP_PATH: '/env/backups' } })
+    expect(deps.settings.serverSettings.backupPath).toBe('/env/backups')
+  })
+
+  test('stored row without env keeps the stored backupPath', async () => {
+    seedSettings({ id: 'server-settings', tokenSecret: 'x', metadataFileFormat: 'json', bookshelfView: 1, backupPath: '/stored/backups' })
+    const { deps } = await appFor()
+    expect(deps.settings.serverSettings.backupPath).toBe('/stored/backups')
+  })
+
+  test('fresh DB: legacy constructor default, env not applied', async () => {
+    const { deps } = await appFor({ env: { BACKUP_PATH: '/env/backups' } })
+    expect(deps.settings.serverSettings.backupPath).toBe(`${deps.config.metadataPath}/backups`)
+  })
+
+  test('fresh DB without env: default under METADATA_PATH', async () => {
+    const { deps } = await appFor()
+    expect(deps.settings.serverSettings.backupPath).toBe(`${deps.config.metadataPath}/backups`)
   })
 })

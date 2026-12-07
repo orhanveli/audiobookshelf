@@ -13,6 +13,7 @@ describe('loadConfig defaults', () => {
     expect(c.sqliteCustomLibPath).toBeUndefined()
     expect(c.source).toBe('debian')
     expect(c.allowIframe).toBe(false)
+    expect(c.backupPathOverride).toBeUndefined()
     expect(c.sqlitePragmas).toEqual({})
   })
 })
@@ -48,16 +49,17 @@ describe('other env', () => {
   test('passthrough', () => {
     const c = loadConfig({
       HOST: '0.0.0.0', CONFIG_PATH: '/data/config', METADATA_PATH: '/data/meta', SOURCE: 'docker',
-      ALLOW_IFRAME: '1', SQLITE_CUSTOM_LIB_PATH: '/x/lib.so', NUSQLITE3_PATH: '/n.so',
+      ALLOW_IFRAME: '1', BACKUP_PATH: '/data/bk', SQLITE_CUSTOM_LIB_PATH: '/x/lib.so', NUSQLITE3_PATH: '/n.so',
       FFMPEG_PATH: '/ff', FFPROBE_PATH: '/fp', JWT_SECRET_KEY: 's',
       SQLITE_MMAP_SIZE: '1', SQLITE_CACHE_SIZE: '2', SQLITE_TEMP_STORE: '3'
     })
     expect(c).toMatchObject({
       host: '0.0.0.0', configPath: '/data/config', metadataPath: '/data/meta', source: 'docker',
-      allowIframe: true, sqliteCustomLibPath: '/x/lib.so', nusqlite3Path: '/n.so',
+      allowIframe: true, backupPathOverride: '/data/bk', sqliteCustomLibPath: '/x/lib.so', nusqlite3Path: '/n.so',
       ffmpegPath: '/ff', ffprobePath: '/fp', jwtSecretKey: 's', dbPath: '/data/config/absdatabase.sqlite',
       sqlitePragmas: { mmap_size: '1', cache_size: '2', temp_store: '3' }
     })
   })
+  test('empty BACKUP_PATH is unset', () => expect(loadConfig({ BACKUP_PATH: '' }).backupPathOverride).toBeUndefined())
   test('version', () => expect(SERVER_VERSION).toBe('2.39.0'))
 })

@@ -27,6 +27,8 @@ export interface AppConfig {
   sqlitePragmas: { mmap_size?: string; cache_size?: string; temp_store?: string }
   source: string
   allowIframe: boolean
+  /** BACKUP_PATH env; overrides the stored backupPath when a settings row exists (legacy ServerSettings.construct). */
+  backupPathOverride?: string
 }
 
 type Env = Record<string, string | undefined>
@@ -77,6 +79,7 @@ export function loadConfig(env: Env): AppConfig {
     refreshTokenExpiry: intOr(env.REFRESH_TOKEN_EXPIRY, 2592000),
     sqlitePragmas,
     source: env.SOURCE || 'debian',
-    allowIframe: env.ALLOW_IFRAME === '1'
+    allowIframe: env.ALLOW_IFRAME === '1',
+    backupPathOverride: opt(env.BACKUP_PATH)
   }
 }
