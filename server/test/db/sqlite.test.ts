@@ -104,9 +104,22 @@ describe('applyBaselineIfEmpty', () => {
     ])
   })
 
-  test('rolls back when the baseline fails', () => {
+  test('rolls back the whole baseline when stamping the version rows fails', () => {
     const db = open()
-    expect(() => applyBaselineIfEmpty(db, SERVER_VERSION, 'CREATE TABLE a (id INTEGER); CREATE TABLE a (id INTEGER);')).toThrow()
+    // Same Database, but the final INSERT throws: every table created before it must be rolled back.
+    const failing = new Proxy(db, {
+      get(target, prop) {
+        if (prop === 'run') {
+          return (sql: string, ...rest: unknown[]) => {
+            if (sql.startsWith('INSERT INTO migrationsMeta')) throw new Error('boom')
+            return (target.run as (...a: unknown[]) => unknown)(sql, ...rest)
+          }
+        }
+        const value = Reflect.get(target, prop)
+        return typeof value === 'function' ? value.bind(target) : value
+      }
+    })
+    expect(() => applyBaselineIfEmpty(failing, SERVER_VERSION)).toThrow('boom')
     expect(db.query("SELECT count(*) AS n FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").get()).toEqual({ n: 0 })
   })
 })
@@ -130,6 +143,32 @@ describe('stampVersion', () => {
       { key: 'maxVersion', value: '2.41.0' },
       { key: 'version', value: '2.39.0' }
     ])
+  })
+})
+
+describe('stampVersion with a prefixed or unparsable maxVersion', () => {
+  test('reads maxVersion through extractVersion, like assertSchemaVersion reads version', () => {
+    const db = open('db-2.38.sqlite')
+    db.run("UPDATE migrationsMeta SET value = 'v2.39.0-beta.1' WHERE key = 'maxVersion'")
+    stampVersion(db, SERVER_VERSION)
+    // 2.39.0-beta.1 extracts to 2.39.0, which is not older than the server: maxVersion is left alone.
+    expect(meta(db)).toEqual([
+      { key: 'maxVersion', value: 'v2.39.0-beta.1' },
+      { key: 'version', value: '2.39.0' }
+    ])
+  })
+
+  test('an unparsable maxVersion is a SchemaVersionError (legacy semver throws on it)', () => {
+    const db = open('db-2.38.sqlite')
+    db.run("UPDATE migrationsMeta SET value = 'not-a-version' WHERE key = 'maxVersion'")
+    expect(() => stampVersion(db, SERVER_VERSION)).toThrow(SchemaVersionError)
+  })
+
+  test('a v-prefixed version equal to the server version is not rewritten (legacy semver.compare is 0)', () => {
+    const db = open('db-2.38.sqlite')
+    db.run("UPDATE migrationsMeta SET value = 'v2.39.0' WHERE key = 'version'")
+    stampVersion(db, SERVER_VERSION)
+    expect(db.query("SELECT value FROM migrationsMeta WHERE key = 'version'").get()).toEqual({ value: 'v2.39.0' })
   })
 })
 

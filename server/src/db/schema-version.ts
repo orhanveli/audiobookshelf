@@ -61,12 +61,11 @@ export function assertSchemaVersion(sqlite: Database, serverVersion: string): vo
 /**
  * Fresh install, as legacy does it (MigrationManager.js:244 inserts version=<server>, maxVersion=0.0.0, then
  * init() line 55-63 raises maxVersion to <server> because it is greater): both rows end up at serverVersion.
- * `sql` is overridable for tests only.
  */
-export function applyBaselineIfEmpty(sqlite: Database, serverVersion: string, sql: string = baselineSql): boolean {
+export function applyBaselineIfEmpty(sqlite: Database, serverVersion: string): boolean {
   if (!isEmpty(sqlite)) return false
   sqlite.transaction(() => {
-    sqlite.run(sql)
+    sqlite.run(baselineSql)
     sqlite.run("INSERT INTO migrationsMeta (key, value) VALUES ('version', ?), ('maxVersion', ?)", [serverVersion, serverVersion])
   })()
   return true
@@ -78,11 +77,16 @@ export function applyBaselineIfEmpty(sqlite: Database, serverVersion: string, sq
  * server version unless it already equals it (runMigrations lines 80-84, updateDatabaseVersion 312-322).
  */
 export function stampVersion(sqlite: Database, serverVersion: string): void {
-  const version = readMeta(sqlite, 'version')
-  const maxVersion = readMeta(sqlite, 'maxVersion')
-  if (version === null || maxVersion === null) {
-    throw new SchemaVersionError('Cannot stamp version: migrationsMeta rows are missing.', version)
+  const rawVersion = readMeta(sqlite, 'version')
+  const rawMaxVersion = readMeta(sqlite, 'maxVersion')
+  if (rawVersion === null || rawMaxVersion === null) {
+    throw new SchemaVersionError('Cannot stamp version: migrationsMeta rows are missing.', rawVersion)
   }
+  // Same tolerance as assertSchemaVersion: a `v` prefix or suffix is fine, anything else is not a version.
+  const version = extractVersion(rawVersion)
+  const maxVersion = extractVersion(rawMaxVersion)
+  if (version === null) throw new SchemaVersionError(`Unrecognised database schema version "${rawVersion}".`, rawVersion)
+  if (maxVersion === null) throw new SchemaVersionError(`Unrecognised database max schema version "${rawMaxVersion}".`, rawVersion)
   sqlite.transaction(() => {
     if (compare(serverVersion, maxVersion) > 0) sqlite.run("UPDATE migrationsMeta SET value = ? WHERE key = 'maxVersion'", [serverVersion])
     if (version !== serverVersion) sqlite.run("UPDATE migrationsMeta SET value = ? WHERE key = 'version'", [serverVersion])
