@@ -1,0 +1,110 @@
+import type { Captured, ContractCase, Diff } from './types'
+
+const EXACT_HEADERS = ['content-type', 'content-security-policy', 'referrer-policy', 'cache-control'] as const
+const TIME_ATTRS = new Set(['max-age', 'expires'])
+const ALLOWED = '\u0000allowed'
+const dec = new TextDecoder()
+
+/** Cookie names + attributes, without values (and without time-varying max-age/expires values). */
+function cookieShape(raw: string | undefined): string[] | undefined {
+  if (raw === undefined) return undefined
+  return raw
+    .split('\n')
+    .map((c) => {
+      const [nameValue = '', ...attrs] = c.split(';').map((s) => s.trim())
+      const name = nameValue.split('=')[0]
+      const flags = attrs.map((a) => {
+        const [k = '', v] = a.split('=')
+        return TIME_ATTRS.has(k.toLowerCase()) || v === undefined ? k.toLowerCase() : `${k.toLowerCase()}=${v}`
+      })
+      return [name, ...flags.sort()].join(';')
+    })
+    .sort()
+}
+
+function isJson(c: Captured) {
+  return (c.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')
+}
+
+function removePointer(root: unknown, pointer: string) {
+  const parts = pointer.split('/').slice(1).map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'))
+  let node: any = root
+  for (const p of parts.slice(0, -1)) {
+    if (node === null || typeof node !== 'object') return
+    node = node[p]
+  }
+  const last = parts[parts.length - 1]
+  if (node === null || typeof node !== 'object' || last === undefined) return
+  // Arrays keep their length so later indexes in `allow` stay valid.
+  if (Array.isArray(node)) {
+    if (Number(last) < node.length) node[Number(last)] = ALLOWED
+  } else delete node[last]
+}
+
+/** First difference between two parsed JSON values; object key order counts. */
+function firstDiff(a: any, b: any, path = ''): { path: string; legacy: unknown; next: unknown } | null {
+  if (a === b) return null
+  const objA = a !== null && typeof a === 'object'
+  const objB = b !== null && typeof b === 'object'
+  if (!objA || !objB || Array.isArray(a) !== Array.isArray(b)) return { path, legacy: a, next: b }
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return { path, legacy: a, next: b }
+    for (let i = 0; i < a.length; i++) {
+      const d = firstDiff(a[i], b[i], `${path}/${i}`)
+      if (d) return d
+    }
+    return null
+  }
+  const ka = Object.keys(a)
+  const kb = Object.keys(b)
+  if (ka.join('\u0000') !== kb.join('\u0000')) return { path, legacy: ka, next: kb }
+  for (const k of ka) {
+    const d = firstDiff(a[k], b[k], `${path}/${k.replace(/~/g, '~0').replace(/\//g, '~1')}`)
+    if (d) return d
+  }
+  return null
+}
+
+/** Apply `allow` pointers to parsed values of both sides, then return the first remaining difference. */
+export function diffParsed(legacy: unknown, next: unknown, allow: string[]) {
+  const a = structuredClone(legacy)
+  const b = structuredClone(next)
+  for (const p of allow) {
+    removePointer(a, p)
+    removePointer(b, p)
+  }
+  return firstDiff(a, b)
+}
+
+export function compareResponses(a: Captured, b: Captured, c: ContractCase): Diff[] {
+  const diffs: Diff[] = []
+  if (a.status !== b.status) diffs.push({ kind: 'status', legacy: a.status, next: b.status })
+
+  for (const h of EXACT_HEADERS) {
+    if (a.headers[h] !== b.headers[h]) diffs.push({ kind: 'header', path: h, legacy: a.headers[h], next: b.headers[h] })
+  }
+  if ((a.headers['etag'] !== undefined) !== (b.headers['etag'] !== undefined)) {
+    diffs.push({ kind: 'header', path: 'etag', legacy: a.headers['etag'], next: b.headers['etag'] })
+  }
+  const ca = cookieShape(a.headers['set-cookie'])
+  const cb = cookieShape(b.headers['set-cookie'])
+  if (JSON.stringify(ca) !== JSON.stringify(cb)) diffs.push({ kind: 'header', path: 'set-cookie', legacy: ca, next: cb })
+
+  const textA = dec.decode(a.body)
+  const textB = dec.decode(b.body)
+  if (c.allow?.length && isJson(a) && isJson(b)) {
+    let parsed: [unknown, unknown] | undefined
+    try {
+      parsed = [JSON.parse(textA), JSON.parse(textB)]
+    } catch {
+      // Not valid JSON despite the header: fall through to the byte compare.
+    }
+    if (parsed) {
+      const d = diffParsed(parsed[0], parsed[1], c.allow)
+      if (d) diffs.push({ kind: 'body', ...d })
+      return diffs
+    }
+  }
+  if (Buffer.compare(a.body, b.body) !== 0) diffs.push({ kind: 'body', legacy: textA, next: textB })
+  return diffs
+}

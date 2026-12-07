@@ -1,0 +1,119 @@
+import { Database } from 'bun:sqlite'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { cases } from '../cases/index'
+import { FIXTURE_USERS } from '../fixtures/users'
+import { compareResponses, diffParsed } from './compare'
+import { startServers, type ServerHandle } from './servers'
+import type { Actor, Captured, ContractCase, Diff } from './types'
+
+export type Tokens = Partial<Record<Actor, string>>
+
+const apiKeyToken = (): string => JSON.parse(readFileSync(path.resolve(import.meta.dir, '../fixtures/api-key.json'), 'utf8')).token
+
+/** Tokens are per server (each has its own session table). `anon` has none. */
+export async function loginActors(server: ServerHandle): Promise<Tokens> {
+  const tokens: Tokens = { apikey: apiKeyToken() }
+  for (const [actor, creds] of Object.entries(FIXTURE_USERS)) {
+    const res = await fetch(`${server.baseUrl}/login`, {
+      method: 'POST',
+      // x-return-tokens: keep the refresh token out of cookies; we only need the access token.
+      headers: { 'content-type': 'application/json', 'x-return-tokens': 'true' },
+      body: JSON.stringify(creds)
+    })
+    if (res.status !== 200) throw new Error(`${server.name}: login as ${actor} failed with ${res.status}: ${await res.text()}`)
+    const { user } = (await res.json()) as { user: { accessToken?: string; token?: string } }
+    const token = user.accessToken ?? user.token
+    if (!token) throw new Error(`${server.name}: login as ${actor} returned no access token`)
+    tokens[actor as Actor] = token
+  }
+  return tokens
+}
+
+export async function capture(server: ServerHandle, tokens: Tokens, c: ContractCase): Promise<Captured> {
+  const headers: Record<string, string> = { ...c.headers }
+  const token = tokens[c.as]
+  if (c.as !== 'anon') {
+    if (!token) throw new Error(`no token for actor ${c.as}`)
+    headers['authorization'] = `Bearer ${token}`
+  }
+  if (c.body !== undefined) headers['content-type'] ??= 'application/json'
+  const res = await fetch(`${server.baseUrl}${c.path}`, {
+    method: c.method,
+    headers,
+    body: c.body === undefined ? undefined : JSON.stringify(c.body),
+    redirect: 'manual'
+  })
+  const out: Record<string, string> = {}
+  res.headers.forEach((v, k) => {
+    if (k !== 'set-cookie') out[k] = v
+  })
+  const cookies = res.headers.getSetCookie()
+  if (cookies.length) out['set-cookie'] = cookies.join('\n')
+  return { status: res.status, headers: out, body: new Uint8Array(await res.arrayBuffer()) }
+}
+
+function readTables(server: ServerHandle, tables: string[]) {
+  const db = new Database(path.join(server.configDir, 'absdatabase.sqlite'), { readonly: true })
+  try {
+    return Object.fromEntries(tables.map((t) => [t, db.query(`SELECT * FROM "${t}" ORDER BY rowid`).all()]))
+  } finally {
+    db.close()
+  }
+}
+
+async function runCase(legacy: ServerHandle, next: ServerHandle, lt: Tokens, nt: Tokens, c: ContractCase): Promise<Diff[]> {
+  const [a, b] = [await capture(legacy, lt, c), await capture(next, nt, c)]
+  const diffs = compareResponses(a, b, c)
+  if (c.mutates && c.dbTables?.length) {
+    const d = diffParsed(readTables(legacy, c.dbTables), readTables(next, c.dbTables), c.allow ?? [])
+    if (d) diffs.push({ kind: 'db', ...d })
+  }
+  return diffs
+}
+
+const show = (v: unknown) => {
+  const s = typeof v === 'string' ? v : JSON.stringify(v)
+  return s && s.length > 300 ? `${s.slice(0, 300)}…` : s
+}
+
+export async function main(argv: string[]): Promise<number> {
+  const i = argv.indexOf('--case')
+  const filter = i >= 0 ? argv[i + 1] : undefined
+  if (i >= 0 && !filter) {
+    console.error('--case needs a value')
+    return 2
+  }
+  const selected = cases.filter((c) => !filter || c.name.includes(filter))
+  if (selected.length === 0) {
+    console.log(filter ? `no case matches "${filter}"` : 'no cases registered')
+    return filter ? 1 : 0
+  }
+
+  let failed = 0
+  const report = (c: ContractCase, diffs: Diff[]) => {
+    if (!diffs.length) return console.log(`ok   ${c.name}`)
+    failed++
+    console.log(`FAIL ${c.name}`)
+    for (const d of diffs) console.log(`  ${d.kind}${d.path ? ` ${d.path}` : ''}\n    legacy: ${show(d.legacy)}\n    next:   ${show(d.next)}`)
+  }
+
+  // Read-only cases share one server pair; each mutating case gets fresh data copies.
+  const run = async (group: ContractCase[], area: string) => {
+    const s = await startServers({ area })
+    try {
+      const [lt, nt] = [await loginActors(s.legacy), await loginActors(s.next)]
+      for (const c of group) report(c, await runCase(s.legacy, s.next, lt, nt, c))
+    } finally {
+      await s.stop()
+    }
+  }
+  const readOnly = selected.filter((c) => !c.mutates)
+  if (readOnly.length) await run(readOnly, 'ro')
+  for (const c of selected.filter((c) => c.mutates)) await run([c], 'mut')
+
+  console.log(failed ? `\n${failed} of ${selected.length} case(s) differ` : `\nall ${selected.length} case(s) match`)
+  return failed ? 1 : 0
+}
+
+if (import.meta.main) process.exit(await main(process.argv.slice(2)))
