@@ -9,7 +9,7 @@ const NO_CACHE = /(?:^|,)\s*?no-cache\s*?(?:,|$)/
 
 /** `fresh@0.5.2` parseTokenList: comma-separated tokens, spaces around them dropped. */
 function tokens(list: string): string[] {
-  return list.split(',').map((t) => t.trim())
+  return list.split(',').map((t) => t.replace(/^ +| +$/g, ''))
 }
 
 /** `fresh@0.5.2`: does the request's conditional state match the response's validators? */

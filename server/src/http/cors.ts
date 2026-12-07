@@ -15,18 +15,18 @@ const BUILT_IN_ORIGINS = ['capacitor://localhost', 'http://localhost']
 export const cors: MiddlewareHandler<AppEnv> = async (c, next) => {
   const { config, settings } = c.get('deps')
   const configured = settings.serverSettings.allowedOrigins
-  // Express `req.path`: the pathname as sent, without the query.
+  // Express `req.path` is the raw pathname; Bun has already normalised `request.url` (dot segments, backslashes).
+  // shortcut: `/api/items/<id>/./cover` matches here but not in legacy; same resource and allow-list, so grants nothing new.
   const path = new URL(c.req.url).pathname
+  const origin = c.req.header('origin')
 
   let allowed = false
   if (config.allowCors || config.isDev || COVER_OR_EBOOK.test(path) || configured?.length) {
-    const origin = c.req.header('origin')
     allowed = config.allowCors || config.isDev || [...BUILT_IN_ORIGINS, ...(configured ?? [])].some((o) => o === origin)
   }
 
   if (!allowed) return next()
 
-  const origin = c.req.header('origin')
   const addHeaders = (res: Response) => {
     const set = (name: string, value: string) => {
       if (!res.headers.has(name)) res.headers.set(name, value)

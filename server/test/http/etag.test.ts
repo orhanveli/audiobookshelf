@@ -57,6 +57,10 @@ describe('freshness (Express req.fresh / fresh@0.5.2)', () => {
   test('the strong form of the tag matches too (weak comparison)', async () => expectNotModified(await get('/json', { 'if-none-match': JSON_ETAG.slice(2) })))
   test('a list containing the tag matches', async () => expectNotModified(await get('/json', { 'if-none-match': `"x", ${JSON_ETAG}` })))
   test('If-None-Match: * matches', async () => expectNotModified(await get('/json', { 'if-none-match': '*' })))
+  test('only spaces are trimmed around list tokens (fresh parseTokenList); a tab-separated tag does not match', async () => {
+    await ok(await get('/json', { 'if-none-match': `"x",\t${JSON_ETAG}` }))
+    await expectNotModified(await get('/json', { 'if-none-match': `"x",  ${JSON_ETAG}  ` }))
+  })
   test('HEAD is a 304 as well', async () => expectNotModified(await get('/json', { 'if-none-match': JSON_ETAG }, 'HEAD')))
   test('a different tag is a 200', async () => ok(await get('/json', { 'if-none-match': 'W/"nope"' })))
   test('POST is never a 304', async () => ok(await get('/json', { 'if-none-match': JSON_ETAG }, 'POST')))
