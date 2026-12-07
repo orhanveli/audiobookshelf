@@ -5,6 +5,9 @@
     "": {
       "name": "audiobookshelf-workspace",
     },
+    "contract": {
+      "name": "@abs/contract",
+    },
     "server": {
       "name": "@abs/server",
       "version": "2.39.0",
@@ -20,6 +23,8 @@
     },
   },
   "packages": {
+    "@abs/contract": ["@abs/contract@workspace:contract"],
+
     "@abs/server": ["@abs/server@workspace:server"],
 
     "@drizzle-team/brocli": ["@drizzle-team/brocli@0.10.2", "", {}, "sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w=="],

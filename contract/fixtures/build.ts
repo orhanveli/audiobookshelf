@@ -1,0 +1,295 @@
+// Builds the contract fixture by driving the legacy server over HTTP, so the DB is exactly what legacy produces.
+// Run: FFMPEG_PATH=... FFPROBE_PATH=... bun contract/fixtures/build.ts   (needs `cd legacy && npm run build:server` first)
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { FIXTURE_API_KEY_NAME, FIXTURE_MEDIA_ROOT_AT_BUILD, FIXTURE_USERS } from './users'
+
+const FIXTURES = import.meta.dir
+const REPO = resolve(FIXTURES, '../..')
+const MEDIA = join(FIXTURES, 'media')
+const DATA = join(FIXTURES, 'data')
+const LEGACY_ENTRY = join(REPO, 'legacy/dist-server/index.js')
+
+function requireEnv(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} must be set to an absolute path (e.g. ${name}=/path/to/${name === 'FFMPEG_PATH' ? 'ffmpeg' : 'ffprobe'})`)
+  return value
+}
+const FFMPEG = requireEnv('FFMPEG_PATH')
+const FFPROBE = requireEnv('FFPROBE_PATH')
+
+function run(cmd: string[]): void {
+  const proc = Bun.spawnSync(cmd, { stdout: 'pipe', stderr: 'pipe' })
+  if (proc.exitCode !== 0) throw new Error(`${cmd.join(' ')} failed (${proc.exitCode}): ${proc.stderr.toString().slice(-400)}`)
+}
+
+// ---------- media ----------
+
+function ffmpeg(args: string[], out: string): void {
+  if (existsSync(out)) return // keep committed bytes stable across runs
+  mkdirSync(dirname(out), { recursive: true })
+  run([FFMPEG, '-y', '-loglevel', 'error', ...args, '-fflags', '+bitexact', out])
+}
+
+function sine(freq: number, seconds: number): string[] {
+  return ['-f', 'lavfi', '-i', `sine=frequency=${freq}:duration=${seconds}:sample_rate=22050`]
+}
+
+function tags(t: Record<string, string>): string[] {
+  return Object.entries(t).flatMap(([k, v]) => ['-metadata', `${k}=${v}`])
+}
+
+// Minimal stored (uncompressed) zip: an EPUB needs `mimetype` first and uncompressed, so this avoids a zip CLI dependency.
+function storedZip(files: [string, string][]): Uint8Array {
+  const enc = new TextEncoder()
+  const chunks: Uint8Array[] = []
+  const central: Uint8Array[] = []
+  let offset = 0
+  for (const [name, text] of files) {
+    const nameBytes = enc.encode(name)
+    const data = enc.encode(text)
+    const crc = Bun.hash.crc32(data)
+    const local = new DataView(new ArrayBuffer(30))
+    local.setUint32(0, 0x04034b50, true)
+    local.setUint16(4, 20, true)
+    local.setUint16(10, 0, true)
+    local.setUint16(12, 0x21, true) // fixed DOS date 1980-01-01 for reproducible bytes
+    local.setUint32(14, crc, true)
+    local.setUint32(18, data.length, true)
+    local.setUint32(22, data.length, true)
+    local.setUint16(26, nameBytes.length, true)
+    const cd = new DataView(new ArrayBuffer(46))
+    cd.setUint32(0, 0x02014b50, true)
+    cd.setUint16(4, 20, true)
+    cd.setUint16(6, 20, true)
+    cd.setUint16(14, 0x21, true)
+    cd.setUint32(16, crc, true)
+    cd.setUint32(20, data.length, true)
+    cd.setUint32(24, data.length, true)
+    cd.setUint16(28, nameBytes.length, true)
+    cd.setUint32(42, offset, true)
+    chunks.push(new Uint8Array(local.buffer), nameBytes, data)
+    central.push(new Uint8Array(cd.buffer), nameBytes)
+    offset += 30 + nameBytes.length + data.length
+  }
+  const centralSize = central.reduce((n, c) => n + c.length, 0)
+  const end = new DataView(new ArrayBuffer(22))
+  end.setUint32(0, 0x06054b50, true)
+  end.setUint16(8, files.length, true)
+  end.setUint16(10, files.length, true)
+  end.setUint32(12, centralSize, true)
+  end.setUint32(16, offset, true)
+  return Buffer.concat([...chunks, ...central, new Uint8Array(end.buffer)])
+}
+
+function buildEpub(out: string): void {
+  if (existsSync(out)) return
+  mkdirSync(dirname(out), { recursive: true })
+  const opf = `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="id">urn:uuid:00000000-0000-4000-8000-000000000001</dc:identifier>
+    <dc:title>Ebook Only</dc:title>
+    <dc:creator>Author Three</dc:creator>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2020-01-01T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="c1" href="chapter1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="c1"/></spine>
+</package>`
+  const page = (title: string, body: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>${title}</title></head><body>${body}</body></html>`
+  writeFileSync(
+    out,
+    storedZip([
+      ['mimetype', 'application/epub+zip'],
+      ['META-INF/container.xml', `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`],
+      ['content.opf', opf],
+      ['nav.xhtml', page('Contents', '<nav epub:type="toc"><ol><li><a href="chapter1.xhtml">Chapter 1</a></li></ol></nav>')],
+      ['chapter1.xhtml', page('Chapter 1', '<h1>Chapter 1</h1><p>Fixture text.</p>')]
+    ])
+  )
+}
+
+function generateMedia(): void {
+  const b1 = join(MEDIA, 'books/Author One/Series A/Book 1')
+  ffmpeg([...sine(440, 3), '-ac', '1', '-b:a', '24k', ...tags({ title: 'Book 1 Part 1', artist: 'Author One', album: 'Book 1', track: '1' })], join(b1, '01.mp3'))
+  ffmpeg([...sine(523, 3), '-ac', '1', '-b:a', '24k', ...tags({ title: 'Book 1 Part 2', artist: 'Author One', album: 'Book 1', track: '2' })], join(b1, '02.mp3'))
+
+  const solo = join(MEDIA, 'books/Author Two/Book Solo')
+  const chapters = join(solo, '.chapters.ffmetadata')
+  if (!existsSync(join(solo, 'book.m4b'))) {
+    mkdirSync(solo, { recursive: true })
+    writeFileSync(chapters, ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2000\ntitle=Chapter One\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=2000\nEND=4000\ntitle=Chapter Two\n')
+  }
+  ffmpeg([...sine(330, 4), '-i', chapters, '-map', '0:a', '-map_metadata', '1', '-map_chapters', '1', '-c:a', 'aac', '-ac', '1', '-b:a', '24k', ...tags({ title: 'Book Solo', artist: 'Author Two', album: 'Book Solo' }), '-f', 'ipod'], join(solo, 'book.m4b'))
+  rmSync(chapters, { force: true })
+  ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x336699:s=64x64', '-frames:v', '1'], join(solo, 'cover.jpg'))
+
+  buildEpub(join(MEDIA, 'books/Author Three/Ebook Only/book.epub'))
+
+  const pod = join(MEDIA, 'podcasts/Fixture Podcast')
+  ffmpeg([...sine(262, 2), '-ac', '1', '-b:a', '24k', ...tags({ title: 'Episode One', artist: 'Fixture Podcast', album: 'Fixture Podcast' })], join(pod, 'ep1.mp3'))
+  ffmpeg([...sine(294, 2), '-ac', '1', '-b:a', '24k', ...tags({ title: 'Episode Two', artist: 'Fixture Podcast', album: 'Fixture Podcast' })], join(pod, 'ep2.mp3'))
+}
+
+// ---------- legacy server ----------
+
+async function freePort(): Promise<number> {
+  const probe = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } })
+  const port = probe.port
+  probe.stop(true)
+  return port
+}
+
+async function api<T = any>(base: string, method: string, path: string, opts: { token?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: { ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}), ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}), ...opts.headers },
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+  })
+  const text = await res.text()
+  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}: ${text.slice(0, 300)}`)
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    return text as T
+  }
+}
+
+async function waitFor<T>(what: string, probe: () => Promise<T | null | false>, timeoutMs = 60_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const value = await probe().catch(() => null)
+    if (value) return value
+    await Bun.sleep(250)
+  }
+  throw new Error(`timed out waiting for ${what}`)
+}
+
+async function login(base: string, who: keyof typeof FIXTURE_USERS): Promise<string> {
+  const { username, password } = FIXTURE_USERS[who]
+  const res = await api(base, 'POST', '/login', { body: { username, password }, headers: { 'x-return-tokens': 'true' } })
+  return res.user.accessToken
+}
+
+async function buildViaLegacy(base: string): Promise<{ counts: Record<string, number> }> {
+  await api(base, 'POST', '/init', { body: { newRoot: FIXTURE_USERS.root } })
+  const root = await login(base, 'root')
+
+  // Libraries first so the restricted user can reference the book library.
+  const bookLib = (await api(base, 'POST', '/api/libraries', { token: root, body: { name: 'Books', mediaType: 'book', folders: [{ fullPath: `${FIXTURE_MEDIA_ROOT_AT_BUILD}/books` }] } })).id as string
+  const podLib = (await api(base, 'POST', '/api/libraries', { token: root, body: { name: 'Podcasts', mediaType: 'podcast', folders: [{ fullPath: `${FIXTURE_MEDIA_ROOT_AT_BUILD}/podcasts` }] } })).id as string
+
+  const mk = async (who: 'admin' | 'user' | 'restricted' | 'guest', type: string, extra: Record<string, unknown> = {}) =>
+    (await api(base, 'POST', '/api/users', { token: root, body: { ...FIXTURE_USERS[who], type, isActive: true, ...extra } })).user.id as string
+  const adminId = await mk('admin', 'admin')
+  await mk('user', 'user', { permissions: { accessAllLibraries: true } })
+  await mk('restricted', 'user', { permissions: { accessAllLibraries: false }, librariesAccessible: [bookLib] })
+  await mk('guest', 'guest')
+
+  // Scans are async (POST returns 200 at once): wait for the expected items, then for the scan task to finish.
+  const expected: [string, number][] = [[bookLib, 3], [podLib, 1]]
+  for (const [id] of expected) await api(base, 'POST', `/api/libraries/${id}/scan`, { token: root })
+  for (const [id, n] of expected) {
+    await waitFor(`${n} items in library ${id}`, async () => (await api(base, 'GET', `/api/libraries/${id}/items?limit=0`, { token: root })).total === n)
+  }
+  await waitFor('scan tasks to finish', async () => (await api(base, 'GET', '/api/tasks', { token: root })).tasks.every((t: any) => t.isFinished || t.isFailed))
+
+  const bookItems: any[] = (await api(base, 'GET', `/api/libraries/${bookLib}/items`, { token: root })).results
+  const byTitle = (title: string) => {
+    const item = bookItems.find((i) => i.media.metadata.title === title)
+    if (!item) throw new Error(`scan did not produce book "${title}"; got ${bookItems.map((i) => i.media.metadata.title).join(', ')}`)
+    return item
+  }
+  const book1 = byTitle('Book 1')
+  const solo = byTitle('Book Solo')
+  byTitle('Ebook Only')
+
+  const podItem = (await api(base, 'GET', `/api/libraries/${podLib}/items`, { token: root })).results[0]
+  const podExpanded = await api(base, 'GET', `/api/items/${podItem.id}?expanded=1`, { token: root })
+  const episodes: any[] = podExpanded.media.episodes
+  if (episodes.length !== 2) throw new Error(`expected 2 podcast episodes, got ${episodes.length}`)
+
+  const apiKey = (await api(base, 'POST', '/api/api-keys', { token: root, body: { name: FIXTURE_API_KEY_NAME, userId: adminId, isActive: true } })).apiKey
+  writeFileSync(join(FIXTURES, 'api-key.json'), JSON.stringify({ name: FIXTURE_API_KEY_NAME, id: apiKey.id, token: apiKey.apiKey }, null, 2) + '\n')
+
+  await api(base, 'POST', '/api/collections', { token: root, body: { libraryId: bookLib, name: 'Fixture Collection', description: 'Contract fixture collection', books: [book1.id, solo.id] } })
+
+  const user = await login(base, 'user')
+  await api(base, 'POST', '/api/playlists', { token: user, body: { libraryId: bookLib, name: 'Fixture Playlist', items: [{ libraryItemId: book1.id }, { libraryItemId: solo.id }] } })
+  await api(base, 'PATCH', `/api/me/progress/${book1.id}`, { token: user, body: { duration: book1.media.duration, currentTime: 2, isFinished: false } })
+  await api(base, 'PATCH', `/api/me/progress/${podItem.id}/${episodes[0].id}`, { token: user, body: { duration: episodes[0].duration, currentTime: episodes[0].duration, isFinished: true } })
+
+  await api(base, 'POST', '/api/share/mediaitem', { token: root, body: { slug: 'fixture-share', mediaItemType: 'book', mediaItemId: book1.media.id, expiresAt: 0, isDownloadable: true } })
+  await api(base, 'POST', `/api/feeds/item/${book1.id}/open`, { token: root, body: { serverAddress: 'http://localhost:3333', slug: 'fixture-feed', metadataDetails: { preventIndexing: true } } })
+
+  const users = (await api(base, 'GET', '/api/users', { token: root })).users.length
+  const libraries = (await api(base, 'GET', '/api/libraries', { token: root })).libraries.length
+  const items = (await api(base, 'GET', `/api/libraries/${bookLib}/items?limit=0`, { token: root })).total + 1
+  return { counts: { users, libraries, items, podcastEpisodes: episodes.length } }
+}
+
+// ---------- main ----------
+
+generateMedia()
+
+if (!existsSync(LEGACY_ENTRY)) throw new Error(`${LEGACY_ENTRY} missing: run \`cd legacy && npm ci && npm run build:server\``)
+
+const work = mkdtempSync('/private/tmp/abs-contract-build-')
+const configDir = join(work, 'config')
+const metadataDir = join(work, 'metadata')
+mkdirSync(configDir)
+mkdirSync(metadataDir)
+
+// Only ever delete the fixed fixture constants (ours), never user paths.
+rmSync(FIXTURE_MEDIA_ROOT_AT_BUILD, { recursive: true, force: true })
+cpSync(MEDIA, FIXTURE_MEDIA_ROOT_AT_BUILD, { recursive: true })
+
+const port = await freePort()
+const base = `http://127.0.0.1:${port}`
+const legacy = Bun.spawn(['node', LEGACY_ENTRY], {
+  cwd: join(REPO, 'legacy'),
+  env: {
+    ...process.env,
+    NODE_ENV: 'production',
+    SKIP_BINARIES_CHECK: '1',
+    FFMPEG_PATH: FFMPEG,
+    FFPROBE_PATH: FFPROBE,
+    CONFIG_PATH: configDir,
+    METADATA_PATH: metadataDir,
+    PORT: String(port),
+    HOST: '127.0.0.1'
+  },
+  stdout: Bun.file(join(work, 'legacy.log')),
+  stderr: Bun.file(join(work, 'legacy.log'))
+})
+
+let counts: Record<string, number>
+try {
+  await waitFor('legacy server to start', async () => (await fetch(`${base}/ping`)).ok)
+  ;({ counts } = await buildViaLegacy(base))
+} catch (e) {
+  console.error(`legacy log: ${join(work, 'legacy.log')}`)
+  legacy.kill('SIGKILL')
+  throw e
+}
+
+// SIGINT triggers legacy's graceful stop (closes the HTTP server) before exit.
+legacy.kill('SIGINT')
+await legacy.exited
+
+rmSync(DATA, { recursive: true, force: true })
+mkdirSync(join(DATA, 'config'), { recursive: true })
+run(['sqlite3', join(configDir, 'absdatabase.sqlite'), `.backup '${join(DATA, 'config/absdatabase.sqlite')}'`])
+// Logs/backups/tmp carry timestamps and temp paths; everything else (covers, items cache) is real fixture data.
+cpSync(metadataDir, join(DATA, 'metadata'), { recursive: true, filter: (src) => !/\/(logs|backups|tmp)(\/|$)/.test(src.slice(metadataDir.length)) })
+writeFileSync(join(DATA, 'media-root.txt'), FIXTURE_MEDIA_ROOT_AT_BUILD + '\n')
+rmSync(work, { recursive: true, force: true })
+
+console.log(`fixture built: users ${counts.users}, libraries ${counts.libraries}, items ${counts.items}, podcast episodes ${counts.podcastEpisodes}`)
+console.log(`metadata entries: ${readdirSync(join(DATA, 'metadata')).join(', ') || '(none)'}`)
+if (counts.users !== 5 || counts.libraries !== 2 || counts.items < 4) throw new Error('unexpected fixture counts')

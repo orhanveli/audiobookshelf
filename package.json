@@ -1,5 +1,8 @@
 {
   "name": "audiobookshelf-workspace",
   "private": true,
-  "workspaces": ["server"]
+  "workspaces": [
+    "server",
+    "contract"
+  ]
 }

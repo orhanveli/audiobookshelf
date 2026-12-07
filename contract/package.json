@@ -1,0 +1,8 @@
+{
+  "name": "@abs/contract",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fixtures:build": "bun fixtures/build.ts"
+  }
+}
