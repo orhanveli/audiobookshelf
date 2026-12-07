@@ -4,7 +4,7 @@ import { defineConfig } from 'drizzle-kit'
 // the schema is owned by the legacy migrations (migrationsMeta), see src/db/schema.
 const url = process.env.DB_FILE
 if (!url) {
-  throw new Error('DB_FILE is not set. Point it at a COPY of a legacy absdatabase.sqlite, e.g. DB_FILE=/private/tmp/copy.sqlite bunx drizzle-kit pull')
+  throw new Error('DB_FILE is not set. Point it at a COPY of a legacy absdatabase.sqlite, e.g. DB_FILE=/tmp/copy.sqlite bunx drizzle-kit pull')
 }
 
 export default defineConfig({

@@ -29,8 +29,8 @@ describe('drizzle.config.ts', () => {
   })
 
   test('uses DB_FILE as the database url', async () => {
-    const { out, code } = await loadConfig({ DB_FILE: '/private/tmp/some-copy.sqlite' })
+    const { out, code } = await loadConfig({ DB_FILE: '/tmp/some-copy.sqlite' })
     expect(code).toBe(0)
-    expect(JSON.parse(out).dbCredentials).toEqual({ url: '/private/tmp/some-copy.sqlite' })
+    expect(JSON.parse(out).dbCredentials).toEqual({ url: '/tmp/some-copy.sqlite' })
   })
 })
