@@ -12,3 +12,10 @@ worktree has its own independent database. Existing files are never overwritten.
 - Worktree created without the hook (or with `--no-checkout`)? Run `scripts/worktree-setup.sh` inside it.
 - `node_modules` is not copied: run `npm ci` (and `cd client && npm ci`) in the worktree.
 - Add new local-only files to `.worktreeinclude`.
+
+## Layout during the rewrite
+
+- `legacy/`: old Node/Express/Vue 2 app. Read-only reference and parity oracle; do not add features.
+- `server/`: new Bun + Hono + Drizzle backend.
+- `client/`: new Nuxt 4 frontend.
+- `contract/`: parity suite run against both legacy and new servers.

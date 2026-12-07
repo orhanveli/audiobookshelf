@@ -20,6 +20,20 @@
 /unicode*
 /libnusqlite3*
 
+# legacy app (moved to legacy/)
+/legacy/dev.js
+/legacy/config/
+/legacy/metadata/
+/legacy/client/.nuxt/
+/legacy/client/dist/
+/legacy/dist/
+/legacy/dist-server/
+/legacy/coverage/
+/legacy/.nyc_output/
+/legacy/ffmpeg*
+/legacy/ffprobe*
+/legacy/libnusqlite3*
+
 sw.*
 .DS_STORE
 .idea/*
