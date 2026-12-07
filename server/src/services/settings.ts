@@ -223,7 +223,7 @@ export class SettingsService {
 
   /** Read the `server-settings` row; create it on a fresh DB and record version upgrades, as legacy does at start. */
   async load(): Promise<void> {
-    const logLevel = process.env.NODE_ENV === 'production' ? LOG_LEVEL_INFO : LOG_LEVEL_TRACE
+    const logLevel = this.config.isDev ? LOG_LEVEL_TRACE : LOG_LEVEL_INFO
     const [row] = await this.db.select().from(settings).where(eq(settings.key, SETTINGS_KEY)).limit(1)
     const stored = row?.value as Stored | null | undefined
     const loaded = stored ? fromStored(stored, this.config, logLevel) : defaults(this.config, logLevel)

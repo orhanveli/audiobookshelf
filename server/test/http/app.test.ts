@@ -185,6 +185,16 @@ describe('GET /status', () => {
     })
   })
 
+  // Legacy Logger.isDev treats an unset NODE_ENV as production (INFO); bun test itself sets NODE_ENV=test.
+  test.each([
+    ['unset', undefined, 2],
+    ['production', 'production', 2],
+    ['development', 'development', 0]
+  ])('fresh DB: logLevel default follows AppConfig.isDev (NODE_ENV %s)', async (_label, nodeEnv, level) => {
+    const { deps } = await appFor({ env: nodeEnv ? { NODE_ENV: nodeEnv } : {} })
+    expect(deps.settings.serverSettings.logLevel).toBe(level)
+  })
+
   test('fresh DB: default server-settings row is created like legacy (key order and values)', async () => {
     const { deps } = await appFor()
     const row = deps.sqlite.query<{ value: string }, []>("SELECT value FROM settings WHERE key = 'server-settings'").get()
