@@ -8,13 +8,13 @@ import * as schema from '../../src/db/schema'
 
 const sqlite = new Database(join(import.meta.dir, '../fixtures/db-2.38.sqlite'), { readonly: true })
 
-type Col = { name: string; type: string; nn: number; pk: number }
+type Col = { name: string; type: string; nn: number; pk: number; dflt: string | null }
 const dbTables = sqlite
   .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
   .all()
   .map((r) => r.name)
 const tables = new Map<string, SQLiteTable>((Object.values(schema).filter((v) => is(v, Table)) as SQLiteTable[]).map((t) => [getTableConfig(t).name, t]))
-const info = (name: string) => sqlite.query<Col, []>(`SELECT name, type, "notnull" AS nn, pk FROM pragma_table_info('${name}')`).all()
+const info = (name: string) => sqlite.query<Col, []>(`SELECT name, type, "notnull" AS nn, pk, dflt_value AS dflt FROM pragma_table_info('${name}')`).all()
 
 describe('drizzle schema matches the 2.38 fixture', () => {
   test('covers all 26 tables, no extras', () => {
@@ -62,13 +62,46 @@ describe('drizzle schema matches the 2.38 fixture', () => {
     expect(actual).toEqual(expected)
   })
 
-  test.each(dbTables)('%s: declared indexes exist in the DB', (name) => {
-    const inDb = new Set(
-      sqlite
-        .query<{ name: string }, []>(`SELECT name FROM pragma_index_list('${name}')`)
-        .all()
-        .map((i) => i.name)
+  // DEFAULT clauses: the DB stores the SQL text; map it to the JS value the column should declare.
+  const expectedDefault = (col: Col): unknown => {
+    if (col.dflt === null) return undefined
+    const quoted = /^'(.*)'$/.exec(col.dflt)
+    if (quoted) return quoted[1]
+    if (/^-?\d+(\.\d+)?$/.test(col.dflt)) return col.type === 'TINYINT(1)' ? Number(col.dflt) !== 0 : Number(col.dflt)
+    return col.dflt
+  }
+
+  test.each(dbTables)('%s: column defaults match the DB DEFAULT clauses, both ways', (name) => {
+    const config = getTableConfig(tables.get(name)!)
+    for (const col of info(name)) {
+      const c = config.columns.find((x) => x.name === col.name)!
+      expect([col.name, c.hasDefault ? c.default : undefined]).toEqual([col.name, expectedDefault(col)])
+    }
+  })
+
+  // Explicit indexes (CREATE INDEX, origin 'c') are matched by name; UNIQUE constraints (origin 'u') have generated
+  // names, so they are matched by their column list. Primary keys are covered by the column test.
+  const indexColumns = (index: string) =>
+    sqlite
+      .query<{ name: string }, []>(`SELECT name FROM pragma_index_xinfo('${index}') WHERE key = 1 ORDER BY seqno`)
+      .all()
+      .map((c) => c.name)
+  const dbIndexes = (name: string, origin: 'c' | 'u') =>
+    sqlite
+      .query<{ name: string; unique: number }, []>(`SELECT name, "unique" FROM pragma_index_list('${name}') WHERE origin = '${origin}'`)
+      .all()
+
+  test.each(dbTables)('%s: explicit indexes match the DB, both ways, with the same columns', (name) => {
+    const expected = dbIndexes(name, 'c').map((i) => `${i.name} unique=${i.unique === 1} (${indexColumns(i.name).join(', ')})`)
+    const actual = getTableConfig(tables.get(name)!).indexes.map(
+      (i) => `${i.config.name} unique=${i.config.unique} (${i.config.columns.map((c) => (c as { name: string }).name).join(', ')})`
     )
-    for (const idx of getTableConfig(tables.get(name)!).indexes) expect(inDb.has(idx.config.name)).toBe(true)
+    expect(actual.sort()).toEqual(expected.sort())
+  })
+
+  test.each(dbTables)('%s: UNIQUE constraints match the DB, both ways, with the same columns', (name) => {
+    const expected = dbIndexes(name, 'u').map((i) => indexColumns(i.name).join(', '))
+    const actual = getTableConfig(tables.get(name)!).uniqueConstraints.map((u) => u.columns.map((c) => c.name).join(', '))
+    expect(actual.sort()).toEqual(expected.sort())
   })
 })
