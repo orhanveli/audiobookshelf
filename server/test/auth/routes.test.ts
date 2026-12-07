@@ -1,6 +1,5 @@
-import { describe, expect, spyOn, test } from 'bun:test'
-import legacyTokens from '../fixtures/legacy-tokens.json'
-import { BASE, login, makeApp, post, useTempDir } from './helpers'
+import { describe, expect, test } from 'bun:test'
+import { BASE, legacyTokens, login, logs, makeApp, post, useTempDir } from './helpers'
 
 useTempDir()
 
@@ -114,13 +113,112 @@ describe('POST /login', () => {
         { name: 'admins', email: 'a@x', availabilityOption: 'adminOrUp' },
         { name: 'users', email: 'u@x', availabilityOption: 'userOrUp' },
         { name: 'guests', email: 'g@x', availabilityOption: 'guestOrUp' },
-        { name: 'specific', email: 's@x', availabilityOption: 'specificUsers', users: ['c7d00a52-489b-4d28-9ff2-83e6f265cb77'] }
+        { name: 'specific', email: 's@x', availabilityOption: 'specificUsers', users: [legacyTokens.userId] }
       ]
     })
     deps.sqlite.run("INSERT INTO settings (key, value, createdAt, updatedAt) VALUES ('email-settings', ?, '2022-01-01 00:00:00.000 +00:00', '2022-01-01 00:00:00.000 +00:00')", [value])
     const names = async (u: 'root' | 'user') => ((await (await login(app, u)).json()) as any).ereaderDevices.map((d: any) => d.name)
     expect(await names('root')).toEqual(['admins', 'users', 'guests'])
     expect(await names('user')).toEqual(['users', 'guests', 'specific'])
+  })
+})
+
+describe('POST /login with local auth disabled', () => {
+  // Legacy registers the passport `local` strategy only when authActiveAuthMethods includes 'local'; without it
+  // passport.authenticate('local') calls next(new Error('Unknown authentication strategy "local"')) and finalhandler
+  // answers its production 500 page. Unit-only: the contract harness cannot patch a server's settings.
+  test('answers the finalhandler 500 page, even with the right password, and still counts toward the rate limit', async () => {
+    const { app, deps } = await makeApp()
+    deps.settings.serverSettings.authActiveAuthMethods = ['openid']
+    const res = await login(app, 'user')
+    expect(res.status).toBe(500)
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(res.headers.get('content-security-policy')).toBe("default-src 'none'")
+    expect(res.headers.get('etag')).toBeNull()
+    expect(res.headers.getSetCookie()).toEqual([])
+    expect(await res.text()).toContain('<pre>Internal Server Error</pre>')
+    expect(res.headers.get('ratelimit-remaining')).toBe('39')
+  })
+
+  test('is read live: no session is created while off, and switching local back on makes login work again', async () => {
+    const { app, deps } = await makeApp()
+    const sessionCount = () => (deps.sqlite.query('SELECT count(*) AS n FROM sessions').get() as { n: number }).n
+    const before = sessionCount()
+    deps.settings.serverSettings.authActiveAuthMethods = ['openid']
+    expect((await login(app, 'user')).status).toBe(500)
+    expect(sessionCount()).toBe(before)
+    deps.settings.serverSettings.authActiveAuthMethods = ['local', 'openid']
+    expect((await login(app, 'user')).status).toBe(200)
+  })
+})
+
+describe('login logging (legacy LocalAuthStrategy)', () => {
+  const failed = (name: string, reason: string) => `[LocalAuth] Failed login attempt for username "${name}" from ip null (${reason})`
+
+  test('each failure logs username, ip and reason, never the password', async () => {
+    const { app, deps } = await makeApp()
+    deps.sqlite.run("UPDATE users SET isActive = 0 WHERE username = 'guest'")
+    deps.sqlite.run("UPDATE users SET pash = '' WHERE username = 'admin'")
+    await post(app, '/login', { username: 'user', password: 'secret-wrong' })
+    await post(app, '/login', { username: 'nobody', password: 'x' })
+    await post(app, '/login', { username: 'guest', password: 'x' })
+    await post(app, '/login', { username: 'admin', password: 'x' })
+    await post(app, '/login', { username: 'user', password: 5 })
+    deps.sqlite.run("UPDATE users SET pash = '' WHERE username = 'root'")
+    await post(app, '/login', { username: 'root', password: 'x' })
+    expect(logs.error.mock.calls.map((c) => c[0])).toEqual([
+      failed('user', 'Invalid password'),
+      failed('nobody', 'User not found'),
+      failed('guest', 'User is not active'),
+      failed('admin', 'User has no password set. Might have been created with OpenID'),
+      failed('user', 'Invalid username or password'),
+      failed('root', 'Root user has no password set')
+    ])
+    expect(JSON.stringify(logs.error.mock.calls)).not.toContain('secret-wrong')
+  })
+
+  test('a username cannot forge a second log line', async () => {
+    const { app } = await makeApp()
+    await post(app, '/login', { username: 'x"\n[LocalAuth] Failed login attempt for username "root"', password: 'y' })
+    expect(logs.error.mock.calls).toHaveLength(1)
+    expect(String(logs.error.mock.calls[0]![0])).not.toContain('\n')
+  })
+
+  test('success is logged as info', async () => {
+    const { app } = await makeApp()
+    await login(app, 'user')
+    expect(logs.info).toHaveBeenCalledWith('[LocalAuth] User "user" logged in from ip null')
+  })
+
+  test('a rate-limit hit logs the legacy warning, with the path relative to the base path', async () => {
+    const { app } = await makeApp({ env: { RATE_LIMIT_AUTH_MAX: '1' } })
+    await post(app, '/login', { username: 'user', password: 'bad' })
+    await post(app, '/login', { username: 'user', password: 'bad' }, { 'user-agent': 'curl/8' })
+    expect(logs.warn).toHaveBeenCalledWith('[RateLimiter] Rate limit exceeded - Endpoint: POST /login, User-Agent: curl/8')
+  })
+})
+
+describe('request body limits (legacy express.json 10mb / urlencoded 5mb)', () => {
+  const send = (app: Awaited<ReturnType<typeof makeApp>>['app'], type: string, body: string) =>
+    app.request(`${BASE}/login`, { method: 'POST', headers: { 'content-type': type }, body })
+
+  test('JSON over 10 MiB is a 413 finalhandler page; a form over 5 MiB too', async () => {
+    const { app } = await makeApp()
+    for (const [type, body] of [
+      ['application/json', JSON.stringify({ username: 'u', password: 'x'.repeat(10 * 1024 * 1024) })],
+      ['application/x-www-form-urlencoded', `username=u&password=${'x'.repeat(5 * 1024 * 1024)}`]
+    ] as const) {
+      const res = await send(app, type, body)
+      expect(res.status).toBe(413)
+      expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
+      expect(await res.text()).toContain('<pre>Payload Too Large</pre>')
+    }
+  })
+
+  test('a JSON body between the form limit and the JSON limit is still parsed', async () => {
+    const { app } = await makeApp()
+    const res = await send(app, 'application/json', JSON.stringify({ username: 'user', password: 'x'.repeat(6 * 1024 * 1024) }))
+    expect(res.status).toBe(401)
   })
 })
 
@@ -139,6 +237,18 @@ describe('login rate limit (legacy authRateLimiter)', () => {
     expect(res.headers.get('ratelimit-remaining')).toBe('0')
     // a correct password is blocked too, regardless of client
     expect((await login(app, 'user', { 'x-forwarded-for': '198.51.100.9' })).status).toBe(429)
+  })
+
+  test('a 401 login carries the RateLimit-* headers too, counting down', async () => {
+    const { app } = await makeApp()
+    const first = await post(app, '/login', { username: 'user', password: 'bad' })
+    expect(first.status).toBe(401)
+    expect(first.headers.get('ratelimit-policy')).toBe('40;w=600')
+    expect(first.headers.get('ratelimit-limit')).toBe('40')
+    expect(first.headers.get('ratelimit-remaining')).toBe('39')
+    expect(first.headers.get('ratelimit-reset')).toMatch(/^\d+$/)
+    expect(first.headers.get('retry-after')).toBeNull()
+    expect((await post(app, '/login', { username: 'user', password: 'bad' })).headers.get('ratelimit-remaining')).toBe('38')
   })
 
   test('RATE_LIMIT_AUTH_MAX / _WINDOW / _MESSAGE are honoured; 400 and 401 both count', async () => {
@@ -277,11 +387,9 @@ describe('POST /init', () => {
   })
 
   test('no username defaults to root; no password creates a passwordless root (and logs a warning)', async () => {
-    const warn = spyOn(console, 'warn').mockImplementation(() => {})
     const { app } = await makeApp({ fixture: false })
     expect((await post(app, '/init', { newRoot: {} })).status).toBe(200)
-    expect(warn).toHaveBeenCalledWith('[Server] Creating root user with no password')
-    warn.mockRestore()
+    expect(logs.warn).toHaveBeenCalledWith('[Server] Creating root user with no password')
     expect((await post(app, '/login', { username: 'root', password: '' })).status).toBe(200)
   })
 
@@ -292,7 +400,29 @@ describe('POST /init', () => {
   })
 })
 
+describe('POST /auth/refresh racing a logout', () => {
+  test('a session deleted while the refresh is in flight answers 401 "Invalid refresh token", like legacy', async () => {
+    const { app, deps } = await makeApp()
+    const cookie = cookieOf(await login(app, 'user'), 'refresh_token')!.split(';')[0]!
+    const getById = deps.users.getById.bind(deps.users)
+    deps.users.getById = async (id) => {
+      deps.sqlite.run('DELETE FROM sessions')
+      return getById(id)
+    }
+    const res = await post(app, '/auth/refresh', undefined, { cookie })
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: 'Invalid refresh token' })
+    expect(res.headers.getSetCookie()).toEqual([])
+  })
+})
+
 describe('auth middleware on /api', () => {
+  test('an invalid Bearer header wins over a valid ?token= (passport fromExtractors): 401', async () => {
+    const { app } = await makeApp()
+    expect((await get(app, `/api/nope?token=${legacyTokens.accessToken}`, { authorization: 'Bearer garbage' })).status).toBe(401)
+    expect((await get(app, `/api/nope?token=${legacyTokens.accessToken}`, { authorization: `Bearer ${legacyTokens.accessToken}` })).status).toBe(404)
+  })
+
   test('Bearer and ?token= authenticate the same user', async () => {
     const { app } = await makeApp()
     const bearer = await get(app, '/api/nope', { authorization: `Bearer ${legacyTokens.accessToken}` })

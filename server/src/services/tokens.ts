@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Database } from 'bun:sqlite'
 import { and, eq, or, type SQL } from 'drizzle-orm'
-import { compactVerify, SignJWT } from 'jose'
+import { compactVerify, errors, SignJWT } from 'jose'
 import type { UserRow } from '../app'
 import type { AppConfig } from '../config'
 import type { Db } from '../db'
@@ -66,13 +66,15 @@ export class TokenService {
       const { payload } = await compactVerify(token, this.key, { algorithms: ALGORITHMS })
       const claims = JSON.parse(new TextDecoder().decode(payload))
       return claims !== null && typeof claims === 'object' && !Array.isArray(claims) ? claims : null
-    } catch {
-      return null
+    } catch (error) {
+      // A bad token is a JOSE error or unparsable JSON; anything else (e.g. init() never ran) is a bug and must surface.
+      if (error instanceof errors.JOSEError || error instanceof SyntaxError) return null
+      throw error
     }
   }
 
   private sign(payload: Payload, expiresInSeconds?: number): Promise<string> {
-    const jwt = new SignJWT(payload).setProtectedHeader({ alg: 'HS256' }).setIssuedAt()
+    const jwt = new SignJWT(payload).setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setIssuedAt()
     if (expiresInSeconds !== undefined) jwt.setExpirationTime(nowSeconds() + expiresInSeconds)
     return jwt.sign(this.key)
   }
@@ -118,6 +120,10 @@ export class TokenService {
     return payload.exp ? user : { ...user, isOldToken: true }
   }
 
+  /**
+   * Brief signature was `(user, req)`; it takes the already-extracted `ClientInfo` instead so no Express/Hono request
+   * leaks into the service. Callers (login route, Task 9, OIDC later) build it with `getClientIp` and the user-agent.
+   */
   async createSessionTokens(user: UserRow, client: ClientInfo): Promise<Tokens> {
     const accessToken = await this.generateTempAccessToken(user)
     const refreshToken = await this.generateRefreshToken(user)
@@ -195,9 +201,11 @@ export class TokenService {
           .returning({ id: sessions.id })
           .all()
         if (updated.length > 0) return newRefreshToken
-        return this.deps.db.select({ refreshToken: sessions.refreshToken }).from(sessions).where(eq(sessions.id, session.id)).get()?.refreshToken ?? newRefreshToken
+        // A missing row means a logout deleted the session meanwhile: legacy then fails and answers 'Invalid refresh token'.
+        return this.deps.db.select({ refreshToken: sessions.refreshToken }).from(sessions).where(eq(sessions.id, session.id)).get()?.refreshToken ?? null
       })
       .immediate()
+    if (!nextRefreshToken) return { error: 'Invalid refresh token' }
     return { accessToken, refreshToken: nextRefreshToken, user }
   }
 

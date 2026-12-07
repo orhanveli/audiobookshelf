@@ -1,8 +1,6 @@
-import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 import { SignJWT } from 'jose'
-import legacyTokens from '../fixtures/legacy-tokens.json'
-import { useTempDir, makeApp } from './helpers'
+import { useTempDir, makeApp, legacyTokens } from './helpers'
 import { sessions, apiKeys, users } from '../../src/db/schema'
 import { eq } from 'drizzle-orm'
 
@@ -104,13 +102,40 @@ describe('verifyAccessToken', () => {
   })
 })
 
+describe('token handling', () => {
+  test('signed tokens carry the typ: JWT header jsonwebtoken writes', async () => {
+    const { tokens, user } = await setup()
+    const { accessToken } = await tokens.createSessionTokens(user, info)
+    expect(JSON.parse(Buffer.from(accessToken.split('.')[0]!, 'base64url').toString())).toEqual({ alg: 'HS256', typ: 'JWT' })
+  })
+
+  test('a wiring bug is not swallowed as a bad token: verifying before init() throws', async () => {
+    const { deps } = await setup()
+    const { TokenService } = await import('../../src/services/tokens')
+    const fresh = new TokenService(deps)
+    await expect(fresh.verifyAccessToken(legacyTokens.accessToken)).rejects.toThrow('has not run')
+    // while a malformed token is just null
+    expect(await deps.tokens.verifyAccessToken('not.a.jwt')).toBeNull()
+    expect(await deps.tokens.verifyAccessToken(`${Buffer.from('{"alg":"HS256"}').toString('base64url')}.${Buffer.from('not json').toString('base64url')}.sig`)).toBeNull()
+  })
+
+  test('getByIdOrOldId prefers the real id and only falls back to oldUserId on a miss', async () => {
+    const { deps, user } = await setup()
+    const admin = (await deps.users.getByUsername('admin'))!
+    // admin carries user's id as its oldUserId: the real id still wins
+    deps.sqlite.run('UPDATE users SET extraData = ? WHERE id = ?', [JSON.stringify({ oldUserId: user.id }), admin.id])
+    expect((await deps.users.getByIdOrOldId(user.id))?.id).toBe(user.id)
+    expect((await deps.users.getByIdOrOldId('no-such-id'))).toBeNull()
+  })
+})
+
 describe('token secret', () => {
   test('fresh DB: generated like legacy (256 random bytes, base64) and persisted', async () => {
     const { deps } = await makeApp({ fixture: false })
     const secret = deps.settings.serverSettings.tokenSecret
     expect(secret).toBeString()
     expect(Buffer.from(secret!, 'base64')).toHaveLength(256)
-    const stored = new Database(deps.config.dbPath, { readonly: true }).query<{ value: string }, []>("SELECT value FROM settings WHERE key = 'server-settings'").get()!
+    const stored = deps.sqlite.query<{ value: string }, []>("SELECT value FROM settings WHERE key = 'server-settings'").get()!
     expect(JSON.parse(stored.value).tokenSecret).toBe(secret)
   })
 
@@ -125,7 +150,7 @@ describe('token secret', () => {
 
   test('JWT_SECRET_KEY wins and is never written to the DB', async () => {
     const { deps, tokens, user } = await setup({ JWT_SECRET_KEY: 'env-secret' })
-    const stored = new Database(deps.config.dbPath, { readonly: true }).query<{ value: string }, []>("SELECT value FROM settings WHERE key = 'server-settings'").get()!
+    const stored = deps.sqlite.query<{ value: string }, []>("SELECT value FROM settings WHERE key = 'server-settings'").get()!
     expect(stored.value).not.toContain('env-secret')
     expect(await tokens.verifyAccessToken(legacyTokens.accessToken)).toBeNull() // minted with the DB secret
     expect((await tokens.verifyAccessToken(await signed('env-secret', { userId: user.id, type: 'access' }, now() + 60)))?.id).toBe(user.id)
@@ -194,6 +219,19 @@ describe('sessions', () => {
     const live = await tokens.createSessionTokens(user, info)
     await deps.db.update(users).set({ isActive: false }).where(eq(users.id, user.id))
     expect(await tokens.rotateRefreshToken(live.refreshToken)).toEqual({ error: 'User not found or inactive' })
+  })
+
+  test('a logout landing between the session read and the rotation answers "Invalid refresh token", no tokens', async () => {
+    const { tokens, deps, user } = await setup()
+    const { refreshToken } = await tokens.createSessionTokens(user, info)
+    // The session is deleted while rotateRefreshToken awaits the user lookup (a concurrent logout / allDevices logout).
+    const getById = deps.users.getById.bind(deps.users)
+    deps.users.getById = async (id) => {
+      deps.sqlite.run('DELETE FROM sessions')
+      return getById(id)
+    }
+    expect(await tokens.rotateRefreshToken(refreshToken)).toEqual({ error: 'Invalid refresh token' })
+    expect(deps.sqlite.query('SELECT count(*) AS n FROM sessions').get()).toEqual({ n: 0 })
   })
 
   test('invalidateUserSessions removes every session of that user only', async () => {

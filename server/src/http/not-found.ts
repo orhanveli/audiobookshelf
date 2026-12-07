@@ -1,4 +1,5 @@
 import type { Context } from 'hono'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AppEnv } from '../app'
 
 // encodeurl@1.0.2: percent-encode what a URL cannot contain, leave valid %XX alone, replace lone surrogates.
@@ -25,9 +26,14 @@ export const htmlDocument = (message: string): string => {
  * request line; they only differ for unusual paths. Revisit if a contract case ever needs the raw form.
  */
 export function notFound(c: Context<AppEnv>): Response {
+  return errorPage(c, 404, `Cannot ${c.req.method} ${encodeUrl(new URL(c.req.url).pathname)}`)
+}
+
+/** What finalhandler writes for an error or a missing route in production: the HTML page, no ETag. */
+export function errorPage(c: Context<any>, status: ContentfulStatusCode, message: string): Response {
   c.set('skipEtag', true)
-  const body = htmlDocument(`Cannot ${c.req.method} ${encodeUrl(new URL(c.req.url).pathname)}`)
-  return c.body(body, 404, {
+  const body = htmlDocument(message)
+  return c.body(body, status, {
     // Replaces the frame-ancestors policy: legacy sets this after its own middleware did.
     'content-security-policy': "default-src 'none'",
     'x-content-type-options': 'nosniff',

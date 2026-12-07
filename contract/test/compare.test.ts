@@ -72,6 +72,21 @@ describe('compareResponses', () => {
     expect(compareResponses(res('{}', { headers: cookie('aaa') }), res('{}', { headers: noHttpOnly }), kase()).map((d) => d.path)).toEqual(['set-cookie'])
   })
 
+  test('the legacy-only connect.sid cookie is ignored by name; every other cookie difference still counts', () => {
+    const withSid = { 'content-type': JSON_CT, 'set-cookie': 'connect.sid; Path=/; HttpOnly\nrefresh_token=v; Max-Age=60; Path=/; HttpOnly' }
+    const without = { 'content-type': JSON_CT, 'set-cookie': 'refresh_token=w; Max-Age=60; Path=/; HttpOnly' }
+    expect(compareResponses(res('{}', { headers: withSid }), res('{}', { headers: without }), kase())).toEqual([])
+    // connect.sid alone on one side, nothing on the other
+    expect(compareResponses(res('{}', { headers: { 'content-type': JSON_CT, 'set-cookie': 'connect.sid; Path=/; HttpOnly' } }), res('{}'), kase())).toEqual([])
+    // a refresh_token difference next to it is still reported
+    const noMaxAge = { 'content-type': JSON_CT, 'set-cookie': 'refresh_token=w; Path=/; HttpOnly' }
+    expect(compareResponses(res('{}', { headers: withSid }), res('{}', { headers: noMaxAge }), kase()).map((d) => d.path)).toEqual(['set-cookie'])
+    // a missing refresh_token is still reported, and so is a similarly named cookie
+    expect(compareResponses(res('{}', { headers: withSid }), res('{}'), kase()).map((d) => d.path)).toEqual(['set-cookie'])
+    const lookalike = { 'content-type': JSON_CT, 'set-cookie': 'connect.sid2=v; Path=/' }
+    expect(compareResponses(res('{}', { headers: lookalike }), res('{}'), kase()).map((d) => d.path)).toEqual(['set-cookie'])
+  })
+
   test('set-cookie compares Max-Age values but ignores the time-dependent Expires value', () => {
     const cookie = (maxAge: string, expires: string) => ({ 'content-type': JSON_CT, 'set-cookie': `refresh_token=v; Max-Age=${maxAge}; Path=/; Expires=${expires}; HttpOnly` })
     const exp = (d: string) => `${d} Jan 2031 00:00:00 GMT`

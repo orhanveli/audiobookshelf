@@ -3,7 +3,18 @@ import { describe, expect, test } from 'bun:test'
 import { FIXTURE_DB, PASSWORDS } from './helpers'
 import { hashPassword, verifyPassword } from '../../src/auth/password'
 
-const fixtureHash = (username: string) => new Database(FIXTURE_DB, { readonly: true }).query<{ pash: string }, [string]>('SELECT pash FROM users WHERE username = ?').get(username)!.pash
+const fixtureHash = (username: string) => {
+  const db = new Database(FIXTURE_DB, { readonly: true })
+  try {
+    return db.query<{ pash: string }, [string]>('SELECT pash FROM users WHERE username = ?').get(username)!.pash
+  } finally {
+    db.close()
+  }
+}
+
+// The legacy hasher (vendored bcryptjs), the oracle for what stored hashes look like.
+// @ts-expect-error legacy CommonJS, no types
+const bcryptjs = (await import('../../../legacy/server/libs/bcryptjs')).default as { hashSync(p: string, rounds: number): string; compareSync(p: string, h: string): boolean }
 
 describe('verifyPassword', () => {
   test('accepts the fixture bcryptjs ($2a$, cost 8) hash with its password', async () => {
@@ -33,8 +44,27 @@ describe('verifyPassword', () => {
     expect(hash).toMatch(/^\$2[aby]\$08\$/)
     expect(await verifyPassword('s3cret', hash)).toBe(true)
     // bcryptjs (legacy) accepts the same hash
-    // @ts-expect-error legacy CommonJS, no types
-    const bcrypt = (await import('../../../legacy/server/libs/bcryptjs')).default as { compareSync(p: string, h: string): boolean }
-    expect(bcrypt.compareSync('s3cret', hash)).toBe(true)
+    expect(bcryptjs.compareSync('s3cret', hash)).toBe(true)
+  })
+
+  // bcrypt only reads 72 bytes. bcryptjs truncates; Bun pre-hashes longer input, so it must be cut to 72 bytes first.
+  const long = {
+    'a 100-byte ASCII password': 'p'.repeat(100),
+    'an 80-byte UTF-8 password (40 x two-byte chars)': 'ş'.repeat(40),
+    'a password cut inside a multi-byte char (71 bytes + 2-byte char)': 'a'.repeat(71) + 'ş' + 'tail'
+  }
+  for (const [label, password] of Object.entries(long)) {
+    test(`verifies a legacy bcryptjs hash of ${label}`, async () => {
+      expect(await verifyPassword(password, bcryptjs.hashSync(password, 8))).toBe(true)
+    })
+    test(`hashes ${label} so legacy bcryptjs verifies it`, async () => {
+      expect(bcryptjs.compareSync(password, await hashPassword(password))).toBe(true)
+    })
+  }
+
+  test('bytes past 72 do not matter, like bcryptjs; the first 72 still do', async () => {
+    const hash = await hashPassword('p'.repeat(72) + 'one')
+    expect(await verifyPassword('p'.repeat(72) + 'two', hash)).toBe(true)
+    expect(await verifyPassword('q' + 'p'.repeat(71), hash)).toBe(false)
   })
 })

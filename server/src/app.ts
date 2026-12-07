@@ -13,7 +13,7 @@ import { parityHeaders } from './http/parity-headers'
 import { authRoutes } from './routes/auth'
 import { systemRoutes } from './routes/system'
 import type { SettingsService } from './services/settings'
-import type { TokenService } from './services/tokens'
+import type { AuthedUser, TokenService } from './services/tokens'
 import type { UserService } from './services/users'
 import type { Database } from 'bun:sqlite'
 
@@ -31,7 +31,7 @@ export interface AppDeps {
 export type AppEnv = {
   /** `server` is Bun's, passed by `index.ts` as `app.fetch(request, { server })`; only used to read the peer address. */
   Bindings: { server?: Bun.Server<undefined> }
-  Variables: { user?: UserRow & { isOldToken?: true }; deps: AppDeps; skipEtag?: boolean; body: Record<string, unknown> }
+  Variables: { user?: AuthedUser; deps: AppDeps; skipEtag?: boolean; body: Record<string, unknown> }
 }
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {

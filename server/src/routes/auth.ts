@@ -5,6 +5,7 @@ import { createAuthRateLimiter } from '../auth/rate-limit'
 import { hashPassword, verifyPassword } from '../auth/password'
 import { clearCookie, readCookie, REFRESH_COOKIE, setRefreshCookie } from '../http/cookies'
 import { json } from '../http/json'
+import { errorPage } from '../http/not-found'
 import { endStatus, sendStatus } from '../http/send-status'
 import { userLoginResponse } from '../serializers/user'
 
@@ -16,24 +17,36 @@ const clientOf = (c: Context<AppEnv>) => ({
   userAgent: c.req.header('user-agent')
 })
 
+// Legacy `logFailedLoginAttempt` / success line, which operators feed to fail2ban or CrowdSec. Never the password.
+// The username is client-controlled: control characters are replaced so it cannot forge a second log line.
+const logName = (name: string) => name.replace(/[\x00-\x1f\x7f]/g, ' ')
+const logFailedLogin = (name: string, ip: string | null, reason: string) =>
+  name && console.error(`[LocalAuth] Failed login attempt for username "${logName(name)}" from ip ${ip} (${reason})`)
+
 /** Ported from legacy Auth.initAuthRoutes (local strategy, refresh, logout) and Server.js (`/init`). OpenID is not ported yet. */
 export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   const { config, tokens, users, settings } = deps
-  const loginLimiter = createAuthRateLimiter(config.rateLimitAuth)
+  const loginLimiter = createAuthRateLimiter(config.rateLimitAuth, config.routerBasePath)
 
   return new Hono<AppEnv>()
     .post('/login', loginLimiter, async (c) => {
+      // Legacy only registers the passport `local` strategy when it is active; otherwise passport errors with
+      // 'Unknown authentication strategy "local"' and finalhandler sends its 500 page. Read live so a settings change applies.
+      if (!settings.serverSettings.authActiveAuthMethods.includes('local')) return errorPage(c, 500, 'Internal Server Error')
       const body = c.get('body')
       const username = credential(body.username)
       const password = credential(body.password)
       if (username === null || password === null) return endStatus(c, 400)
-      if (typeof username !== 'string' || typeof password !== 'string') return endStatus(c, 401)
+      const { ip } = clientOf(c)
+      const fail = (name: string, reason: string) => (logFailedLogin(name, ip, reason), endStatus(c, 401))
+      if (typeof username !== 'string' || typeof password !== 'string') return fail(typeof username === 'string' ? username : '[non-string]', 'Invalid username or password')
 
       const user = await users.getByUsername(username.toLowerCase())
-      if (!user?.isActive) return endStatus(c, 401)
+      if (!user?.isActive) return fail(user ? user.username! : username, user ? 'User is not active' : 'User not found')
       // Only the root user may have no password, and then only an empty password logs in.
-      if (!user.pash && user.type !== 'root') return endStatus(c, 401)
-      if (!(await verifyPassword(password, user.pash))) return endStatus(c, 401)
+      if (!user.pash && user.type !== 'root') return fail(user.username!, 'User has no password set. Might have been created with OpenID')
+      if (!(await verifyPassword(password, user.pash))) return fail(user.username!, !user.pash ? 'Root user has no password set' : 'Invalid password')
+      console.info(`[LocalAuth] User "${logName(user.username!)}" logged in from ip ${ip}`)
 
       // Mobile apps ask for the refresh token in the body instead of a cookie.
       const returnTokens = c.req.header('x-return-tokens') === 'true'

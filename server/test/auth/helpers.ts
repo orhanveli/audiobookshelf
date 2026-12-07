@@ -1,4 +1,5 @@
-import { afterEach, beforeEach } from 'bun:test'
+import { Database } from 'bun:sqlite'
+import { afterEach, beforeEach, spyOn, type Mock } from 'bun:test'
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,16 +15,49 @@ export const PASSWORDS = { root: 'contract-root-pw', admin: 'contract-admin-pw',
 let dir: string
 const opened: AppDeps[] = []
 
+/** Console output of the current test (the server logs failed logins and rate-limit hits); silenced, assert on these. */
+export const logs = {} as { error: Mock<typeof console.error>; warn: Mock<typeof console.warn>; info: Mock<typeof console.info> }
+
 /** Registers per-test temp dir setup/teardown; call once at the top of a describe/file. */
 export function useTempDir() {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'abs-auth-'))
+    for (const level of ['error', 'warn', 'info'] as const) logs[level] = spyOn(console, level).mockImplementation(() => {}) as never
   })
   afterEach(() => {
     while (opened.length) opened.pop()!.sqlite.close()
+    for (const level of ['error', 'warn', 'info'] as const) logs[level].mockRestore()
     rmSync(dir, { recursive: true, force: true })
   })
 }
+
+/** What the fixture DB holds that tokens depend on; read from it so a rebuilt fixture keeps the tests valid. */
+export function fixtureIdentity() {
+  const db = new Database(FIXTURE_DB, { readonly: true })
+  try {
+    const secret = JSON.parse(db.query<{ value: string }, []>("SELECT value FROM settings WHERE key = 'server-settings'").get()!.value).tokenSecret as string
+    const userId = db.query<{ id: string }, []>("SELECT id FROM users WHERE username = 'user'").get()!.id
+    return { secret, userId }
+  } finally {
+    db.close()
+  }
+}
+
+// @ts-expect-error legacy CommonJS, no types
+const legacyJwt = (await import('../../../legacy/server/libs/jsonwebtoken')).default as { sign(payload: object, secret: string): string }
+
+/** Tokens minted by the legacy `jsonwebtoken` with the fixture secret: the oracle for what clients hold today. */
+export const legacyTokens = (() => {
+  const { secret, userId } = fixtureIdentity()
+  const farFuture = 4_102_444_800
+  return {
+    userId,
+    accessToken: legacyJwt.sign({ userId, username: 'user', jti: 'fixture-access', type: 'access', exp: farFuture }, secret),
+    refreshToken: legacyJwt.sign({ userId, username: 'user', jti: 'fixture-refresh', type: 'refresh', exp: farFuture }, secret),
+    oldNoExpToken: legacyJwt.sign({ userId, username: 'user' }, secret),
+    oldUserIdToken: legacyJwt.sign({ userId: 'legacy-old-user-id', username: 'user' }, secret)
+  }
+})()
 
 /** App on a copy of the contract fixture DB (5 users, one API key), or on a fresh empty DB. */
 export async function makeApp(opts: { fixture?: boolean; env?: Record<string, string> } = {}) {

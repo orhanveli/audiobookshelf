@@ -1,4 +1,4 @@
-import { eq, or, sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import type { Database } from 'bun:sqlite'
 import type { UserRow } from '../app'
 import type { Db } from '../db'
@@ -36,8 +36,8 @@ export class UserService {
   /** JWTs minted before 2.3.0 carry the pre-UUID user id, kept in `extraData.oldUserId`. */
   async getByIdOrOldId(id: string | null | undefined): Promise<UserRow | null> {
     if (!id) return null
-    const where = or(eq(users.id, id), sql`json_extract(${users.extraData}, '$.oldUserId') = ${id}`)
-    return (await this.db.select().from(users).where(where).limit(1))[0] ?? null
+    // The id lookup uses the primary key; the json_extract scan only runs for a pre-2.3.0 token.
+    return (await this.getById(id)) ?? (await this.db.select().from(users).where(sql`json_extract(${users.extraData}, '$.oldUserId') = ${id}`).limit(1))[0] ?? null
   }
 
   /** Case-insensitive, like legacy (`lower(username) = lower(input)`). */

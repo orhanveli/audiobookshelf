@@ -6,11 +6,23 @@ const CORS_PREFIX = 'access-control-'
 const ALLOWED = '\u0000allowed'
 const dec = new TextDecoder()
 
+/**
+ * Cookies legacy sets that the rewrite deliberately does not (name -> reason). Dropped from both sides before comparing;
+ * only these exact names, so every other cookie difference (a missing `refresh_token`, changed flags) is still reported.
+ * R19(a): `connect.sid` is the express-session id that legacy's passport sets on /login and /logout. Legacy never uses it
+ * to authenticate /api (JWT only); spec section 5 drops express-session (OIDC state moves to signed cookies).
+ */
+export const IGNORED_COOKIES: Record<string, string> = {
+  'connect.sid': 'express-session id, dropped by the spec (section 5); legacy never authenticates with it'
+}
+
 /** Cookie names + attributes, without the cookie values and without the time-dependent Expires value (Max-Age is compared). */
 function cookieShape(raw: string | undefined): string[] | undefined {
   if (raw === undefined) return undefined
-  return raw
-    .split('\n')
+  const kept = raw.split('\n').filter((c) => !Object.hasOwn(IGNORED_COOKIES, c.split(';')[0]!.split('=')[0]!.trim()))
+  // Nothing left after the ignored cookies: same as no Set-Cookie header at all.
+  if (kept.length === 0) return undefined
+  return kept
     .map((c) => {
       const [nameValue = '', ...attrs] = c.split(';').map((s) => s.trim())
       const name = nameValue.split('=')[0]

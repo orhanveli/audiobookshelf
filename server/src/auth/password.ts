@@ -1,7 +1,14 @@
 /** Legacy hashes with bcryptjs at cost 8 (`$2a$`); Bun's bcrypt reads and writes the same format. */
 const BCRYPT_COST = 8
 
-export const hashPassword = (password: string): Promise<string> => Bun.password.hash(password, { algorithm: 'bcrypt', cost: BCRYPT_COST })
+/**
+ * bcrypt reads at most 72 bytes. bcryptjs (legacy) silently truncates; Bun pre-hashes longer input with SHA-512, which
+ * gives a different hash. Truncating to 72 UTF-8 bytes ourselves keeps migrated hashes verifiable and new hashes
+ * readable by legacy after a rollback.
+ */
+const bcryptInput = (password: string): Uint8Array => new TextEncoder().encode(password).subarray(0, 72)
+
+export const hashPassword = (password: string): Promise<string> => Bun.password.hash(bcryptInput(password), { algorithm: 'bcrypt', cost: BCRYPT_COST })
 
 /**
  * Legacy `LocalAuthStrategy.comparePassword`: with no stored hash only an empty password matches (the passwordless
@@ -12,7 +19,7 @@ export async function verifyPassword(password: string, hash: string | null): Pro
   if (!hash) return !password
   if (!password) return false
   try {
-    return await Bun.password.verify(password, hash)
+    return await Bun.password.verify(bcryptInput(password), hash)
   } catch {
     return false
   }

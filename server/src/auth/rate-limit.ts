@@ -10,7 +10,7 @@ import { json } from '../http/json'
  * The window starts at the first counted request and resets on the first one after it ends.
  * `max: 0` disables it. In memory only: multiple server processes would each have their own bucket.
  */
-export function createAuthRateLimiter({ windowMs, max, message }: AppConfig['rateLimitAuth']): MiddlewareHandler<AppEnv> {
+export function createAuthRateLimiter({ windowMs, max, message }: AppConfig['rateLimitAuth'], routerBasePath = ''): MiddlewareHandler<AppEnv> {
   if (max === 0) return (_c, next) => next()
   let hits = 0
   let resetTime = 0
@@ -28,6 +28,8 @@ export function createAuthRateLimiter({ windowMs, max, message }: AppConfig['rat
     if (resetSeconds) c.header('ratelimit-reset', String(resetSeconds))
     if (hits > max) {
       c.header('retry-after', String(resetSeconds))
+      // Legacy's warning; `req.path` there is relative to the router base path.
+      console.warn(`[RateLimiter] Rate limit exceeded - Endpoint: ${c.req.method} ${c.req.path.slice(routerBasePath.length)}, User-Agent: ${c.req.header('user-agent') || 'Unknown'}`)
       return json(c, { error: message }, 429)
     }
     await next()
