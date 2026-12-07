@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } f
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { FIXTURE_BUILD_ROOTS } from '../fixtures/users'
+import { FIXTURE_BUILD_ROOTS } from '../fixtures/roots'
 import { replacePathRoots } from './roots'
 
 export const BASE_PATH = '/audiobookshelf'

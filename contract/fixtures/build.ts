@@ -1,14 +1,29 @@
 // Builds the contract fixture by driving the legacy server over HTTP, so the DB is exactly what legacy produces.
 // Run: FFMPEG_PATH=... FFPROBE_PATH=... bun contract/fixtures/build.ts   (needs `cd legacy && npm run build:server` first)
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { FIXTURE_API_KEY_NAME, FIXTURE_BUILD_ROOTS, FIXTURE_MEDIA_ROOT_AT_BUILD, FIXTURE_USERS } from './users'
+import { FIXTURE_API_KEY_NAME, FIXTURE_USERS } from './users'
 
 const FIXTURES = import.meta.dir
 const REPO = resolve(FIXTURES, '../..')
 const MEDIA = join(FIXTURES, 'media')
 const DATA = join(FIXTURES, 'data')
 const LEGACY_ENTRY = join(REPO, 'legacy/dist-server/index.js')
+
+// Where legacy runs during the build. Its absolute paths end up in the DB, and legacy scans with realpath, so the base must be
+// symlink-free: CONTRACT_BUILD_TMP (created if missing) or os.tmpdir(), both resolved with realpath (macOS /tmp and /var are symlinks).
+// The roots are recorded in data/build-roots.json, which is what the harness rewrites, so any base works.
+const TMP_BASE = (() => {
+  const base = process.env.CONTRACT_BUILD_TMP ?? tmpdir()
+  mkdirSync(base, { recursive: true })
+  return realpathSync(base)
+})()
+const BUILD_ROOTS = {
+  media: join(TMP_BASE, 'abs-contract-media'),
+  config: join(TMP_BASE, 'abs-contract-build/config'),
+  metadata: join(TMP_BASE, 'abs-contract-build/metadata')
+}
 
 function requireEnv(name: string): string {
   const value = process.env[name]
@@ -181,8 +196,8 @@ async function buildViaLegacy(base: string): Promise<{ counts: Record<string, nu
   const root = await login(base, 'root')
 
   // Libraries first so the restricted user can reference the book library.
-  const bookLib = (await api(base, 'POST', '/api/libraries', { token: root, body: { name: 'Books', mediaType: 'book', folders: [{ fullPath: `${FIXTURE_MEDIA_ROOT_AT_BUILD}/books` }] } })).id as string
-  const podLib = (await api(base, 'POST', '/api/libraries', { token: root, body: { name: 'Podcasts', mediaType: 'podcast', folders: [{ fullPath: `${FIXTURE_MEDIA_ROOT_AT_BUILD}/podcasts` }] } })).id as string
+  const bookLib = (await api(base, 'POST', '/api/libraries', { token: root, body: { name: 'Books', mediaType: 'book', folders: [{ fullPath: `${BUILD_ROOTS.media}/books` }] } })).id as string
+  const podLib = (await api(base, 'POST', '/api/libraries', { token: root, body: { name: 'Podcasts', mediaType: 'podcast', folders: [{ fullPath: `${BUILD_ROOTS.media}/podcasts` }] } })).id as string
 
   const mk = async (who: 'admin' | 'user' | 'restricted' | 'guest', type: string, extra: Record<string, unknown> = {}) =>
     (await api(base, 'POST', '/api/users', { token: root, body: { ...FIXTURE_USERS[who], type, isActive: true, ...extra } })).user.id as string
@@ -239,17 +254,17 @@ generateMedia()
 
 if (!existsSync(LEGACY_ENTRY)) throw new Error(`${LEGACY_ENTRY} missing: run \`cd legacy && npm ci && npm run build:server\``)
 
-// Fixed (not random) dirs so rebuilds don't churn the paths legacy stores in the DB (e.g. serverSettings.backupPath).
-const configDir = FIXTURE_BUILD_ROOTS.config
-const metadataDir = FIXTURE_BUILD_ROOTS.metadata
+// Fixed (not random) names so rebuilds on one machine don't churn the paths legacy stores in the DB (e.g. serverSettings.backupPath).
+const configDir = BUILD_ROOTS.config
+const metadataDir = BUILD_ROOTS.metadata
 const work = dirname(configDir)
 rmSync(work, { recursive: true, force: true })
 mkdirSync(configDir, { recursive: true })
 mkdirSync(metadataDir)
 
-// Only ever delete the fixed fixture constants (ours), never user paths.
-rmSync(FIXTURE_MEDIA_ROOT_AT_BUILD, { recursive: true, force: true })
-cpSync(MEDIA, FIXTURE_MEDIA_ROOT_AT_BUILD, { recursive: true })
+// Only ever delete the fixed-name dirs under the build base (ours), never user paths.
+rmSync(BUILD_ROOTS.media, { recursive: true, force: true })
+cpSync(MEDIA, BUILD_ROOTS.media, { recursive: true })
 
 const port = await freePort()
 const base = `http://127.0.0.1:${port}`
@@ -289,10 +304,10 @@ mkdirSync(join(DATA, 'config'), { recursive: true })
 run(['sqlite3', join(configDir, 'absdatabase.sqlite'), `.backup '${join(DATA, 'config/absdatabase.sqlite')}'`])
 // Logs/backups/tmp carry timestamps and temp paths; everything else (covers, items cache) is real fixture data.
 cpSync(metadataDir, join(DATA, 'metadata'), { recursive: true, filter: (src) => !/\/(logs|backups|tmp)(\/|$)/.test(src.slice(metadataDir.length)) })
-writeFileSync(join(DATA, 'build-roots.json'), JSON.stringify(FIXTURE_BUILD_ROOTS, null, 2) + '\n')
-writeFileSync(join(DATA, 'media-root.txt'), FIXTURE_MEDIA_ROOT_AT_BUILD + '\n')
+writeFileSync(join(DATA, 'build-roots.json'), JSON.stringify(BUILD_ROOTS, null, 2) + '\n')
+writeFileSync(join(DATA, 'media-root.txt'), BUILD_ROOTS.media + '\n')
 rmSync(work, { recursive: true, force: true })
 
 console.log(`fixture built: users ${counts.users}, libraries ${counts.libraries}, items ${counts.items}, podcast episodes ${counts.podcastEpisodes}`)
 console.log(`metadata entries: ${readdirSync(join(DATA, 'metadata')).join(', ') || '(none)'}`)
-if (counts.users !== 5 || counts.libraries !== 2 || counts.items < 4) throw new Error('unexpected fixture counts')
+if (counts.users !== 5 || counts.libraries !== 2 || (counts.items ?? 0) < 4) throw new Error('unexpected fixture counts')
