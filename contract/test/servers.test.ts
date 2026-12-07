@@ -79,6 +79,32 @@ describe('rewriteBuildRoots', () => {
       }
     )
   })
+
+  test('rewrites only at a path boundary: /x/media does not match /x/media-x, /x/media2 or /x/media.bak', () => {
+    run(
+      (db) => {
+        db.run('CREATE TABLE t (v TEXT)')
+        for (const v of ['/x/media', '/x/media/a', '["/x/media"]', '/x/media-x/a', '/x/media2', '/x/media.bak', '/x/media-x /x/media/b']) db.run('INSERT INTO t VALUES (?)', [v])
+      },
+      { '/x/media': '/new' },
+      (r) => {
+        expect(r.query('SELECT v FROM t ORDER BY rowid').all()).toEqual([{ v: '/new' }, { v: '/new/a' }, { v: '["/new"]' }, { v: '/x/media-x/a' }, { v: '/x/media2' }, { v: '/x/media.bak' }, { v: '/x/media-x /new/b' }])
+      }
+    )
+  })
+
+  test('a root that prefixes a sibling root rewrites each at its own boundary', () => {
+    run(
+      (db) => {
+        db.run('CREATE TABLE t (v TEXT)')
+        db.run('INSERT INTO t VALUES (?)', ['/x/config2/a /x/config/b'])
+      },
+      { '/x/config': '/new/c', '/x/config2': '/new/c2' },
+      (r) => {
+        expect(r.query('SELECT v FROM t').get()).toEqual({ v: '/new/c2/a /new/c/b' })
+      }
+    )
+  })
 })
 
 // Legacy-only smoke (Rulings R3). Skipped when legacy isn't built or FFMPEG_PATH/FFPROBE_PATH aren't set.
@@ -102,4 +128,16 @@ describe.skipIf(!legacyBuilt)('startServers legacy-only smoke', () => {
     const apikey = await fetch(`${s!.legacy.baseUrl}/api/libraries`, { headers: { authorization: `Bearer ${tokens.apikey}` } })
     expect(apikey.status).toBe(200)
   })
+
+  test('stop is idempotent: repeated and concurrent calls share one shutdown and the temp dir is gone afterwards', async () => {
+    const t = await startServers({ area: 'stop', only: 'legacy' })
+    const tmpRoot = path.dirname(path.dirname(t.legacy.configDir))
+    expect(existsSync(tmpRoot)).toBe(true)
+    const [a, b] = [t.stop(), t.stop()]
+    expect(b).toBe(a)
+    await Promise.all([a, b])
+    expect(existsSync(tmpRoot)).toBe(false)
+    await t.stop() // after completion: still fine
+    await expect(fetch(`${t.legacy.baseUrl}/healthcheck`)).rejects.toThrow()
+  }, 90_000)
 })

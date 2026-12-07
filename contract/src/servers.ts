@@ -4,6 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { FIXTURE_BUILD_ROOTS } from '../fixtures/users'
+import { replacePathRoots } from './roots'
 
 export const BASE_PATH = '/audiobookshelf'
 const REPO_ROOT = path.resolve(import.meta.dir, '../..')
@@ -34,15 +35,14 @@ export function rootPlaceholders(s: Pick<ServerHandle, 'configDir' | 'metadataDi
 }
 
 /**
- * Replace every recorded build root with its real temp path in every text value of every table.
- * Columns are discovered, not hardcoded; typeof() skips non-text values. instr() (not LIKE) so `_`/`%` in paths aren't
- * wildcards and matching is case-sensitive. Two passes through unique tokens, longest root first: a root that is a
- * prefix of another can't clip it, and a new path containing another old root isn't rewritten twice.
+ * Replace every recorded build root with its real temp path in every text value of every table, at a path boundary only
+ * (`/x/media` rewrites `/x/media/a` but not `/x/media-x`; see `replacePathRoots`, which also handles roots that prefix each
+ * other and new paths that contain an old root). Columns are discovered, not hardcoded; typeof() skips non-text values;
+ * instr() (not LIKE) preselects candidate rows so `_`/`%` in paths aren't wildcards and matching is case-sensitive.
+ * shortcut: rows are addressed by rowid, so a WITHOUT ROWID table would throw (loudly); the ABS schema has none.
  */
 export function rewriteBuildRoots(dbFile: string, replacements: Record<string, string>) {
-  const roots = Object.entries(replacements)
-    .sort((x, y) => y[0].length - x[0].length)
-    .map(([from, to], i) => ({ from, to, token: `\u0001root${i}\u0001` }))
+  const roots = Object.keys(replacements)
   const db = new Database(dbFile)
   try {
     const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()
@@ -50,10 +50,13 @@ export function rewriteBuildRoots(dbFile: string, replacements: Record<string, s
       for (const { name: t } of tables) {
         const cols = db.query<{ name: string }, [string]>('SELECT name FROM pragma_table_info(?)').all(t)
         for (const { name: c } of cols) {
-          for (const [a, b] of [['from', 'token'], ['token', 'to']] as const) {
-            for (const r of roots) {
-              db.query(`UPDATE "${t}" SET "${c}" = REPLACE("${c}", ?1, ?2) WHERE typeof("${c}") = 'text' AND instr("${c}", ?1) > 0`).run(r[a], r[b])
-            }
+          const candidates = db
+            .query<{ rowid: number; v: string }, string[]>(`SELECT rowid, "${c}" AS v FROM "${t}" WHERE typeof("${c}") = 'text' AND (${roots.map((_, i) => `instr("${c}", ?${i + 1}) > 0`).join(' OR ')})`)
+            .all(...roots)
+          const update = db.query(`UPDATE "${t}" SET "${c}" = ?1 WHERE rowid = ?2`)
+          for (const row of candidates) {
+            const next = replacePathRoots(row.v, replacements)
+            if (next !== row.v) update.run(next, row.rowid)
           }
         }
       }
@@ -76,18 +79,25 @@ async function freePort(): Promise<number> {
 
 type Child = ReturnType<typeof Bun.spawn>
 
-async function waitHealthy(url: string, child: Child, name: string, logFile: string) {
+/**
+ * Healthy means: our child is alive, it logged that it bound this exact port (printed only after a successful listen, so a
+ * stranger that grabbed the port between freePort() and spawn can't pass for it), and /healthcheck answers 200.
+ */
+async function waitHealthy(url: string, port: number, child: Child, name: string, logFile: string) {
   const deadline = Date.now() + 60_000
+  const bound = `Listening on http://127.0.0.1:${port}`
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`${name} exited with code ${child.exitCode} before /healthcheck. Log tail:\n${tail(logFile)}`)
-    try {
-      if ((await fetch(`${url}/healthcheck`)).status === 200) return
-    } catch {
-      // not listening yet
+    if (existsSync(logFile) && readFileSync(logFile, 'utf8').includes(bound)) {
+      try {
+        if ((await fetch(`${url}/healthcheck`)).status === 200 && child.exitCode === null) return
+      } catch {
+        // not answering yet
+      }
     }
     await Bun.sleep(150)
   }
-  throw new Error(`${name} not healthy after 60s. Log tail:\n${tail(logFile)}`)
+  throw new Error(`${name} did not report listening on port ${port} and answer /healthcheck within 60s. Log tail:\n${tail(logFile)}`)
 }
 
 function tail(file: string, lines = 30) {
@@ -117,36 +127,37 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
 
   const tmpRoot = realpathSync(mkdtempSync(path.join(tmpdir(), `abs-contract-${opts.area ?? 'run'}-`)))
   const children: Child[] = []
-  let stopped = false
-  const stop = async () => {
-    if (stopped) return
-    stopped = true
-    await Promise.all(children.map(stopChild))
-    rmSync(tmpRoot, { recursive: true, force: true })
-  }
-  // Ctrl-C / termination: kill children synchronously enough, remove temp dirs.
+  // Idempotent: concurrent and repeated calls (a second Ctrl-C included) share one shutdown, so nothing is deleted or
+  // exited under a stop that is still waiting for the children. The handlers stay installed until it finishes.
+  let stopping: Promise<void> | undefined
+  const stop = () =>
+    (stopping ??= (async () => {
+      try {
+        await Promise.all(children.map(stopChild))
+        rmSync(tmpRoot, { recursive: true, force: true })
+      } finally {
+        process.off('SIGINT', onSignal)
+        process.off('SIGTERM', onSignal)
+        process.off('exit', onExit)
+      }
+    })())
   const onSignal = () => void stop().finally(() => process.exit(130))
-  process.once('SIGINT', onSignal)
-  process.once('SIGTERM', onSignal)
+  // Last resort (crash, process.exit): no time to wait for graceful shutdown.
   const onExit = () => {
     for (const c of children) c.kill('SIGKILL')
     rmSync(tmpRoot, { recursive: true, force: true })
   }
-  process.once('exit', onExit)
-  const wrappedStop = async () => {
-    process.off('SIGINT', onSignal)
-    process.off('SIGTERM', onSignal)
-    await stop()
-    process.off('exit', onExit)
-  }
+  process.on('SIGINT', onSignal)
+  process.on('SIGTERM', onSignal)
+  process.on('exit', onExit)
 
   try {
     // One shared, read-only media copy; both servers must see byte-identical path strings (realpath: legacy scans with it).
     const mediaDir = path.join(tmpRoot, 'media')
     cpSync(path.join(FIXTURES, 'media'), mediaDir, { recursive: true })
-    const handles: Record<string, ServerHandle> = {}
 
-    for (const name of names) {
+    // Copy and rewrite for every server first, then start any of them (spec order).
+    const prepared = names.map((name) => {
       const dir = path.join(tmpRoot, name)
       const configDir = path.join(dir, 'config')
       const metadataDir = path.join(dir, 'metadata')
@@ -157,7 +168,11 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
         [FIXTURE_BUILD_ROOTS.config]: configDir,
         [FIXTURE_BUILD_ROOTS.metadata]: metadataDir
       })
+      return { name, dir, configDir, metadataDir }
+    })
 
+    const handles: Record<string, ServerHandle> = {}
+    for (const { name, dir, configDir, metadataDir } of prepared) {
       const port = await freePort()
       const logFile = path.join(dir, 'server.log')
       const env: Record<string, string> = {
@@ -174,12 +189,12 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
       const child = Bun.spawn(cmd, { cwd: dir, env, stdout: Bun.file(logFile), stderr: Bun.file(logFile) })
       children.push(child)
       const baseUrl = `http://127.0.0.1:${port}${BASE_PATH}`
-      await waitHealthy(baseUrl, child, name, logFile)
+      await waitHealthy(baseUrl, port, child, name, logFile)
       handles[name] = { name, baseUrl, configDir, metadataDir, logFile }
     }
-    return { ...handles, stop: wrappedStop }
+    return { ...handles, stop }
   } catch (err) {
-    await wrappedStop()
+    await stop()
     throw err
   }
 }
