@@ -4,6 +4,7 @@ const Audible = require('../providers/Audible')
 const iTunes = require('../providers/iTunes')
 const Audnexus = require('../providers/Audnexus')
 const FantLab = require('../providers/FantLab')
+const Storytel = require('../providers/Storytel')
 const DR = require('../providers/DR')
 const Kitapyurdu = require('../providers/Kitapyurdu')
 const AudiobookCovers = require('../providers/AudiobookCovers')
@@ -22,12 +23,13 @@ class BookFinder {
     this.iTunesApi = new iTunes()
     this.audnexus = new Audnexus()
     this.fantLab = new FantLab()
+    this.storytel = new Storytel()
     this.dr = new DR()
     this.kitapyurdu = new Kitapyurdu()
     this.audiobookCovers = new AudiobookCovers()
     this.customProviderAdapter = new CustomProviderAdapter()
 
-    this.providers = ['google', 'itunes', 'openlibrary', 'fantlab', 'audiobookcovers', 'audible', 'audible.ca', 'audible.uk', 'audible.au', 'audible.fr', 'audible.de', 'audible.jp', 'audible.it', 'audible.in', 'audible.es', 'dr', 'kitapyurdu']
+    this.providers = ['google', 'itunes', 'openlibrary', 'fantlab', 'audiobookcovers', 'audible', 'audible.ca', 'audible.uk', 'audible.au', 'audible.fr', 'audible.de', 'audible.jp', 'audible.it', 'audible.in', 'audible.es', 'storytel.se', 'storytel.no', 'storytel.dk', 'storytel.fi', 'storytel.is', 'storytel.nl', 'storytel.de', 'storytel.es', 'storytel.pl', 'storytel.tr', 'storytel.bg', 'storytel.it', 'storytel.th', 'storytel.id', 'dr', 'kitapyurdu']
 
     this.verbose = false
   }
@@ -159,6 +161,19 @@ class BookFinder {
       return []
     }
 
+    return books
+  }
+
+  /**
+   *
+   * @param {string} title
+   * @param {string} author
+   * @param {string} provider e.g. storytel.tr
+   * @returns {Promise<Object[]>}
+   */
+  async getStorytelResults(title, author, provider) {
+    const books = await this.storytel.search(title, author, provider.split('.').pop(), this.#providerResponseTimeout)
+    if (this.verbose) Logger.debug(`Storytel Book Search Results: ${books.length || 0}`)
     return books
   }
 
@@ -594,6 +609,8 @@ class BookFinder {
       books = await this.getOpenLibResults(title, author, maxTitleDistance, maxAuthorDistance)
     } else if (provider === 'fantlab') {
       books = await this.getFantLabResults(title, author)
+    } else if (provider.startsWith('storytel.')) {
+      books = await this.getStorytelResults(title, author, provider)
     } else if (provider === 'dr') {
       books = await this.dr.search(title, author, this.#providerResponseTimeout)
     } else if (provider === 'kitapyurdu') {
