@@ -7,7 +7,8 @@ import { compareResponses, diffParsed, normalizeCaptured, replaceRoots } from '.
 import { rootPlaceholders, startServers, type ServerHandle } from './servers'
 import type { Actor, Captured, ContractCase, Diff } from './types'
 
-export type Tokens = Partial<Record<Actor, string>>
+/** Per actor: its access token, and under `refresh:<actor>` the refresh token login returned. */
+export type Tokens = Partial<Record<Actor | `refresh:${Actor}`, string>>
 
 const apiKeyToken = (): string => JSON.parse(readFileSync(path.resolve(import.meta.dir, '../fixtures/api-key.json'), 'utf8')).token
 
@@ -23,27 +24,44 @@ export async function loginActors(server: ServerHandle, only?: Set<Actor>): Prom
       body: JSON.stringify(creds)
     })
     if (res.status !== 200) throw new Error(`${server.name}: login as ${actor} failed with ${res.status}: ${await res.text()}`)
-    const { user } = (await res.json()) as { user: { accessToken?: string; token?: string } }
+    const { user } = (await res.json()) as { user: { accessToken?: string; refreshToken?: string; token?: string } }
     const token = user.accessToken ?? user.token
     if (!token) throw new Error(`${server.name}: login as ${actor} returned no access token`)
     tokens[actor as Actor] = token
+    if (user.refreshToken) tokens[`refresh:${actor as Actor}`] = user.refreshToken
   }
   return tokens
 }
 
+/** Fill `{{accessToken}}` / `{{refreshToken}}` with this server's tokens for the case's actor. */
+function fillTokens(tokens: Tokens, c: ContractCase) {
+  const fill = (text: string): string =>
+    text.replace(/\{\{(accessToken|refreshToken)\}\}/g, (_m, kind: 'accessToken' | 'refreshToken') => {
+      const token = kind === 'accessToken' ? tokens[c.as as Actor] : tokens[`refresh:${c.as as Actor}`]
+      if (!token) throw new Error(`case "${c.name}": no ${kind} for actor ${c.as}`)
+      return token
+    })
+  return {
+    path: fill(c.path),
+    headers: Object.fromEntries(Object.entries(c.headers ?? {}).map(([k, v]) => [k, fill(v)])),
+    body: c.body === undefined ? undefined : JSON.parse(fill(JSON.stringify(c.body)))
+  }
+}
+
 export async function capture(server: ServerHandle, tokens: Tokens, c: ContractCase): Promise<Captured> {
+  const { path: casePath, headers: caseHeaders, body: caseBody } = fillTokens(tokens, c)
   // Header names are case-insensitive: lower-case the case's, then add ours only where the case didn't set one (the case wins).
-  const headers: Record<string, string> = Object.fromEntries(Object.entries(c.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]))
+  const headers: Record<string, string> = Object.fromEntries(Object.entries(caseHeaders).map(([k, v]) => [k.toLowerCase(), v]))
   if (c.as !== 'anon') {
     const token = tokens[c.as]
     if (!token) throw new Error(`no token for actor ${c.as}`)
     headers['authorization'] ??= `Bearer ${token}`
   }
-  if (c.body !== undefined) headers['content-type'] ??= 'application/json'
-  const res = await fetch(`${server.baseUrl}${c.path}`, {
+  if (caseBody !== undefined) headers['content-type'] ??= 'application/json'
+  const res = await fetch(`${server.baseUrl}${casePath}`, {
     method: c.method,
     headers,
-    body: c.body === undefined ? undefined : JSON.stringify(c.body),
+    body: caseBody === undefined ? undefined : JSON.stringify(caseBody),
     redirect: 'manual'
   })
   const out: Record<string, string> = {}
@@ -68,6 +86,8 @@ function readTables(server: ServerHandle, tables: string[]) {
 }
 
 async function runCase(legacy: ServerHandle, next: ServerHandle, lt: Tokens, nt: Tokens, c: ContractCase): Promise<Diff[]> {
+  // `repeat`: earlier sends only move server state (rate limiter); the last response is the one compared.
+  for (let i = 1; i < (c.repeat ?? 1); i++) await Promise.all([capture(legacy, lt, c), capture(next, nt, c)])
   const [a, b] = [await capture(legacy, lt, c), await capture(next, nt, c)]
   const diffs = compareResponses(a, b, c)
   if (c.mutates && c.dbTables?.length) {

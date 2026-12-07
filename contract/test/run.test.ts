@@ -10,14 +10,14 @@ beforeAll(() => {
   echo = Bun.serve({
     port: 0,
     // x-seen-method makes the method visible on HEAD too (no body).
-    fetch: (req) => Response.json({ method: req.method, headers: [...req.headers.entries()].filter(([k]) => ['authorization', 'origin', 'content-type', 'x-a'].includes(k)) }, { headers: { 'x-seen-method': req.method } })
+    fetch: async (req) => Response.json({ method: req.method, url: req.url, body: await req.text(), headers: [...req.headers.entries()].filter(([k]) => ['authorization', 'origin', 'content-type', 'x-a', 'cookie'].includes(k)) }, { headers: { 'x-seen-method': req.method } })
   })
   handle = { name: 'legacy', baseUrl: `http://127.0.0.1:${echo.port}`, configDir: '/c', metadataDir: '/m', logFile: '/l', pid: 0 }
 })
 afterAll(() => echo.stop(true))
 
 const kase = (over: Partial<ContractCase> = {}): ContractCase => ({ name: 't', method: 'GET', path: '/x', as: 'root', ...over })
-const sent = async (c: ContractCase) => JSON.parse(new TextDecoder().decode((await capture(handle, { root: 'runner-token' }, c)).body)) as { method: string; headers: [string, string][] }
+const sent = async (c: ContractCase) => JSON.parse(new TextDecoder().decode((await capture(handle, { root: 'runner-token', 'refresh:root': 'refresh-1' }, c)).body)) as { method: string; url: string; body: string; headers: [string, string][] }
 
 describe('capture', () => {
   test.each(['OPTIONS', 'HEAD'] as const)('sends %s', async (method) => {
@@ -47,5 +47,19 @@ describe('capture', () => {
   test('a case Authorization is kept for anon too, and other header names are case-insensitive', async () => {
     const r = await sent(kase({ method: 'POST', as: 'anon', headers: { Authorization: 'Basic x', 'X-A': '1' }, body: { a: 1 } }))
     expect(Object.fromEntries(r.headers)).toEqual({ authorization: 'Basic x', 'x-a': '1', 'content-type': 'application/json' })
+  })
+})
+
+describe('token placeholders', () => {
+  test('{{accessToken}} and {{refreshToken}} are filled in path, headers and body from the actor\'s tokens', async () => {
+    const r = await sent(kase({ method: 'POST', path: '/p?token={{accessToken}}', headers: { cookie: 'refresh_token={{refreshToken}}' }, body: { t: '{{refreshToken}}', a: '{{accessToken}}' } }))
+    expect(r.url).toEndWith('/p?token=runner-token')
+    expect(Object.fromEntries(r.headers).cookie).toBe('refresh_token=refresh-1')
+    expect(JSON.parse(r.body)).toEqual({ t: 'refresh-1', a: 'runner-token' })
+  })
+
+  test('a placeholder without a token for the actor is an error, not an empty string', async () => {
+    await expect(capture(handle, {}, kase({ as: 'anon', headers: { 'x-a': '{{refreshToken}}' } }))).rejects.toThrow('no refreshToken for actor anon')
+    await expect(capture(handle, { root: 'runner-token' }, kase({ headers: { 'x-a': '{{refreshToken}}' } }))).rejects.toThrow('no refreshToken for actor root')
   })
 })

@@ -2,14 +2,19 @@ import { Hono } from 'hono'
 import type { AppConfig } from './config'
 import type { Db } from './db'
 import type { users } from './db/schema'
+import { authMiddleware } from './auth/middleware'
+import { bodyParser } from './http/body'
 import { withBasePath } from './http/base-path'
 import { cors } from './http/cors'
 import { expressEtag } from './http/etag'
 import { implicitOptions } from './http/implicit-options'
 import { notFound } from './http/not-found'
 import { parityHeaders } from './http/parity-headers'
+import { authRoutes } from './routes/auth'
 import { systemRoutes } from './routes/system'
 import type { SettingsService } from './services/settings'
+import type { TokenService } from './services/tokens'
+import type { UserService } from './services/users'
 import type { Database } from 'bun:sqlite'
 
 export type UserRow = typeof users.$inferSelect
@@ -19,9 +24,15 @@ export interface AppDeps {
   db: Db
   sqlite: Database
   settings: SettingsService
+  users: UserService
+  tokens: TokenService
 }
 
-export type AppEnv = { Variables: { user?: UserRow; deps: AppDeps; skipEtag?: boolean } }
+export type AppEnv = {
+  /** `server` is Bun's, passed by `index.ts` as `app.fetch(request, { server })`; only used to read the peer address. */
+  Bindings: { server?: Bun.Server<undefined> }
+  Variables: { user?: UserRow & { isOldToken?: true }; deps: AppDeps; skipEtag?: boolean; body: Record<string, unknown> }
+}
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>({ getPath: withBasePath(deps.config.routerBasePath) })
@@ -34,8 +45,12 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // Express generates a weak ETag for every res.send body and answers 304 on a fresh GET/HEAD.
   app.use(expressEtag)
   app.use(cors)
+  app.use(bodyParser)
+  // Auth runs before route matching, so an unknown /api path is 401 for anonymous requests (as in legacy).
+  app.use(`${deps.config.routerBasePath}/api/*`, authMiddleware)
 
   app.route(deps.config.routerBasePath, systemRoutes)
+  app.route(deps.config.routerBasePath, authRoutes(deps))
   app.notFound((c) => implicitOptions(app, c) ?? notFound(c))
   return app
 }

@@ -17,6 +17,7 @@
   "dependencies": {
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
+    "jose": "^6.3.0",
     "sanitize-html": "^2.18.2"
   }
 }

@@ -203,7 +203,6 @@ describe('GET /status', () => {
     expect(Object.keys(value)).toEqual(LEGACY_KEYS)
     expect(value).toMatchObject({
       id: 'server-settings',
-      tokenSecret: null,
       homeBookshelfView: 1,
       sortingPrefixes: ['the', 'a'],
       rateLimitLoginRequests: 10,
@@ -212,6 +211,8 @@ describe('GET /status', () => {
       authActiveAuthMethods: ['local'],
       authOpenIDMobileRedirectURIs: ['audiobookshelf://oauth']
     })
+    // Task 8: TokenService.init generates and stores the JWT secret on a fresh DB, as legacy's initTokenSecret does.
+    expect(Buffer.from(value.tokenSecret, 'base64')).toHaveLength(256)
     expect('authOpenIDSubfolderForRedirectURLs' in value).toBe(false)
   })
 
@@ -371,15 +372,16 @@ describe('CORS (legacy Server.js middleware)', () => {
   })
 
   test.each([
-    [`/audiobookshelf/api/items/${ITEM}/cover`, 'capacitor://localhost'],
-    [`/audiobookshelf/api/items/${ITEM}/ebook/12`, 'http://localhost'],
-    [`/api/items/${ITEM}/cover/3`, 'http://localhost'], // before the base path is added
-    [`/api/items/${ITEM}/covers`, 'http://localhost'] // legacy regex is not anchored
-  ])('cover/ebook path %s allows %s', async (path, origin) => {
+    [`/audiobookshelf/api/items/${ITEM}/cover`, 'capacitor://localhost', 404], // the cover GET itself needs no auth (no route until Task 9)
+    [`/audiobookshelf/api/items/${ITEM}/ebook/12`, 'http://localhost', 401],
+    [`/api/items/${ITEM}/cover/3`, 'http://localhost', 401], // before the base path is added
+    [`/api/items/${ITEM}/covers`, 'http://localhost', 401] // legacy regex is not anchored
+  ])('cover/ebook path %s allows %s', async (path, origin, status) => {
     const { app } = await appFor()
     const res = await app.request(path, { headers: { origin } })
     expect(cors(res)).toEqual(allowed(origin))
-    expect(res.status).toBe(404) // no api routes yet; the headers still ride along, as on legacy's 404
+    // Auth runs before route matching, so an anonymous request is a 401; the headers ride along either way.
+    expect(res.status).toBe(status)
   })
 
   test('cover path with an unknown origin gets nothing', async () => {

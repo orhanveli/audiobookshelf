@@ -11,7 +11,7 @@ const HTML_ESCAPES: Record<string, string> = { '"': '&quot;', '&': '&amp;', "'":
 const escapeHtml = (text: string): string => text.replace(/["'&<>]/g, (ch) => HTML_ESCAPES[ch]!)
 
 /** finalhandler@1.2.0 `createHtmlDocument`. */
-const htmlDocument = (message: string): string => {
+export const htmlDocument = (message: string): string => {
   const body = escapeHtml(message).replace(/\n/g, '<br>').replace(/\x20{2}/g, ' &nbsp;')
   return `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Error</title>\n</head>\n<body>\n<pre>${body}</pre>\n</body>\n</html>\n`
 }

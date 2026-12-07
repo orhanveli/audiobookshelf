@@ -43,6 +43,10 @@ Each server runs on its own temp copy of config and metadata, so their real path
 ## Body parity under `allow`
 With `allow` set on a JSON response, if no allowed value actually differs the bodies must still be byte-identical (this catches number formatting, escapes, whitespace and integer-like key order that `JSON.parse` hides). Where an allowed value does differ, the rest is compared parsed and order-sensitive.
 
+## Case fields beyond the request
+- `{{accessToken}}` / `{{refreshToken}}` in `path`, `headers` or `body`: the tokens the `as` actor got from this server at login (they differ per server, so a case can't hold them literally). A mutating case gets fresh servers and fresh logins, so a refresh token is not already rotated.
+- `repeat: n`: the request is sent n times and only the last response is compared (rate limit cases; pair with `mutates`, since the limiter's counter outlives the case).
+
 ## Request details
 `method` is any of GET, HEAD, OPTIONS, POST, PATCH, PUT, DELETE. Header names in a case's `headers` are case-insensitive. For an actor other than `anon` the runner adds `Authorization: Bearer <token>` unless the case sets its own `Authorization` (any casing): the case wins, so a case can send a bad or malformed one.
 

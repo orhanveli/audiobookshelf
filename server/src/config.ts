@@ -26,6 +26,10 @@ export interface AppConfig {
   jwtSecretKey?: string
   accessTokenExpiry: number
   refreshTokenExpiry: number
+  /** Seconds a rotated refresh token keeps working (REFRESH_TOKEN_GRACE_PERIOD, legacy TokenManager). */
+  refreshTokenGracePeriod: number
+  /** Login rate limit (legacy RateLimiterFactory). `max` 0 means disabled (RATE_LIMIT_AUTH_MAX=0). */
+  rateLimitAuth: { windowMs: number; max: number; message: string }
   sqlitePragmas: { mmap_size?: string; cache_size?: string; temp_store?: string }
   source: string
   allowIframe: boolean
@@ -61,6 +65,20 @@ const intOr = (raw: string | undefined, fallback: number): number => parseInt(ra
 // Empty string counts as unset for optional paths.
 const opt = (raw: string | undefined): string | undefined => raw || undefined
 
+// Legacy RateLimiterFactory.getLimiterConfig: only values > 0 override the defaults; the literal "0" disables.
+function parseRateLimit(env: Env): AppConfig['rateLimitAuth'] {
+  if (env.RATE_LIMIT_AUTH_MAX === '0') return { windowMs: 600_000, max: 0, message: '' }
+  const positive = (raw: string | undefined, fallback: number) => {
+    const n = parseInt(raw ?? '', 10)
+    return n > 0 ? n : fallback
+  }
+  return {
+    windowMs: positive(env.RATE_LIMIT_AUTH_WINDOW, 10 * 60 * 1000),
+    max: positive(env.RATE_LIMIT_AUTH_MAX, 40),
+    message: env.RATE_LIMIT_AUTH_MESSAGE || 'Too many authentication requests'
+  }
+}
+
 const UNIX_SOCKET_PREFIX = 'unix/'
 
 function parseUnixSocketPath(host: string | undefined): string | undefined {
@@ -94,6 +112,8 @@ export function loadConfig(env: Env): AppConfig {
     jwtSecretKey: opt(env.JWT_SECRET_KEY),
     accessTokenExpiry: intOr(env.ACCESS_TOKEN_EXPIRY, 3600),
     refreshTokenExpiry: intOr(env.REFRESH_TOKEN_EXPIRY, 2592000),
+    refreshTokenGracePeriod: intOr(env.REFRESH_TOKEN_GRACE_PERIOD, 600),
+    rateLimitAuth: parseRateLimit(env),
     sqlitePragmas,
     source: env.SOURCE || 'debian',
     allowIframe: env.ALLOW_IFRAME === '1',

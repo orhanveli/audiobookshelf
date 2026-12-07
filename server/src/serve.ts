@@ -6,7 +6,7 @@ import type { AppConfig } from './config'
  * (chmod 666, so a reverse proxy running as another user can connect), otherwise TCP on PORT/HOST.
  * The socket file is created by Bun and removed again by `server.stop()`.
  */
-export function startServer(fetch: (request: Request) => Response | Promise<Response>, config: AppConfig): Bun.Server<undefined> {
+export function startServer(fetch: (request: Request, server: Bun.Server<undefined>) => Response | Promise<Response>, config: AppConfig): Bun.Server<undefined> {
   if (config.unixSocketPath) {
     const server = Bun.serve({ unix: config.unixSocketPath, fetch })
     chmodSync(config.unixSocketPath, 0o666)

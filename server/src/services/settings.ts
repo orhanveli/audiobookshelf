@@ -243,9 +243,16 @@ export class SettingsService {
 
   async save(): Promise<void> {
     const now = new Date()
-    await this.db
-      .insert(settings)
-      .values({ key: SETTINGS_KEY, value: this.serverSettings, createdAt: now, updatedAt: now })
-      .onConflictDoUpdate({ target: settings.key, set: { value: this.serverSettings, updatedAt: now } })
+    const value = this.serverSettings
+    // Immediate transaction (R10): take the write lock up front instead of upgrading from a read lock.
+    this.db.transaction(
+      (tx) => {
+        tx.insert(settings)
+          .values({ key: SETTINGS_KEY, value, createdAt: now, updatedAt: now })
+          .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: now } })
+          .run()
+      },
+      { behavior: 'immediate' }
+    )
   }
 }

@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { AppEnv } from '../app'
 import { json } from '../http/json'
+import { sendStatus } from '../http/send-status'
 import { sanitize } from '../lib/sanitize'
 import { SERVER_VERSION } from '../version'
 
@@ -31,5 +32,4 @@ export const systemRoutes = new Hono<AppEnv>()
     return json(c, payload)
   })
   .get('/ping', (c) => json(c, { success: true }))
-  // Express `res.sendStatus(200)`: body is the status text.
-  .get('/healthcheck', (c) => c.body('OK', 200, { 'content-type': 'text/plain; charset=utf-8' }))
+  .get('/healthcheck', (c) => sendStatus(c, 200))

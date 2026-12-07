@@ -15,6 +15,8 @@ describe('loadConfig defaults', () => {
       dbPath: join(resolve('config'), 'absdatabase.sqlite'),
       accessTokenExpiry: 3600,
       refreshTokenExpiry: 2592000,
+      refreshTokenGracePeriod: 600,
+      rateLimitAuth: { windowMs: 600000, max: 40, message: 'Too many authentication requests' },
       sqlitePragmas: {},
       source: 'debian',
       allowIframe: false,
@@ -31,7 +33,7 @@ describe('empty-string envs', () => {
   test('are treated as unset, except ROUTER_BASE_PATH (serve from root)', () => {
     const c = loadConfig({
       PORT: '', HOST: '', CONFIG_PATH: '', METADATA_PATH: '', NUSQLITE3_PATH: '', SQLITE_CUSTOM_LIB_PATH: '', FFMPEG_PATH: '',
-      FFPROBE_PATH: '', JWT_SECRET_KEY: '', ACCESS_TOKEN_EXPIRY: '', REFRESH_TOKEN_EXPIRY: '', SOURCE: '', ALLOW_IFRAME: '', BACKUP_PATH: ''
+      FFPROBE_PATH: '', JWT_SECRET_KEY: '', ACCESS_TOKEN_EXPIRY: '', REFRESH_TOKEN_EXPIRY: '', REFRESH_TOKEN_GRACE_PERIOD: '', RATE_LIMIT_AUTH_MAX: '', RATE_LIMIT_AUTH_WINDOW: '', RATE_LIMIT_AUTH_MESSAGE: '', SOURCE: '', ALLOW_IFRAME: '', BACKUP_PATH: ''
     })
     expect(c).toEqual(loadConfig({}))
   })
@@ -146,5 +148,18 @@ describe('HOST=unix/<path> (legacy unix socket listening)', () => {
   test('an empty path throws ConfigError naming HOST', () => {
     expect(() => loadConfig({ HOST: 'unix/' })).toThrow(ConfigError)
     expect(() => loadConfig({ HOST: 'unix/' })).toThrow(/HOST/)
+  })
+})
+
+describe('token and rate limit envs (legacy parseInt-or-default)', () => {
+  test('REFRESH_TOKEN_GRACE_PERIOD: positive int, else 600 (NaN and 0 fall back)', () => {
+    expect(loadConfig({ REFRESH_TOKEN_GRACE_PERIOD: '30' }).refreshTokenGracePeriod).toBe(30)
+    expect(loadConfig({ REFRESH_TOKEN_GRACE_PERIOD: 'abc' }).refreshTokenGracePeriod).toBe(600)
+    expect(loadConfig({ REFRESH_TOKEN_GRACE_PERIOD: '0' }).refreshTokenGracePeriod).toBe(600)
+  })
+  test('RATE_LIMIT_AUTH_*: only values > 0 override, "0" max disables, message override', () => {
+    expect(loadConfig({ RATE_LIMIT_AUTH_MAX: '5', RATE_LIMIT_AUTH_WINDOW: '1000', RATE_LIMIT_AUTH_MESSAGE: 'no' }).rateLimitAuth).toEqual({ windowMs: 1000, max: 5, message: 'no' })
+    expect(loadConfig({ RATE_LIMIT_AUTH_MAX: '-3', RATE_LIMIT_AUTH_WINDOW: 'x' }).rateLimitAuth).toEqual({ windowMs: 600000, max: 40, message: 'Too many authentication requests' })
+    expect(loadConfig({ RATE_LIMIT_AUTH_MAX: '0' }).rateLimitAuth.max).toBe(0)
   })
 })

@@ -32,7 +32,7 @@ async function main() {
   const app = createApp(deps)
   console.log(`[Server] Serving from base path "${config.routerBasePath || '/'}"`)
 
-  server = startServer(app.fetch, config)
+  server = startServer((request, bunServer) => app.fetch(request, { server: bunServer }), config)
   console.log(config.unixSocketPath ? `Listening on unix socket ${config.unixSocketPath}` : `Listening on http://${server.hostname}:${server.port}`)
 }
 

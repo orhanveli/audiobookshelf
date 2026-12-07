@@ -5,6 +5,8 @@ import { createDb } from './db'
 import { applyBaselineIfEmpty, assertSchemaVersion, stampVersion } from './db/schema-version'
 import { openSqlite } from './db/sqlite'
 import { SettingsService } from './services/settings'
+import { TokenService } from './services/tokens'
+import { UserService } from './services/users'
 import { SERVER_VERSION } from './version'
 
 /** Open the DB, gate on its schema version (or create it), stamp the version, create services. */
@@ -18,7 +20,10 @@ export async function buildDeps(config: AppConfig): Promise<AppDeps> {
     const db = createDb(sqlite)
     const settings = new SettingsService(db, config)
     await settings.load()
-    return { config, db, sqlite, settings }
+    const users = new UserService(db, sqlite)
+    const tokens = new TokenService({ config, db, sqlite, settings, users })
+    await tokens.init()
+    return { config, db, sqlite, settings, users, tokens }
   } catch (error) {
     sqlite.close()
     throw error
