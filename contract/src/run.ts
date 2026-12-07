@@ -11,10 +11,11 @@ export type Tokens = Partial<Record<Actor, string>>
 
 const apiKeyToken = (): string => JSON.parse(readFileSync(path.resolve(import.meta.dir, '../fixtures/api-key.json'), 'utf8')).token
 
-/** Tokens are per server (each has its own session table). `anon` has none. */
-export async function loginActors(server: ServerHandle): Promise<Tokens> {
+/** Tokens are per server (each has its own session table). `anon` has none. `only` limits which users log in (default all). */
+export async function loginActors(server: ServerHandle, only?: Set<Actor>): Promise<Tokens> {
   const tokens: Tokens = { apikey: apiKeyToken() }
   for (const [actor, creds] of Object.entries(FIXTURE_USERS)) {
+    if (only && !only.has(actor as Actor)) continue
     const res = await fetch(`${server.baseUrl}/login`, {
       method: 'POST',
       // x-return-tokens: keep the refresh token out of cookies; we only need the access token.
@@ -105,7 +106,9 @@ export async function main(argv: string[]): Promise<number> {
   const run = async (group: ContractCase[], area: string) => {
     const s = await startServers({ area })
     try {
-      const [lt, nt] = [await loginActors(s.legacy), await loginActors(s.next)]
+      // Only log in the actors this group uses, so anon-only cases run before the next server has /login.
+      const used = new Set(group.map((c) => c.as))
+      const [lt, nt] = [await loginActors(s.legacy, used), await loginActors(s.next, used)]
       for (const c of group) report(c, await runCase(s.legacy, s.next, lt, nt, c))
     } finally {
       await s.stop()
