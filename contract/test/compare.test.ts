@@ -97,7 +97,7 @@ describe('compareResponses', () => {
     expect(compareResponses(res('{}', { headers: cookie('60', exp('01')) }), res('{}', { headers: noExpires }), kase()).map((d) => d.path)).toEqual(['set-cookie'])
   })
 
-  test.each(['location', 'content-disposition', 'www-authenticate', 'content-encoding', 'vary', 'allow', 'access-control-allow-origin', 'access-control-allow-credentials', 'access-control-expose-headers'])('%s is compared exactly', (h) => {
+  test.each(['ratelimit-policy', 'ratelimit-limit', 'ratelimit-remaining', 'location', 'content-disposition', 'www-authenticate', 'content-encoding', 'vary', 'allow', 'access-control-allow-origin', 'access-control-allow-credentials', 'access-control-expose-headers'])('%s is compared exactly', (h) => {
     const a = res('{}', { headers: { 'content-type': JSON_CT, [h]: 'one' } })
     expect(compareResponses(a, res('{}', { headers: { 'content-type': JSON_CT, [h]: 'two' } }), kase())).toEqual([{ kind: 'header', path: h, legacy: 'one', next: 'two' }])
     // present on one side only
@@ -109,6 +109,14 @@ describe('compareResponses', () => {
     const l = normalizeCaptured(res('{}', { headers: { 'content-type': JSON_CT, location: '/tmp/x/legacy/config/a' } }), { '/tmp/x/legacy/config': '<CONFIG>' })
     const n = normalizeCaptured(res('{}', { headers: { 'content-type': JSON_CT, location: '/tmp/x/next/config/a' } }), { '/tmp/x/next/config': '<CONFIG>' })
     expect(compareResponses(l, n, kase())).toEqual([])
+  })
+
+  test.each(['ratelimit-reset', 'retry-after'])('%s is compared as present + whole seconds, not by value', (h) => {
+    const w = (v?: string) => res('{}', { headers: v === undefined ? { 'content-type': JSON_CT } : { 'content-type': JSON_CT, [h]: v } })
+    expect(compareResponses(w('897'), w('900'), kase())).toEqual([])
+    expect(compareResponses(w('897'), w(), kase())).toEqual([{ kind: 'header', path: h, legacy: '897', next: undefined }])
+    expect(compareResponses(w(), w('5'), kase())).toEqual([{ kind: 'header', path: h, legacy: undefined, next: '5' }])
+    expect(compareResponses(w('897'), w('soon'), kase())).toEqual([{ kind: 'header', path: h, legacy: '897', next: 'soon' }])
   })
 
   test('csp, referrer-policy and cache-control are compared exactly', () => {

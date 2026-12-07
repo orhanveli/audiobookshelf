@@ -5,8 +5,27 @@ const BCRYPT_COST = 8
  * bcrypt reads at most 72 bytes. bcryptjs (legacy) silently truncates; Bun pre-hashes longer input with SHA-512, which
  * gives a different hash. Truncating to 72 UTF-8 bytes ourselves keeps migrated hashes verifiable and new hashes
  * readable by legacy after a rollback.
+ * The encoder is bcryptjs's own: a valid surrogate pair is 4 bytes, an unpaired surrogate is 3 bytes of the code unit
+ * itself (TextEncoder would write U+FFFD there, and the hashes would differ).
  */
-const bcryptInput = (password: string): Uint8Array => new TextEncoder().encode(password).subarray(0, 72)
+function bcryptInput(password: string): Uint8Array {
+  const out: number[] = []
+  for (let i = 0; i < password.length && out.length < 72; i++) {
+    let c = password.charCodeAt(i)
+    if (c < 0x80) out.push(c)
+    else if (c < 0x800) out.push((c >> 6) | 0xc0, (c & 0x3f) | 0x80)
+    else {
+      const next = password.charCodeAt(i + 1)
+      if ((c & 0xfc00) === 0xd800 && (next & 0xfc00) === 0xdc00) {
+        c = 0x10000 + ((c & 0x3ff) << 10) + (next & 0x3ff)
+        i++
+        out.push((c >> 18) | 0xf0, ((c >> 12) & 0x3f) | 0x80)
+        out.push(((c >> 6) & 0x3f) | 0x80, (c & 0x3f) | 0x80)
+      } else out.push((c >> 12) | 0xe0, ((c >> 6) & 0x3f) | 0x80, (c & 0x3f) | 0x80)
+    }
+  }
+  return Uint8Array.from(out.slice(0, 72))
+}
 
 export const hashPassword = (password: string): Promise<string> => Bun.password.hash(bcryptInput(password), { algorithm: 'bcrypt', cost: BCRYPT_COST })
 

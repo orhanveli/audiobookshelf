@@ -1,7 +1,19 @@
 import { replacePathRoots } from './roots'
 import type { Captured, ContractCase, Diff } from './types'
 
-const EXACT_HEADERS = ['content-type', 'content-security-policy', 'referrer-policy', 'cache-control', 'location', 'content-disposition', 'www-authenticate', 'content-encoding', 'vary', 'allow']
+const EXACT_HEADERS = ['content-type', 'content-security-policy', 'referrer-policy', 'cache-control', 'location', 'content-disposition', 'www-authenticate', 'content-encoding', 'vary', 'allow', 'ratelimit-policy', 'ratelimit-limit', 'ratelimit-remaining']
+/**
+ * Rate-limit headers whose value is seconds left in the window, so it moves with the clock and with the instant each
+ * server started its window (header name -> reason). Compared as present-on-both-sides and a whole number of seconds,
+ * never by value. `ratelimit-policy`, `-limit` and `-remaining` are deterministic and compared exactly above.
+ */
+export const SECONDS_LEFT_HEADERS: Record<string, string> = {
+  'ratelimit-reset': 'seconds until the window ends; depends on when each server saw its first hit',
+  'retry-after': 'same value as ratelimit-reset, sent on a 429'
+}
+const WHOLE_SECONDS = /^\d+$/
+const secondsShape = (v: string | undefined) => (v === undefined ? undefined : WHOLE_SECONDS.test(v) ? '<seconds>' : v)
+
 const CORS_PREFIX = 'access-control-'
 const ALLOWED = '\u0000allowed'
 const dec = new TextDecoder()
@@ -100,6 +112,9 @@ export function compareResponses(a: Captured, b: Captured, c: ContractCase): Dif
   const corsHeaders = [...new Set([...Object.keys(a.headers), ...Object.keys(b.headers)].filter((h) => h.startsWith(CORS_PREFIX)))].sort()
   for (const h of [...EXACT_HEADERS, ...corsHeaders]) {
     if (a.headers[h] !== b.headers[h]) diffs.push({ kind: 'header', path: h, legacy: a.headers[h], next: b.headers[h] })
+  }
+  for (const h of Object.keys(SECONDS_LEFT_HEADERS)) {
+    if (secondsShape(a.headers[h]) !== secondsShape(b.headers[h])) diffs.push({ kind: 'header', path: h, legacy: a.headers[h], next: b.headers[h] })
   }
   if ((a.headers['etag'] !== undefined) !== (b.headers['etag'] !== undefined)) {
     diffs.push({ kind: 'header', path: 'etag', legacy: a.headers['etag'], next: b.headers['etag'] })

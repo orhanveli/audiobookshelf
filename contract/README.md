@@ -40,6 +40,9 @@ It needs the `sqlite3` CLI. The roots it used are written to `data/build-roots.j
 ## Placeholders in compared output (for case authors)
 Each server runs on its own temp copy of config and metadata, so their real paths differ by construction. Before comparing, `normalizeCaptured` (`src/compare.ts`) replaces each server's OWN config and metadata real paths with `<CONFIG>` and `<METADATA>` in textual bodies (JSON, `text/*`; on the raw text, before any parse), in all header values, and in DB snapshot values for `dbTables` (the longer root first). `allow` pointers and expectations therefore see `<CONFIG>/...` and `<METADATA>/...`, never the temp paths. Media is one shared copy, so media paths are compared as-is and have no placeholder.
 
+## Rate-limit headers
+`ratelimit-policy`, `ratelimit-limit` and `ratelimit-remaining` are compared exactly (express-rate-limit 7.5.1, `standardHeaders: true`, i.e. draft-6). `ratelimit-reset` and `retry-after` count down in real time and depend on when each server saw its first hit, so they go through the named `SECONDS_LEFT_HEADERS` rule in `src/compare.ts`: both sides must send them, as a whole number of seconds, and the value is not compared. Only `/login` carries these headers.
+
 ## Body parity under `allow`
 With `allow` set on a JSON response, if no allowed value actually differs the bodies must still be byte-identical (this catches number formatting, escapes, whitespace and integer-like key order that `JSON.parse` hides). Where an allowed value does differ, the rest is compared parsed and order-sensitive.
 

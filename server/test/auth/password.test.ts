@@ -51,7 +51,12 @@ describe('verifyPassword', () => {
   const long = {
     'a 100-byte ASCII password': 'p'.repeat(100),
     'an 80-byte UTF-8 password (40 x two-byte chars)': 'ş'.repeat(40),
-    'a password cut inside a multi-byte char (71 bytes + 2-byte char)': 'a'.repeat(71) + 'ş' + 'tail'
+    'a password cut inside a multi-byte char (71 bytes + 2-byte char)': 'a'.repeat(71) + 'ş' + 'tail',
+    // bcryptjs encodes an unpaired surrogate as a 3-byte sequence of the code unit; TextEncoder would write U+FFFD.
+    'a password with a lone high surrogate': 'pw\ud800x',
+    'a password with a lone low surrogate': 'pw\udc00x',
+    'a long password with a lone surrogate before byte 72': 'a'.repeat(60) + '\ud800' + 'b'.repeat(20),
+    'a password with a valid surrogate pair (emoji) straddling byte 72': 'a'.repeat(70) + '😀' + 'tail'
   }
   for (const [label, password] of Object.entries(long)) {
     test(`verifies a legacy bcryptjs hash of ${label}`, async () => {
