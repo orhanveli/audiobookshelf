@@ -22,6 +22,7 @@ jobs:
         with:
           node-version: 24
           cache: 'npm'
+          cache-dependency-path: legacy/package-lock.json
 
       # The only argument is the `directory`, which is where the i18n files are
       # stored.

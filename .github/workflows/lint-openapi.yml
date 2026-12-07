@@ -25,6 +25,7 @@ jobs:
         with:
           node-version: 24
           cache: 'npm'
+          cache-dependency-path: legacy/package-lock.json
 
       # Install Redocly CLI
       - name: Install Redocly CLI

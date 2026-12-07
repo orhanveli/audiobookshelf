@@ -58,6 +58,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # Server tests import legacy code (server/test uses legacy/server/libs), so legacy deps come first.
+      - name: Build legacy server
+        working-directory: legacy
+        run: npm ci && npm run build:server
+
       - name: Type-check server
         run: bunx tsc --noEmit -p server
 
@@ -67,10 +72,6 @@ jobs:
       - name: Server tests
         working-directory: server
         run: bun test
-
-      - name: Build legacy server
-        working-directory: legacy
-        run: npm ci && npm run build:server
 
       - name: Contract suite (legacy vs rewrite)
         run: bun contract/src/run.ts
