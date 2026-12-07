@@ -84,6 +84,38 @@ describe('sequelizeBool', () => {
     await db.insert(t).values({ id: 'a', flag: null })
     expect((await db.select().from(t))[0]!.flag).toBeNull()
   })
+
+  // Sequelize BOOLEAN.parse (_sanitize): 'true'/'false' text and 1/0 become booleans, a 1-byte Buffer is unwrapped
+  // first, and anything else is returned unchanged (no coercion).
+  test.each<[string, unknown, unknown]>([
+    ['text "true"', 'true', true],
+    ['text "false"', 'false', false],
+    ['integer 1', 1, true],
+    ['integer 0', 0, false],
+    ['text "1" (not coerced by Sequelize)', '1', '1'],
+    ['text "0" (not coerced by Sequelize)', '0', '0'],
+    ['text "TRUE" (case sensitive)', 'TRUE', 'TRUE'],
+    ['integer 2', 2, 2],
+    ['integer -1', -1, -1],
+    ['real 0.5', 0.5, 0.5],
+    ['empty text', '', '']
+  ])('reads %s like Sequelize', async (_label, stored, expected) => {
+    const { sqlite, db } = setup()
+    // A column with no declared type keeps what was stored (no NUMERIC affinity turning '1' into 1).
+    sqlite.run('CREATE TABLE raw (id TEXT PRIMARY KEY, flag)')
+    sqlite.run('INSERT INTO raw (id, flag) VALUES (?, ?)', ['a', stored as string | number])
+    const rawTable = sqliteTable('raw', { id: uuid('id').primaryKey(), flag: sequelizeBool('flag') })
+    expect((await db.select().from(rawTable))[0]!.flag).toBe(expected as boolean)
+  })
+
+  test('a one-byte blob is unwrapped to its byte first', async () => {
+    const { sqlite, db } = setup()
+    sqlite.run('CREATE TABLE raw (id TEXT PRIMARY KEY, flag)')
+    sqlite.run('INSERT INTO raw (id, flag) VALUES (?, ?)', ['a', new Uint8Array([1])])
+    sqlite.run('INSERT INTO raw (id, flag) VALUES (?, ?)', ['b', new Uint8Array([0])])
+    const rawTable = sqliteTable('raw', { id: uuid('id').primaryKey(), flag: sequelizeBool('flag') })
+    expect((await db.select().from(rawTable).orderBy(rawTable.id)).map((r) => r.flag)).toEqual([true, false])
+  })
 })
 
 describe('jsonText', () => {
