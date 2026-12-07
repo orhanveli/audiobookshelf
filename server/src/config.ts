@@ -1,0 +1,82 @@
+import { join, resolve } from 'node:path'
+
+export class ConfigError extends Error {
+  constructor(
+    readonly variable: string,
+    message: string
+  ) {
+    super(`${variable}: ${message}`)
+    this.name = 'ConfigError'
+  }
+}
+
+export interface AppConfig {
+  port: number
+  host?: string
+  configPath: string
+  metadataPath: string
+  routerBasePath: string
+  dbPath: string
+  nusqlite3Path?: string
+  sqliteCustomLibPath?: string
+  ffmpegPath?: string
+  ffprobePath?: string
+  jwtSecretKey?: string
+  accessTokenExpiry: number
+  refreshTokenExpiry: number
+  sqlitePragmas: { mmap_size?: string; cache_size?: string; temp_store?: string }
+  source: string
+  allowIframe: boolean
+}
+
+type Env = Record<string, string | undefined>
+
+/** Normalize to '' (root) or '/segment' with no trailing slash. Ported from legacy/server/Server.js. */
+function normalizeBasePath(basePath: string | null | undefined): string {
+  if (!basePath) return ''
+  const trimmed = basePath.trim()
+  if (!trimmed || trimmed === '/') return ''
+  const withLeadingSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
+  return withLeadingSlash.endsWith('/') ? withLeadingSlash.slice(0, -1) : withLeadingSlash
+}
+
+function parsePort(raw: string | undefined): number {
+  if (raw === undefined || raw === '') return 3333
+  const port = Number(raw)
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ConfigError('PORT', `invalid port "${raw}"`)
+  return port
+}
+
+// Legacy TokenManager: parseInt(env) || default (NaN and 0 fall back).
+const intOr = (raw: string | undefined, fallback: number): number => parseInt(raw ?? '', 10) || fallback
+
+// Empty string counts as unset for optional paths.
+const opt = (raw: string | undefined): string | undefined => raw || undefined
+
+export function loadConfig(env: Env): AppConfig {
+  const configPath = env.CONFIG_PATH || resolve('config')
+  const sqlitePragmas: AppConfig['sqlitePragmas'] = {}
+  if (env.SQLITE_MMAP_SIZE !== undefined) sqlitePragmas.mmap_size = env.SQLITE_MMAP_SIZE
+  if (env.SQLITE_CACHE_SIZE !== undefined) sqlitePragmas.cache_size = env.SQLITE_CACHE_SIZE
+  if (env.SQLITE_TEMP_STORE !== undefined) sqlitePragmas.temp_store = env.SQLITE_TEMP_STORE
+
+  return {
+    port: parsePort(env.PORT),
+    host: opt(env.HOST),
+    configPath,
+    metadataPath: env.METADATA_PATH || resolve('metadata'),
+    // `??` like legacy: an explicit empty string means "serve from root".
+    routerBasePath: normalizeBasePath(env.ROUTER_BASE_PATH ?? '/audiobookshelf'),
+    dbPath: join(configPath, 'absdatabase.sqlite'),
+    nusqlite3Path: opt(env.NUSQLITE3_PATH),
+    sqliteCustomLibPath: opt(env.SQLITE_CUSTOM_LIB_PATH),
+    ffmpegPath: opt(env.FFMPEG_PATH),
+    ffprobePath: opt(env.FFPROBE_PATH),
+    jwtSecretKey: opt(env.JWT_SECRET_KEY),
+    accessTokenExpiry: intOr(env.ACCESS_TOKEN_EXPIRY, 3600),
+    refreshTokenExpiry: intOr(env.REFRESH_TOKEN_EXPIRY, 2592000),
+    sqlitePragmas,
+    source: env.SOURCE || 'debian',
+    allowIframe: env.ALLOW_IFRAME === '1'
+  }
+}
