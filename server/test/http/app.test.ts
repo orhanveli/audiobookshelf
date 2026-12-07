@@ -255,4 +255,16 @@ describe('BACKUP_PATH override', () => {
     const { deps } = await appFor()
     expect(deps.settings.serverSettings.backupPath).toBe(`${deps.config.metadataPath}/backups`)
   })
+
+  // Legacy: Path.join(global.MetadataPath, 'backups'), which normalizes separators.
+  test('fresh DB: default is path.join(metadataPath, "backups"), so a trailing slash does not double up', async () => {
+    const { deps } = await appFor({ env: { METADATA_PATH: `${join(dir, 'meta')}/` } })
+    expect(deps.settings.serverSettings.backupPath).toBe(join(dir, 'meta', 'backups'))
+  })
+
+  test('stored row with an empty backupPath falls back to path.join(metadataPath, "backups")', async () => {
+    seedSettings({ id: 'server-settings', tokenSecret: 'x', metadataFileFormat: 'json', bookshelfView: 1, backupPath: '' })
+    const { deps } = await appFor({ env: { METADATA_PATH: `${join(dir, 'meta')}/` } })
+    expect(deps.settings.serverSettings.backupPath).toBe(join(dir, 'meta', 'backups'))
+  })
 })

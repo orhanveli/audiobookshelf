@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import { join } from 'node:path'
 import type { AppConfig } from '../config'
 import type { Db } from '../db'
 import { settings, users } from '../db/schema'
@@ -90,7 +91,7 @@ function defaults(config: AppConfig, logLevel: number): ServerSettings {
     rateLimitLoginRequests: 10,
     rateLimitLoginWindow: 10 * 60 * 1000,
     allowIframe: false,
-    backupPath: `${config.metadataPath}/backups`,
+    backupPath: join(config.metadataPath, 'backups'),
     backupSchedule: false,
     backupsToKeep: 2,
     maxBackupSize: 1,
@@ -146,7 +147,7 @@ function fromStored(s: Stored, config: AppConfig, logLevel: number): ServerSetti
     rateLimitLoginRequests: !isNaN(s.rateLimitLoginRequests) ? Number(s.rateLimitLoginRequests) : 10,
     rateLimitLoginWindow: !isNaN(s.rateLimitLoginWindow) ? Number(s.rateLimitLoginWindow) : 10 * 60 * 1000,
     allowIframe: !!s.allowIframe,
-    backupPath: s.backupPath || `${config.metadataPath}/backups`,
+    backupPath: s.backupPath || join(config.metadataPath, 'backups'),
     backupSchedule: s.backupSchedule || false,
     backupsToKeep: s.backupsToKeep || 2,
     maxBackupSize: s.maxBackupSize === 0 ? 0 : s.maxBackupSize || 1,
