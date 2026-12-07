@@ -10,7 +10,7 @@ import { loadConfig } from '../../src/config'
 export const FIXTURE_DB = join(import.meta.dir, '../../../contract/fixtures/data/config/absdatabase.sqlite')
 export const BASE = '/audiobookshelf'
 // Test-only credentials, see contract/README.md.
-export const PASSWORDS = { root: 'contract-root-pw', admin: 'contract-admin-pw', user: 'contract-user-pw' } as const
+export const PASSWORDS = { root: 'contract-root-pw', admin: 'contract-admin-pw', user: 'contract-user-pw', restricted: 'contract-restricted-pw' } as const
 
 let dir: string
 const opened: AppDeps[] = []

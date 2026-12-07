@@ -1,6 +1,27 @@
 # Porting notes
 
-Task 9 adds the porting recipe above this section. Until then this file only records where the server knowingly differs from `legacy/`.
+## Recipe: porting one API area
+
+Legacy (`legacy/`) is the oracle. Port behaviour, never invent it; where this file and legacy disagree, legacy wins.
+Worked example: libraries read endpoints (`routes/api/libraries.ts`, `serializers/library.ts`, `http/permissions.ts`).
+
+1. **Read legacy first.** The controller (`legacy/server/controllers/<Area>Controller.js`), the routes in `routers/ApiRouter.js` (note their order), the models' `toOldJSON`, and `User.js` permission checks.
+2. **Contract cases first.** Add `contract/cases/<area>.ts`, register it in `contract/cases/index.ts`. One case per actor (`root admin user restricted guest apikey anon`) on every read, plus the error paths: 400 / 401 / 403 / 404, bad query values, an id the actor may not see. Take fixture ids from the fixture DB (see `cases/libraries.ts`), never hard-code. Cases for routes that are not ported yet go in `contract/cases/pending/<area>.ts`, unregistered. When your area's routes exist, register its pending file.
+3. **Serializer with legacy key order.** `Object.keys` order is compared by the harness. Copy the key list from legacy `toOldJSON` into a unit test (`test/serializers/<model>.test.ts`) and see it fail before writing the serializer. Dates are epoch ms (`.valueOf()`), `|| null` where legacy has it.
+4. **Service + route.** Queries live in `services/<area>.ts` (Drizzle, no SQL in routes); add the service to `AppDeps` and `buildDeps`. Routes go in `routes/api/<area>.ts` and are mounted in `routes/api/index.ts` in legacy's `ApiRouter` registration order: that order decides the `Allow` header of an automatic `OPTIONS`. Do not re-add auth: `createApp` runs `authMiddleware` on `<base>/api/*` before routing.
+5. **Write the response exactly as Express does.**
+   - JSON: `json(c, body)` (`http/json.ts`). `res.sendStatus(n)`: `sendStatus`. `res.status(n).send('text')`: `c.body(text, n, { 'content-type': 'text/html; charset=utf-8' })`. Passport-style bare status: `endStatus`.
+   - The ETag, parity headers, CORS, base path and Express 404 page come from middleware; don't set them in a handler.
+   - Permission checks run in legacy's order (library 403 before lookup 404): `canAccessLibrary` / `requireLibraryAccess` in `http/permissions.ts`.
+6. **Writes.** Every write transaction uses bun:sqlite `.immediate()`, as legacy's Sequelize transactions are IMMEDIATE (R10). Dates written as Sequelize strings, booleans as 0/1 (`db/types.ts`). No schema changes.
+7. **Run the parity suite.** `bun contract/src/run.ts --case <area>`, then the full `bun contract/src/run.ts` and `cd server && bun test`. Local macOS needs `FFMPEG_PATH`, `FFPROBE_PATH`, `NUSQLITE3_PATH` and `SQLITE_CUSTOM_LIB_PATH` in the environment (never in committed code).
+8. **Every `allow` entry gets a comment with its reason.** Allowed: values that cannot match (random ids, tokens, `serverVersion`). Not allowed: hiding a real behaviour difference. If you cannot match legacy in your scope, leave the case failing in `pending/`, add a row to the deviations table below, and say so in your report.
+9. **No new behaviour.** No extra validation, fields, status codes or logging beyond what legacy does. A bug in legacy is ported as is and noted here.
+
+Gotchas that cost time before:
+- An unknown `/api/*` path is 401 for anonymous and 404 for signed-in requests (auth runs before routing).
+- Hono `c.req.query(k)` returns the first of a repeated key; Express returns an array. Use `c.req.queries(k)` where legacy would see the array.
+- `connect.sid` is the only cookie the harness ignores; anything else that differs is a diff.
 
 ## Deliberate deviations
 
@@ -25,3 +46,12 @@ Each entry: what legacy does, what this server does, why. Anything not listed he
 | Unknown-user timing | No bcrypt for an unknown or inactive user, so timing reveals which usernames exist. | Same. | Parity. Hardening (verify against a dummy hash) is an owner decision. |
 | Session `ipAddress` | Dual-stack peers appear as `::ffff:127.0.0.1`. | Bun's peer address (`127.0.0.1`). | Metadata only, not compared. |
 | `mediaProgress` order in the login payload | Legacy join order. | Database order. | Not observable in the fixture (no progress rows); revisit when Task 9+ cases cover it. |
+
+### Libraries (Task 9)
+
+| Area | Legacy | Here | Why |
+| --- | --- | --- | --- |
+| `?include=stats` on `GET /libraries`, `?include=filterdata` on `GET /libraries/:id` | Adds `stats` per library / answers `{ filterdata, issues, numUserPlaylists, library }`. | Ignored: the plain payload. Cases are in `contract/cases/pending/libraries.ts`. | Needs the library-item filter queries; Plan 2's libraries worker. |
+| `OPTIONS /api/libraries[/:id]` for a signed-in user | `Allow: GET,HEAD,POST` and `GET,HEAD,PATCH,DELETE` (the write routes exist). | `GET,HEAD`, derived from the routes registered. | Matches when the write routes are ported (pending cases). Anonymous `OPTIONS` is 401 in both and is registered. |
+| `?limit=` / `?page=` on `/libraries/:id` | `req.query` is overwritten with the coerced number for later handlers. | Validated the same way, `c.req.query` left as sent. | Nothing reads it yet; the sub-resource handlers in Plan 2 must coerce again. |
+| `GET /libraries` folder order | Sequelize join order. | `libraryFolders` table order. | Not observable with one folder per library; revisit if a case has several. |

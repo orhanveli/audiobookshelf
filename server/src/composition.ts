@@ -4,6 +4,7 @@ import type { AppConfig } from './config'
 import { createDb } from './db'
 import { applyBaselineIfEmpty, assertSchemaVersion, stampVersion } from './db/schema-version'
 import { openSqlite } from './db/sqlite'
+import { LibraryService } from './services/libraries'
 import { SettingsService } from './services/settings'
 import { TokenService } from './services/tokens'
 import { UserService } from './services/users'
@@ -21,9 +22,10 @@ export async function buildDeps(config: AppConfig): Promise<AppDeps> {
     const settings = new SettingsService(db, config)
     await settings.load()
     const users = new UserService(db, sqlite)
+    const libraries = new LibraryService(db)
     const tokens = new TokenService({ config, db, sqlite, settings, users })
     await tokens.init()
-    return { config, db, sqlite, settings, users, tokens }
+    return { config, db, sqlite, settings, users, libraries, tokens }
   } catch (error) {
     sqlite.close()
     throw error

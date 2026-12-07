@@ -11,7 +11,9 @@ import { implicitOptions } from './http/implicit-options'
 import { notFound } from './http/not-found'
 import { parityHeaders } from './http/parity-headers'
 import { authRoutes } from './routes/auth'
+import { apiRouter } from './routes/api'
 import { systemRoutes } from './routes/system'
+import type { LibraryService, LibraryWithFolders } from './services/libraries'
 import type { SettingsService } from './services/settings'
 import type { AuthedUser, TokenService } from './services/tokens'
 import type { UserService } from './services/users'
@@ -25,13 +27,14 @@ export interface AppDeps {
   sqlite: Database
   settings: SettingsService
   users: UserService
+  libraries: LibraryService
   tokens: TokenService
 }
 
 export type AppEnv = {
   /** `server` is Bun's, passed by `index.ts` as `app.fetch(request, { server })`; only used to read the peer address. */
   Bindings: { server?: Bun.Server<undefined> }
-  Variables: { user?: AuthedUser; deps: AppDeps; skipEtag?: boolean; body: Record<string, unknown> }
+  Variables: { user?: AuthedUser; deps: AppDeps; skipEtag?: boolean; library?: LibraryWithFolders; body: Record<string, unknown> }
 }
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {
@@ -51,6 +54,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.route(deps.config.routerBasePath, systemRoutes)
   app.route(deps.config.routerBasePath, authRoutes(deps))
+  app.route(`${deps.config.routerBasePath}/api`, apiRouter(deps))
   app.notFound((c) => implicitOptions(app, c) ?? notFound(c))
   return app
 }

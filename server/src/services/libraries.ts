@@ -1,0 +1,24 @@
+import { asc, eq } from 'drizzle-orm'
+import type { Db } from '../db'
+import { libraries, libraryFolders } from '../db/schema'
+import type { LibraryFolderRow, LibraryRow } from '../serializers/library'
+
+export type LibraryWithFolders = LibraryRow & { folders: LibraryFolderRow[] }
+
+export class LibraryService {
+  constructor(private readonly db: Db) {}
+
+  /** Legacy `Library.getAllWithFolders`: ordered by `displayOrder`. */
+  async getAllWithFolders(): Promise<LibraryWithFolders[]> {
+    const rows = await this.db.select().from(libraries).orderBy(asc(libraries.displayOrder))
+    const folders = await this.db.select().from(libraryFolders)
+    return rows.map((lib) => ({ ...lib, folders: folders.filter((f) => f.libraryId === lib.id) }))
+  }
+
+  /** Legacy `Library.findByIdWithFolders`. */
+  async findByIdWithFolders(id: string): Promise<LibraryWithFolders | null> {
+    const lib = (await this.db.select().from(libraries).where(eq(libraries.id, id)).limit(1))[0]
+    if (!lib) return null
+    return { ...lib, folders: await this.db.select().from(libraryFolders).where(eq(libraryFolders.libraryId, id)) }
+  }
+}

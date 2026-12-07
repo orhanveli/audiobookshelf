@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm'
 import type { AppDeps, UserRow } from '../app'
 import { libraries, mediaProgresses, settings } from '../db/schema'
+import { canAccessLibrary } from '../http/permissions'
 
 type Row<T> = T extends { $inferSelect: infer R } ? R : never
 type Json = Record<string, any>
@@ -59,12 +60,6 @@ export function oldUserJson(user: UserRow & { isOldToken?: boolean }, progress: 
     itemTagsSelected: [...itemTagsSelected],
     hasOpenIDLink: !!extra.authOpenIDSub
   } as Json
-}
-
-function canAccessLibrary(user: UserRow, libraryId: string): boolean {
-  const perms = (user.permissions ?? {}) as Json
-  if (perms.accessAllLibraries) return true
-  return !!perms.librariesAccessible?.includes(libraryId)
 }
 
 /** Legacy `EmailSettings.checkUserCanAccessDevice`. */
