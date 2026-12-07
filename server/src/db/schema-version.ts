@@ -19,6 +19,15 @@ export class SchemaVersionError extends Error {
 const extractVersion = (tag: string | null | undefined): string | null => tag?.match(VERSION_RE)?.[1] ?? null
 const compare = (a: string, b: string): number => Bun.semver.order(a, b)
 
+/** Compare the server version with a raw stored value; unparsable stored values are a SchemaVersionError. */
+function compareRaw(serverVersion: string, raw: string, what: string): number {
+  try {
+    return compare(serverVersion, raw)
+  } catch {
+    throw new SchemaVersionError(`Unrecognised database ${what} "${raw}".`, raw)
+  }
+}
+
 const isEmpty = (sqlite: Database): boolean =>
   sqlite.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1").get() === null
 
@@ -82,13 +91,12 @@ export function stampVersion(sqlite: Database, serverVersion: string): void {
   if (rawVersion === null || rawMaxVersion === null) {
     throw new SchemaVersionError('Cannot stamp version: migrationsMeta rows are missing.', rawVersion)
   }
-  // Same tolerance as assertSchemaVersion: a `v` prefix or suffix is fine, anything else is not a version.
-  const version = extractVersion(rawVersion)
-  const maxVersion = extractVersion(rawMaxVersion)
-  if (version === null) throw new SchemaVersionError(`Unrecognised database schema version "${rawVersion}".`, rawVersion)
-  if (maxVersion === null) throw new SchemaVersionError(`Unrecognised database max schema version "${rawMaxVersion}".`, rawVersion)
+  // Legacy passes both stored strings to semver raw (only the server version goes through extractVersionFromTag), so a
+  // prerelease like 2.39.0-beta.1 is older than 2.39.0 and gets rewritten. semver throws on garbage; so do we.
+  const raiseMax = compareRaw(serverVersion, rawMaxVersion, 'max schema version') > 0
+  const sameVersion = compareRaw(serverVersion, rawVersion, 'schema version') === 0
   sqlite.transaction(() => {
-    if (compare(serverVersion, maxVersion) > 0) sqlite.run("UPDATE migrationsMeta SET value = ? WHERE key = 'maxVersion'", [serverVersion])
-    if (version !== serverVersion) sqlite.run("UPDATE migrationsMeta SET value = ? WHERE key = 'version'", [serverVersion])
+    if (raiseMax) sqlite.run("UPDATE migrationsMeta SET value = ? WHERE key = 'maxVersion'", [serverVersion])
+    if (!sameVersion) sqlite.run("UPDATE migrationsMeta SET value = ? WHERE key = 'version'", [serverVersion])
   })()
 }

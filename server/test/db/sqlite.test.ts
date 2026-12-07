@@ -147,15 +147,27 @@ describe('stampVersion', () => {
 })
 
 describe('stampVersion with a prefixed or unparsable maxVersion', () => {
-  test('reads maxVersion through extractVersion, like assertSchemaVersion reads version', () => {
+  test('compares maxVersion raw, like legacy: a prerelease maxVersion is older than the server and gets raised', () => {
     const db = open('db-2.38.sqlite')
     db.run("UPDATE migrationsMeta SET value = 'v2.39.0-beta.1' WHERE key = 'maxVersion'")
     stampVersion(db, SERVER_VERSION)
-    // 2.39.0-beta.1 extracts to 2.39.0, which is not older than the server: maxVersion is left alone.
     expect(meta(db)).toEqual([
-      { key: 'maxVersion', value: 'v2.39.0-beta.1' },
+      { key: 'maxVersion', value: '2.39.0' },
       { key: 'version', value: '2.39.0' }
     ])
+  })
+
+  test('a prerelease version is older than the server, so it is rewritten (legacy semver.compare is not 0)', () => {
+    const db = open('db-2.38.sqlite')
+    db.run("UPDATE migrationsMeta SET value = '2.39.0-beta.1' WHERE key = 'version'")
+    stampVersion(db, SERVER_VERSION)
+    expect(db.query("SELECT value FROM migrationsMeta WHERE key = 'version'").get()).toEqual({ value: '2.39.0' })
+  })
+
+  test('an unparsable version is a SchemaVersionError', () => {
+    const db = open('db-2.38.sqlite')
+    db.run("UPDATE migrationsMeta SET value = 'not-a-version' WHERE key = 'version'")
+    expect(() => stampVersion(db, SERVER_VERSION)).toThrow(SchemaVersionError)
   })
 
   test('an unparsable maxVersion is a SchemaVersionError (legacy semver throws on it)', () => {
