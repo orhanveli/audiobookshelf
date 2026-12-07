@@ -1,20 +1,40 @@
 import { describe, expect, test } from 'bun:test'
+import { join, resolve } from 'node:path'
 import { ConfigError, loadConfig } from '../src/config'
 import { SERVER_VERSION } from '../src/version'
 
 describe('loadConfig defaults', () => {
-  const c = loadConfig({})
-  test('values', () => {
-    expect(c.port).toBe(3333)
-    expect(c.routerBasePath).toBe('/audiobookshelf')
-    expect(c.accessTokenExpiry).toBe(3600)
-    expect(c.refreshTokenExpiry).toBe(2592000)
-    expect(c.dbPath.endsWith('config/absdatabase.sqlite')).toBe(true)
-    expect(c.sqliteCustomLibPath).toBeUndefined()
-    expect(c.source).toBe('debian')
-    expect(c.allowIframe).toBe(false)
-    expect(c.backupPathOverride).toBeUndefined()
-    expect(c.sqlitePragmas).toEqual({})
+  // Every AppConfig field with an empty environment; toEqual ignores undefined, so the optional ones are checked below.
+  test('every field', () => {
+    const c = loadConfig({})
+    expect(c).toEqual({
+      port: 3333,
+      configPath: resolve('config'),
+      metadataPath: resolve('metadata'),
+      routerBasePath: '/audiobookshelf',
+      dbPath: join(resolve('config'), 'absdatabase.sqlite'),
+      accessTokenExpiry: 3600,
+      refreshTokenExpiry: 2592000,
+      sqlitePragmas: {},
+      source: 'debian',
+      allowIframe: false
+    })
+    for (const key of ['host', 'nusqlite3Path', 'sqliteCustomLibPath', 'ffmpegPath', 'ffprobePath', 'jwtSecretKey', 'backupPathOverride'] as const) {
+      expect([key, c[key]]).toEqual([key, undefined])
+    }
+  })
+})
+
+describe('empty-string envs', () => {
+  test('are treated as unset, except ROUTER_BASE_PATH (serve from root)', () => {
+    const c = loadConfig({
+      PORT: '', HOST: '', CONFIG_PATH: '', METADATA_PATH: '', NUSQLITE3_PATH: '', SQLITE_CUSTOM_LIB_PATH: '', FFMPEG_PATH: '',
+      FFPROBE_PATH: '', JWT_SECRET_KEY: '', ACCESS_TOKEN_EXPIRY: '', REFRESH_TOKEN_EXPIRY: '', SOURCE: '', ALLOW_IFRAME: '', BACKUP_PATH: ''
+    })
+    expect(c).toEqual(loadConfig({}))
+  })
+  test('SQLITE_* pragmas keep an empty string (legacy checks for undefined only)', () => {
+    expect(loadConfig({ SQLITE_MMAP_SIZE: '' }).sqlitePragmas).toEqual({ mmap_size: '' })
   })
 })
 
@@ -38,6 +58,32 @@ describe('numbers', () => {
     expect(c.refreshTokenExpiry).toBe(2592000)
   })
   test('valid token expiry', () => expect(loadConfig({ ACCESS_TOKEN_EXPIRY: '60' }).accessTokenExpiry).toBe(60))
+  // Legacy TokenManager: parseInt(env) || default. parseInt keeps a sign and stops at the first non-digit.
+  test.each([
+    ['', 3600],
+    ['  ', 3600],
+    ['abc', 3600],
+    ['0', 3600],
+    ['-0', 3600],
+    ['-5', -5],
+    ['-1', -1],
+    ['12abc', 12],
+    ['1.9', 1],
+    [' 7', 7],
+    ['1e3', 1]
+  ])('ACCESS_TOKEN_EXPIRY=%j -> %j', (raw, expected) => expect(loadConfig({ ACCESS_TOKEN_EXPIRY: raw }).accessTokenExpiry).toBe(expected))
+  test.each([
+    ['', 2592000],
+    ['abc', 2592000],
+    ['-5', -5],
+    ['30', 30]
+  ])('REFRESH_TOKEN_EXPIRY=%j -> %j', (raw, expected) => expect(loadConfig({ REFRESH_TOKEN_EXPIRY: raw }).refreshTokenExpiry).toBe(expected))
+  test.each(['-1', '1.5', '65536', ' x', '1e2x'])('PORT=%j throws ConfigError', (raw) => expect(() => loadConfig({ PORT: raw })).toThrow(ConfigError))
+  test.each([
+    ['0', 0],
+    ['80', 80],
+    ['65535', 65535]
+  ])('PORT=%j -> %j', (raw, expected) => expect(loadConfig({ PORT: raw }).port).toBe(expected))
   test('invalid PORT throws ConfigError naming PORT', () => {
     expect(() => loadConfig({ PORT: 'abc' })).toThrow(ConfigError)
     expect(() => loadConfig({ PORT: 'abc' })).toThrow(/PORT/)
