@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { loginActors } from '../src/run'
-import { rewriteBuildRoots, serverEnv, startServers, type ServerHandle } from '../src/servers'
+import { exitAfter, rewriteBuildRoots, serverEnv, startServers, type ServerHandle } from '../src/servers'
 
 describe('rewriteBuildRoots', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'abs-rewrite-test-'))
@@ -120,6 +120,21 @@ describe('rewriteBuildRoots', () => {
   })
 })
 
+describe('exitAfter', () => {
+  test('a rejected stop is logged, then exits 130', async () => {
+    const calls: string[] = []
+    const err = new Error('boom')
+    await exitAfter(() => Promise.reject(err), (code) => calls.push(`exit ${code}`), (...a) => calls.push(`log ${a[0]} ${(a[1] as Error).message}`))
+    expect(calls).toEqual(['log contract: stopping servers failed: boom', 'exit 130'])
+  })
+
+  test('a resolved stop exits 130 without logging', async () => {
+    const calls: string[] = []
+    await exitAfter(async () => void calls.push('stop'), (code) => calls.push(`exit ${code}`), () => calls.push('log'))
+    expect(calls).toEqual(['stop', 'exit 130'])
+  })
+})
+
 describe('serverEnv', () => {
   const ambient = { PATH: '/bin', HOME: '/h', TMPDIR: '/t', FFMPEG_PATH: '/f', NUSQLITE3_PATH: '/n', ALLOW_CORS: '1', ALLOW_IFRAME: '1', BACKUP_PATH: '/b', JWT_SECRET_KEY: 's', SQLITE_MMAP_SIZE: '1', NODE_ENV: 'development', SOURCE: 'x', PORT: '1', CONFIG_PATH: '/c' }
 
@@ -137,7 +152,7 @@ describe('serverEnv', () => {
 
 // Legacy-only smoke (Rulings R3). Skipped when legacy isn't built or FFMPEG_PATH/FFPROBE_PATH aren't set.
 const legacyBuilt = existsSync(path.resolve(import.meta.dir, '../../legacy/dist-server/index.js')) && !!process.env.FFMPEG_PATH && !!process.env.FFPROBE_PATH
-describe.skipIf(!legacyBuilt)('startServers legacy-only smoke', () => {
+describe.skipIf(!legacyBuilt)('startServers (legacy smoke, stop, order, signals)', () => {
   let s: { legacy: ServerHandle; stop(): Promise<void> } | undefined
   beforeAll(async () => {
     s = await startServers({ area: 'smoke', only: 'legacy' })

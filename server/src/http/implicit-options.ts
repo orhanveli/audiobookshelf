@@ -17,7 +17,8 @@ export function implicitOptions(app: Hono<any>, c: Context): Response | undefine
   for (const r of app.routes) {
     if (!METHODS_FOR_ALLOW.has(r.method)) continue
     // hono-base registers `[handler, route]` with the router, so a match carries the very RouterRoute from `app.routes`
-    // (middleware matches carry their own routes, which have method ALL and are skipped above).
+    // (middleware matches carry their own routes, which have method ALL and are skipped above). This relies on the same
+    // `[[handler, route], params]` match shape as Hono's `hono/route` `matchedRoutes`; the tests guard it on a Hono upgrade.
     const matched = app.router.match(r.method, c.req.path)[0] as unknown as [[unknown, unknown], unknown][]
     if (!matched.some(([[, route]]) => route === r)) continue
     add(r.method)

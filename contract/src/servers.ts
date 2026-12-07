@@ -82,10 +82,18 @@ async function freePort(): Promise<number> {
 
 type Child = ReturnType<typeof Bun.spawn>
 
-// Only these ambient variables reach a server: enough to find binaries and temp space, and the optional native-library paths.
-// Everything else the servers read (ALLOW_CORS, ALLOW_IFRAME, BACKUP_PATH, JWT_SECRET_KEY, SQLITE_*, SOURCE, NODE_ENV, ...) would
-// silently change behaviour between runs, so it is dropped; `overrides` are the harness's own settings.
+// Only these ambient variables reach a server: PATH, HOME, TMPDIR, LANG, LC_ALL (find binaries, temp space, locale) and the
+// optional native-library paths FFMPEG_PATH, FFPROBE_PATH, NUSQLITE3_PATH, SQLITE_CUSTOM_LIB_PATH. Everything else the servers
+// read (ALLOW_CORS, ALLOW_IFRAME, BACKUP_PATH, JWT_SECRET_KEY, SQLITE_MMAP_SIZE and the other SQLITE_* tuning vars, SOURCE,
+// NODE_ENV, ...) would silently change behaviour between runs, so it is dropped; `overrides` are the harness's own settings.
 const AMBIENT_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'FFMPEG_PATH', 'FFPROBE_PATH', 'NUSQLITE3_PATH', 'SQLITE_CUSTOM_LIB_PATH']
+
+/** Run `stop`, log a failure, then always `exit(130)` (the shell's code for SIGINT). Injected so the failure branch is testable. */
+export function exitAfter(stop: () => Promise<void>, exit: (code: number) => void, log: (...args: unknown[]) => void): Promise<void> {
+  return stop()
+    .catch((err) => log('contract: stopping servers failed:', err))
+    .finally(() => exit(130))
+}
 
 export function serverEnv(ambient: Record<string, string | undefined>, overrides: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {}
@@ -155,11 +163,7 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
         process.off('exit', onExit)
       }
     })())
-  const onSignal = () => {
-    stop()
-      .catch((err) => console.error('contract: stopping servers failed:', err))
-      .finally(() => process.exit(130))
-  }
+  const onSignal = () => void exitAfter(stop, process.exit, console.error)
   // Last resort (crash, process.exit): no time to wait for graceful shutdown.
   const onExit = () => {
     for (const c of children) c.kill('SIGKILL')

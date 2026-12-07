@@ -459,6 +459,15 @@ describe('implicit OPTIONS on known routes', () => {
     expect(res.headers.get('referrer-policy')).toBe('no-referrer')
   })
 
+  test("with ROUTER_BASE_PATH='' routes live at the root: OPTIONS /ping answers, the prefixed path does not", async () => {
+    const { app } = await appFor({ env: { ROUTER_BASE_PATH: '' } })
+    const res = await app.request('/ping', { method: 'OPTIONS' })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('allow')).toBe('GET,HEAD')
+    expect(await res.text()).toBe('GET,HEAD')
+    expect((await app.request('/audiobookshelf/ping', { method: 'OPTIONS' })).status).toBe(404)
+  })
+
   test('OPTIONS on an unknown path is still the finalhandler 404', async () => {
     const { app } = await appFor()
     const res = await app.request('/nope', { method: 'OPTIONS' })
