@@ -25,6 +25,8 @@ const providerMap = {
   'audible.it': 'Audible.it',
   'audible.in': 'Audible.in',
   'audible.es': 'Audible.es',
+  dr: 'D&R (dr.com.tr)',
+  kitapyurdu: 'Kitapyurdu',
   audnexus: 'Audnexus'
 }
 

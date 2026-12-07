@@ -4,6 +4,8 @@ const Audible = require('../providers/Audible')
 const iTunes = require('../providers/iTunes')
 const Audnexus = require('../providers/Audnexus')
 const FantLab = require('../providers/FantLab')
+const DR = require('../providers/DR')
+const Kitapyurdu = require('../providers/Kitapyurdu')
 const AudiobookCovers = require('../providers/AudiobookCovers')
 const CustomProviderAdapter = require('../providers/CustomProviderAdapter')
 const Logger = require('../Logger')
@@ -20,10 +22,12 @@ class BookFinder {
     this.iTunesApi = new iTunes()
     this.audnexus = new Audnexus()
     this.fantLab = new FantLab()
+    this.dr = new DR()
+    this.kitapyurdu = new Kitapyurdu()
     this.audiobookCovers = new AudiobookCovers()
     this.customProviderAdapter = new CustomProviderAdapter()
 
-    this.providers = ['google', 'itunes', 'openlibrary', 'fantlab', 'audiobookcovers', 'audible', 'audible.ca', 'audible.uk', 'audible.au', 'audible.fr', 'audible.de', 'audible.jp', 'audible.it', 'audible.in', 'audible.es']
+    this.providers = ['google', 'itunes', 'openlibrary', 'fantlab', 'audiobookcovers', 'audible', 'audible.ca', 'audible.uk', 'audible.au', 'audible.fr', 'audible.de', 'audible.jp', 'audible.it', 'audible.in', 'audible.es', 'dr', 'kitapyurdu']
 
     this.verbose = false
   }
@@ -590,6 +594,10 @@ class BookFinder {
       books = await this.getOpenLibResults(title, author, maxTitleDistance, maxAuthorDistance)
     } else if (provider === 'fantlab') {
       books = await this.getFantLabResults(title, author)
+    } else if (provider === 'dr') {
+      books = await this.dr.search(title, author, this.#providerResponseTimeout)
+    } else if (provider === 'kitapyurdu') {
+      books = await this.kitapyurdu.search(title, author, this.#providerResponseTimeout)
     } else if (provider === 'audiobookcovers') {
       books = await this.getAudiobookCoversResults(title)
     } else {
