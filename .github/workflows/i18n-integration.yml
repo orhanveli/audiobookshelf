@@ -3,10 +3,10 @@ name: Verify all i18n files are alphabetized
 on:
   pull_request:
     paths:
-      - client/strings/** # Should only check if any strings changed
+      - legacy/client/strings/** # Should only check if any strings changed
   push:
     paths:
-      - client/strings/** # Should only check if any strings changed
+      - legacy/client/strings/** # Should only check if any strings changed
 
 jobs:
   update_translations:
@@ -28,4 +28,4 @@ jobs:
       - name: Run Update JSON Files action
         uses: audiobookshelf/audiobookshelf-i18n-updater@v1.3.0
         with:
-          directory: 'client/strings/' # Adjust the directory path as needed
+          directory: 'legacy/client/strings/' # Adjust the directory path as needed

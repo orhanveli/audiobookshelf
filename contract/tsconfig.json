@@ -1,0 +1,7 @@
+{
+  "extends": "../server/tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": ["../node_modules/@types", "../server/node_modules/@types"]
+  },
+  "include": ["src", "cases", "test", "fixtures/*.ts"]
+}
