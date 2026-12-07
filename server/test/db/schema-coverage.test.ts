@@ -42,7 +42,7 @@ describe('drizzle schema matches the 2.38 fixture', () => {
       } else if (col.type === 'UUID') {
         expect([col.name, c.columnType]).toEqual([col.name, 'SQLiteText'])
       } else {
-        expect([col.name, c.columnType]).not.toBe('SQLiteCustomColumn')
+        expect([col.name, c.columnType]).not.toEqual([col.name, 'SQLiteCustomColumn'])
       }
     }
   })
