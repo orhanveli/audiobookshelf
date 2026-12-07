@@ -9,7 +9,7 @@ const EXACT_HEADERS = ['content-type', 'content-security-policy', 'referrer-poli
  */
 export const SECONDS_LEFT_HEADERS: Record<string, string> = {
   'ratelimit-reset': 'seconds until the window ends; depends on when each server saw its first hit',
-  'retry-after': 'same value as ratelimit-reset, sent on a 429'
+  'retry-after': 'only sent on a 429; computed from the same reset time as ratelimit-reset (which is omitted at 0)'
 }
 const WHOLE_SECONDS = /^\d+$/
 const secondsShape = (v: string | undefined) => (v === undefined ? undefined : WHOLE_SECONDS.test(v) ? '<seconds>' : v)

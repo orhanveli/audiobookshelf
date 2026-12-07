@@ -9,22 +9,28 @@ const BCRYPT_COST = 8
  * itself (TextEncoder would write U+FFFD there, and the hashes would differ).
  */
 function bcryptInput(password: string): Uint8Array {
-  const out: number[] = []
-  for (let i = 0; i < password.length && out.length < 72; i++) {
+  // The loop stops once 72 bytes are written; the last char adds at most 4 more.
+  const out = new Uint8Array(76)
+  let n = 0
+  for (let i = 0; i < password.length && n < 72; i++) {
     let c = password.charCodeAt(i)
-    if (c < 0x80) out.push(c)
-    else if (c < 0x800) out.push((c >> 6) | 0xc0, (c & 0x3f) | 0x80)
-    else {
+    if (c < 0x80) out[n++] = c
+    else if (c < 0x800) {
+      out[n++] = (c >> 6) | 0xc0
+      out[n++] = (c & 0x3f) | 0x80
+    } else {
       const next = password.charCodeAt(i + 1)
       if ((c & 0xfc00) === 0xd800 && (next & 0xfc00) === 0xdc00) {
         c = 0x10000 + ((c & 0x3ff) << 10) + (next & 0x3ff)
         i++
-        out.push((c >> 18) | 0xf0, ((c >> 12) & 0x3f) | 0x80)
-        out.push(((c >> 6) & 0x3f) | 0x80, (c & 0x3f) | 0x80)
-      } else out.push((c >> 12) | 0xe0, ((c >> 6) & 0x3f) | 0x80, (c & 0x3f) | 0x80)
+        out[n++] = (c >> 18) | 0xf0
+        out[n++] = ((c >> 12) & 0x3f) | 0x80
+      } else out[n++] = (c >> 12) | 0xe0
+      out[n++] = ((c >> 6) & 0x3f) | 0x80
+      out[n++] = (c & 0x3f) | 0x80
     }
   }
-  return Uint8Array.from(out.slice(0, 72))
+  return out.subarray(0, Math.min(n, 72))
 }
 
 export const hashPassword = (password: string): Promise<string> => Bun.password.hash(bcryptInput(password), { algorithm: 'bcrypt', cost: BCRYPT_COST })
