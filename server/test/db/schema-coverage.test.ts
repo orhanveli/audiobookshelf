@@ -99,6 +99,30 @@ describe('drizzle schema matches the 2.38 fixture', () => {
     expect(actual.sort()).toEqual(expected.sort())
   })
 
+  // Drizzle's index builder cannot express COLLATE (index().on() takes columns only), so the schema files carry only
+  // comments and this test is the guard: the DB's NOCASE index columns must be exactly this list, which mirrors the
+  // `COLLATE NOCASE in DB on <column>` comments in src/db/schema. A new or dropped NOCASE column fails here.
+  const NOCASE_INDEX_COLUMNS = [
+    'authors_name.name',
+    'books_title.title',
+    'library_items_library_id_media_type_author_names_first_last.authorNamesFirstLast',
+    'library_items_library_id_media_type_author_names_last_first.authorNamesLastFirst',
+    'library_items_library_id_media_type_title.title',
+    'library_items_library_id_media_type_title_ignore_prefix.titleIgnorePrefix',
+    'series_name.name'
+  ]
+  test('index collations: NOCASE columns match the documented list, both ways', () => {
+    const actual = dbTables.flatMap((name) =>
+      dbIndexes(name, 'c').flatMap((i) =>
+        sqlite
+          .query<{ name: string }, []>(`SELECT name FROM pragma_index_xinfo('${i.name}') WHERE key = 1 AND coll = 'NOCASE'`)
+          .all()
+          .map((c) => `${i.name}.${c.name}`)
+      )
+    )
+    expect(actual.sort()).toEqual([...NOCASE_INDEX_COLUMNS].sort())
+  })
+
   test.each(dbTables)('%s: UNIQUE constraints match the DB, both ways, with the same columns', (name) => {
     const expected = dbIndexes(name, 'u').map((i) => indexColumns(i.name).join(', '))
     const actual = getTableConfig(tables.get(name)!).uniqueConstraints.map((u) => u.columns.map((c) => c.name).join(', '))
