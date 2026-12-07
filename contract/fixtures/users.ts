@@ -13,3 +13,11 @@ export const FIXTURE_API_KEY_NAME = 'contract-key'
 // The harness copies the media to a temp dir and rewrites this prefix in every TEXT column of its temp DB copy.
 // Must be symlink-free at build time: legacy scans with realpath, so macOS's /tmp (-> /private/tmp) breaks scanning.
 export const FIXTURE_MEDIA_ROOT_AT_BUILD = '/private/tmp/abs-contract-media'
+
+// Every absolute root the legacy build stored in the fixture (also written to data/build-roots.json).
+// The harness rewrites each of these prefixes in every TEXT column of its temp DB copy.
+export const FIXTURE_BUILD_ROOTS = {
+  media: FIXTURE_MEDIA_ROOT_AT_BUILD,
+  config: '/private/tmp/abs-contract-build/config',
+  metadata: '/private/tmp/abs-contract-build/metadata'
+} as const

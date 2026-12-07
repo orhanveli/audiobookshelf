@@ -17,5 +17,9 @@ Users and passwords are in `fixtures/users.ts` (`root`, `admin`, `user`, `restri
 ### Test-only secrets
 The fixture DB keeps the `tokenSecret` legacy generated. It must: the saved API key and legacy-issued tokens only verify with it. All passwords, the secret and the API key are test-only. Never reuse them.
 
-### Media root
-Library folder paths are stored in the DB under `FIXTURE_MEDIA_ROOT_AT_BUILD` (`fixtures/users.ts`, also `fixtures/data/media-root.txt`). Legacy scans with realpath, so the build root must be symlink-free (macOS `/tmp` is not). The harness (Task 6) copies `fixtures/media` to a temp dir and rewrites that prefix in every TEXT column of its temp DB copy before starting either server. Always run against copies of `fixtures/data`, never in place.
+### Build roots
+Legacy stores absolute paths in the DB: the media root (`FIXTURE_MEDIA_ROOT_AT_BUILD`, also `fixtures/data/media-root.txt`) plus the config and metadata dirs it ran with (e.g. `serverSettings.backupPath`). All three are recorded in `FIXTURE_BUILD_ROOTS` (`fixtures/users.ts`) and `fixtures/data/build-roots.json`. Legacy scans with realpath, so the media root must be symlink-free at build time (macOS `/tmp` is not).
+
+The harness (Task 6) copies `fixtures/media` and `fixtures/data` to temp dirs and rewrites EVERY recorded prefix (media, config, metadata) in every TEXT column of its temp DB copy before starting either server. Never run against `fixtures/data` in place.
+
+Rebuilding on Linux needs those `/private/tmp` dirs created (or the constants changed).

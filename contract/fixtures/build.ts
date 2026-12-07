@@ -1,8 +1,8 @@
 // Builds the contract fixture by driving the legacy server over HTTP, so the DB is exactly what legacy produces.
 // Run: FFMPEG_PATH=... FFPROBE_PATH=... bun contract/fixtures/build.ts   (needs `cd legacy && npm run build:server` first)
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { FIXTURE_API_KEY_NAME, FIXTURE_MEDIA_ROOT_AT_BUILD, FIXTURE_USERS } from './users'
+import { FIXTURE_API_KEY_NAME, FIXTURE_BUILD_ROOTS, FIXTURE_MEDIA_ROOT_AT_BUILD, FIXTURE_USERS } from './users'
 
 const FIXTURES = import.meta.dir
 const REPO = resolve(FIXTURES, '../..')
@@ -239,10 +239,12 @@ generateMedia()
 
 if (!existsSync(LEGACY_ENTRY)) throw new Error(`${LEGACY_ENTRY} missing: run \`cd legacy && npm ci && npm run build:server\``)
 
-const work = mkdtempSync('/private/tmp/abs-contract-build-')
-const configDir = join(work, 'config')
-const metadataDir = join(work, 'metadata')
-mkdirSync(configDir)
+// Fixed (not random) dirs so rebuilds don't churn the paths legacy stores in the DB (e.g. serverSettings.backupPath).
+const configDir = FIXTURE_BUILD_ROOTS.config
+const metadataDir = FIXTURE_BUILD_ROOTS.metadata
+const work = dirname(configDir)
+rmSync(work, { recursive: true, force: true })
+mkdirSync(configDir, { recursive: true })
 mkdirSync(metadataDir)
 
 // Only ever delete the fixed fixture constants (ours), never user paths.
@@ -287,6 +289,7 @@ mkdirSync(join(DATA, 'config'), { recursive: true })
 run(['sqlite3', join(configDir, 'absdatabase.sqlite'), `.backup '${join(DATA, 'config/absdatabase.sqlite')}'`])
 // Logs/backups/tmp carry timestamps and temp paths; everything else (covers, items cache) is real fixture data.
 cpSync(metadataDir, join(DATA, 'metadata'), { recursive: true, filter: (src) => !/\/(logs|backups|tmp)(\/|$)/.test(src.slice(metadataDir.length)) })
+writeFileSync(join(DATA, 'build-roots.json'), JSON.stringify(FIXTURE_BUILD_ROOTS, null, 2) + '\n')
 writeFileSync(join(DATA, 'media-root.txt'), FIXTURE_MEDIA_ROOT_AT_BUILD + '\n')
 rmSync(work, { recursive: true, force: true })
 
