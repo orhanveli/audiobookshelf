@@ -75,11 +75,12 @@ describe('folder order', () => {
       get.deps.sqlite.run("INSERT INTO libraryFolders (id, path, createdAt, updatedAt, libraryId) VALUES (?, '/x', '2026-12-07 00:00:00.000 +00:00', '2026-12-07 00:00:00.000 +00:00', ?)", [id, BOOKS])
     }
     const ids = (folders: any[]) => folders.map((f) => f.id)
+    const inDb = (order: string) => get.deps.sqlite.query<{ id: string }, [string]>(`SELECT id FROM libraryFolders WHERE libraryId = ? ORDER BY ${order}`).all(BOOKS).map((r) => r.id)
     const list = ((await (await get('/libraries')).json()) as any).libraries.find((l: any) => l.id === BOOKS)
     const one = (await (await get(`/libraries/${BOOKS}`)).json()) as any
-    expect(ids(list.folders)).toEqual([...ids(list.folders)].sort())
-    expect(ids(list.folders)).toHaveLength(3)
-    expect(ids(one.folders).slice(1)).toEqual(['zzz-folder', 'aaa-folder'])
-    expect(ids(one.folders)).not.toEqual(ids(list.folders))
+    expect(ids(list.folders)).toEqual(inDb('id'))
+    expect(ids(one.folders)).toEqual(inDb('rowid'))
+    // The two orders must differ, or this test proves nothing.
+    expect(inDb('id')).not.toEqual(inDb('rowid'))
   })
 })
