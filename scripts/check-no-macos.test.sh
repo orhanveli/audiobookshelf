@@ -18,4 +18,12 @@ echo 'Database.setCustomSQLite (p)' > "$t/server/src/x.ts";        expect 1 "set
 echo 'x?.setCustomSQLite?.(p)' > "$t/server/src/x.ts";             expect 1 "optional-call setCustomSQLite elsewhere"
 echo '/opt/Homebrew/lib' > "$t/server/src/x.ts";                   expect 1 "Homebrew path"
 rm "$t/server/src/x.ts"
-rm -r "$t/contract/src";                                           expect 2 "missing scope directory"
+rm -r "$t/contract/src";                                           expect 2 "missing contract/src"
+mkdir "$t/contract/src"
+mv "$t/server/src" "$t/server/src.off";                            expect 2 "missing server/src"
+mv "$t/server/src.off" "$t/server/src"
+# chmod 000 does not stop root from reading, so skip that case when running as root
+if [ "$(id -u)" -ne 0 ]; then
+  echo ok > "$t/server/src/x.ts"; chmod 000 "$t/server/src/x.ts";  expect 2 "unreadable file"
+  chmod 644 "$t/server/src/x.ts"
+fi
