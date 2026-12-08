@@ -77,8 +77,8 @@ function canUseDevice(device: EreaderDevice, user: UserRow): boolean {
 export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }, deps: AppDeps): Promise<{ user: Json; userDefaultLibraryId: string | null; serverSettings: Json; ereaderDevices: EreaderDevice[]; Source: string }> {
   const { db, config, settings: serverSettings } = deps
   const libraryIds = (await db.select({ id: libraries.id }).from(libraries).orderBy(asc(libraries.displayOrder))).map((l) => l.id)
-  // Legacy's `include: mediaProgress` has no ORDER BY; SQLite reads it through media_progresses_user_item_finished_time
-  // (userId, mediaItemId, isFinished, currentTime), then rowid. Spelled out so a different plan (after ANALYZE, say) cannot change it.
+  // Legacy's `include: mediaProgress` has no ORDER BY: its order is planner-dependent (rowid after ANALYZE on unselective data,
+  // index order otherwise). We fix index order on purpose: media_progresses_user_item_finished_time (userId, mediaItemId, isFinished, currentTime), then rowid.
   const progress = await db
     .select()
     .from(mediaProgresses)
