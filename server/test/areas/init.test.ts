@@ -20,7 +20,7 @@ test('buildDeps awaits every bag init in AreaServices key order before it resolv
         await Bun.sleep(20)
         events.push('libraries done')
       }
-    })),
+    }) as libraries.LibrariesArea),
     spyOn(items, 'createItemsArea').mockImplementation((base) => {
       events.push('items built')
       expect(base.ports).toBeDefined()
@@ -32,7 +32,7 @@ test('buildDeps awaits every bag init in AreaServices key order before it resolv
         }
       } as items.ItemsArea
     }),
-    spyOn(usersAuth, 'createUsersAuthArea').mockImplementation(() => ({}))
+    spyOn(usersAuth, 'createUsersAuthArea').mockImplementation(() => ({}) as usersAuth.UsersAuthArea)
   )
   const { deps } = await makeApp()
   events.push('resolved')
