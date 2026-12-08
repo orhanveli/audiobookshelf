@@ -10,7 +10,7 @@ const podcasts = idOf('podcast')
 db.close()
 
 const unknown = '00000000-0000-4000-8000-000000000000'
-const actors: Actor[] = ['root', 'admin', 'user', 'restricted', 'guest', 'apikey', 'anon']
+const actors: Actor[] = ['root', 'admin', 'user', 'restricted', 'guest', 'tagged', 'apikey', 'anon']
 
 export const cases: ContractCase[] = [
   ...actors.map((as): ContractCase => ({ name: `libraries: list as ${as}`, method: 'GET', path: '/api/libraries', as })),

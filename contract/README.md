@@ -4,15 +4,21 @@ Parity suite: the same HTTP requests run against the legacy and the new server, 
 
 ## Fixture
 
-`bun contract/fixtures/build.ts` drives the legacy server over HTTP, so the DB is exactly what legacy produces. Needs `cd legacy && npm ci && npm run build:server` first, plus:
+`bun contract/fixtures/build.ts` drives the legacy server over HTTP, so the DB is exactly what legacy produces. Needs `cd legacy && npm ci && npm run build:server` first, the `sqlite3` CLI on `PATH` (the builder backs up the DB and runs its post-build checks with it), plus:
 
 ```sh
 FFMPEG_PATH=/abs/path/ffmpeg FFPROBE_PATH=/abs/path/ffprobe bun contract/fixtures/build.ts
 ```
 
-Output (committed): `fixtures/media/` (tiny generated media), `fixtures/data/{config,metadata}`, `fixtures/api-key.json`. Counts: 5 users, 2 libraries, 4 library items (3 books, 1 podcast with 2 episodes). Media is generated only when missing, so committed bytes stay stable.
+Output (committed): `fixtures/media/` (tiny generated media), `fixtures/data/{config,metadata}`, `fixtures/api-key.json`. Counts: 6 users, 2 libraries, 4 library items (3 books, 1 podcast with 2 episodes), 3 playback sessions, 1 device, 1 custom metadata provider, 2 collections, 2 playlists; settings rows `server-settings`, `notification-settings`, `email-settings`. Media is generated only when missing, so committed bytes stay stable.
 
-Users and passwords are in `fixtures/users.ts` (`root`, `admin`, `user`, `restricted` = book library only, `guest`). The API key (`contract-key`, owned by `admin`) is in `fixtures/api-key.json`; its token is only shown at creation, so the builder rewrites the file each run.
+Users and passwords are in `fixtures/users.ts` (`root`, `admin`, `user`, `restricted` = book library only, `guest`, `tagged` = tag `adult` hidden, no explicit content). The API key (`contract-key`, owned by `admin`) is in `fixtures/api-key.json`; its token is only shown at creation, so the builder rewrites the file each run.
+
+### Fixture notes
+- `user` has `accessExplicitContent: true`: `Book Solo` is explicit and `user`'s sessions and bookmarks are on it. `restricted` and `guest` therefore do not see `Book Solo`.
+- The second collection is created with `Book Solo` and the book is removed again, because legacy refuses a collection without books.
+- The e-reader device `Kindle` uses `availabilityOption: 'adminOrUp'` (legacy coerces any value outside `adminOrUp|userOrUp|guestOrUp|specificUsers` to it).
+- `user`'s progress rows are created in ascending media item id, and the builder fails if rowid order differs from `mediaItemId` order. Legacy lists `mediaProgress` without an ORDER BY and the order depends on `ANALYZE` stats; the new server orders by `mediaItemId` on purpose (PORTING M2).
 
 ### Test-only secrets
 The fixture DB keeps the `tokenSecret` legacy generated. It must: the saved API key and legacy-issued tokens only verify with it. All passwords, the secret and the API key are test-only. Never reuse them.
@@ -35,7 +41,7 @@ FFMPEG_PATH=/abs/ffmpeg FFPROBE_PATH=/abs/ffprobe bun contract/fixtures/build.ts
 # To pick the base yourself (any existing or creatable dir):
 CONTRACT_BUILD_TMP="$HOME/abs-contract-tmp" FFMPEG_PATH=/abs/ffmpeg FFPROBE_PATH=/abs/ffprobe bun contract/fixtures/build.ts
 ```
-It needs the `sqlite3` CLI. The roots it used are written to `data/build-roots.json`; commit that with the new DB. Check the printed counts (5 users, 2 libraries, 4 items, 2 episodes) and that `git status` shows only intended changes under `contract/fixtures`.
+It needs the `sqlite3` CLI. The roots it used are written to `data/build-roots.json`; commit that with the new DB. Check the printed counts (6 users, 2 libraries, 4 items, 2 episodes, 3 playback sessions, 1 device, 2 collections, 2 playlists) and that `git status` shows only intended changes under `contract/fixtures`.
 
 ## Placeholders in compared output (for case authors)
 Each server runs on its own temp copy of config and metadata, so their real paths (and ports) differ by construction. Before comparing, `normalizeCaptured` (`src/compare.ts`) replaces, for each server, its OWN real paths and origin with placeholders in textual bodies (JSON, `text/*`; on the raw text, before any parse), in all header values, and in DB snapshot values for `dbTables` (the longer root first):

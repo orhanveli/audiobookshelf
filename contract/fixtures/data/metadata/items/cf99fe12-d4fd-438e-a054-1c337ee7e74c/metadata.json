@@ -19,16 +19,21 @@
   "authors": [
     "Author Two"
   ],
-  "narrators": [],
+  "narrators": [
+    "Narrator One"
+  ],
   "series": [],
-  "genres": [],
-  "publishedYear": null,
+  "genres": [
+    "Fiction",
+    "Mystery"
+  ],
+  "publishedYear": "2020",
   "publishedDate": null,
-  "publisher": null,
+  "publisher": "Fixture Press",
   "description": null,
   "isbn": null,
   "asin": null,
-  "language": null,
-  "explicit": false,
+  "language": "English",
+  "explicit": true,
   "abridged": false
 }

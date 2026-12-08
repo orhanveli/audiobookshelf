@@ -32,6 +32,7 @@ function requireEnv(name: string): string {
 }
 const FFMPEG = requireEnv('FFMPEG_PATH')
 const FFPROBE = requireEnv('FFPROBE_PATH')
+const FIXTURE_DEVICE_ID = 'contract-device' // one device id for every play/local request, so `devices` ends with one row
 
 function run(cmd: string[]): void {
   const proc = Bun.spawnSync(cmd, { stdout: 'pipe', stderr: 'pipe' })
@@ -191,7 +192,7 @@ async function login(base: string, who: keyof typeof FIXTURE_USERS): Promise<str
   return res.user.accessToken
 }
 
-async function buildViaLegacy(base: string): Promise<{ counts: Record<string, number> }> {
+async function buildViaLegacy(base: string, authorImageUrl: string): Promise<{ counts: Record<string, number> }> {
   await api(base, 'POST', '/init', { body: { newRoot: FIXTURE_USERS.root } })
   const root = await login(base, 'root')
 
@@ -199,12 +200,18 @@ async function buildViaLegacy(base: string): Promise<{ counts: Record<string, nu
   const bookLib = (await api(base, 'POST', '/api/libraries', { token: root, body: { name: 'Books', mediaType: 'book', folders: [{ fullPath: `${BUILD_ROOTS.media}/books` }] } })).id as string
   const podLib = (await api(base, 'POST', '/api/libraries', { token: root, body: { name: 'Podcasts', mediaType: 'podcast', folders: [{ fullPath: `${BUILD_ROOTS.media}/podcasts` }] } })).id as string
 
-  const mk = async (who: 'admin' | 'user' | 'restricted' | 'guest', type: string, extra: Record<string, unknown> = {}) =>
+  const mk = async (who: 'admin' | 'user' | 'restricted' | 'guest' | 'tagged', type: string, extra: Record<string, unknown> = {}) =>
     (await api(base, 'POST', '/api/users', { token: root, body: { ...FIXTURE_USERS[who], type, isActive: true, ...extra } })).user.id as string
   const adminId = await mk('admin', 'admin')
-  await mk('user', 'user', { permissions: { accessAllLibraries: true } })
+  // Book Solo becomes explicit below and this user's sessions and bookmarks are on it, so it may see explicit items.
+  await mk('user', 'user', { permissions: { accessAllLibraries: true, accessExplicitContent: true } })
   await mk('restricted', 'user', { permissions: { accessAllLibraries: false }, librariesAccessible: [bookLib] })
   await mk('guest', 'guest')
+  // Sees everything except items tagged `adult` and explicit items (so only `Ebook Only` and the podcast).
+  await mk('tagged', 'user', {
+    permissions: { accessAllLibraries: true, accessAllTags: false, selectedTagsNotAccessible: true, accessExplicitContent: false },
+    itemTagsSelected: ['adult']
+  })
 
   // Scans are async (POST returns 200 at once): wait for the expected items, then for the scan task to finish.
   const expected: [string, number][] = [[bookLib, 3], [podLib, 1]]
@@ -236,11 +243,83 @@ async function buildViaLegacy(base: string): Promise<{ counts: Record<string, nu
 
   const user = await login(base, 'user')
   await api(base, 'POST', '/api/playlists', { token: user, body: { libraryId: bookLib, name: 'Fixture Playlist', items: [{ libraryItemId: book1.id }, { libraryItemId: solo.id }] } })
-  await api(base, 'PATCH', `/api/me/progress/${book1.id}`, { token: user, body: { duration: book1.media.duration, currentTime: 2, isFinished: false } })
-  await api(base, 'PATCH', `/api/me/progress/${podItem.id}/${episodes[0].id}`, { token: user, body: { duration: episodes[0].duration, currentTime: episodes[0].duration, isFinished: true } })
 
   await api(base, 'POST', '/api/share/mediaitem', { token: root, body: { slug: 'fixture-share', mediaItemType: 'book', mediaItemId: book1.media.id, expiresAt: 0, isDownloadable: true } })
   await api(base, 'POST', `/api/feeds/item/${book1.id}/open`, { token: root, body: { serverAddress: 'http://localhost:3333', slug: 'fixture-feed', metadataDetails: { preventIndexing: true } } })
+
+  // ---- Plan 2 extension: everything below goes through legacy's HTTP API ----
+  await api(base, 'PATCH', `/api/items/${book1.id}/media`, { token: root, body: { tags: ['adult'], metadata: { genres: ['Fiction'], narrators: ['Narrator Two'] } } })
+  await api(base, 'PATCH', `/api/items/${solo.id}/media`, {
+    token: root,
+    body: { metadata: { genres: ['Fiction', 'Mystery'], narrators: ['Narrator One'], publisher: 'Fixture Press', language: 'English', publishedYear: '2020', explicit: true } }
+  })
+
+  const authors: any[] = (await api(base, 'GET', `/api/libraries/${bookLib}/authors`, { token: root })).authors
+  const authorOne = authors.find((a) => a.name === 'Author One')
+  if (!authorOne) throw new Error(`author "Author One" missing; got ${authors.map((a) => a.name).join(', ')}`)
+  await api(base, 'POST', `/api/authors/${authorOne.id}/image`, { token: root, body: { url: authorImageUrl } })
+
+  // Sessions: one device id everywhere. startSession closes the device's open session, and we close each anyway.
+  const deviceInfo = { deviceId: FIXTURE_DEVICE_ID, clientName: 'contract', manufacturer: 'contract', model: 'fixture' }
+  const playBody = { deviceInfo, mediaPlayer: 'contract', supportedMimeTypes: ['audio/mp4', 'audio/mpeg'] }
+  const now = Date.now()
+  // Legacy's login payload lists `mediaProgress` without an ORDER BY, and the planner picks rowid or index order from ANALYZE stats.
+  // Creating the `user` progress rows in ascending media item id makes both orders equal, so the fixture is deterministic (P2-R4).
+  const progressSteps: [string, () => Promise<void>][] = [
+    [
+      solo.media.id,
+      async () => {
+        const session = await api(base, 'POST', `/api/items/${solo.id}/play`, { token: user, body: playBody })
+        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 1 } })
+        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 2 } })
+        await api(base, 'POST', `/api/session/${session.id}/close`, { token: user, body: { timeListened: 1, currentTime: 3 } })
+      }
+    ],
+    [
+      episodes[0].id,
+      async () => {
+        const session = await api(base, 'POST', `/api/items/${podItem.id}/play/${episodes[0].id}`, { token: user, body: playBody })
+        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 1 } })
+        await api(base, 'POST', `/api/session/${session.id}/close`, { token: user, body: { timeListened: 1, currentTime: 2 } })
+        // The sessions moved the progress; set the finished state the fixture documents.
+        await api(base, 'PATCH', `/api/me/progress/${podItem.id}/${episodes[0].id}`, { token: user, body: { duration: episodes[0].duration, currentTime: episodes[0].duration, isFinished: true } })
+      }
+    ],
+    [
+      book1.media.id,
+      async () => {
+        await api(base, 'POST', '/api/session/local', {
+          token: user,
+          body: {
+            id: 'play_local_contract_1', libraryItemId: book1.id, mediaType: 'book', currentTime: 4, timeListening: 2, startTime: 2, duration: book1.media.duration,
+            startedAt: now - 5000, updatedAt: now, date: '2026-01-01', dayOfWeek: 'Thursday', displayTitle: 'Book 1', displayAuthor: 'Author One', deviceInfo
+          }
+        })
+      }
+    ]
+  ]
+  for (const [, step] of progressSteps.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) await step()
+
+  // Bookmarks and the hidden progress.
+  await api(base, 'POST', `/api/me/item/${solo.id}/bookmark`, { token: user, body: { time: 1, title: 'Bookmark One' } })
+  await api(base, 'POST', `/api/me/item/${solo.id}/bookmark`, { token: user, body: { time: 2, title: 'Bookmark Two' } })
+  const book1Progress = await api(base, 'GET', `/api/me/progress/${book1.id}`, { token: user })
+  await api(base, 'GET', `/api/me/progress/${book1Progress.id}/remove-from-continue-listening`, { token: user })
+
+  // Legacy refuses to create a collection without books, so create it with one and remove it again.
+  const emptyCollection = await api(base, 'POST', '/api/collections', { token: root, body: { libraryId: bookLib, name: 'Empty Collection', description: 'Second contract fixture collection', books: [solo.id] } })
+  await api(base, 'DELETE', `/api/collections/${emptyCollection.id}/book/${solo.id}`, { token: root })
+  const adminToken = await login(base, 'admin')
+  await api(base, 'POST', '/api/playlists', { token: adminToken, body: { libraryId: podLib, name: 'Podcast Playlist', items: [{ libraryItemId: podItem.id, episodeId: episodes[0].id }] } })
+
+  // Never called by read cases: nothing listens on port 1.
+  await api(base, 'POST', '/api/custom-metadata-providers', { token: root, body: { name: 'stub', url: 'http://127.0.0.1:1/', mediaType: 'book' } })
+  await api(base, 'POST', '/api/notifications', {
+    token: root,
+    body: { eventName: 'onPodcastEpisodeDownloaded', urls: ['http://127.0.0.1:1/notify'], titleTemplate: 'New {{podcastTitle}} episode', bodyTemplate: '{{episodeTitle}}', type: 'info', enabled: true }
+  })
+  // The brief says 'adminAndUp'; legacy's EmailSettings.update accepts adminOrUp|userOrUp|guestOrUp|specificUsers and coerces anything else to adminOrUp.
+  await api(base, 'POST', '/api/emails/ereader-devices', { token: root, body: { ereaderDevices: [{ name: 'Kindle', email: 'kindle@example.com', availabilityOption: 'adminOrUp' }] } })
 
   const users = (await api(base, 'GET', '/api/users', { token: root })).users.length
   const libraries = (await api(base, 'GET', '/api/libraries', { token: root })).libraries.length
@@ -266,6 +345,12 @@ mkdirSync(metadataDir)
 rmSync(BUILD_ROOTS.media, { recursive: true, force: true })
 cpSync(MEDIA, BUILD_ROOTS.media, { recursive: true })
 
+// Serves the author image legacy downloads (legacy runs with the SSRF filter off for the build only).
+const imageFile = join(work, 'author.jpg')
+run([FFMPEG, '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0x996633:s=64x64', '-frames:v', '1', '-fflags', '+bitexact', imageFile])
+const imageServer = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(Bun.file(imageFile), { headers: { 'content-type': 'image/jpeg' } }) })
+const authorImageUrl = `http://127.0.0.1:${imageServer.port}/author.jpg`
+
 const port = await freePort()
 const base = `http://127.0.0.1:${port}`
 const legacy = Bun.spawn(['node', LEGACY_ENTRY], {
@@ -279,7 +364,8 @@ const legacy = Bun.spawn(['node', LEGACY_ENTRY], {
     CONFIG_PATH: configDir,
     METADATA_PATH: metadataDir,
     PORT: String(port),
-    HOST: '127.0.0.1'
+    HOST: '127.0.0.1',
+    DISABLE_SSRF_REQUEST_FILTER: '1'
   },
   stdout: Bun.file(join(work, 'legacy.log')),
   stderr: Bun.file(join(work, 'legacy.log'))
@@ -288,12 +374,14 @@ const legacy = Bun.spawn(['node', LEGACY_ENTRY], {
 let counts: Record<string, number>
 try {
   await waitFor('legacy server to start', async () => (await fetch(`${base}/ping`)).ok)
-  ;({ counts } = await buildViaLegacy(base))
+  ;({ counts } = await buildViaLegacy(base, authorImageUrl))
 } catch (e) {
   console.error(`legacy log: ${join(work, 'legacy.log')}`)
   legacy.kill('SIGKILL')
+  imageServer.stop(true)
   throw e
 }
+imageServer.stop(true)
 
 // SIGINT triggers legacy's graceful stop (closes the HTTP server) before exit.
 legacy.kill('SIGINT')
@@ -310,4 +398,17 @@ rmSync(work, { recursive: true, force: true })
 
 console.log(`fixture built: users ${counts.users}, libraries ${counts.libraries}, items ${counts.items}, podcast episodes ${counts.podcastEpisodes}`)
 console.log(`metadata entries: ${readdirSync(join(DATA, 'metadata')).join(', ') || '(none)'}`)
-if (counts.users !== 5 || counts.libraries !== 2 || (counts.items ?? 0) < 4) throw new Error('unexpected fixture counts')
+
+const sqlCount = (table: string): number => {
+  const out = Bun.spawnSync(['sqlite3', join(DATA, 'config/absdatabase.sqlite'), `select count(*) from ${table}`])
+  return Number(out.stdout.toString().trim())
+}
+const rows = Object.fromEntries(['playbackSessions', 'devices', 'customMetadataProviders', 'collections', 'playlists'].map((t) => [t, sqlCount(t)]))
+const settingKeys = Bun.spawnSync(['sqlite3', join(DATA, 'config/absdatabase.sqlite'), 'select key from settings order by key']).stdout.toString().trim().split('\n')
+console.log(`rows: ${JSON.stringify(rows)}; settings: ${settingKeys.join(', ')}`)
+if (counts.users !== 6 || counts.libraries !== 2 || (counts.items ?? 0) < 4) throw new Error('unexpected fixture counts')
+const progressOrder = (order: string) =>
+  Bun.spawnSync(['sqlite3', join(DATA, 'config/absdatabase.sqlite'), `select p.mediaItemId from mediaProgresses p join users u on u.id = p.userId where u.username = 'user' order by ${order}`]).stdout.toString()
+if (progressOrder('p.rowid') !== progressOrder('p.mediaItemId')) throw new Error("fixture user's mediaProgress rowid order must equal mediaItemId order (P2-R4)")
+if ((rows.playbackSessions ?? 0) < 3 || rows.devices !== 1 || rows.customMetadataProviders !== 1 || rows.collections !== 2 || rows.playlists !== 2) throw new Error(`unexpected fixture rows: ${JSON.stringify(rows)}`)
+for (const key of ['server-settings', 'notification-settings', 'email-settings']) if (!settingKeys.includes(key)) throw new Error(`settings row ${key} missing`)

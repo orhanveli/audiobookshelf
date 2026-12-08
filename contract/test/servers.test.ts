@@ -174,7 +174,7 @@ describe.skipIf(!legacyBuilt)('startServers (legacy smoke, stop, order, signals)
 
   test('starts on a rewritten fixture copy and every actor can log in', async () => {
     const tokens = await loginActors(s!.legacy)
-    expect(Object.keys(tokens).sort()).toEqual(['admin', 'apikey', 'guest', 'refresh:admin', 'refresh:guest', 'refresh:restricted', 'refresh:root', 'refresh:user', 'restricted', 'root', 'user'])
+    expect(Object.keys(tokens).sort()).toEqual(['admin', 'apikey', 'guest', 'refresh:admin', 'refresh:guest', 'refresh:restricted', 'refresh:root', 'refresh:tagged', 'refresh:user', 'restricted', 'root', 'tagged', 'user'])
     const res = await fetch(`${s!.legacy.baseUrl}/api/libraries`, { headers: { authorization: `Bearer ${tokens.root}` } })
     const body = (await res.json()) as { libraries: { folders: { fullPath: string }[] }[] }
     expect(body.libraries.length).toBe(2)
