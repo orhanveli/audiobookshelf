@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { capture } from '../src/run'
+import { capture, runSetup, runGroups } from '../src/run'
 import type { ServerHandle } from '../src/servers'
 import type { ContractCase } from '../src/types'
 
@@ -61,5 +61,57 @@ describe('token placeholders', () => {
   test('a placeholder without a token for the actor is an error, not an empty string', async () => {
     await expect(capture(handle, {}, kase({ as: 'anon', headers: { 'x-a': '{{refreshToken}}' } }))).rejects.toThrow('no refreshToken for actor anon')
     await expect(capture(handle, { root: 'runner-token' }, kase({ headers: { 'x-a': '{{refreshToken}}' } }))).rejects.toThrow('no refreshToken for actor root')
+  })
+})
+
+describe('runGroups (which cases share a server pair)', () => {
+  const names = (groups: { cases: ContractCase[] }[]) => groups.map((g) => g.cases.map((c) => c.name))
+
+  test('read-only cases share one pair in file order; mutating, env and setup cases each get a fresh pair', () => {
+    const groups = runGroups([
+      kase({ name: 'a' }),
+      kase({ name: 'm', mutates: true }),
+      kase({ name: 'b' }),
+      kase({ name: 'e', env: { ALLOW_CORS: '1' } }),
+      kase({ name: 's', setup: [{ method: 'PATCH', path: '/x', as: 'root' }] })
+    ])
+    expect(names(groups)).toEqual([['a', 'b'], ['m'], ['e'], ['s']])
+  })
+
+  test('an empty setup list does not force a fresh pair', () => {
+    expect(names(runGroups([kase({ name: 'a' }), kase({ name: 'b', setup: [] })]))).toEqual([['a', 'b']])
+  })
+
+  test('a group carries its env, and the actors of the cases and of their setup requests', () => {
+    const [group] = runGroups([kase({ name: 'e', as: 'anon', env: { ALLOW_IFRAME: '1' }, setup: [{ method: 'PATCH', path: '/x', as: 'admin' }] })])
+    expect(group!.env).toEqual({ ALLOW_IFRAME: '1' })
+    expect([...group!.actors].sort()).toEqual(['admin', 'anon'])
+  })
+})
+
+describe('runSetup', () => {
+  test('sends every request to the server, in order, with the actor token', async () => {
+    const calls: string[] = []
+    const server = Bun.serve({ port: 0, fetch: async (req) => (calls.push(`${req.method} ${new URL(req.url).pathname} ${req.headers.get('authorization')} ${await req.text()}`), new Response('ok')) })
+    try {
+      const h: ServerHandle = { ...handle, baseUrl: `http://127.0.0.1:${server.port}` }
+      await runSetup(h, { admin: 'tok' }, 'case x', [
+        { method: 'PATCH', path: '/api/a', as: 'admin', body: { k: 1 } },
+        { method: 'POST', path: '/b', as: 'anon' }
+      ])
+      expect(calls).toEqual(['PATCH /api/a Bearer tok {"k":1}', 'POST /b null '])
+    } finally {
+      server.stop(true)
+    }
+  })
+
+  test('a setup request that fails (status >= 400) is an error naming the case and the request', async () => {
+    const server = Bun.serve({ port: 0, fetch: () => new Response('nope', { status: 403 }) })
+    try {
+      const h: ServerHandle = { ...handle, baseUrl: `http://127.0.0.1:${server.port}` }
+      await expect(runSetup(h, { admin: 'tok' }, 'case x', [{ method: 'PATCH', path: '/api/a', as: 'admin' }])).rejects.toThrow('case x: setup PATCH /api/a as admin answered 403 on legacy')
+    } finally {
+      server.stop(true)
+    }
   })
 })

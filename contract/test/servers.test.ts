@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { loginActors } from '../src/run'
-import { exitAfter, rewriteBuildRoots, serverEnv, startServers, type ServerHandle } from '../src/servers'
+import { caseEnv, exitAfter, rewriteBuildRoots, serverEnv, startServers, type ServerHandle } from '../src/servers'
 
 describe('rewriteBuildRoots', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'abs-rewrite-test-'))
@@ -135,6 +135,17 @@ describe('exitAfter', () => {
   })
 })
 
+describe('caseEnv', () => {
+  test('a case env is merged under the harness settings', () => {
+    expect(caseEnv({ ALLOW_CORS: '1' }, { PORT: '5', NODE_ENV: 'production' })).toEqual({ ALLOW_CORS: '1', PORT: '5', NODE_ENV: 'production' })
+    expect(caseEnv(undefined, { PORT: '5' })).toEqual({ PORT: '5' })
+  })
+
+  test.each(['PORT', 'HOST', 'CONFIG_PATH', 'METADATA_PATH', 'ROUTER_BASE_PATH', 'NODE_ENV', 'SKIP_BINARIES_CHECK'])('a case may not set the harness variable %s', (name) => {
+    expect(() => caseEnv({ [name]: 'x' }, { PORT: '5' })).toThrow(`case env may not set ${name}`)
+  })
+})
+
 describe('serverEnv', () => {
   const ambient = { PATH: '/bin', HOME: '/h', TMPDIR: '/t', FFMPEG_PATH: '/f', NUSQLITE3_PATH: '/n', ALLOW_CORS: '1', ALLOW_IFRAME: '1', BACKUP_PATH: '/b', JWT_SECRET_KEY: 's', SQLITE_MMAP_SIZE: '1', NODE_ENV: 'development', SOURCE: 'x', PORT: '1', CONFIG_PATH: '/c' }
 
@@ -171,6 +182,18 @@ describe.skipIf(!legacyBuilt)('startServers (legacy smoke, stop, order, signals)
     const apikey = await fetch(`${s!.legacy.baseUrl}/api/libraries`, { headers: { authorization: `Bearer ${tokens.apikey}` } })
     expect(apikey.status).toBe(200)
   })
+
+  test('a case env reaches the server (ALLOW_IFRAME drops the frame-ancestors policy), and a harness variable cannot be set', async () => {
+    const plain = await fetch(`${s!.legacy.baseUrl}/ping`)
+    expect(plain.headers.get('content-security-policy')).toBe("frame-ancestors 'self'")
+    const t = await startServers({ area: 'env', only: 'legacy', env: { ALLOW_IFRAME: '1' } })
+    try {
+      expect((await fetch(`${t.legacy.baseUrl}/ping`)).headers.get('content-security-policy')).toBeNull()
+    } finally {
+      await t.stop()
+    }
+    await expect(startServers({ area: 'env', only: 'legacy', env: { PORT: '1' } })).rejects.toThrow('case env may not set PORT')
+  }, 90_000)
 
   test('stop is idempotent: repeated and concurrent calls share one shutdown and the temp dir is gone afterwards', async () => {
     const t = await startServers({ area: 'stop', only: 'legacy' })

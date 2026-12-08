@@ -1,7 +1,7 @@
 export type Actor = 'root' | 'admin' | 'user' | 'restricted' | 'guest' | 'apikey' | 'anon'
 
-export interface ContractCase {
-  name: string
+/** One HTTP request of a case, also used for `setup`. */
+export interface ContractRequest {
   method: 'GET' | 'HEAD' | 'OPTIONS' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   /**
    * Without the router base path; the runner prefixes it. `{{accessToken}}` and `{{refreshToken}}` here, in `headers` and in
@@ -12,6 +12,10 @@ export interface ContractCase {
   body?: unknown
   /** Extra request headers, names are case-insensitive. An `Authorization` here wins over the runner's Bearer token for `as` (so a case can send a bad or malformed one). */
   headers?: Record<string, string>
+}
+
+export interface ContractCase extends ContractRequest {
+  name: string
   /** JSON pointers allowed to differ. Add a reason comment next to each. For `dbTables` diffs the pointer is `/<table>/<rowIndex>/<column>`. */
   allow?: string[]
   /** Send the request this many times and compare only the last response (rate limit cases). Use with `mutates`, the limiter state outlives the case. */
@@ -19,6 +23,16 @@ export interface ContractCase {
   mutates?: boolean
   /** Tables compared (rows ordered by rowid) after a mutating case. */
   dbTables?: string[]
+  /**
+   * Environment variables for both servers in this case (`ALLOW_CORS`, `ALLOW_IFRAME`, ...), on top of the harness's own.
+   * The harness's variables (PORT, CONFIG_PATH, ...) cannot be set here. A case with `env` gets a fresh server pair.
+   */
+  env?: Record<string, string>
+  /**
+   * Requests sent to both servers, in order, after login and before the case (e.g. a PATCH of the server settings).
+   * A status >= 400 fails the run: it means the case is broken, not that the servers differ. A case with `setup` gets a fresh server pair.
+   */
+  setup?: ContractRequest[]
 }
 
 export interface Captured {

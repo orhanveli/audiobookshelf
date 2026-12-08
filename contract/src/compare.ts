@@ -1,7 +1,8 @@
 import { replacePathRoots } from './roots'
 import type { Captured, ContractCase, Diff } from './types'
 
-const EXACT_HEADERS = ['content-type', 'content-security-policy', 'referrer-policy', 'cache-control', 'location', 'content-disposition', 'www-authenticate', 'content-encoding', 'vary', 'allow', 'ratelimit-policy', 'ratelimit-limit', 'ratelimit-remaining']
+// `x-powered-by` is here so its absence is compared: legacy disables it (`app.disable('x-powered-by')`).
+const EXACT_HEADERS = ['content-type', 'content-security-policy', 'x-content-type-options', 'x-powered-by', 'referrer-policy', 'cache-control', 'location', 'content-disposition', 'www-authenticate', 'content-encoding', 'vary', 'allow', 'ratelimit-policy', 'ratelimit-limit', 'ratelimit-remaining']
 /**
  * Rate-limit headers whose value is seconds left in the window, so it moves with the clock and with the instant each
  * server started its window (header name -> reason). Compared as present-on-both-sides and a whole number of seconds,

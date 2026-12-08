@@ -5,7 +5,7 @@ import { cases } from '../cases/index'
 import { FIXTURE_USERS } from '../fixtures/users'
 import { compareResponses, diffParsed, normalizeCaptured, replaceRoots } from './compare'
 import { rootPlaceholders, startServers, type ServerHandle } from './servers'
-import type { Actor, Captured, ContractCase, Diff } from './types'
+import type { Actor, Captured, ContractCase, ContractRequest, Diff } from './types'
 
 /** Per actor: its access token, and under `refresh:<actor>` the refresh token login returned. */
 export type Tokens = Partial<Record<Actor | `refresh:${Actor}`, string>>
@@ -33,8 +33,8 @@ export async function loginActors(server: ServerHandle, only?: Set<Actor>): Prom
   return tokens
 }
 
-/** Fill `{{accessToken}}` / `{{refreshToken}}` with this server's tokens for the case's actor. */
-function fillTokens(tokens: Tokens, c: ContractCase) {
+/** Fill `{{accessToken}}` / `{{refreshToken}}` with this server's tokens for the request's actor. */
+function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }) {
   const fill = (text: string): string =>
     text.replace(/\{\{(accessToken|refreshToken)\}\}/g, (_m, kind: 'accessToken' | 'refreshToken') => {
       const token = kind === 'accessToken' ? tokens[c.as as Actor] : tokens[`refresh:${c.as as Actor}`]
@@ -48,7 +48,7 @@ function fillTokens(tokens: Tokens, c: ContractCase) {
   }
 }
 
-export async function capture(server: ServerHandle, tokens: Tokens, c: ContractCase): Promise<Captured> {
+export async function capture(server: ServerHandle, tokens: Tokens, c: ContractRequest): Promise<Captured> {
   const { path: casePath, headers: caseHeaders, body: caseBody } = fillTokens(tokens, c)
   // Header names are case-insensitive: lower-case the case's, then add ours only where the case didn't set one (the case wins).
   const headers: Record<string, string> = Object.fromEntries(Object.entries(caseHeaders).map(([k, v]) => [k.toLowerCase(), v]))
@@ -72,6 +72,35 @@ export async function capture(server: ServerHandle, tokens: Tokens, c: ContractC
   if (cookies.length) out['set-cookie'] = cookies.join('\n')
   // R14: each server's own config/metadata roots become <CONFIG>/<METADATA> before comparing.
   return normalizeCaptured({ status: res.status, headers: out, body: new Uint8Array(await res.arrayBuffer()) }, rootPlaceholders(server))
+}
+
+/** A case's `setup`: send its requests to this server in order. A failing request is a broken case, so it throws. */
+export async function runSetup(server: ServerHandle, tokens: Tokens, caseName: string, setup: ContractRequest[]): Promise<void> {
+  for (const request of setup) {
+    const { status } = await capture(server, tokens, request)
+    if (status >= 400) throw new Error(`${caseName}: setup ${request.method} ${request.path} as ${request.as} answered ${status} on ${server.name}`)
+  }
+}
+
+export interface RunGroup {
+  cases: ContractCase[]
+  env?: Record<string, string>
+  /** Every actor the group's cases and setup requests use: only these log in. */
+  actors: Set<Actor>
+  area: 'ro' | 'mut'
+}
+
+/**
+ * Read-only cases share one server pair and run in file order. A case that changes server state (`mutates`), the
+ * environment (`env`) or the settings (`setup`) gets a fresh pair of its own.
+ */
+export function runGroups(selected: ContractCase[]): RunGroup[] {
+  const actorsOf = (cases: ContractCase[]) => new Set(cases.flatMap((c) => [c.as, ...(c.setup ?? []).map((r) => r.as)]))
+  const isolated = (c: ContractCase) => c.mutates || !!c.setup?.length || !!c.env
+  const shared = selected.filter((c) => !isolated(c))
+  const groups: RunGroup[] = shared.length ? [{ cases: shared, actors: actorsOf(shared), area: 'ro' }] : []
+  for (const c of selected.filter(isolated)) groups.push({ cases: [c], env: c.env, actors: actorsOf([c]), area: 'mut' })
+  return groups
 }
 
 function readTables(server: ServerHandle, tables: string[]) {
@@ -123,21 +152,19 @@ export async function main(argv: string[]): Promise<number> {
     for (const d of diffs) console.log(`  ${d.kind}${d.path ? ` ${d.path}` : ''}\n    legacy: ${show(d.legacy)}\n    next:   ${show(d.next)}`)
   }
 
-  // Read-only cases share one server pair; each mutating case gets fresh data copies.
-  const run = async (group: ContractCase[], area: string) => {
-    const s = await startServers({ area })
+  for (const group of runGroups(selected)) {
+    const s = await startServers({ area: group.area, env: group.env })
     try {
       // Only log in the actors this group uses, so anon-only cases run before the next server has /login.
-      const used = new Set(group.map((c) => c.as))
-      const [lt, nt] = [await loginActors(s.legacy, used), await loginActors(s.next, used)]
-      for (const c of group) report(c, await runCase(s.legacy, s.next, lt, nt, c))
+      const [lt, nt] = [await loginActors(s.legacy, group.actors), await loginActors(s.next, group.actors)]
+      for (const c of group.cases) {
+        if (c.setup?.length) await Promise.all([runSetup(s.legacy, lt, c.name, c.setup), runSetup(s.next, nt, c.name, c.setup)])
+        report(c, await runCase(s.legacy, s.next, lt, nt, c))
+      }
     } finally {
       await s.stop()
     }
   }
-  const readOnly = selected.filter((c) => !c.mutates)
-  if (readOnly.length) await run(readOnly, 'ro')
-  for (const c of selected.filter((c) => c.mutates)) await run([c], 'mut')
 
   console.log(failed ? `\n${failed} of ${selected.length} case(s) differ` : `\nall ${selected.length} case(s) match`)
   return failed ? 1 : 0

@@ -97,7 +97,7 @@ describe('compareResponses', () => {
     expect(compareResponses(res('{}', { headers: cookie('60', exp('01')) }), res('{}', { headers: noExpires }), kase()).map((d) => d.path)).toEqual(['set-cookie'])
   })
 
-  test.each(['ratelimit-policy', 'ratelimit-limit', 'ratelimit-remaining', 'location', 'content-disposition', 'www-authenticate', 'content-encoding', 'vary', 'allow', 'access-control-allow-origin', 'access-control-allow-credentials', 'access-control-expose-headers'])('%s is compared exactly', (h) => {
+  test.each(['x-content-type-options', 'x-powered-by', 'ratelimit-policy', 'ratelimit-limit', 'ratelimit-remaining', 'location', 'content-disposition', 'www-authenticate', 'content-encoding', 'vary', 'allow', 'access-control-allow-origin', 'access-control-allow-credentials', 'access-control-expose-headers'])('%s is compared exactly', (h) => {
     const a = res('{}', { headers: { 'content-type': JSON_CT, [h]: 'one' } })
     expect(compareResponses(a, res('{}', { headers: { 'content-type': JSON_CT, [h]: 'two' } }), kase())).toEqual([{ kind: 'header', path: h, legacy: 'one', next: 'two' }])
     // present on one side only

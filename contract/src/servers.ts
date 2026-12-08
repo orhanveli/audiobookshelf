@@ -28,6 +28,8 @@ export interface StartOpts {
   area?: string
   /** Start only one server (the other entry may not exist yet). */
   only?: 'legacy' | 'next'
+  /** Extra environment for both servers (a case's `env`); validated by `caseEnv`. */
+  env?: Record<string, string>
   /** Test seam: called with `prepare:<name>` once a server's data is copied and rewritten, `spawn:<name>` just before it starts. */
   onStep?: (step: string) => void
 }
@@ -93,6 +95,15 @@ export function exitAfter(stop: () => Promise<void>, exit: (code: number) => voi
   return stop()
     .catch((err) => log('contract: stopping servers failed:', err))
     .finally(() => exit(130))
+}
+
+// Set by the harness itself; a case cannot move them (the servers must stay on their own ports and temp dirs).
+const HARNESS_ENV = ['PORT', 'HOST', 'CONFIG_PATH', 'METADATA_PATH', 'ROUTER_BASE_PATH', 'NODE_ENV', 'SKIP_BINARIES_CHECK']
+
+/** A case's `env` under the harness settings; the harness wins, and a case that tries to set one of its variables is an error. */
+export function caseEnv(fromCase: Record<string, string> | undefined, harness: Record<string, string>): Record<string, string> {
+  for (const name of Object.keys(fromCase ?? {})) if (HARNESS_ENV.includes(name)) throw new Error(`case env may not set ${name} (the harness owns it)`)
+  return { ...fromCase, ...harness }
 }
 
 export function serverEnv(ambient: Record<string, string | undefined>, overrides: Record<string, string>): Record<string, string> {
@@ -198,7 +209,7 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
     for (const { name, dir, configDir, metadataDir } of prepared) {
       const port = await freePort()
       const logFile = path.join(dir, 'server.log')
-      const env = serverEnv(process.env, {
+      const env = serverEnv(process.env, caseEnv(opts.env, {
         NODE_ENV: 'production',
         SKIP_BINARIES_CHECK: '1',
         PORT: String(port),
@@ -206,7 +217,7 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
         CONFIG_PATH: configDir,
         METADATA_PATH: metadataDir,
         ROUTER_BASE_PATH: BASE_PATH
-      })
+      }))
       const cmd = name === 'legacy' ? ['node', LEGACY_ENTRY] : ['bun', NEXT_ENTRY]
       opts.onStep?.(`spawn:${name}`)
       const child = Bun.spawn(cmd, { cwd: dir, env, stdout: Bun.file(logFile), stderr: Bun.file(logFile) })
