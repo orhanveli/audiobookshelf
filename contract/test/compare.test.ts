@@ -291,4 +291,23 @@ describe('review fixes', () => {
     const out = normalizeCaptured({ status: 200, headers: { 'content-type': 'application/rss+xml' }, body: enc('<link>http://127.0.0.1:41234/feed</link>') }, roots)
     expect(new TextDecoder().decode(out.body)).toBe('<link><ORIGIN>/feed</link>')
   })
+
+  test('bodyMasks applies to an application/rss+xml body (and still reports a real difference)', () => {
+    const xml = (date: string, title = 't') => res(`<rss><title>${title}</title><d>${date}</d></rss>`, { headers: { 'content-type': 'application/rss+xml' } })
+    const c = kase({ bodyMasks: ['<d>[^<]*</d>'] })
+    expect(compareResponses(xml('a'), xml('b'), c)).toEqual([])
+    expect(compareResponses(xml('a'), xml('b', 'other'), c).map((d) => d.kind)).toEqual(['body'])
+  })
+
+  test.each([
+    ['application/xml', true],
+    ['application/atom+xml; charset=utf-8', true],
+    ['text/xml', true],
+    ['image/svg+xml', false],
+    ['application/octet-stream', false],
+    ['application/xmlx', false]
+  ])('%s is text for substitution: %p', (type, text) => {
+    const out = normalizeCaptured({ status: 200, headers: { 'content-type': type }, body: enc('http://127.0.0.1:1') }, { 'http://127.0.0.1:1': '<ORIGIN>' })
+    expect(new TextDecoder().decode(out.body)).toBe(text ? '<ORIGIN>' : 'http://127.0.0.1:1')
+  })
 })

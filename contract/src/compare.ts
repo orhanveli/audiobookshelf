@@ -21,7 +21,8 @@ const dec = new TextDecoder()
 const MASKED = '<MASKED>'
 const mask = (text: string, sources: string[]) => sources.reduce((t, src) => t.replace(new RegExp(src, 'g'), MASKED), text)
 // Text bodies a `bodyMasks` entry may touch: JSON is compared parsed, binary is never masked.
-const isTextType = (type: string | undefined) => /^(application\/json|text\/)|xml/i.test(type ?? '')
+// JSON, text/*, and XML text types (application/xml, application/<x>+xml); image/svg+xml and the like are not matched.
+const isTextType = (type: string | undefined) => /^(?:text\/|(?:application\/json|application\/(?:[^;\s\/]+\+)?xml)(?:[;\s]|$))/i.test(type ?? '')
 const isMaskableText = (c: Captured) => !isJson(c) && isTextType(c.headers['content-type'])
 
 /**
