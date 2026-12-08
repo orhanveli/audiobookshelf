@@ -148,7 +148,11 @@ export interface BackupPort {
   /** `removeBackup(backup)`: never fails (legacy logs the error). */
   remove(id: string): Promise<void>
   filePath(id: string): string | null
-  /** `requestApplyBackup(apiCacheManager, backup, res)`: `sendStatus(200)`, or 500 with legacy's text. */
+  /**
+   * `requestApplyBackup(apiCacheManager, backup, res)`: `sendStatus(200)`, or 500 with legacy's text. After a successful apply legacy
+   * also emits `backup_applied` to every client, which makes browsers refresh (`SocketAuthority.emitter('backup_applied')`,
+   * `BackupManager.js:266`); keep it.
+   */
   apply(id: string): Promise<PortResult>
   /** `uploadBackup(req, res)`: `{ backups }` JSON, or 400/500 with legacy's text. */
   upload(file: UploadedFile): Promise<PortResult<unknown[]>>
