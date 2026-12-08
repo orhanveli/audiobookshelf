@@ -1,0 +1,106 @@
+import { describe, expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
+import { eq } from 'drizzle-orm'
+import { devices, playbackSessions } from '../../src/db/schema'
+import { BASE, FIXTURE_DB, login, logPrefix, logs, makeApp, post, useTempDir } from '../auth/helpers'
+import { recordingPorts } from '../helpers/recording-ports'
+
+useTempDir()
+
+const fixture = new Database(FIXTURE_DB, { readonly: true })
+const itemOf = (title: string) => fixture.query<{ id: string }, [string]>('SELECT li.id FROM libraryItems li JOIN books b ON b.id = li.mediaId WHERE b.title = ?').get(title)!.id
+const solo = itemOf('Book Solo')
+const userId = fixture.query<{ id: string }, []>("SELECT id FROM users WHERE username = 'user'").get()!.id
+const fixtureDevice = fixture.query<{ id: string; deviceId: string }, []>('SELECT id, deviceId FROM devices').get()!
+fixture.close()
+
+const play = { supportedMimeTypes: ['audio/mp4'], mediaPlayer: 'html5', deviceInfo: { deviceId: fixtureDevice.deviceId, clientVersion: '2.39.0' } }
+
+async function setup() {
+  const { ports, calls } = recordingPorts()
+  const { app, deps } = await makeApp({ ports })
+  const token = ((await (await login(app, 'user', { 'x-return-tokens': 'true' })).json()) as { user: { accessToken: string } }).user.accessToken
+  const auth = { authorization: `Bearer ${token}` }
+  const start = async (body: unknown = play) => (await (await post(app, `/api/items/${solo}/play`, body, auth)).json()) as { id: string; deviceInfo: { id: string } }
+  const realtime = (method: string) => calls.filter((c) => c.port === 'realtime' && c.method === method).map((c) => c.args)
+  const sessionRows = () => deps.db.select().from(playbackSessions)
+  return { app, deps, calls, auth, start, realtime, sessionRows }
+}
+
+describe('PlaybackSessionService (legacy PlaybackSessionManager)', () => {
+  test('start reuses the device row found by deviceId and tells admins (user_stream_update)', async () => {
+    const { deps, start, realtime } = await setup()
+    const session = await start()
+    expect(session.deviceInfo.id).toBe(fixtureDevice.id)
+    expect(await deps.db.select().from(devices)).toHaveLength(1)
+    const [[event, payload]] = realtime('adminEmitter') as [[string, { id: string; session: { id: string; libraryItem: null } }]]
+    expect(event).toBe('user_stream_update')
+    expect(payload).toMatchObject({ id: userId, username: 'user', type: 'user', session: { id: session.id, libraryItem: null } })
+  })
+
+  test('a new deviceId creates a device row', async () => {
+    const { deps, start } = await setup()
+    const session = await start({ ...play, deviceInfo: { deviceId: 'another-device', model: 'Pixel', sdkVersion: 34 } })
+    const [row] = await deps.db.select().from(devices).where(eq(devices.id, session.deviceInfo.id))
+    expect(row).toMatchObject({ deviceId: 'another-device', clientName: 'Abs Android', deviceName: 'Unknown Pixel', deviceVersion: '34', userId, extraData: { model: 'Pixel' } })
+  })
+
+  test('sync saves the session and emits user_item_progress_updated to the user', async () => {
+    const { app, auth, start, realtime, sessionRows } = await setup()
+    const { id } = await start()
+    const res = await post(app, `/api/session/${id}/sync`, { currentTime: 2, timeListened: 5 }, auth)
+    expect(res.status).toBe(200)
+    const [[to, event, payload]] = realtime('clientEmitter') as [[string, string, { sessionId: string; deviceDescription: string; data: { currentTime: number } }]]
+    expect([to, event]).toEqual([userId, 'user_item_progress_updated'])
+    // The request sent no model and no user agent: legacy's DeviceInfo.update cleared the stored model, so no description parts.
+    expect(payload).toMatchObject({ sessionId: id, deviceDescription: 'null null / null', data: { currentTime: 2 } })
+    expect((await sessionRows()).find((r) => r.id === id)).toMatchObject({ timeListening: 5, currentTime: 2 })
+  })
+
+  test('close emits user_stream_update to admins and user_session_closed to the owner, then forgets the session', async () => {
+    const { app, auth, start, realtime } = await setup()
+    const { id } = await start()
+    expect((await post(app, `/api/session/${id}/close`, undefined, auth)).status).toBe(200)
+    expect(realtime('adminEmitter').map(([event]) => event)).toEqual(['user_stream_update', 'user_stream_update'])
+    expect(realtime('clientEmitter')).toEqual([[userId, 'user_session_closed', id]])
+    expect((await app.request(`${BASE}/api/session/${id}`, { headers: auth })).status).toBe(404)
+  })
+
+  test('a session with no listening time is not saved', async () => {
+    const { app, auth, start, sessionRows } = await setup()
+    const before = (await sessionRows()).length
+    const { id } = await start()
+    await post(app, `/api/session/${id}/sync`, { currentTime: 1 }, auth)
+    await post(app, `/api/session/${id}/close`, { currentTime: 1, timeListened: 0 }, auth)
+    expect(await sessionRows()).toHaveLength(before)
+  })
+
+  test('closeStaleOpenSessions drops sessions not updated for 36 hours', async () => {
+    const { deps, start } = await setup()
+    const service = deps.areas.playback.playbackSessions
+    const { id } = await start()
+    await service.closeStaleOpenSessions()
+    expect(service.getSession(id)).toBeDefined()
+    service.getSession(id)!.updatedAt = Date.now() - 37 * 3600 * 1000
+    await service.closeStaleOpenSessions()
+    expect(service.getSession(id)).toBeUndefined()
+  })
+})
+
+describe('playback area init (legacy Database.cleanDatabase, P2-R11)', () => {
+  test('removes sessions of 3 seconds or less with legacy\'s warning; longer ones stay', async () => {
+    const { deps } = await makeApp()
+    const now = new Date()
+    const row = (id: string, timeListening: number) => ({ id, timeListening, mediaItemType: 'book', createdAt: now, updatedAt: now })
+    await deps.db.insert(playbackSessions).values([row('short-a', 3), row('short-b', 0), row('long', 4)])
+    const fixtureCount = (await deps.db.select().from(playbackSessions)).length - 3
+    logs.warn.mockClear()
+    await deps.areas.playback.init!()
+    const ids = (await deps.db.select({ id: playbackSessions.id }).from(playbackSessions)).map((r) => r.id)
+    expect(ids).toContain('long')
+    expect(ids).not.toContain('short-a')
+    expect(ids).not.toContain('short-b')
+    expect(ids).toHaveLength(fixtureCount + 1) // the fixture's sessions last 4, 6 and 4 s
+    expect(logs.warn).toHaveBeenCalledWith(logPrefix('WARN'), 'Removed 2 sessions that were 3 seconds or less')
+  })
+})
