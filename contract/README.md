@@ -4,7 +4,7 @@ Parity suite: the same HTTP requests run against the legacy and the new server, 
 
 ## Fixture
 
-`bun contract/fixtures/build.ts` drives the legacy server over HTTP, so the DB is exactly what legacy produces. Needs `cd legacy && npm ci && npm run build:server` first, plus:
+`bun contract/fixtures/build.ts` drives the legacy server over HTTP, so the DB is exactly what legacy produces. Needs `cd legacy && npm ci && npm run build:server` first, the `sqlite3` CLI on `PATH` (the builder backs up the DB and runs its post-build checks with it), plus:
 
 ```sh
 FFMPEG_PATH=/abs/path/ffmpeg FFPROBE_PATH=/abs/path/ffprobe bun contract/fixtures/build.ts
