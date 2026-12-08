@@ -159,25 +159,25 @@ Kinds of destination:
 
 ## `$eventBus` events
 
-| Event                                                                           | Emitted by                                    | Goes to                                                                                      |
-| ------------------------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `play-item`                                                                     | 13 callers                                    | `lib/bus.ts` `'play-item'` (`PlayItemRequest`)                                               |
-| `pause-item`                                                                    | item page                                     | `lib/bus.ts` `'pause-item'`                                                                  |
-| `play-queue-item`                                                               | queue table                                   | `lib/bus.ts` `'play-queue-item'`                                                             |
-| `playback-seek`                                                                 | chapters, bookmarks                           | `lib/bus.ts` `'playback-seek'`                                                               |
-| `playback-time-update`                                                          | socket `user_item_progress_updated`           | `lib/bus.ts` `'playback-time-update'`                                                        |
-| `player-hotkey`, `reader-hotkey`, `modal-hotkey`                                | `default.vue` keydown, `Modal.vue`            | `lib/bus.ts` (`HotkeyName`)                                                                  |
-| `user-session-closed` (legacy: `$refs.mediaPlayerContainer.sessionClosedEvent`) | socket `user_session_closed`                  | `lib/bus.ts` `'user-session-closed'`                                                         |
-| `user-settings`                                                                 | `user/updateUserSettings`, `loadUserSettings` | subscription to `stores/user-settings`                                                       |
-| `token_refreshed`                                                               | `user/refreshToken`                           | `lib/socket.tsx` watches `stores/session.accessToken`                                        |
-| `change-lang`                                                                   | `loadi18n`                                    | `useLanguage` store / `useStrings()` re-render; `<html lang>` set in `setLanguageCode`       |
-| `bookshelf_clear_selection`                                                     | toolbars, `default.vue` Escape                | `stores/ui.resetSelectedMediaItems` (cards read selection from the store)                    |
-| `bookshelf-total-entities`                                                      | `LazyBookshelf`                               | `stores/ui` field added by Task 4 under its own key, or a Query on the bookshelf page key    |
-| `item-selected`                                                                 | `BookShelfCategorized`                        | `stores/ui.selectedMediaItems` subscription                                                  |
-| `showing-prompt`                                                                | `prompt/Confirm`                              | `stores/ui.confirm !== null`                                                                 |
-| `${id}_updated`                                                                 | socket `item_updated`                         | `queryClient.setQueriesData({ queryKey: ['items', id] }, item)`                              |
-| `searching-author-${id}`                                                        | `BookShelfToolbar` match-all                  | Task 8 author-match mutation state (Query `useMutationState` / `isMutating` keyed by author) |
-| `cast-session-active`                                                           | `plugins/chromecast.js`                       | `stores/player.setCasting` (Task 9)                                                          |
+| Event                                                                           | Emitted by                                    | Goes to                                                                                                |
+| ------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `play-item`                                                                     | 13 callers                                    | `lib/bus.ts` `'play-item'` (`PlayItemRequest`)                                                         |
+| `pause-item`                                                                    | item page                                     | `lib/bus.ts` `'pause-item'`                                                                            |
+| `play-queue-item`                                                               | queue table                                   | `lib/bus.ts` `'play-queue-item'`                                                                       |
+| `playback-seek`                                                                 | chapters, bookmarks                           | `lib/bus.ts` `'playback-seek'`                                                                         |
+| `playback-time-update`                                                          | socket `user_item_progress_updated`           | `lib/bus.ts` `'playback-time-update'`                                                                  |
+| `player-hotkey`, `reader-hotkey`, `modal-hotkey`                                | `default.vue` keydown, `Modal.vue`            | `lib/bus.ts` (`HotkeyName`)                                                                            |
+| `user-session-closed` (legacy: `$refs.mediaPlayerContainer.sessionClosedEvent`) | socket `user_session_closed`                  | `lib/bus.ts` `'user-session-closed'`                                                                   |
+| `user-settings`                                                                 | `user/updateUserSettings`, `loadUserSettings` | subscription to `stores/user-settings`                                                                 |
+| `token_refreshed`                                                               | `user/refreshToken`                           | `lib/socket.tsx` watches `stores/session.accessToken`                                                  |
+| `change-lang`                                                                   | `loadi18n`                                    | `useLanguage` store / `useStrings()` re-render; `<html lang>` set in `setLanguageCode`                 |
+| `bookshelf_clear_selection`                                                     | toolbars, `default.vue` Escape                | `stores/ui.resetSelectedMediaItems` (cards read selection from the store)                              |
+| `bookshelf-total-entities`                                                      | `LazyBookshelf`                               | Task 4 state in its own new file (`stores/*` are frozen after Task 3), read by the app bar and toolbar |
+| `item-selected`                                                                 | `BookShelfCategorized`                        | `stores/ui.selectedMediaItems` subscription                                                            |
+| `showing-prompt`                                                                | `prompt/Confirm`                              | `stores/ui.confirm !== null`                                                                           |
+| `${id}_updated`                                                                 | socket `item_updated`                         | `queryClient.setQueriesData({ queryKey: ['items', id] }, item)`                                        |
+| `searching-author-${id}`                                                        | `BookShelfToolbar` match-all                  | Task 8 author-match mutation state (Query `useMutationState` / `isMutating` keyed by author)           |
+| `cast-session-active`                                                           | `plugins/chromecast.js`                       | `stores/player.setCasting` (Task 9)                                                                    |
 
 ## Socket events (`layouts/default.vue`)
 
