@@ -1,0 +1,8 @@
+/* Legacy cards/ItemTaskRunningCard.vue <style> */
+.taskRunningCardContent {
+  width: calc(100% - 84px);
+  height: 60px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}

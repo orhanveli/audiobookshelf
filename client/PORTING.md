@@ -1,0 +1,111 @@
+# Porting the legacy client
+
+How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack Query/Router, Zustand). State destinations are in `STATE-MAPPING.md`. Legacy is the oracle: when this file and legacy disagree, legacy wins.
+
+## Conventions
+
+- **File mirroring.** A legacy component `components/<dir>/<Name>.vue` becomes `src/components/<dir>/<Name>.tsx`; a page `pages/<path>.vue` becomes the route file under `src/routes/` with the same URL. Tests sit next to the file as `<Name>.test.tsx`.
+- **Props.** `v-model` on inputs → `value` + `onChange(value)`; on modals → `open` + `onOpenChange(open)`. `.sync` props → `x` + `onXChange`. `$refs` method calls → `forwardRef` + `useImperativeHandle`, only where the parent calls methods. `Vue.extend` mounting (hand-made bookshelf cards) → plain components under TanStack Virtual. `v-click-outside` → Radix outside-click or `useClickOutside`.
+- **`$toast`** → `lib/toast.ts` (Task 2). **`$strings`** → `useStrings()`; outside React `getString()`. **`$axios`** → `api` / `apiFetch` from `lib/http.ts` (the only way to call the server). **`$root.socket.on`** → `useSocketEvent`. **`$eventBus`** commands → `lib/bus.ts`; everything else → a store or the Query cache.
+- **Query keys per area.** Shared keys are in `api/keys.ts` (`qk`); an area adds keys under its own root in its own `api/<area>.ts`, and payload types in `api/types/<area>.ts` (no `any` outside `test/`). Items are written with a prefix write: `queryClient.setQueriesData({ queryKey: ['items', id] }, item)`.
+- **Frozen shared files.** After Task 3, every file Tasks 1–3 created or modified is frozen: `client/package.json`, `bun.lock`, `api/keys.ts`, the Task 1 `api/types/*`, `api/libraries.ts`, `stores/*`, the Task 1–3 `lib/*`, `components/ui/*`, `routes/__root.tsx`, `routes/_authed.tsx`, `routes/_authed/library/$library/route.tsx`, `routeTree.gen.ts`, `scripts/parity/*` (except `routes/<area>.ts`). An area that needs a change there says so in its report; the coordinator applies it. New files are not frozen. This file is frozen except that each task appends rows under its own Ledger heading.
+- **Strings, base path, browser state.** `src/strings/*.json` are byte-for-byte copies of legacy's; never edit them. Every asset and API URL goes through `routerBasePath` (`apiUrl()`, `covers.ts`, Vite `base`). localStorage keys and JSON shapes stay legacy's (`token`, `userSettings`, `lang`, `volume`, `playerQueueAutoPlay`, `absDeviceId`, `ereaderSettings`, `ebookLocations-<itemId>`, `versionData`, `lastVerCheck`, `ignoreVersion`).
+
+## Dev workflow
+
+- Legacy server: `bun client/scripts/dev-legacy.ts` (Task 3; fixture data, prints origin and logins) or `cd legacy && npm run dev` (port 3333). New client: `ABS_SERVER_URL=<legacy origin> bun run --cwd client dev` (Vite on port 3000; default target `http://localhost:3333`); once Plan 2 areas land, point `ABS_SERVER_URL` at `bun server/src/index.ts`.
+- The Vite dev and preview servers proxy only the legacy server paths, with anchored RegExp keys (`^${base}/(api|public|hls|auth|feed)/`, `^${base}/(status|logout|init)(\?|$)`, `^${base}/login(\?|$)` with a bypass that leaves `GET` to the SPA, `^${base}/socket\.io/` with `ws: true`). A plain prefix key such as `${base}/login` would send the app's own login page to legacy. Gates: `bun run --cwd client test`, `bun run --cwd client typecheck`, `bunx prettier --check client/src client/*.ts`, `ROUTER_BASE_PATH=/abs bun --bun run --cwd client build`.
+
+## Ledger (deviations, dropped dead code, legacy bugs kept; each task appends only under its own heading)
+
+### Tasks 1–3
+
+| Where | Legacy | Here | Why |
+| --- | --- | --- | --- |
+| `lib/http.ts` token refresh | `plugins/axios.js:43,71` marks only the first 401 request `_retry`, so queued retries could start another refresh; a refresh answer without a token left queued requests waiting forever | Every request retries once; a retried 401 rejects without a second refresh; an answer without a token is a failed refresh (all waiters reject, session cleared, `onAuthFailure`) | Not user-visible; no refresh loop, no hung requests |
+| `lib/format.ts` `secondsToTimestamp(s, includeMs)` | Milliseconds computed from the remaining seconds minus the whole input: wrong past one minute (`3661.25` → `1:01:01.750`) | Fixed: milliseconds = fraction of the input (`1:01:01.250`) | User-visible legacy bug |
+| `lib/i18n.ts` Norwegian (`no`) | Asks date-fns for locale `no`, which does not exist (`nb` does), so dates keep the previous language's format | Fixed: maps to `nb` | User-visible legacy bug |
+| `lib/version-check.ts` cache | Compares `versionData.version`, a field it never stores, so it re-checks GitHub on every call once data is saved (the 5-minute cache never took effect) | Fixed: compares the stored `currentVersion`, so a check within 5 minutes uses the saved data | Fewer GitHub requests; no user-visible change |
+| `lib/sanitize.ts`, `lib/random-id.ts` | `Buffer.byteLength(_, 'utf16le')`, `path.extname`, `nanoid` | Same UTF-16 counting, a port of Node's posix `extname`, same alphabet and length on `crypto.getRandomValues` | Browser has no `Buffer`; not a dependency |
+| `stores/ui.previousPath`, `stores/player.setQueueItems` | `setPreviousPath`, `setPlayerQueueItems` are never committed | Kept | Task 1 interface names them |
+| `libraries` `loadFolders`, `listeners`; `globals.setSelectedAuthor`; `scanners.checkPodcastProviderExists`; `tasks.removeTask` | Never called | Dropped: dead |  |
+| `lib/i18n.ts` `setLanguageCode`, `lib/encode.ts` `decode` | Every date-fns locale was bundled, so it could not fail or race; the Buffer polyfill dropped non-base64 characters and never threw | Locales load lazily: a failed chunk keeps the old date locale but still switches the strings, the last call wins; `decode` strips invalid characters before `atob` | Smaller main chunk; a hand-edited `?filter=` must not crash |
+| `api/libraries.ts` `addUpdateLibrary` | Pushed onto the array; `libraries/load` decided by `lastLoad`, so the full list still loaded | Does nothing while `qk.libraries()` is not cached, so the first `useLibraries()` fetches the full list | A seeded one-item list looked fresh for 5 minutes |
+| `styles/app.css` toast offsets | `.app-bar*` / `.no-bars` padding on vue-toastification containers | Dropped here; Sonner offsets in Task 2 | Different toast library |
+| `components/modals/Modal.tsx` Escape | The layout's keydown sent Escape to the open modal through `modal-hotkey`, except while an input, select, textarea, trix editor or button had focus; dropdown menus ignored Escape. With a menu open its trigger button had focus, so Escape did nothing | Escape closes only the innermost open layer (menu, popover, inner modal), through Radix's layer stack; a second Escape closes the modal. Ignored while typing in an input, select, textarea or trix editor, but not on a focused button (a closed menu returns focus to its trigger) | Coordinator ruling P4-R8; the layout's `modal-hotkey` Escape is not needed by Modal |
+| `router.tsx` search params | `$route.query` values are strings, Vue Router 3 `encode` | Custom `parseSearch` / `stringifySearch`: strings only (first value of a repeated key), same encoding; TanStack's default would turn `1`, `true` and JSON into numbers, booleans and objects | `?filter=` / `?desc=1` round-trip as legacy wrote them |
+| `pages/login.tsx` `?redirect=` | `$router.replace(redirect)`: Vue Router resolves any value as an app path | Followed only when it starts with `/` (not `//` or `/\`); otherwise the default library | TanStack `navigate({ href })` leaves the app for `https://…` (open redirect) |
+| `components/app/ConfigSideNav.tsx` active marker | The yellow bar compares `route.iod` (typo for `id`), so it never shows | Not rendered | Dead: never visible |
+| `lib/global-socket-handlers.ts` `stream_error` | Toast reads `payload.errorMessage`; the server sends `error`, so it says `Stream Failed: undefined` | Kept | Legacy bug kept (server payload is the contract) |
+| `lib/global-socket-handlers.ts` `playlist_*` | `numUserPlaylists` counts the client's `userPlaylists` array (loaded only by the add-to-playlist modal and the playlist page, emptied on library change): +1 for a playlist not in it, the array's length after a removal, not the server's count | Kept: the loaded Query list when cached, otherwise the ids seen from socket events for the current library (the Query list stays unloaded) | Legacy behaviour kept |
+| `components/modals/changelog/ViewModal.tsx` | `v-html` of `marked.parse(release notes)`: GitHub release notes injected unsanitized | Fixed: the marked HTML goes through `sanitizeHtml` (`lib/sanitize.ts`, allowlist: text formatting, headings, lists, links, code, tables, images; no scripts, styles, frames, forms, event handlers or non-http(s)/mailto URLs). Without marked the notes show as plain text and the failure is logged | P4-R11: XSS-safe default, like P4-R7 |
+| `lib/hotkeys.ts` | `modal-hotkey` Escape went to the open modal | Still emitted; Modal does not listen (P4-R8), so only the listeners Task 6+ add see it | Bus contract unchanged |
+| `api/libraries.ts` `useLibrary` | `libraries/fetch` result kept in Vuex until the next `fetch` | `staleTime: Infinity` (`ensureLibrary` refreshes it on library change; socket events patch it) | SideRail and the filter inputs must not refetch per mount |
+| `components/app/Appbar.tsx` `isHttps` | `process.env.NODE_ENV === 'development'` counts as secure | `import.meta.env.DEV` | Same rule |
+
+### Task 4
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+### Task 5
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+### Task 6
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+### Task 7
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+### Task 8
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+### Task 9
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+### Task 10
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+### Task 11
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+### Task 12
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+### Task 13
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+### Task 14
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+### Task 15
+
+| Where | Legacy | Here | Why |
+| ----- | ------ | ---- | --- |
+
+## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
+
+| Where                                                                 | Credential   | Why                                                                                       | Mitigation                                                                                                        |
+| --------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| OIDC callback (`/login?accessToken=…`)                                | Access token | The legacy server's OIDC redirect puts it there                                           | Stored, then removed from the address bar and history (`history.replaceState`) before anything else runs (Task 3) |
+| Batch download (`/api/libraries/<id>/download?token=…&ids=…`, Appbar) | Access token | A plain link/iframe download cannot send a header; the legacy server reads `?token` there | Same as legacy; at most 40 items so the URL stays under 2000 characters (Task 3)                                  |

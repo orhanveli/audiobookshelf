@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Platform gate: the rewrite must run on Linux, so no macOS-only code in server/ or contract/ (shipped code and the
+# Platform gate: the rewrite must run on Linux, so no macOS-only code in server/, contract/ or client/ (shipped code and the
 # scripts, config, cases and fixture builders around it; tests may use SQLITE_CUSTOM_LIB_PATH and are not scanned).
 # Usage: check-no-macos.sh [root]   (root defaults to the repo root; the self-check passes a scratch tree)
 set -euo pipefail
 cd "${1:-$(dirname "$0")/..}"
 
 # A renamed or missing scope must fail the gate, not pass it silently.
-dirs=(server/src server/scripts contract/src contract/cases)
-files=(server/drizzle.config.ts contract/fixtures/*.ts)
+dirs=(server/src server/scripts contract/src contract/cases client/src client/scripts)
+files=(server/drizzle.config.ts contract/fixtures/*.ts client/vite.config.ts)
 for d in "${dirs[@]}"; do
   [ -d "$d" ] || { echo "check-no-macos: missing $d" >&2; exit 2; }
 done
