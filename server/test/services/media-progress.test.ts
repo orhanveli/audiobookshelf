@@ -72,6 +72,34 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     expect(res.mediaProgress.updatedAt.valueOf()).toBe(1_700_000_000_000)
   })
 
+  // P2-R20: legacy's `set(payload)` writes any column a client body names (mass assignment); only the progress fields are written.
+  const forged = { id: crypto.randomUUID(), userId: crypto.randomUUID(), mediaItemId: crypto.randomUUID(), mediaItemType: 'podcastEpisode', podcastId: crypto.randomUUID(), extraData: { forged: true }, createdAt: 1_000_000_000_000 }
+
+  test('create ignores id, userId, mediaItemId, mediaItemType, podcastId, extraData and createdAt from the body', async () => {
+    const { deps, user, item } = await setup()
+    const admin = await user('admin')
+    const book1 = item('Book 1')
+    const before = Date.now()
+    const res = await createUpdateMediaProgress(deps.db, admin, { ...forged, libraryItemId: book1.id, currentTime: 1, progress: 0.5 })
+    if (!('mediaProgress' in res)) throw new Error('expected a progress')
+    const row = (await findMediaProgress(deps.db, admin.id, book1.mediaId))!
+    expect(row).toMatchObject({ userId: admin.id, mediaItemId: book1.mediaId, mediaItemType: 'book', podcastId: null, extraData: { libraryItemId: book1.id, progress: 0.5 } })
+    expect(row.id).not.toBe(forged.id)
+    expect(row.createdAt.valueOf()).toBeGreaterThanOrEqual(before - 1000)
+  })
+
+  test('update ignores id, userId, mediaItemId, mediaItemType, podcastId, extraData and createdAt from the body', async () => {
+    const { deps, user, item } = await setup()
+    const u = await user('user')
+    const solo = item('Book Solo')
+    const before = (await findMediaProgress(deps.db, u.id, solo.mediaId))!
+    const res = await createUpdateMediaProgress(deps.db, u, { ...forged, libraryItemId: solo.id, currentTime: 1, duration: 4, markAsFinishedTimeRemaining: 1 })
+    if (!('mediaProgress' in res)) throw new Error('expected a progress')
+    const after = (await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.id, before.id)))[0]!
+    expect(after).toMatchObject({ id: before.id, userId: u.id, mediaItemId: solo.mediaId, mediaItemType: 'book', podcastId: before.podcastId, createdAt: before.createdAt, currentTime: 1 })
+    expect(after.extraData).not.toHaveProperty('forged')
+  })
+
   test('legacy errors: unknown item 404, not a book 400, hidden item 403, unknown episode 404, episode of another item 400', async () => {
     const { deps, user, item, episode } = await setup()
     const admin = await user('admin')
