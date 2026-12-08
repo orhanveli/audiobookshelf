@@ -100,6 +100,56 @@ function request(url: URL, init: RequestInit, method: string, body: Uint8Array |
   })
 }
 
+const MAX_TIMER_MS = 2 ** 31 - 1 // setTimeout fires at once past this
+
+/**
+ * axios' `timeout` is a socket idle timeout, not a deadline: it fires only after a quiet period. This is the same: a timer
+ * armed at the start, re-armed on every response head and every body chunk, that aborts `signal` when it runs out. A body that
+ * keeps arriving never times out, however long it takes. `timeoutMs` that is not a positive finite number means no timeout.
+ */
+function idleTimeout(timeoutMs: number | undefined, userSignal: AbortSignal | null | undefined) {
+  const ms = typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0 ? Math.min(timeoutMs, MAX_TIMER_MS) : 0
+  const controller = new AbortController()
+  const onUserAbort = () => controller.abort(userSignal?.reason)
+  if (userSignal?.aborted) onUserAbort()
+  else userSignal?.addEventListener('abort', onUserAbort)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const stop = () => {
+    clearTimeout(timer)
+    userSignal?.removeEventListener('abort', onUserAbort)
+  }
+  const touch = () => {
+    if (!ms) return
+    clearTimeout(timer)
+    timer = setTimeout(() => controller.abort(new DOMException('The operation timed out.', 'TimeoutError')), ms)
+  }
+  /** Hands the response over with its body counted as activity; the timer ends with the body (read to the end, failed or cancelled). */
+  const watch = (response: Response): Response => {
+    if (!response.body) return stop(), response
+    const reader = response.body.getReader()
+    const body = new ReadableStream<Uint8Array>({
+      async pull(out) {
+        try {
+          const { done, value } = await reader.read()
+          if (done) return stop(), out.close()
+          touch()
+          out.enqueue(value)
+        } catch (error) {
+          stop()
+          throw error
+        }
+      },
+      cancel(reason) {
+        stop()
+        return reader.cancel(reason)
+      }
+    })
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
+  }
+  touch()
+  return { signal: controller.signal, touch, stop, watch }
+}
+
 async function bodyBytes(body: RequestInit['body']): Promise<Uint8Array | null> {
   if (body === undefined || body === null) return null
   if (typeof body === 'string') return new TextEncoder().encode(body)
@@ -120,8 +170,6 @@ async function bodyBytes(body: RequestInit['body']): Promise<Uint8Array | null> 
  */
 export async function safeFetch(url: string | URL, init: RequestInit & { timeoutMs?: number }, cfg: AppConfig['ssrf'], hooks: SafeFetchHooks = {}): Promise<Response> {
   const { timeoutMs, ...rest } = init
-  const signals = [init.signal, timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined].filter((s): s is AbortSignal => !!s)
-  const signal = signals.length ? AbortSignal.any(signals) : undefined
   const lookup: Lookup = hooks.lookup ?? ((hostname, options) => dns.lookup(hostname, options))
   const isBlocked = hooks.isBlocked ?? isBlockedAddress
 
@@ -132,41 +180,49 @@ export async function safeFetch(url: string | URL, init: RequestInit & { timeout
   let body = await bodyBytes(rest.body)
   let headers = rest
 
-  for (let redirects = 0; ; redirects++) {
-    if (current.protocol !== 'http:' && current.protocol !== 'https:') throw new Error(`Unsupported protocol ${current.protocol}`)
-    let response: Response
-    if (unguarded) {
-      response = await fetch(current, { ...headers, method, body: body ? new Blob([body as BlobPart]) : null, redirect: 'manual', signal })
-    } else {
-      const host = current.hostname.replace(/^\[|\]$/g, '')
-      let address: { address: string; family: number } | null = null
-      if (isIP(host)) {
-        if (isBlocked(host)) throw new SsrfBlockedError(host)
+  const idle = idleTimeout(timeoutMs, init.signal)
+  const signal = idle.signal
+  try {
+    for (let redirects = 0; ; redirects++) {
+      if (current.protocol !== 'http:' && current.protocol !== 'https:') throw new Error(`Unsupported protocol ${current.protocol}`)
+      let response: Response
+      if (unguarded) {
+        response = await fetch(current, { ...headers, method, body: body ? new Blob([body as BlobPart]) : null, redirect: 'manual', signal })
       } else {
-        const addresses = await lookup(host, { all: true })
-        const blocked = addresses.find((a) => isBlocked(a.address))
-        if (blocked) throw new SsrfBlockedError(blocked.address)
-        address = addresses[0] ?? null
+        const host = current.hostname.replace(/^\[|\]$/g, '')
+        let address: { address: string; family: number } | null = null
+        if (isIP(host)) {
+          if (isBlocked(host)) throw new SsrfBlockedError(host)
+        } else {
+          const addresses = await lookup(host, { all: true })
+          const blocked = addresses.find((a) => isBlocked(a.address))
+          if (blocked) throw new SsrfBlockedError(blocked.address)
+          address = addresses[0] ?? null
+        }
+        response = await request(current, headers, method, body, address, signal, hooks)
       }
-      response = await request(current, headers, method, body, address, signal, hooks)
-    }
 
-    const location = response.headers.get('location')
-    if (!followed.includes(response.status) || !location) return response
-    if (redirects >= MAX_REDIRECTS) {
+      idle.touch()
+      const location = response.headers.get('location')
+      if (!followed.includes(response.status) || !location) return idle.watch(response)
+      if (redirects >= MAX_REDIRECTS) {
+        await response.body?.cancel()
+        throw new Error('Maximum number of redirects exceeded')
+      }
       await response.body?.cancel()
-      throw new Error('Maximum number of redirects exceeded')
+      const next = new URL(location, current)
+      // follow-redirects drops credentials when the redirect leaves the host
+      if (next.host !== current.host) headers = { ...headers, headers: Object.fromEntries([...new Headers(headers.headers)].filter(([name]) => name !== 'authorization' && name !== 'cookie')) }
+      current = next
+      // follow-redirects: 303, and 301/302 for POST, become a GET without a body
+      if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === 'POST')) {
+        method = 'GET'
+        body = null
+        headers = { ...headers, headers: Object.fromEntries([...new Headers(headers.headers)].filter(([name]) => !name.startsWith('content-'))) }
+      }
     }
-    await response.body?.cancel()
-    const next = new URL(location, current)
-    // follow-redirects drops credentials when the redirect leaves the host
-    if (next.host !== current.host) headers = { ...headers, headers: Object.fromEntries([...new Headers(headers.headers)].filter(([name]) => name !== 'authorization' && name !== 'cookie')) }
-    current = next
-    // follow-redirects: 303, and 301/302 for POST, become a GET without a body
-    if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === 'POST')) {
-      method = 'GET'
-      body = null
-      headers = { ...headers, headers: Object.fromEntries([...new Headers(headers.headers)].filter(([name]) => !name.startsWith('content-'))) }
-    }
+  } catch (error) {
+    idle.stop()
+    throw error
   }
 }

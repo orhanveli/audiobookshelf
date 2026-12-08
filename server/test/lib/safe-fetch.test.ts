@@ -2,6 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
 import type http from 'node:http'
 import { createServer, type Server } from 'node:http'
+import https from 'node:https'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { gzipSync } from 'node:zlib'
 import type { AppConfig } from '../../src/config'
@@ -176,6 +180,97 @@ describe('safeFetch connecting for real', () => {
   test('HEAD has no body', async () => {
     const res = await safeFetch(`http://pub.test:${port}/echo`, { method: 'HEAD' }, GUARDED, hooks())
     expect([res.status, await res.text()]).toEqual([200, ''])
+  })
+})
+
+// axios `timeout` is an idle timeout: a body that keeps arriving completes however long it takes, one that goes quiet is cut.
+describe('safeFetch timeoutMs is an idle timeout', () => {
+  let server: Server
+  let port: number
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const chunks = req.url === '/steady' ? 15 : 2
+      const gap = req.url === '/steady' ? 100 : 400
+      res.writeHead(200)
+      let sent = 0
+      const send = () => {
+        if (res.destroyed) return
+        if (sent === chunks) return void res.end()
+        res.write(`chunk${sent++};`)
+        if (req.url === '/quiet' && sent === 2) return // goes quiet for good after two chunks
+        setTimeout(send, gap)
+      }
+      if (req.url === '/hang') return // never answers
+      send()
+    }).listen(0, '127.0.0.1')
+    await new Promise((resolve) => server.once('listening', resolve))
+    port = (server.address() as { port: number }).port
+  })
+  afterAll(() => void server.close(() => {}))
+
+  const guarded = (path: string, timeoutMs: number | undefined) =>
+    safeFetch(`http://pub.test:${port}${path}`, { timeoutMs }, GUARDED, { lookup: resolver({ 'pub.test': ['127.0.0.1'] }), isBlocked: () => false })
+  const unguarded = (path: string, timeoutMs: number | undefined) => safeFetch(`http://127.0.0.1:${port}${path}`, { timeoutMs }, { ...GUARDED, disabled: true })
+
+  for (const [name, get] of [['guarded', guarded], ['unguarded', unguarded]] as const) {
+    test(`${name}: a body streaming for 1.5 s with gaps of 100 ms completes with timeoutMs 500`, async () => {
+      const start = Date.now()
+      const res = await get('/steady', 500)
+      expect((await res.text()).split(';').length).toBe(16)
+      expect(Date.now() - start).toBeGreaterThan(1000) // longer than timeoutMs: it is not a deadline
+    })
+    test(`${name}: a body that goes quiet for longer than timeoutMs is aborted mid-body`, async () => {
+      const res = await get('/quiet', 300)
+      expect(res.status).toBe(200)
+      const error = await res.text().then(() => null, (e) => e)
+      expect(error).toBeTruthy()
+    })
+    test(`${name}: a server that never answers is aborted after timeoutMs`, async () => {
+      const start = Date.now()
+      const error = await get('/hang', 200).catch((e) => e)
+      expect(error).toBeTruthy()
+      expect(Date.now() - start).toBeLessThan(3000)
+    })
+    test.each([0, -1, NaN, undefined])(`${name}: timeoutMs %p means no timeout instead of throwing or aborting at once`, async (timeoutMs) => {
+      const res = await get('/steady', timeoutMs as number | undefined)
+      expect((await res.text()).split(';').length).toBe(16)
+    })
+  }
+})
+
+// https through the pinned lookup: the connection goes to the vetted address, but the TLS handshake must still be for the URL's name.
+// The server holds two certificates and picks one by the SNI the client sends; the one served without a matching SNI is for another
+// name, so a client that dropped the hostname (connecting to the bare IP) would fail certificate verification.
+describe('safeFetch over https keeps the hostname as SNI (pinned lookup)', () => {
+  let dir: string
+  let server: ReturnType<typeof Bun.serve>
+  let ca: string
+  const makeCert = (name: string) => {
+    const result = Bun.spawnSync(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', `/CN=${name}`, '-addext', `subjectAltName=DNS:${name}`, '-keyout', join(dir, `${name}.key`), '-out', join(dir, `${name}.crt`)])
+    if (result.exitCode !== 0) throw new Error(`openssl failed: ${result.stderr}`)
+    return { key: Bun.file(join(dir, `${name}.key`)), cert: Bun.file(join(dir, `${name}.crt`)), serverName: name }
+  }
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'abs-sni-'))
+    const fallback = makeCert('other.test') // first entry: served when the SNI matches nothing
+    const pub = makeCert('pub.test')
+    ca = readFileSync(join(dir, 'pub.test.crt'), 'utf8')
+    server = Bun.serve({ port: 0, hostname: '127.0.0.1', tls: [fallback, pub], fetch: (req) => new Response(`hello ${req.headers.get('host')}`) })
+    https.globalAgent.options.ca = ca // trust only the pub.test certificate; verification stays on
+  })
+  afterAll(() => {
+    delete https.globalAgent.options.ca
+    void server.stop(true)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('connects to the vetted address and the handshake is for pub.test (SNI sent, certificate verified for that name)', async () => {
+    const res = await safeFetch(`https://pub.test:${server.port}/`, {}, GUARDED, { lookup: resolver({ 'pub.test': ['127.0.0.1'] }), isBlocked: () => false })
+    expect([res.status, await res.text()]).toEqual([200, `hello pub.test:${server.port}`])
+  })
+  test('control: a name the server has no certificate for gets the fallback certificate and fails verification', async () => {
+    const error = await safeFetch(`https://nomatch.test:${server.port}/`, {}, GUARDED, { lookup: resolver({ 'nomatch.test': ['127.0.0.1'] }), isBlocked: () => false }).catch((e) => e)
+    expect(error).toBeInstanceOf(Error)
   })
 })
 

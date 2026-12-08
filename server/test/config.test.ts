@@ -208,13 +208,15 @@ describe('outbound request filter envs (legacy Server.js:86-115)', () => {
   ])('%j', (env, expected) => expect(loadConfig(env).ssrf).toEqual(expected))
 })
 
-describe('PODCAST_DOWNLOAD_TIMEOUT (legacy toNumber)', () => {
+describe('PODCAST_DOWNLOAD_TIMEOUT (legacy toNumber; non-positive or invalid is the 30000 default)', () => {
   test.each([
     [undefined, 30000],
     ['5000', 5000],
     ['abc', 30000],
-    ['', 0],
+    ['', 30000],
     ['1e3', 1000],
-    ['-1', -1]
+    ['-1', 30000],
+    ['0', 30000],
+    ['Infinity', 30000]
   ])('%j -> %d', (raw, expected) => expect(loadConfig({ PODCAST_DOWNLOAD_TIMEOUT: raw }).podcastDownloadTimeout).toBe(expected))
 })

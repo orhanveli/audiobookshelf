@@ -108,6 +108,14 @@ function parseUnixSocketPath(host: string | undefined): string | undefined {
   return path
 }
 
+const DEFAULT_DOWNLOAD_TIMEOUT = 30000
+
+/** Legacy `toNumber(..., 30000)`, but a value that cannot be a timeout (not positive, not finite, such as `''`, `0`, `-1`) is the default too: it would abort every request or never time out. */
+function parseDownloadTimeout(raw: string | undefined): number {
+  const value = toNumber(raw, DEFAULT_DOWNLOAD_TIMEOUT)
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_DOWNLOAD_TIMEOUT
+}
+
 export function loadConfig(env: Env): AppConfig {
   // `Path.normalize` like legacy Server.js: DB-stored paths are built from these, `./metadata/x` and `metadata/x` must not both occur.
   const configPath = env.CONFIG_PATH ? normalize(env.CONFIG_PATH) : resolve('config')
@@ -142,7 +150,7 @@ export function loadConfig(env: Env): AppConfig {
     isDev: (env.NODE_ENV || 'production') !== 'production',
     xAccel: opt(env.USE_X_ACCEL),
     ssrf: parseSsrf(env),
-    podcastDownloadTimeout: toNumber(env.PODCAST_DOWNLOAD_TIMEOUT, 30000),
+    podcastDownloadTimeout: parseDownloadTimeout(env.PODCAST_DOWNLOAD_TIMEOUT),
     backupPathOverride: opt(env.BACKUP_PATH)
   }
 }
