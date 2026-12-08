@@ -5,6 +5,9 @@ import type { MediaItemShareRow } from '../db/schema'
 /** Legacy `mediaItemShare.toJSON()`: every column in model attribute order; dates stay `Date`s. */
 export type MediaItemShareJSON = Pick<MediaItemShareRow, 'id' | 'mediaItemId' | 'mediaItemType' | 'slug' | 'pash' | 'expiresAt' | 'extraData' | 'isDownloadable' | 'createdAt' | 'updatedAt' | 'userId'>
 
+/** A share as the create route has it: `isDownloadable` stays unset (`undefined`) when the request body omitted it, as in legacy. */
+export type NewMediaItemShare = Omit<MediaItemShareRow, 'isDownloadable'> & { isDownloadable?: boolean | null }
+
 /**
  * What legacy `ShareManager` keeps for a share created at runtime: the instance `create()` returned, `toJSON()` of which holds only
  * the keys the create route set, in that order (no `pash`, no `extraData`). `isDownloadable` is absent when the request omitted it.
@@ -12,7 +15,7 @@ export type MediaItemShareJSON = Pick<MediaItemShareRow, 'id' | 'mediaItemId' | 
 export type MediaItemShareCreatedJSON = Pick<MediaItemShareRow, 'id' | 'slug' | 'expiresAt' | 'mediaItemId' | 'mediaItemType' | 'userId' | 'updatedAt' | 'createdAt'> & { isDownloadable?: boolean | null }
 
 /** `ShareController.js:360-369` then `ShareManager.openMediaItemShare`: the stored JSON of a created share. */
-export function mediaItemShareToJSONCreated(row: MediaItemShareRow): MediaItemShareCreatedJSON {
+export function mediaItemShareToJSONCreated(row: NewMediaItemShare): MediaItemShareCreatedJSON {
   return {
     id: row.id,
     slug: row.slug,
@@ -44,7 +47,7 @@ export function mediaItemShareToJSON(row: MediaItemShareRow): MediaItemShareJSON
 }
 
 /** Legacy `MediaItemShare.toJSONForClient()` (the `share_open` payload). */
-export function mediaItemShareToJSONForClient(row: MediaItemShareRow) {
+export function mediaItemShareToJSONForClient(row: NewMediaItemShare) {
   return {
     id: row.id,
     mediaItemId: row.mediaItemId,

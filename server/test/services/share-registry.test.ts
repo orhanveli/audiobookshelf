@@ -120,8 +120,15 @@ describe('ShareRegistry.add (legacy ShareManager.openMediaItemShare)', () => {
   test('a created share without isDownloadable has no such key (legacy: the request body omitted it)', async () => {
     const { registry, insert } = await setup()
     const share = await insert('created-no-dl', null)
-    registry.add({ ...share, isDownloadable: undefined as never })
+    registry.add({ ...share, isDownloadable: undefined })
     expect(Object.keys(registry.findBySlug('created-no-dl')!)).toEqual(['id', 'slug', 'expiresAt', 'mediaItemId', 'mediaItemType', 'updatedAt', 'createdAt'])
+  })
+
+  test('a share whose isDownloadable is null keeps the key (null), unlike an unset one', async () => {
+    const { registry, insert } = await setup()
+    const share = await insert('created-null-dl', null)
+    registry.add({ ...share, isDownloadable: null })
+    expect(Object.keys(registry.findBySlug('created-null-dl')!)).toContain('isDownloadable')
   })
 
   test('a share with an expiry is scheduled', async () => {

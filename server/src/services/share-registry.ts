@@ -4,7 +4,7 @@ import { mediaItemShares, type MediaItemShareRow } from '../db/schema'
 import { LongTimeout } from '../lib/long-timeout'
 import { logger } from '../lib/logger'
 import type { OpenPlaybackSession, Plan3Ports } from '../ports'
-import { mediaItemShareJSONForClient, mediaItemShareToJSON, mediaItemShareToJSONCreated, mediaItemShareToJSONForClient, type MediaItemShareClientJSON, type MediaItemShareCreatedJSON, type MediaItemShareJSON } from '../serializers/media-item-share'
+import { mediaItemShareJSONForClient, mediaItemShareToJSON, mediaItemShareToJSONCreated, mediaItemShareToJSONForClient, type MediaItemShareClientJSON, type MediaItemShareCreatedJSON, type MediaItemShareJSON, type NewMediaItemShare } from '../serializers/media-item-share'
 
 /** Legacy `OpenMediaItemShareObject`. */
 export interface OpenMediaItemShare {
@@ -77,7 +77,7 @@ export class ShareRegistry {
   }
 
   /** Legacy `openMediaItemShare`: track a newly created share (stored as legacy stores the instance `create()` returned) and tell the admins. */
-  add(share: MediaItemShareRow): void {
+  add(share: NewMediaItemShare): void {
     if (share.expiresAt) this.schedule(share, mediaItemShareToJSONCreated(share))
     else this.openShares.push({ id: share.id, mediaItemShare: mediaItemShareToJSONCreated(share) })
     this.ports.realtime.adminEmitter('share_open', mediaItemShareToJSONForClient(share))
@@ -110,7 +110,7 @@ export class ShareRegistry {
   }
 
   /** Legacy `scheduleMediaItemShare`. */
-  private schedule(share: MediaItemShareRow, json: MediaItemShareJSON | MediaItemShareCreatedJSON = mediaItemShareToJSON(share)): void {
+  private schedule(share: NewMediaItemShare, json: MediaItemShareJSON | MediaItemShareCreatedJSON = mediaItemShareToJSON(share as MediaItemShareRow)): void {
     if (!share.expiresAt) return
     const duration = share.expiresAt.valueOf() - Date.now()
     if (duration <= 0) {
