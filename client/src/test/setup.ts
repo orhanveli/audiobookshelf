@@ -1,10 +1,20 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll } from 'vitest'
+import { setDefaultOptions } from 'date-fns'
+import { afterAll, afterEach, beforeAll, vi } from 'vitest'
+import type { StoreApi } from 'zustand'
+import { queryClient } from '@/api/query-client'
+import { useLanguage } from '@/lib/i18n'
+import { useLibraryStore } from '@/stores/library'
+import { usePlayerStore } from '@/stores/player'
+import { usePresence } from '@/stores/presence'
 import { useSession } from '@/stores/session'
+import { useTaskProgress } from '@/stores/task-progress'
+import { useUiStore } from '@/stores/ui'
+import { useUserSettings } from '@/stores/user-settings'
 import { server } from './msw'
 
-const stores = [useSession]
+const stores = [useSession, useUserSettings, useLibraryStore, usePlayerStore, useUiStore, usePresence, useTaskProgress, useLanguage] as unknown as StoreApi<unknown>[]
 
 // jsdom has no scrollTo; the router's scroll restoration calls it on every navigation.
 window.scrollTo = () => {}
@@ -13,7 +23,11 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
   cleanup()
   server.resetHandlers()
+  vi.restoreAllMocks()
   localStorage.clear()
+  queryClient.clear()
   for (const store of stores) store.setState(store.getInitialState(), true)
+  setDefaultOptions({})
+  document.documentElement.lang = 'en'
 })
 afterAll(() => server.close())
