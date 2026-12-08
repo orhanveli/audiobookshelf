@@ -130,6 +130,7 @@ export function MediaPlayerContainer() {
     if (!chapter) return
     if (live.current.lastChapterId !== chapter.id) {
       // Chapter changed - if we had a previous chapter, this means we crossed a boundary
+      // Fixed (P4-R14): legacy tested `if (this.lastChapterId)`, so a timer set in chapter id 0 skipped its end.
       if (live.current.lastChapterId !== null) latest.current.sleepTimerEnd()
       live.current.lastChapterId = chapter.id
     }

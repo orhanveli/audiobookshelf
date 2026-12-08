@@ -105,13 +105,11 @@ export const PlayerUi = forwardRef<PlayerUiHandle, PlayerUiProps>(function Playe
 
   const timestampFor = (time: number, rate: number) => secondsToTimestamp((useChapterTrack ? Math.max(0, time - currentChapterStart) : time) / rate)
 
-  // Legacy `playbackRate` / `useChapterTrack` watchers (not on mount, where the timestamp stays 00:00:00).
-  const mounted = useRef(false)
+  // Legacy `playbackRate` / `useChapterTrack` watchers: only on a change, so the mount (twice under StrictMode) keeps 00:00:00.
+  const watched = useRef({ playbackRate, useChapterTrack })
   useEffect(() => {
-    if (!mounted.current) {
-      mounted.current = true
-      return
-    }
+    if (watched.current.playbackRate === playbackRate && watched.current.useChapterTrack === useChapterTrack) return
+    watched.current = { playbackRate, useChapterTrack }
     setTimestamp(timestampFor(currentTime, playbackRate))
     // Watchers only: currentTime updates go through setCurrentTime.
   }, [playbackRate, useChapterTrack])

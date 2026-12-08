@@ -3,7 +3,7 @@ import type { LibraryItem } from '@/api/types/library-item'
 import { routerBasePath } from '@/config'
 import AudioTrack from './AudioTrack'
 import { buildCastLoadRequest, castLoadMedia } from './castUtils'
-import { installFakeCast } from './testing/fake-cast'
+import { installFakeCast } from '@/test/fake-cast'
 
 let fake: ReturnType<typeof installFakeCast>
 beforeEach(() => (fake = installFakeCast()))

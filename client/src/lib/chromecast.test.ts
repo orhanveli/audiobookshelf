@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { installFakeCast } from '@/players/testing/fake-cast'
+import { installFakeCast } from '@/test/fake-cast'
 import { useLibraryStore } from '@/stores/library'
 import { usePlayerStore } from '@/stores/player'
 import { apiPath, server } from '@/test/msw'

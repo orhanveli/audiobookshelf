@@ -11,7 +11,7 @@ export interface PlaybackSpeedControlProps {
   value: number
   /** Every change (legacy `input`). */
   onChange: (rate: number) => void
-  /** The menu closed with a different rate than it opened with (legacy `change`). */
+  /** On close (any outside click too) when the rate differs from the one at mount or the last open (legacy `change`). */
   onCommit?: (rate: number) => void
   playbackRateIncrementDecrement?: number
   className?: string
@@ -61,15 +61,14 @@ export function PlaybackSpeedControl({ value, onChange, onCommit, playbackRateIn
       updateMenuPositions()
       openedWith.current = latest.current
     } else if (openedWith.current !== latest.current) {
-      openedWith.current = latest.current
+      // Legacy never updates the opened-with rate here, so every later outside click commits again.
       onCommit?.(latest.current)
     }
     setShowMenuState(val)
   }
 
-  useClickOutside(wrapperRef, () => {
-    if (showMenu) setShowMenu(false)
-  })
+  // Legacy closes (and commits a changed rate) on every outside click, menu open or not.
+  useClickOutside(wrapperRef, () => setShowMenu(false))
 
   const increment = () => {
     if (value + playbackRateIncrementDecrement > MAX_SPEED) return

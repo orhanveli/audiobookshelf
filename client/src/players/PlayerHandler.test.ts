@@ -6,8 +6,8 @@ import { loadChromecast } from '@/lib/chromecast'
 import { usePlayerStore } from '@/stores/player'
 import { apiPath, server } from '@/test/msw'
 import PlayerHandler, { type PlayerHandlerHost } from './PlayerHandler'
-import { installFakeCast } from './testing/fake-cast'
-import { installFakeMedia } from './testing/fake-media'
+import { installFakeCast } from '@/test/fake-cast'
+import { installFakeMedia } from '@/test/fake-media'
 
 const item = { id: 'li1', mediaType: 'book', updatedAt: 1, media: { coverPath: '/c.jpg', metadata: { title: 'Book', authors: [], narrators: [] } } } as unknown as LibraryItem
 
@@ -133,6 +133,17 @@ describe('PlayerHandler', () => {
     await vi.waitFor(() => expect(callsTo('/close')).toHaveLength(1))
     expect(callsTo('/close')[0]).toEqual({ path: apiPath('/api/session/sess1/close'), body: { timeListened: 25, currentTime: 0 } })
     expect(usePlayerStore.getState().playbackSessionId).toBeNull()
+  })
+
+  it('aborts a sync after 9 s and a close after 6 s (legacy axios timeouts)', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const handler = await start()
+    await play(20)
+    await vi.waitFor(() => expect(callsTo('/sync')).toHaveLength(1))
+    expect(timeout.mock.calls).toEqual([[9000]])
+    handler.closePlayer()
+    await vi.waitFor(() => expect(callsTo('/close')).toHaveLength(1))
+    expect(timeout.mock.calls).toEqual([[9000], [6000]])
   })
 
   it('closes without a body when 20 s or less were listened since the last sync', async () => {

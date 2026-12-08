@@ -11,6 +11,7 @@ function Harness({ initial = 1, step, onCommit }: { initial?: number; step?: num
       <PlaybackSpeedControl value={rate} onChange={setRate} onCommit={onCommit} playbackRateIncrementDecrement={step} />
       <p data-testid="rate">{rate}</p>
       <button>outside</button>
+      <button onClick={() => setRate(1.3)}>hotkey</button>
     </div>
   )
 }
@@ -61,6 +62,21 @@ describe('PlaybackSpeedControl', () => {
     await openMenu(user)
     await user.click(screen.getByText('outside'))
     expect(onCommit).not.toHaveBeenCalled()
+  })
+
+  it('commits a rate changed elsewhere on any outside click, again on every click (legacy)', async () => {
+    const user = userEvent.setup()
+    const onCommit = vi.fn()
+    render(<Harness onCommit={onCommit} />)
+    await user.click(screen.getByText('hotkey'))
+    expect(onCommit).not.toHaveBeenCalled()
+    await user.click(screen.getByText('outside'))
+    expect(onCommit).toHaveBeenCalledWith(1.3)
+    await user.click(screen.getByText('outside'))
+    expect(onCommit).toHaveBeenCalledTimes(2)
+    await openMenu(user)
+    await user.click(screen.getByText('outside'))
+    expect(onCommit).toHaveBeenCalledTimes(2)
   })
 
   it('clamps to the 0.5–10 range', async () => {

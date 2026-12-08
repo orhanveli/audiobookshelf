@@ -3,7 +3,7 @@ import type { LibraryItem } from '@/api/types/library-item'
 import { routerBasePath } from '@/config'
 import AudioTrack from './AudioTrack'
 import LocalAudioPlayer from './LocalAudioPlayer'
-import { installFakeMedia } from './testing/fake-media'
+import { installFakeMedia } from '@/test/fake-media'
 
 const hls = vi.hoisted(() => {
   const instances: { options: Record<string, unknown>; attachMedia: ReturnType<typeof vi.fn>; loadSource: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn>; handlers: Map<string, (...a: unknown[]) => void> }[] = []
