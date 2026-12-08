@@ -435,3 +435,116 @@ export async function searchBooks(db: Db, library: { id: string }, user: UserRow
     authors: authorMatches
   }
 }
+
+/** The library fields the shelf queries read. */
+export interface ShelfLibrary {
+  id: string
+  settings?: { onlyShowLaterBooksInContinueSeries?: boolean } | null
+}
+
+/**
+ * Legacy `getContinueSeriesLibraryItems`: series with a finished book, none in progress and an unfinished book left (later than the
+ * highest finished sequence when the library says so), most recently read first; each stands for its first unfinished book the user may see.
+ * `series` on each item is the series card (legacy `libraryItem.series`); `media.series` is empty.
+ */
+export async function getContinueSeriesLibraryItems(db: Db, library: ShelfLibrary, user: UserRow, include: string[], limit: number, offset: number): Promise<{ libraryItems: FilteredLibraryItem[]; count: number }> {
+  const laterOnly = !!library.settings?.onlyShowLaterBooksInContinueSeries
+  const maxSequence = sql`(SELECT CAST(max(bs.sequence) as FLOAT) FROM bookSeries bs, mediaProgresses mp WHERE mp.mediaItemId = bs.bookId AND mp.isFinished = 1 AND mp.userId = ${user.id} AND bs.seriesId = series.id)`
+  const notFinished = sql`SELECT count(*) FROM bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId AND mp.userId = ${user.id} WHERE bs.seriesId = series.id AND (mp.isFinished = 0 OR mp.isFinished IS NULL)${laterOnly ? sql` AND CAST(bs.sequence as FLOAT) > ${maxSequence}` : sql``}`
+  const hidden = user.extraData?.seriesHideFromContinueListening ?? []
+  const where = and(
+    eq(series.libraryId, library.id),
+    hidden.length ? notInArray(series.id, hidden) : undefined,
+    sql`(SELECT count(*) FROM mediaProgresses mp, bookSeries bs WHERE bs.seriesId = series.id AND mp.mediaItemId = bs.bookId AND mp.userId = ${user.id} AND mp.isFinished = 1) >= 1`,
+    sql`(${notFinished}) >= 1`,
+    sql`(SELECT count(*) FROM mediaProgresses mp, bookSeries bs WHERE mp.mediaItemId = bs.bookId AND mp.userId = ${user.id} AND bs.seriesId = series.id AND mp.isFinished = 0 AND mp.currentTime > 0) = 0`
+  )
+  const rows = await db
+    .select({ series, maxSequence: laterOnly ? maxSequence.mapWith(Number).as('maxSequence') : sql<number | null>`NULL`.as('maxSequence') })
+    .from(series)
+    .where(where)
+    .orderBy(sql`(SELECT max(mp.updatedAt) FROM bookSeries bs, mediaProgresses mp WHERE mp.mediaItemId = bs.bookId AND mp.userId = ${user.id} AND bs.seriesId = series.id) DESC`, sql`${series}.rowid`)
+    .limit(limit)
+    .offset(offset)
+  const [counted] = await db.select({ n: countDistinct(series.id) }).from(series).where(where)
+
+  const permission = userPermissionBookWhere(user)
+  const picks: Array<{ itemId: string; series: ItemSeriesSequence }> = []
+  for (const row of rows) {
+    // The series' books this user has not finished and may see, by sequence (no sequence last).
+    const links = await db
+      .select({ sequence: bookSeries.sequence, itemId: libraryItems.id })
+      .from(bookSeries)
+      .innerJoin(books, and(eq(books.id, bookSeries.bookId), permission))
+      .innerJoin(libraryItems, and(eq(libraryItems.mediaId, books.id), eq(libraryItems.mediaType, 'book')))
+      .where(and(eq(bookSeries.seriesId, row.series.id), sql`NOT EXISTS (SELECT 1 FROM mediaProgresses mp WHERE mp.mediaItemId = ${books.id} AND mp.userId = ${user.id} AND mp.isFinished = 1)`))
+      .orderBy(sql`CAST(${bookSeries.sequence} AS FLOAT) ASC NULLS LAST`, sql`${bookSeries}.rowid`)
+    if (!links.length) continue
+    let index = 0
+    if (laterOnly) {
+      index = links.findIndex((l) => parseFloat(l.sequence as string) > (row.maxSequence as number))
+      if (index === -1) continue
+    }
+    picks.push({ itemId: links[index]!.itemId, series: { id: row.series.id, name: row.series.name, sequence: links[index]!.sequence } })
+  }
+  const feedsByItem = include.includes('rssfeed') ? await loadFirstFeeds(db, picks.map((p) => p.itemId)) : new Map()
+  const loaded = new Map((await assembleItems(db, picks.map((p) => p.itemId), (item) => (feedsByItem.has(item.id) ? { rssFeed: feedsByItem.get(item.id)! } : {}))).map((i) => [i.id, i]))
+  const items = picks.flatMap((p) => {
+    const item = loaded.get(p.itemId)
+    return item ? [{ ...item, series: p.series, media: { ...item.media, series: [] } as typeof item.media }] : []
+  })
+  return { libraryItems: items, count: counted?.n ?? 0 }
+}
+
+/**
+ * Legacy `getDiscoverLibraryItems`: random books the user has not started, with only the first book of a series that has no progress.
+ * `count` is every candidate, the items a random `limit` of them (ORDER BY RANDOM()).
+ */
+export async function getDiscoverLibraryItems(db: Db, libraryId: string, user: UserRow, include: string[], limit: number): Promise<{ libraryItems: FilteredLibraryItem[]; count: number }> {
+  const permission = userPermissionBookWhere(user)
+  // Step 1: a random `limit` of the series nothing of which was started, each with its first book the user may see.
+  const notStarted = await db
+    .select({ id: series.id })
+    .from(series)
+    .where(and(eq(series.libraryId, libraryId), sql`(SELECT count(*) FROM bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId WHERE bs.seriesId = series.id AND mp.userId = ${user.id} AND (mp.isFinished = 1 OR mp.currentTime > 0)) = 0`))
+    .orderBy(sql`RANDOM()`)
+    .limit(limit)
+  const firstBooks: string[] = []
+  for (const s of notStarted) {
+    const [first] = await db
+      .select({ bookId: bookSeries.bookId })
+      .from(bookSeries)
+      .innerJoin(books, and(eq(books.id, bookSeries.bookId), permission))
+      .where(eq(bookSeries.seriesId, s.id))
+      .orderBy(sql`CAST(${bookSeries.sequence} AS FLOAT) ASC NULLS LAST`, sql`${bookSeries}.rowid`)
+      .limit(1)
+    if (first?.bookId) firstBooks.push(first.bookId)
+  }
+
+  // Step 2: books without progress that are in no series or are one of those first books.
+  const candidate = and(
+    or(isNull(mediaProgresses.isFinished), eq(mediaProgresses.isFinished, false)),
+    or(isNull(mediaProgresses.currentTime), eq(mediaProgresses.currentTime, 0)),
+    or(sql`(SELECT COUNT(*) FROM bookSeries bs where bs.bookId = ${books.id}) = 0`, firstBooks.length ? inArray(books.id, firstBooks) : sql`0`),
+    permission
+  )
+  const base = () =>
+    db
+      .select({ id: books.id, itemId: libraryItems.id })
+      .from(books)
+      .innerJoin(libraryItems, and(eq(libraryItems.mediaId, books.id), eq(libraryItems.libraryId, libraryId), eq(libraryItems.mediaType, 'book')))
+      .leftJoin(mediaProgresses, and(eq(mediaProgresses.mediaItemId, books.id), eq(mediaProgresses.userId, user.id)))
+      .where(candidate)
+  const [counted] = await db
+    .select({ n: countDistinct(books.id) })
+    .from(books)
+    .innerJoin(libraryItems, and(eq(libraryItems.mediaId, books.id), eq(libraryItems.libraryId, libraryId), eq(libraryItems.mediaType, 'book')))
+    .leftJoin(mediaProgresses, and(eq(mediaProgresses.mediaItemId, books.id), eq(mediaProgresses.userId, user.id)))
+    .where(candidate)
+  const selected = await base().orderBy(sql`RANDOM()`).limit(limit)
+  const ids = [...new Set(selected.map((r) => r.itemId))]
+  if (!ids.length) return { libraryItems: [], count: counted?.n ?? 0 }
+  const feedsByItem = include.includes('rssfeed') ? await loadFirstFeeds(db, ids) : new Map()
+  const items = await assembleItems(db, ids, (item) => (feedsByItem.has(item.id) ? { rssFeed: feedsByItem.get(item.id)! } : {}))
+  return { libraryItems: items, count: counted?.n ?? 0 }
+}

@@ -1,5 +1,7 @@
 import type { BaseDeps } from '../deps'
+import { LibraryBrowseService } from '../services/libraries/browse'
 import { LibraryItemListService } from '../services/libraries/items'
+import { PersonalizedService } from '../services/libraries/personalized'
 import { LibraryStatsService } from '../services/libraries/stats'
 import type { AreaBag } from '.'
 
@@ -9,12 +11,18 @@ export interface LibrariesArea extends AreaBag {
   items: LibraryItemListService
   /** Filter data, stats and search (`filterdata`, `stats`, `search`, `include=stats|filterdata`). */
   stats: LibraryStatsService
+  /** `/personalized` (legacy `getPersonalizedShelves`). */
+  personalized: PersonalizedService
+  /** `/series`, `/series/:seriesId`, `/authors`, `/narrators`, `/recent-episodes`. */
+  browse: LibraryBrowseService
 }
 
 export function createLibrariesArea(base: BaseDeps): LibrariesArea {
   return {
     items: new LibraryItemListService({ db: base.db, settings: base.settings, shares: base.shares }),
     // Legacy's `Database.supportsUnaccent`: the nunicode extension is loaded.
+    personalized: new PersonalizedService({ db: base.db, settings: base.settings, shares: base.shares }),
+    browse: new LibraryBrowseService({ db: base.db, settings: base.settings, feeds: base.feeds }),
     stats: new LibraryStatsService({ db: base.db, filterData: base.filterData, supportsUnaccent: !!base.config.nusqlite3Path })
   }
 }

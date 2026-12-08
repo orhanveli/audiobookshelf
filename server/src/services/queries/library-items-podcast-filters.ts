@@ -1,9 +1,10 @@
 // Legacy `utils/queries/libraryItemsPodcastFilters.js` (`getFilteredLibraryItems`; the episode query is A1.3's).
-import { and, countDistinct, eq, gte, inArray, or, sql, type SQL } from 'drizzle-orm'
+import { and, countDistinct, eq, gt, gte, inArray, isNull, or, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { feeds, libraryItems, mediaProgresses, podcastEpisodes, podcasts, type UserRow } from '../../db/schema'
 import { libraryItemToOldJSONExpanded } from '../../serializers/library-item'
-import { podcastEpisodeToOldJSONExpanded } from '../../serializers/podcast'
+import { podcastEpisodeToOldJSON, podcastEpisodeToOldJSONExpanded, podcastToOldJSON } from '../../serializers/podcast'
+import { logger } from '../../lib/logger'
 import { loadMedia } from '../library-items'
 import { userPermissionPodcastWhere } from '../permission-filters'
 import { NO_LIMIT, assembleItems, chunks, loadFirstFeeds, type FilteredLibraryItem, type TextSearch } from './library-item-filters'
@@ -175,4 +176,78 @@ export async function searchPodcasts(db: Db, library: { id: string }, user: User
     genres: genres.map((row) => ({ name: row.value, numItems: row.numItems })),
     episodes: episodeMatches
   }
+}
+
+/** An episode shelf entry: the podcast's item (no episodes loaded, as legacy) and the episode as `recentEpisode` (legacy `toOldJSON`). */
+export type EpisodeItem = FilteredLibraryItem & { recentEpisode: ReturnType<typeof podcastEpisodeToOldJSON> }
+
+/**
+ * Legacy `getFilteredPodcastEpisodes`: episodes for the home shelves. `progress` joins the user's own rows (an inner join, so an episode
+ * without progress is out); `in-progress` / `finished` filter them, `recent` is the last 60 days. `count` is the total before paging.
+ */
+export async function getFilteredPodcastEpisodes(
+  db: Db,
+  libraryId: string,
+  user: UserRow,
+  filterGroup: string | null,
+  filterValue: string | null,
+  sortBy: string,
+  sortDesc: boolean,
+  limit: number,
+  offset: number,
+  isHomePage = false
+): Promise<{ libraryItems: EpisodeItem[]; count: number }> {
+  if (sortBy === 'progress' && filterGroup !== 'progress') {
+    logger.warn('Cannot sort podcast episodes by progress without filtering by progress')
+    sortBy = 'createdAt'
+  }
+  const dir = sql.raw(sortDesc ? 'DESC' : 'ASC')
+  const withProgress = filterGroup === 'progress'
+  const where: Array<SQL | undefined> = [eq(libraryItems.libraryId, libraryId), userPermissionPodcastWhere(user)]
+  if (withProgress) {
+    if (filterValue === 'in-progress') where.push(eq(mediaProgresses.isFinished, false), gt(mediaProgresses.currentTime, 0))
+    else if (filterValue === 'finished') where.push(eq(mediaProgresses.isFinished, true))
+  } else if (filterGroup === 'recent') {
+    where.push(gte(podcastEpisodes.createdAt, new Date(Date.now() - 60 * DAY_MS)))
+  }
+  const order = sortBy === 'createdAt' ? [sql`${podcastEpisodes.createdAt} ${dir}`] : sortBy === 'progress' ? [sql`${mediaProgresses.updatedAt} ${dir}`] : []
+  const progressOn = and(eq(mediaProgresses.mediaItemId, podcastEpisodes.id), eq(mediaProgresses.userId, user.id), withProgress && isHomePage ? eq(mediaProgresses.hideFromContinueListening, false) : undefined)
+  const select = () => {
+    const q = db.select({ episode: podcastEpisodes, item: libraryItems }).from(podcastEpisodes).innerJoin(podcasts, eq(podcasts.id, podcastEpisodes.podcastId)).innerJoin(libraryItems, and(eq(libraryItems.mediaId, podcasts.id), eq(libraryItems.mediaType, 'podcast'))).$dynamic()
+    return withProgress ? q.innerJoin(mediaProgresses, progressOn) : q
+  }
+  const rows = await select()
+    .where(and(...where))
+    .orderBy(...order, sql`${podcastEpisodes}.rowid`)
+    .limit(limit)
+    .offset(offset)
+  const countQuery = db.select({ n: sql<number>`count(distinct ${podcastEpisodes.id})` }).from(podcastEpisodes).innerJoin(podcasts, eq(podcasts.id, podcastEpisodes.podcastId)).innerJoin(libraryItems, and(eq(libraryItems.mediaId, podcasts.id), eq(libraryItems.mediaType, 'podcast'))).$dynamic()
+  const [counted] = await (withProgress ? countQuery.innerJoin(mediaProgresses, progressOn) : countQuery).where(and(...where))
+  const media = await loadMedia(db, rows.map((r) => r.item))
+  const entries = rows.flatMap(({ episode, item }) => {
+    const podcast = media.get(item.id)?.media
+    return podcast ? [{ ...item, media: { ...podcast, podcastEpisodes: [] }, recentEpisode: podcastEpisodeToOldJSON(episode, item.id) } as EpisodeItem] : []
+  })
+  return { libraryItems: entries, count: counted?.n ?? 0 }
+}
+
+/** Legacy `getRecentEpisodes`: the library's unfinished episodes (for this user), newest published first, each with its podcast. */
+export async function getRecentEpisodes(db: Db, user: UserRow, library: { id: string }, limit: number, offset: number) {
+  const base = () =>
+    db
+      .select({ episode: podcastEpisodes, podcast: podcasts, item: libraryItems })
+      .from(podcastEpisodes)
+      .innerJoin(podcasts, and(eq(podcasts.id, podcastEpisodes.podcastId), userPermissionPodcastWhere(user)))
+      .innerJoin(libraryItems, and(eq(libraryItems.mediaId, podcasts.id), eq(libraryItems.mediaType, 'podcast'), eq(libraryItems.libraryId, library.id)))
+      .leftJoin(mediaProgresses, and(eq(mediaProgresses.mediaItemId, podcastEpisodes.id), eq(mediaProgresses.userId, user.id)))
+      .where(or(isNull(mediaProgresses.isFinished), eq(mediaProgresses.isFinished, false)))
+  const rows = await base()
+    .orderBy(sql`${podcastEpisodes.publishedAt} DESC`, sql`${podcastEpisodes}.rowid`)
+    .limit(limit)
+    .offset(offset)
+  return rows.map(({ episode, podcast, item }) => ({
+    ...podcastEpisodeToOldJSONExpanded(episode, item.id),
+    podcast: podcastToOldJSON({ ...podcast, podcastEpisodes: [] }, item.id),
+    libraryId: item.libraryId
+  }))
 }
