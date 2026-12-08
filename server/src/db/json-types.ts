@@ -107,3 +107,86 @@ export interface NotificationSettings {
   maxNotificationQueue: number
   notificationDelay: number
 }
+
+/** `FileMetadata` JSON inside `audioFiles`, `ebookFile` and `libraryFiles` (legacy `objects/metadata/FileMetadata.js`). */
+export interface FileMetadataJson {
+  filename: string
+  ext: string
+  path: string
+  relPath: string
+  size: number
+  mtimeMs: number
+  ctimeMs: number
+  birthtimeMs: number
+}
+
+/** `chapters` entry of a book, an audio file or an episode. */
+export interface ChapterObject {
+  id: number
+  start: number
+  end: number
+  title: string
+}
+
+/** Tags scraped from an audio file (legacy `AudioMetaTags.toJSON`: only the tags that are set). */
+export type AudioMetaTagsJson = Partial<Record<string, string>>
+
+/** `books.audioFiles` entry and `podcastEpisodes.audioFile` (legacy `AudioFile.toJSON`; Book.js `AudioFileObject`). */
+export interface AudioFileObject {
+  index: number
+  ino: string
+  metadata: FileMetadataJson
+  addedAt: number
+  updatedAt: number
+  trackNumFromMeta: number | null
+  discNumFromMeta: number | null
+  trackNumFromFilename: number | null
+  discNumFromFilename: number | null
+  manuallyVerified: boolean
+  exclude: boolean
+  error: string | null
+  format: string
+  duration: number
+  bitRate: number | null
+  language: string | null
+  codec: string | null
+  timeBase: string
+  channels: number
+  channelLayout: string
+  chapters: ChapterObject[]
+  embeddedCoverArt: string | null
+  metaTags: AudioMetaTagsJson
+  mimeType: string
+}
+
+/** `books.ebookFile` (legacy `EBookFile.toJSON`). */
+export interface EBookFileObject {
+  ino: string
+  metadata: FileMetadataJson
+  ebookFormat: string
+  addedAt: number
+  updatedAt: number
+}
+
+/** `libraryItems.libraryFiles` entry as stored. Output adds `fileType` (legacy `LibraryFile.toJSON`); entries the scanner or `saveMetadataFile` wrote from a `LibraryFile` already carry it. */
+export interface LibraryFileObject {
+  ino: string
+  metadata: FileMetadataJson
+  isSupplementary?: boolean | null
+  addedAt: number
+  updatedAt: number
+  fileType?: string
+}
+
+/** `libraryItems.extraData`. */
+export interface LibraryItemExtraData {
+  /** The pre-UUID library item id. */
+  oldLibraryItemId?: string
+}
+
+/** `podcastEpisodes.extraData`. */
+export interface PodcastEpisodeExtraData {
+  /** The pre-UUID episode id. */
+  oldEpisodeId?: string
+  guid?: string
+}

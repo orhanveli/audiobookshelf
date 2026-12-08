@@ -1,4 +1,5 @@
 import { index, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { AudioFileObject, ChapterObject, EBookFileObject } from '../json-types'
 import { jsonText, sequelizeBool, sequelizeDate, uuid } from '../types'
 
 export const books = sqliteTable(
@@ -19,12 +20,12 @@ export const books = sqliteTable(
     abridged: sequelizeBool('abridged'),
     coverPath: text('coverPath'),
     duration: real('duration'),
-    narrators: jsonText('narrators'),
-    audioFiles: jsonText('audioFiles'),
-    ebookFile: jsonText('ebookFile'),
-    chapters: jsonText('chapters'),
-    tags: jsonText('tags'),
-    genres: jsonText('genres'),
+    narrators: jsonText<string[]>('narrators'),
+    audioFiles: jsonText<AudioFileObject[]>('audioFiles'),
+    ebookFile: jsonText<EBookFileObject>('ebookFile'),
+    chapters: jsonText<ChapterObject[]>('chapters'),
+    tags: jsonText<string[]>('tags'),
+    genres: jsonText<string[]>('genres'),
     createdAt: sequelizeDate('createdAt').notNull(),
     updatedAt: sequelizeDate('updatedAt').notNull()
   },

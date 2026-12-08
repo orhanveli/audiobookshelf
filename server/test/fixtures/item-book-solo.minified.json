@@ -1,0 +1,52 @@
+{
+  "id": "cf99fe12-d4fd-438e-a054-1c337ee7e74c",
+  "ino": "263962880",
+  "oldLibraryItemId": null,
+  "libraryId": "eae156b5-dab6-4b72-a8c2-c35d20af97bb",
+  "folderId": "ee4516cd-d0c4-418f-9f56-cdef964795de",
+  "path": "/private/tmp/abs-contract-media/books/Author Two/Book Solo",
+  "relPath": "Author Two/Book Solo",
+  "isFile": false,
+  "mtimeMs": 1796747349948,
+  "ctimeMs": 1796747349948,
+  "birthtimeMs": 1796745202546,
+  "addedAt": 1796747350788,
+  "updatedAt": 1796747351040,
+  "isMissing": false,
+  "isInvalid": false,
+  "mediaType": "book",
+  "media": {
+    "id": "fb8c8f30-fa4b-4f95-b1c9-82cf71098a4e",
+    "metadata": {
+      "title": "Book Solo",
+      "titleIgnorePrefix": "Book Solo",
+      "subtitle": null,
+      "authorName": "Author Two",
+      "authorNameLF": "Two, Author",
+      "narratorName": "Narrator One",
+      "seriesName": "",
+      "genres": [
+        "Fiction",
+        "Mystery"
+      ],
+      "publishedYear": "2020",
+      "publishedDate": null,
+      "publisher": "Fixture Press",
+      "description": null,
+      "isbn": null,
+      "asin": null,
+      "language": "English",
+      "explicit": true,
+      "abridged": false
+    },
+    "coverPath": "/private/tmp/abs-contract-media/books/Author Two/Book Solo/cover.jpg",
+    "tags": [],
+    "numTracks": 1,
+    "numAudioFiles": 1,
+    "numChapters": 2,
+    "duration": 4,
+    "size": 14145
+  },
+  "numFiles": 2,
+  "size": 14393
+}

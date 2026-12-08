@@ -11,6 +11,7 @@ import { logger } from './lib/logger'
 import type { Plan3Ports } from './ports'
 import { noopPorts } from './ports/noop'
 import { FilterDataCache } from './services/filter-data-cache'
+import { LibraryItemService } from './services/library-items'
 import { LibraryService } from './services/libraries'
 import { SettingsService } from './services/settings'
 import { TokenService } from './services/tokens'
@@ -41,9 +42,10 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
     logger.useLevel(() => settings.serverSettings.logLevel)
     const users = new UserService({ db })
     const libraries = new LibraryService({ db })
+    const libraryItems = new LibraryItemService({ db, config, settings })
     const tokens = new TokenService({ config, db, settings, users })
     await tokens.init()
-    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, tokens, ports: opts.ports ?? noopPorts(config, settings), filterData: new FilterDataCache({ db }) }
+    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, libraryItems, tokens, ports: opts.ports ?? noopPorts(config, settings), filterData: new FilterDataCache({ db }) }
     // Same object as `base`, so a bag that keeps `base` reads `areas` at request time (never while the bags are built).
     const deps: AppDeps = Object.assign(base, { areas: createAreas(base) })
     await initAreas(deps.areas)

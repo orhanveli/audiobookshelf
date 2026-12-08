@@ -1,4 +1,5 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { AudioFileObject, ChapterObject, PodcastEpisodeExtraData } from '../json-types'
 import { jsonText, sequelizeDate, uuid } from '../types'
 import { podcasts } from './podcasts'
 
@@ -18,9 +19,9 @@ export const podcastEpisodes = sqliteTable(
     enclosureSize: integer('enclosureSize'),
     enclosureType: text('enclosureType'),
     publishedAt: sequelizeDate('publishedAt'),
-    audioFile: jsonText('audioFile'),
-    chapters: jsonText('chapters'),
-    extraData: jsonText('extraData'),
+    audioFile: jsonText<AudioFileObject>('audioFile'),
+    chapters: jsonText<ChapterObject[]>('chapters'),
+    extraData: jsonText<PodcastEpisodeExtraData>('extraData'),
     createdAt: sequelizeDate('createdAt').notNull(),
     updatedAt: sequelizeDate('updatedAt').notNull(),
     podcastId: uuid('podcastId').references(() => podcasts.id, { onDelete: 'cascade', onUpdate: 'cascade' })

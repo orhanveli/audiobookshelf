@@ -32,3 +32,19 @@ import type { users } from './users'
 export type UserRow = typeof users.$inferSelect
 export type LibraryRow = typeof libraries.$inferSelect
 export type LibraryFolderRow = typeof libraryFolders.$inferSelect
+import type { authors } from './authors'
+import type { bookAuthors } from './bookAuthors'
+import type { books } from './books'
+import type { bookSeries } from './bookSeries'
+import type { libraryItems } from './libraryItems'
+import type { podcastEpisodes } from './podcastEpisodes'
+import type { podcasts } from './podcasts'
+import type { series } from './series'
+export type LibraryItemRow = typeof libraryItems.$inferSelect
+export type BookRow = typeof books.$inferSelect
+export type PodcastRow = typeof podcasts.$inferSelect
+export type PodcastEpisodeRow = typeof podcastEpisodes.$inferSelect
+export type AuthorRow = typeof authors.$inferSelect
+export type SeriesRow = typeof series.$inferSelect
+export type BookAuthorRow = typeof bookAuthors.$inferSelect
+export type BookSeriesRow = typeof bookSeries.$inferSelect
