@@ -11,7 +11,8 @@
 // (the item's entry in `GET /api/libraries/:id/items?minified=1`); plus the authors, the series and the
 // `metadata.json` legacy wrote for `Book Solo`; and `listening-sessions-user.json` (`GET /api/me/listening-sessions` as `user`,
 // who holds the fixture's closed playback sessions), and `series-filter-items.json` (`GET /api/libraries/:id/items?filter=series.<id>&minified=1`
-// per series, keyed by series id: the per-item `media.metadata.series` legacy adds for that filter).
+// per series, keyed by series id: the per-item `media.metadata.series` legacy adds for that filter); and `playlist-fixture.json` /
+// `playlist-podcast.json` (`GET /api/playlists/:id` for `Fixture Playlist` as `user` and `Podcast Playlist` as `admin`).
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { loginActors } from '../../../contract/src/run'
@@ -23,7 +24,7 @@ const SLUGS: Record<string, string> = { 'Book Solo': 'book-solo', 'Fixture Podca
 
 const { legacy, stop } = await startServers({ only: 'legacy', area: 'capture' })
 try {
-  const tokens = await loginActors(legacy, new Set(['root', 'user']))
+  const tokens = await loginActors(legacy, new Set(['root', 'user', 'admin']))
   const get = async (path: string, token = tokens.root) => {
     const res = await fetch(`${legacy.baseUrl}${path}`, { headers: { authorization: `Bearer ${token}` } })
     if (res.status !== 200) throw new Error(`${path}: ${res.status}`)
@@ -64,6 +65,12 @@ try {
   write('series.json', JSON.stringify(series))
   write('series-filter-items.json', JSON.stringify(seriesFilterItems))
   write('listening-sessions-user.json', await get('/api/me/listening-sessions', tokens.user))
+  // Playlists are per user: each is read as its owner.
+  for (const [name, file, token] of [['Fixture Playlist', 'playlist-fixture.json', tokens.user], ['Podcast Playlist', 'playlist-podcast.json', tokens.admin]] as const) {
+    const playlist = (JSON.parse(await get('/api/playlists', token)).playlists as Array<{ id: string; name: string }>).find((p) => p.name === name)
+    if (!playlist) throw new Error(`fixture playlist "${name}" not found`)
+    write(file, await get(`/api/playlists/${playlist.id}`, token))
+  }
 } finally {
   await stop()
 }
