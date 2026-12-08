@@ -10,7 +10,7 @@ The spec spans several subsystems, so it is delivered as a sequence of plans. Ea
 | 1 | Backend foundation: layout move, Bun workspace, config, SQLite/Drizzle, contract harness + fixtures, HTTP skeleton, auth, first endpoints, porting guide, CI | `feat/modernize-stack` | — | 1 (sequential) | written |
 | 2 | Backend API areas: every remaining `/api`, `/hls`, `/public`, `/feed`, OIDC route ported to contract parity; shared SSRF-safe `fetch` wrapper and the static/media Range helper come first | sub-branches of `feat/modernize-stack` | 1 | one worker per area (≈6–8) | after 1 |
 | 3 | Realtime + background: Socket.IO service, scanner, watcher, cron, tasks, podcasts, backups, ffmpeg, email/notifications | sub-branches | 1 (parts of 2) | 3–4 | after 1 |
-| 4 | Frontend: Nuxt 4 port of `legacy/client` | sub-branches | 1 (runs against legacy server; API unchanged) | 3–5 | after 1, parallel with 2–3 |
+| 4 | Frontend: React rewrite of `legacy/client` (Vite SPA, shadcn/ui, TanStack Query/Router, Zustand; same look) | sub-branches | 1 (runs against legacy server; API unchanged) | 3–5 | after 1, parallel with 2–3 |
 | 5 | Docker image, full parity sweep, rollback check, cutover | `feat/modernize-stack` → `master` | 2, 3, 4 | 1 | last |
 
 **Gates between plans:** contract suite green for everything ported so far; `bun test` green; no macOS-specific code (`grep` gate from Plan 1 Task 10).
