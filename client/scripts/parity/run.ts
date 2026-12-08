@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { chromium, type Browser, type Page } from '@playwright/test'
+import { chromium, type Browser, type Page, type Request } from '@playwright/test'
 import pixelmatch from 'pixelmatch'
 import { PNG } from 'pngjs'
 import { openAs } from './login.ts'
@@ -43,36 +43,40 @@ const outDir = fileURLToPath(new URL(`../../.parity/${area}/`, import.meta.url))
 mkdirSync(outDir, { recursive: true })
 
 /** Requests started and not yet finished or failed (WebSockets are not requests, so the socket does not count). */
-function trackRequests(page: Page): { count: number } {
-  const inFlight = { count: 0 }
-  page.on('request', () => inFlight.count++)
-  page.on('requestfinished', () => inFlight.count--)
-  page.on('requestfailed', () => inFlight.count--)
-  return inFlight
+function trackRequests(page: Page): Set<Request> {
+  const open = new Set<Request>()
+  page.on('request', (r) => open.add(r))
+  page.on('requestfinished', (r) => open.delete(r))
+  page.on('requestfailed', (r) => open.delete(r))
+  return open
 }
 
 /**
- * No request in flight for 500 ms (10 s at most). `waitForLoadState('networkidle')` resolves at once once the page has
- * reached it, so it would miss what a `prepare` step fetches.
+ * No request open for 500 ms. `waitForLoadState('networkidle')` resolves at once once the page has reached it, so it
+ * would miss what a `prepare` step fetches. Gives up after 10 s and names the requests still open, so a hanging or
+ * long-lived request shows up in the output instead of silently slowing every capture.
  */
-async function waitForQuietNetwork(page: Page, inFlight: { count: number }): Promise<void> {
+async function waitForQuietNetwork(page: Page, open: Set<Request>, label: string): Promise<void> {
   const until = Date.now() + 10_000
   let quietSince = Date.now()
   while (Date.now() < until) {
-    if (inFlight.count > 0) quietSince = Date.now()
+    if (open.size > 0) quietSince = Date.now()
     else if (Date.now() - quietSince >= 500) return
     await page.waitForTimeout(50)
   }
+  const names = [...open].map((r) => `${r.method()} ${r.url()}`)
+  console.warn(`parity: ${label}: ${names.length} request(s) still open after 10 s, capturing anyway:\n  ${names.join('\n  ')}`)
 }
 
 async function capture(browser: Browser, app: App, origin: string, apiOrigin: string, basePath: string, route: ParityRoute, viewport: ViewportName): Promise<Buffer> {
   const context = await browser.newContext({ viewport: VIEWPORTS[viewport], deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC' })
   const page: Page = await context.newPage()
-  const inFlight = trackRequests(page)
+  const openRequests = trackRequests(page)
+  const label = `${route.name} ${viewport} (${app})`
   try {
     await openAs(page, origin, apiOrigin, basePath, route.actor, route.path)
     const settle = async () => {
-      await waitForQuietNetwork(page, inFlight)
+      await waitForQuietNetwork(page, openRequests, label)
       await page.evaluate(() => document.fonts.ready)
     }
     await settle()

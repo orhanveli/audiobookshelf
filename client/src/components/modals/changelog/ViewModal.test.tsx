@@ -17,3 +17,15 @@ test('renders each release changelog as markdown', async () => {
   renderWithProviders(<ViewModal open onOpenChange={() => {}} versionData={versionData} />)
   expect((await screen.findByText('bold')).tagName).toBe('STRONG')
 })
+
+// P4-R11: legacy injected the rendered release notes unsanitized.
+test('strips script and event-handler payloads from the changelog', async () => {
+  const payload = 'Fix <img src="x" onerror="alert(1)"> and <script>alert(2)</script> **ok** [link](javascript:alert(3))'
+  const { baseElement } = renderWithProviders(<ViewModal open onOpenChange={() => {}} versionData={{ ...versionData, releasesToShow: [{ ...versionData.releasesToShow[0], changelog: payload }] }} />)
+  expect((await screen.findByText('ok')).tagName).toBe('STRONG')
+  const body = baseElement.querySelector('.custom-text')!
+  expect(body.querySelector('script')).toBeNull()
+  expect(body.querySelector('[onerror]')).toBeNull()
+  expect(body.querySelector('img')?.getAttribute('src')).toBe('x')
+  expect(body.querySelector('a')?.hasAttribute('href')).toBe(false)
+})

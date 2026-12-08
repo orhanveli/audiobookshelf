@@ -1,6 +1,7 @@
 import * as vendoredMarked from '@/vendor/marked/index.js'
 import { Fragment } from 'react'
 import { formatDate } from '@/lib/format'
+import { sanitizeHtml } from '@/lib/sanitize'
 import type { VersionData } from '@/lib/version-check'
 import { useSession } from '@/stores/session'
 import { Modal } from '../Modal'
@@ -8,12 +9,19 @@ import './ViewModal.css'
 
 // See vendor/marked/index.d.ts: CommonJS export in the production build and tests, global in Vite dev.
 const marked = vendoredMarked.marked ?? globalThis.marked
+let reportedMissingMarked = false
 
-/** Legacy `modals/changelog/ViewModal.vue`. The changelog HTML is GitHub release notes of the upstream repo, as legacy rendered them. */
+/**
+ * Legacy `modals/changelog/ViewModal.vue`: GitHub release notes rendered with marked. Unlike legacy, the HTML is sanitized
+ * before it is injected (P4-R11). Without marked the notes show as plain text and the failure is logged.
+ */
 export function ViewModal({ open, onOpenChange, versionData }: { open: boolean; onOpenChange: (open: boolean) => void; versionData: VersionData | null | undefined }) {
   const dateFormat = useSession((s) => s.serverSettings?.dateFormat)
   const releasesToShow = versionData?.releasesToShow || []
-  const getChangelog = (changelog: string) => marked!.parse(changelog || 'No Changelog Available', { gfm: true, breaks: true })
+  if (!marked && releasesToShow.length && !reportedMissingMarked) {
+    reportedMissingMarked = true
+    console.error('Changelog: the vendored marked build did not load; showing release notes as plain text')
+  }
 
   return (
     <Modal
@@ -40,7 +48,7 @@ export function ViewModal({ open, onOpenChange, versionData }: { open: boolean; 
                 </a>{' '}
                 ({formatDate(new Date(release.pubdate).valueOf(), dateFormat)})
               </p>
-              <div className="custom-text" dangerouslySetInnerHTML={{ __html: getChangelog(release.changelog) }} />
+              {marked ? <div className="custom-text" dangerouslySetInnerHTML={{ __html: sanitizeHtml(marked.parse(release.changelog || 'No Changelog Available', { gfm: true, breaks: true })) }} /> : <div className="custom-text whitespace-pre-wrap">{release.changelog || 'No Changelog Available'}</div>}
             </div>
             {index !== releasesToShow.length - 1 && <div className="border-b border-black-300 my-8" />}
           </Fragment>
