@@ -1,19 +1,22 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import type { AppEnv } from '../../app'
 import { getClientIp } from '../../auth/client-ip'
+import { canDelete, canUpdate } from '../../auth/item-access'
 import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
+import { qsQuery } from '../../http/query'
 import { requireLibraryItem } from '../../http/library-item'
 import { sendStatus } from '../../http/send-status'
 import { logger } from '../../lib/logger'
-import { playbackSessionToJSONForClient, type OpenPlaybackSession } from '../../serializers/playback-session'
+import { playbackSessionToJSON, playbackSessionToJSONForClient, type OpenPlaybackSession } from '../../serializers/playback-session'
 import { isPodcastMedia } from '../../services/library-items'
+import { getStoredSession, isUUID, listSessions, minifiedUsers, removeStoredSession, removeStoredSessions } from '../../services/playback/session-admin'
 import { itemHasAudioTracks } from '../../services/playback/sessions'
 import type { ClientInfo } from '../../services/tokens'
 
 declare module 'hono' {
   interface ContextVariableMap {
-    /** Set by `openSessionMiddleware`: an open session the user may use. */
+    /** Set by `openSessionMiddleware` (an open session) or `storedSessionMiddleware` (a stored one) for a session the user may use. */
     playbackSession?: OpenPlaybackSession
   }
 }
@@ -33,6 +36,30 @@ const openSessionMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!playbackSession) return sendStatus(c, 404)
   if (playbackSession.userId !== user.id && !isAdminOrUp(user.type)) {
     logger.error(`[SessionController] Non-admin user "${user.username}" attempting to access session belonging to another user "${c.req.param('id')}"`)
+    return sendStatus(c, 403)
+  }
+  c.set('playbackSession', playbackSession)
+  await next()
+}
+
+/** Legacy `SessionController.middleware`: the stored session (404), owned by the user unless admin (403), then the method's permission (403). */
+const storedSessionMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const user = c.get('user')!
+  const id = c.req.param('id')!
+  const playbackSession = await getStoredSession(c.get('deps').db, id)
+  if (!playbackSession) {
+    logger.error(`[SessionController] Unable to find playback session with id=${id}`)
+    return sendStatus(c, 404)
+  }
+  if (playbackSession.userId !== user.id && !isAdminOrUp(user.type)) {
+    logger.error(`[SessionController] Non-admin user "${user.username}" attempted to access session belonging to another user "${id}"`)
+    return sendStatus(c, 403)
+  }
+  if (c.req.method === 'DELETE' && !canDelete(user)) {
+    logger.warn(`[SessionController] User "${user.username}" attempted to delete without permission`)
+    return sendStatus(c, 403)
+  } else if ((c.req.method === 'PATCH' || c.req.method === 'POST') && !canUpdate(user)) {
+    logger.warn(`[SessionController] User "${user.username}" attempted to update without permission`)
     return sendStatus(c, 403)
   }
   c.set('playbackSession', playbackSession)
@@ -67,6 +94,89 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
       return sendStatus(c, 404)
     }
     return json(c, await sessions().startSessionRequest(c.get('user')!, item, episodeId, c.get('body') ?? {}, clientOf(c)))
+  })
+
+  // Legacy `UserController.getOnlineUsers` (mounted before users-auth's `/users/:id`). `res.json` runs each session's `toJSON`.
+  router.get('/users/online', (c) => {
+    if (!isAdminOrUp(c.get('user')!.type)) return sendStatus(c, 403)
+    return json(c, { usersOnline: deps.ports.realtime.getUsersOnline(), openSessions: sessions().sessions.map(playbackSessionToJSON) })
+  })
+
+  // Legacy `SessionController.getAllWithUserData`: 404 (not 403) for non-admins.
+  router.get('/sessions', async (c) => {
+    const user = c.get('user')!
+    if (!isAdminOrUp(user.type)) {
+      logger.error(`[SessionController] getAllWithUserData: Non-admin user "${user.username}" requested all session data`)
+      return sendStatus(c, 404)
+    }
+    return json(c, await listSessions(deps.db, qsQuery(c)))
+  })
+
+  // Legacy `SessionController.delete`: closes the session if it is open, then removes the row.
+  router.delete('/sessions/:id', storedSessionMiddleware, async (c) => {
+    const session = c.get('playbackSession')!
+    if (sessions().getSession(session.id)) await sessions().removeSession(session.id)
+    await removeStoredSession(deps.db, session.id)
+    return sendStatus(c, 200)
+  })
+
+  // Legacy `SessionController.getOpenSessions`.
+  router.get('/sessions/open', async (c) => {
+    const user = c.get('user')!
+    if (!isAdminOrUp(user.type)) {
+      logger.error(`[SessionController] getOpenSessions: Non-admin user "${user.username}" requested open session data`)
+      return sendStatus(c, 404)
+    }
+    const minifiedUserObjects = await minifiedUsers(deps.db)
+    return json(c, {
+      sessions: sessions().sessions.map((se) => ({ ...playbackSessionToJSON(se), user: minifiedUserObjects.find((u) => u.id === se.userId) || null })),
+      shareSessions: deps.shares.openSharePlaybackSessions.map(playbackSessionToJSON)
+    })
+  })
+
+  // Legacy `SessionController.batchDelete`.
+  router.post('/sessions/batch/delete', async (c) => {
+    const user = c.get('user')!
+    if (!isAdminOrUp(user.type)) {
+      logger.error(`[SessionController] Non-admin user "${user.username}" attempted to batch delete sessions`)
+      return sendStatus(c, 403)
+    }
+    const body = c.get('body') ?? {}
+    const ids = body.sessions as unknown[] | undefined
+    if (!ids?.length || !Array.isArray(ids) || ids.some((s) => !isUUID(s))) {
+      logger.error(`[SessionController] Invalid request body. "sessions" array is required`, body)
+      return c.body('Invalid request body. "sessions" array of session id strings is required.', 400, { 'content-type': 'text/html; charset=utf-8' })
+    }
+    // Check if any of these sessions are open and close it
+    for (const sessionId of ids as string[]) {
+      if (sessions().getSession(sessionId)) await sessions().removeSession(sessionId)
+    }
+    try {
+      const sessionsRemoved = await removeStoredSessions(deps.db, ids as string[])
+      logger.info(`[SessionController] ${sessionsRemoved} playback sessions removed by "${user.username}"`)
+      return sendStatus(c, 200)
+    } catch (error) {
+      logger.error(`[SessionController] Failed to remove playback sessions`, error)
+      return c.body('Failed to remove sessions', 500, { 'content-type': 'text/html; charset=utf-8' })
+    }
+  })
+
+  // Legacy `SessionController.syncLocal` -> `syncLocalSessionRequest`.
+  router.post('/session/local', async (c) => {
+    const user = c.get('user')!
+    const body = c.get('body') ?? {}
+    const deviceInfo = await sessions().getDeviceInfo(clientOf(c), body.deviceInfo as Record<string, unknown> | undefined, user.id)
+    const result = await sessions().syncLocalSession(user, body, deviceInfo)
+    if (result.error) return c.body(result.error, 500, { 'content-type': 'text/html; charset=utf-8' })
+    return sendStatus(c, 200)
+  })
+
+  // Legacy `SessionController.syncLocalSessions` -> `syncLocalSessionsRequest`.
+  router.post('/session/local-all', async (c) => {
+    const user = c.get('user')!
+    const body = c.get('body') ?? {}
+    const deviceInfo = await sessions().getDeviceInfo(clientOf(c), body.deviceInfo as Record<string, unknown> | undefined, user.id)
+    return json(c, await sessions().syncLocalSessions(user, (body.sessions as Array<Record<string, unknown>>) || [], deviceInfo))
   })
 
   // Legacy `SessionController.getOpenSession`.

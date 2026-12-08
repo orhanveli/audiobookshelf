@@ -12,6 +12,7 @@ import { podcastEpisodeAudioTrack, podcastEpisodeDuration, podcastOldMetadataToJ
 import { SERVER_VERSION } from '../../version'
 import { isPodcastMedia, type LibraryItemExpanded, type LibraryItemService } from '../library-items'
 import { createUpdateMediaProgress, findMediaProgress } from '../media-progress'
+import { getStoredSession } from './session-admin'
 import type { AuthedUser, ClientInfo } from '../tokens'
 import { deviceDescription, deviceInfoToJSON, getDeviceInfo, type DeviceInfoFields } from './devices'
 
@@ -78,6 +79,17 @@ function playbackMedia(item: LibraryItemExpanded, episodeId: string | null): { m
   }
 }
 
+/** Legacy `media.getPlaybackDuration(episodeId)` alone (local sync). */
+function playbackDuration(item: LibraryItemExpanded, episodeId: string | null): number | null {
+  if (!isPodcastMedia(item.media)) return item.media.duration
+  const episode = findEpisode(item, episodeId)
+  if (!episode) {
+    logger.error(`[Podcast] getPlaybackDuration: episode not found`, episodeId)
+    return 0
+  }
+  return podcastEpisodeDuration(episode)
+}
+
 /** Legacy `User.toJSONForPublic(sessions)`: the `user_stream_update` payload. */
 export function userToJSONForPublic(user: UserRow, sessions: OpenPlaybackSession[]) {
   const session = sessions.find((s) => s.userId === user.id)
@@ -94,6 +106,78 @@ export function userToJSONForPublic(user: UserRow, sessions: OpenPlaybackSession
 /** Legacy `PlaybackSession.progress`: 0..1. */
 const sessionProgress = (s: OpenPlaybackSession) => (s.duration ? Math.max(0, Math.min(s.currentTime / s.duration, 1)) : 0)
 
+/** Legacy `PlaybackSession.getFromOld`: the `playbackSessions` row of a session. */
+function sessionRow(session: OpenPlaybackSession) {
+  return {
+    id: session.id,
+    mediaItemId: session.episodeId || session.bookId,
+    mediaItemType: session.episodeId ? 'podcastEpisode' : 'book',
+    libraryId: session.libraryId,
+    displayTitle: session.displayTitle,
+    displayAuthor: session.displayAuthor,
+    duration: session.duration,
+    playMethod: session.playMethod,
+    mediaPlayer: session.mediaPlayer,
+    startTime: session.startTime,
+    currentTime: session.currentTime,
+    serverVersion: session.serverVersion || null,
+    // shortcut: a session without startedAt/updatedAt gets now (Sequelize would fill or reject); clients always send both.
+    createdAt: session.startedAt ? new Date(session.startedAt) : new Date(),
+    updatedAt: session.updatedAt ? new Date(session.updatedAt) : new Date(),
+    userId: session.userId,
+    deviceId: session.deviceInfo?.id || null,
+    timeListening: session.timeListening,
+    coverPath: session.coverPath,
+    mediaMetadata: session.mediaMetadata,
+    date: session.date,
+    dayOfWeek: session.dayOfWeek,
+    extraData: { libraryItemId: session.libraryItemId }
+  }
+}
+
+/** Legacy `new PlaybackSession(sessionJson)` (`construct`): a session a client sent (local sync). */
+function playbackSessionFromJSON(s: Record<string, any>): OpenPlaybackSession {
+  const oldId = (id: string | null | undefined, ...prefixes: string[]) => (id && prefixes.some((p) => id.startsWith(p)) ? null : id)
+  const session: OpenPlaybackSession = {
+    id: s.id,
+    userId: s.userId,
+    libraryId: oldId(s.libraryId || null, 'lib_') as string | null,
+    libraryItemId: oldId(s.libraryItemId, 'li_', 'local_') as string | null,
+    bookId: s.bookId || null,
+    episodeId: oldId(s.episodeId, 'ep_', 'local_') as string | null,
+    mediaType: s.mediaType,
+    mediaMetadata: s.mediaMetadata,
+    chapters: s.chapters || [],
+    displayTitle: s.displayTitle || '',
+    displayAuthor: s.displayAuthor || '',
+    coverPath: s.coverPath,
+    duration: s.duration,
+    playMethod: s.playMethod,
+    mediaPlayer: s.mediaPlayer || null,
+    deviceInfo: null,
+    serverVersion: s.serverVersion,
+    date: s.date,
+    dayOfWeek: s.dayOfWeek,
+    timeListening: s.timeListening || null,
+    startTime: s.startTime || 0,
+    currentTime: s.currentTime || 0,
+    startedAt: s.startedAt,
+    updatedAt: s.updatedAt || s.startedAt,
+    lastSave: 0,
+    audioTracks: [],
+    stream: null,
+    shareSessionId: null,
+    mediaItemShareId: null,
+    coverAspectRatio: null
+  }
+  // Local playback sessions dont set this date field so set using updatedAt
+  if (!session.date && s.updatedAt) Object.assign(session, dateParts(new Date(s.updatedAt)))
+  return session
+}
+
+/** One entry of `/session/local-all`'s `results` (legacy `syncLocalSession`'s return). */
+export type LocalSyncResult = { id: unknown; success: boolean; progressSynced?: boolean; error?: string }
+
 export interface PlaybackSessionDeps {
   db: Db
   ports: Plan3Ports
@@ -103,6 +187,8 @@ export interface PlaybackSessionDeps {
 /** Legacy `PlaybackSessionManager`: the open sessions in memory, their streams and their DB rows. */
 export class PlaybackSessionService {
   sessions: OpenPlaybackSession[] = []
+  /** TODO in legacy: maps old `play_local_` ids to the uuid they were stored under. Remove after updated mobile versions. */
+  private oldPlaybackSessionMap: Record<string, string> = {}
 
   constructor(private readonly deps: PlaybackSessionDeps) {}
 
@@ -270,37 +356,143 @@ export class PlaybackSessionService {
   /** Legacy `saveSession`: a session with no listening time is never saved; the first save inserts, later ones update. */
   async saveSession(session: OpenPlaybackSession): Promise<void> {
     if (!session.timeListening) return // Do not save a session with no listening time
-    // `PlaybackSession.getFromOld`; `silent`: the row's timestamps are the session's own.
-    const row = {
-      id: session.id,
-      mediaItemId: session.episodeId || session.bookId,
-      mediaItemType: session.episodeId ? 'podcastEpisode' : 'book',
-      libraryId: session.libraryId,
-      displayTitle: session.displayTitle,
-      displayAuthor: session.displayAuthor,
-      duration: session.duration,
-      playMethod: session.playMethod,
-      mediaPlayer: session.mediaPlayer,
-      startTime: session.startTime,
-      currentTime: session.currentTime,
-      serverVersion: session.serverVersion || null,
-      createdAt: new Date(session.startedAt),
-      updatedAt: new Date(session.updatedAt),
-      userId: session.userId,
-      deviceId: session.deviceInfo?.id || null,
-      timeListening: session.timeListening,
-      coverPath: session.coverPath,
-      mediaMetadata: session.mediaMetadata,
-      date: session.date,
-      dayOfWeek: session.dayOfWeek,
-      extraData: { libraryItemId: session.libraryItemId }
+    if (session.lastSave) return this.updateSessionRow(session)
+    session.lastSave = Date.now()
+    return this.createSessionRow(session)
+  }
+
+  /** Legacy `Database.createPlaybackSession` (`createFromOld`: an upsert, `silent`: the row's timestamps are the session's own). */
+  private async createSessionRow(session: OpenPlaybackSession): Promise<void> {
+    const row = sessionRow(session)
+    await this.deps.db.insert(playbackSessions).values(row).onConflictDoUpdate({ target: playbackSessions.id, set: row })
+  }
+
+  /** Legacy `Database.updatePlaybackSession` (`updateFromOld`, `silent`). */
+  private async updateSessionRow(session: OpenPlaybackSession): Promise<void> {
+    await this.deps.db.update(playbackSessions).set(sessionRow(session)).where(eq(playbackSessions.id, session.id))
+  }
+
+  /** Legacy `syncLocalSessionsRequest` after `getDeviceInfo`: each session in order, `{ results }`. */
+  async syncLocalSessions(user: AuthedUser, sessions: Array<Record<string, unknown>>, deviceInfo: DeviceInfoFields): Promise<{ results: LocalSyncResult[] }> {
+    const results: LocalSyncResult[] = []
+    for (const sessionJson of sessions) {
+      logger.info(`[PlaybackSessionManager] Syncing local session "${sessionJson.displayTitle}" (${sessionJson.id}) (updatedAt: ${sessionJson.updatedAt})`)
+      results.push(await this.syncLocalSession(user, sessionJson, deviceInfo))
     }
-    if (session.lastSave) {
-      await this.deps.db.update(playbackSessions).set(row).where(eq(playbackSessions.id, session.id))
+    return { results }
+  }
+
+  /** Legacy `syncLocalSession`: store (or update) a session the client played offline, then sync the user's progress from it. */
+  async syncLocalSession(user: AuthedUser, sessionJson: Record<string, unknown>, deviceInfo: DeviceInfoFields): Promise<LocalSyncResult> {
+    // TODO: Combine libraryItem query with library query
+    const libraryItem = await this.deps.libraryItems.getExpandedById(sessionJson.libraryItemId as string)
+    const episode = sessionJson.episodeId && libraryItem && isPodcastMedia(libraryItem.media) ? libraryItem.media.podcastEpisodes.find((pe) => pe.id === sessionJson.episodeId) : null
+    if (!libraryItem || (isPodcastMedia(libraryItem.media) && !episode)) {
+      logger.error(`[PlaybackSessionManager] syncLocalSession: Media item not found for session "${sessionJson.displayTitle}" (${sessionJson.id})`)
+      return { id: sessionJson.id, success: false, error: 'Media item not found' }
+    }
+    const [library] = await this.deps.db.select().from(libraries).where(eq(libraries.id, libraryItem.libraryId!)).limit(1)
+    if (!library) {
+      logger.error(`[PlaybackSessionManager] syncLocalSession: Library not found for session "${sessionJson.displayTitle}" (${sessionJson.id})`)
+      return { id: sessionJson.id, success: false, error: 'Library not found' }
+    }
+
+    sessionJson.userId = user.id
+    sessionJson.serverVersion = SERVER_VERSION
+
+    // TODO: Temp update local playback session id to uuidv4 & library item/book/episode ids
+    if (typeof sessionJson.id === 'string' && sessionJson.id.startsWith('play_local_')) {
+      if (!this.oldPlaybackSessionMap[sessionJson.id]) {
+        const newSessionId = crypto.randomUUID()
+        this.oldPlaybackSessionMap[sessionJson.id] = newSessionId
+        sessionJson.id = newSessionId
+      } else {
+        sessionJson.id = this.oldPlaybackSessionMap[sessionJson.id]
+      }
+    }
+    if (sessionJson.libraryItemId !== libraryItem.id) {
+      logger.info(`[PlaybackSessionManager] Mapped old libraryItemId "${sessionJson.libraryItemId}" to ${libraryItem.id}`)
+      sessionJson.libraryItemId = libraryItem.id
+      sessionJson.bookId = episode ? null : libraryItem.media.id
+    }
+    if (!sessionJson.bookId && !episode) sessionJson.bookId = libraryItem.media.id
+    if (episode && sessionJson.episodeId !== episode.id) {
+      logger.info(`[PlaybackSessionManager] Mapped old episodeId "${sessionJson.episodeId}" to ${episode.id}`)
+      sessionJson.episodeId = episode.id
+    }
+    if (sessionJson.libraryId !== libraryItem.libraryId) sessionJson.libraryId = libraryItem.libraryId
+
+    let session = await getStoredSession(this.deps.db, sessionJson.id as string)
+    if (!session) {
+      // New session from local
+      session = playbackSessionFromJSON(sessionJson)
+      session.deviceInfo = deviceInfoToJSON(deviceInfo)
+      if (session.mediaMetadata == null) session.mediaMetadata = {}
+      // Populate mediaMetadata with the current library items metadata for any keys not set by client
+      const metadata = session.mediaMetadata as Record<string, unknown>
+      const itemMetadata: Record<string, unknown> = isPodcastMedia(libraryItem.media) ? podcastOldMetadataToJSON(libraryItem.media) : bookOldMetadataToJSON(libraryItem.media)
+      for (const key in itemMetadata) if (metadata[key] === undefined) metadata[key] = itemMetadata[key]
+      if (session.displayTitle == null || session.displayTitle === '') session.displayTitle = libraryItem.title as string
+      if (session.displayAuthor == null || session.displayAuthor === '') session.displayAuthor = libraryItem.authorNamesFirstLast as string
+      session.duration = playbackDuration(libraryItem, (sessionJson.episodeId as string | null) ?? null)
+
+      logger.debug(`[PlaybackSessionManager] Inserting new session for "${session.displayTitle}" (${session.id})`)
+      await this.createSessionRow(session)
     } else {
-      session.lastSave = Date.now()
-      await this.deps.db.insert(playbackSessions).values(row).onConflictDoUpdate({ target: playbackSessions.id, set: row })
+      session.currentTime = sessionJson.currentTime as number
+      session.timeListening = sessionJson.timeListening as number
+      session.updatedAt = sessionJson.updatedAt as number
+
+      let jsDate = new Date(sessionJson.updatedAt as number)
+      if (Number.isNaN(jsDate.valueOf())) jsDate = new Date()
+      Object.assign(session, dateParts(jsDate))
+
+      logger.debug(`[PlaybackSessionManager] Updated session for "${session.displayTitle}" (${session.id})`)
+      await this.updateSessionRow(session)
     }
+
+    const result: LocalSyncResult = { id: session.id, success: true, progressSynced: false }
+
+    const mediaItemId = session.episodeId || libraryItem.media.id
+    let userProgressForItem = await findMediaProgress(this.deps.db, user.id, mediaItemId)
+    // `PlaybackSession.mediaProgressObject`
+    const progressPayload = {
+      libraryItemId: libraryItem.id,
+      episodeId: session.episodeId,
+      duration: session.duration,
+      currentTime: session.currentTime,
+      progress: sessionProgress(session),
+      lastUpdate: session.updatedAt,
+      markAsFinishedPercentComplete: library.settings?.markAsFinishedPercentComplete,
+      markAsFinishedTimeRemaining: library.settings?.markAsFinishedTimeRemaining
+    }
+    let updateResponse: Awaited<ReturnType<typeof createUpdateMediaProgress>> | null = null
+    if (userProgressForItem) {
+      if (userProgressForItem.updatedAt.valueOf() > session.updatedAt) {
+        logger.info(`[PlaybackSessionManager] Not updating progress for "${session.displayTitle}" because it has been updated more recently (${userProgressForItem.updatedAt.valueOf()} > ${session.updatedAt}) (incoming currentTime: ${session.currentTime}) (current currentTime: ${userProgressForItem.currentTime})`)
+      } else {
+        logger.info(`[PlaybackSessionManager] Updating progress for "${session.displayTitle}" with current time ${session.currentTime} (previously ${userProgressForItem.currentTime})`)
+        updateResponse = await createUpdateMediaProgress(this.deps.db, user, progressPayload)
+      }
+    } else {
+      logger.info(`[PlaybackSessionManager] Creating new media progress for media item "${session.displayTitle}"`)
+      updateResponse = await createUpdateMediaProgress(this.deps.db, user, progressPayload)
+    }
+    if (updateResponse) {
+      result.progressSynced = 'mediaProgress' in updateResponse
+      if ('mediaProgress' in updateResponse) userProgressForItem = updateResponse.mediaProgress
+    }
+
+    // Update user and emit socket event
+    if (result.progressSynced) {
+      this.deps.ports.realtime.clientEmitter(user.id, 'user_item_progress_updated', {
+        id: userProgressForItem!.id,
+        sessionId: session.id,
+        deviceDescription: deviceDescription(session.deviceInfo),
+        data: mediaProgressToOldJSON(userProgressForItem!)
+      })
+    }
+    return result
   }
 
   /** Legacy `removeSession`: closes its stream, then forgets it. */

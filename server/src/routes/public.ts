@@ -6,10 +6,8 @@ import { sendFile, xAccelResponse } from '../http/send-file'
 import { sendStatus } from '../http/send-status'
 import { logger } from '../lib/logger'
 import { getAudioMimeTypeFromExtname } from '../lib/mime'
+import { toNumber } from '../services/playback/session-admin'
 import { PlayMethod } from '../services/playback/sessions'
-
-/** Legacy `toNumber(val, fallback)` (`utils/index.js:168`). */
-const toNumber = (val: unknown, fallback: number | null = 0): number | null => (Number.isNaN(Number(val)) || val === null ? fallback : Number(val))
 
 /** A4 `/public/...` (shares), mounted at `<base>/public`. Pre-mounted in `app.ts` (S4); the area adds its routes here. */
 export function publicRoutes(deps: AppDeps): Hono<AppEnv> {
