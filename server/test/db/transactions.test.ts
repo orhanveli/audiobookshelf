@@ -49,7 +49,7 @@ describe('one idiom', () => {
   test('no source file opens a raw bun:sqlite transaction', () => {
     const offenders: string[] = []
     for (const file of new Glob('**/*.ts').scanSync(join(import.meta.dir, '../../src'))) {
-      if (/\bsqlite\.transaction\(/.test(readFileSync(join(import.meta.dir, '../../src', file), 'utf8'))) offenders.push(file)
+      if (/\bsqlite\s*\.\s*transaction\s*\(/.test(readFileSync(join(import.meta.dir, '../../src', file), 'utf8'))) offenders.push(file)
     }
     expect(offenders).toEqual([])
   })

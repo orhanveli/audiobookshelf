@@ -32,7 +32,7 @@ describe('app.onError', () => {
     await expectErrorPage(await app.request(`${BASE}/boom-async`))
   })
 
-  test('behind auth: a signed-in request to a throwing /api handler is the same page; the parity headers do not come back', async () => {
+  test('behind auth: a signed-in request to a throwing /api handler is the same page; the parity headers set before the handler are kept', async () => {
     const { app } = await makeApp()
     app.get(`${BASE}/api/boom`, () => {
       throw new Error('api kaboom')
