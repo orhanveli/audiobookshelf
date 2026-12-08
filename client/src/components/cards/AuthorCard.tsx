@@ -14,8 +14,8 @@ import { Tooltip } from '../ui/Tooltip'
 import { LoadingSpinner } from '../widgets/LoadingSpinner'
 
 export interface AuthorCardProps {
-  /** Legacy `authorMount`. */
-  author: Author & { numBooks?: number }
+  /** Legacy `authorMount`; null for the bookshelf's measuring card (legacy default). */
+  author: (Author & { numBooks?: number }) | null
   width?: number
   height?: number
   /** Overrides the user's cover size (`bookshelfCoverSize / 120`). */
@@ -30,8 +30,10 @@ export interface AuthorCardProps {
 const show = (visible: unknown): CSSProperties | undefined => (visible ? undefined : { display: 'none' })
 
 /** Legacy `cards/AuthorCard.vue`. */
-export function AuthorCard({ author, width, height = 192, sizeMultiplier: sizeMultiplierProp, nameBelow = false, onEdit, className, style }: AuthorCardProps) {
+export function AuthorCard({ author: authorMount, width, height = 192, sizeMultiplier: sizeMultiplierProp, nameBelow = false, onEdit, className, style }: AuthorCardProps) {
   const strings = useStrings()
+  // Legacy `_author`: `this.author || {}`
+  const author = authorMount ?? ({ id: '', name: '' } as Author & { numBooks?: number })
   const userSizeMultiplier = useUserSettings((s) => s.settings.bookshelfCoverSize / 120)
   const sizeMultiplier = sizeMultiplierProp ?? userSizeMultiplier
   const userCanUpdate = useSession((s) => userCan(s.user, 'update'))

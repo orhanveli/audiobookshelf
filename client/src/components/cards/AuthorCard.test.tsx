@@ -118,4 +118,11 @@ describe('AuthorCard (cypress AuthorCard.cy.js)', () => {
     expect(screen.getByTestId('match')).not.toBeVisible()
     expect(screen.getByRole('link')).toHaveAttribute('href', '/author/1')
   })
+
+  test('renders without an author, like the bookshelf measuring card (legacy default null)', async () => {
+    setupLibrary()
+    renderWithProviders(<AuthorCard author={null} />)
+    expect(await screen.findByTestId('card')).toBeInTheDocument()
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/author/')
+  })
 })
