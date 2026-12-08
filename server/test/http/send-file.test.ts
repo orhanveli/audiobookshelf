@@ -229,6 +229,10 @@ describe('parity with legacy Express res.sendFile / res.download', () => {
   const variants: Record<string, Variant> = {
     plain: { opts: {}, express: (res, path) => res.sendFile(path) },
     typed: { opts: { contentType: 'audio/mp4', headers: { 'Cache-Control': 'no-store' } }, express: (res, path) => (res.type('audio/mp4'), res.sendFile(path, { headers: { 'Cache-Control': 'no-store' } })) },
+    typedText: { opts: { contentType: 'text/plain' }, express: (res, path) => (res.type('text/plain'), res.sendFile(path)) },
+    typedJson: { opts: { contentType: 'application/json' }, express: (res, path) => (res.type('application/json'), res.sendFile(path)) },
+    typedExtension: { opts: { contentType: 'html' }, express: (res, path) => (res.type('html'), res.sendFile(path)) },
+    typedCharset: { opts: { contentType: 'text/html; charset=ascii' }, express: (res, path) => (res.type('text/html; charset=ascii'), res.sendFile(path)) },
     download: { opts: { download: 'Ünï "x".mp3' }, express: (res, path) => res.download(path, 'Ünï "x".mp3') }
   }
   const requests: Array<[string, Record<string, string>, string?]> = [

@@ -10,8 +10,17 @@ import { contentDisposition } from './content-disposition'
 import { isFresh } from './etag'
 import { errorPage, notFound } from './not-found'
 
+const CHARSET_TYPES = /^text\/|^application\/(javascript|json)/
+
+/** Express 4 `res.type(type)`: `mime.lookup` for a bare extension, then `res.set('Content-Type')` appends a lowercase charset when the value has none. */
+function expressType(type: string): string {
+  const value = type.includes('/') ? type : mimeTypeOf(type).replace(/; charset=UTF-8$/, '')
+  if (/;\s*charset\s*=/.test(value) || !CHARSET_TYPES.test(value.split(';')[0]!)) return value
+  return `${value}; charset=utf-8`
+}
+
 export interface SendFileOptions {
-  /** Sets `Content-Type` before anything else (legacy `res.type(...)`); the default is the file extension's type. */
+  /** Sets `Content-Type` before anything else, as legacy `res.type(...)` does: a bare extension (`html`) is looked up, and `; charset=utf-8` is added for `text/*`, `application/json` and `application/javascript`. The default is the file extension's type. */
   contentType?: string
   /** `res.download(path, name)`: adds `Content-Disposition: attachment; filename=...` (an empty name falls back to the path). */
   download?: string
@@ -134,7 +143,7 @@ export async function sendFile(c: Context<AppEnv>, absPath: string, opts: SendFi
 
   // headers, in the order send sets them (the user's win because they come first)
   const h = new Headers()
-  if (opts.contentType) h.set('content-type', opts.contentType)
+  if (opts.contentType) h.set('content-type', expressType(opts.contentType))
   if (opts.download !== undefined) h.set('content-disposition', contentDisposition(opts.download || path))
   for (const [name, value] of Object.entries(opts.headers ?? {})) {
     if (opts.download === undefined || name.toLowerCase() !== 'content-disposition') h.set(name, value)
