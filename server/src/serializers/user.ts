@@ -43,7 +43,7 @@ export function oldUserJson(user: UserRow & { isOldToken?: boolean }, progress: 
 export const userToOldJSONMinimal = (user: UserRow): { id: string; username: string | null } => ({ id: user.id, username: user.username })
 
 /** Legacy `EmailSettings.checkUserCanAccessDevice`. */
-function canUseDevice(device: EreaderDevice, user: UserRow): boolean {
+export function canUseDevice(device: EreaderDevice, user: UserRow): boolean {
   const adminOrUp = user.type === 'root' || user.type === 'admin'
   const availability = device.availabilityOption || 'adminOrUp'
   if (availability === 'adminOrUp' && adminOrUp) return true
