@@ -4,9 +4,10 @@ import { createShutdown, installProcessHandlers } from '../src/shutdown'
 
 const setup = (stop: () => Promise<void>, timeoutMs = 1000) => {
   const logs: string[] = []
+  const errors: string[] = []
   const exits: number[] = []
-  const shutdown = createShutdown({ stop, exit: (code) => void exits.push(code), log: (m) => void logs.push(m), timeoutMs })
-  return { shutdown, logs, exits }
+  const shutdown = createShutdown({ stop, exit: (code) => void exits.push(code), log: (m) => void logs.push(m), logError: (m) => void errors.push(m), timeoutMs })
+  return { shutdown, logs, errors, exits }
 }
 const never = () => new Promise<void>(() => {})
 
@@ -36,11 +37,12 @@ describe('createShutdown (legacy SIGINT handling, plus a stop timeout)', () => {
   })
 
   test('a stop that never finishes is cut off by the timeout, exit code 1', async () => {
-    const { shutdown, logs, exits } = setup(never, 20)
+    const { shutdown, logs, errors, exits } = setup(never, 20)
     void shutdown('SIGTERM')
     await Bun.sleep(80)
     expect(exits).toEqual([1])
-    expect(logs.at(-1)).toBe('Shutdown timed out after 20ms. Exiting.')
+    expect(errors).toEqual(['Shutdown timed out after 20ms. Exiting.']) // error level: survives a WARN/ERROR logLevel
+    expect(logs.some((l) => l.includes('timed out'))).toBe(false)
   })
 
   test('a fast stop clears the timer, so no second exit follows', async () => {
@@ -51,24 +53,25 @@ describe('createShutdown (legacy SIGINT handling, plus a stop timeout)', () => {
   })
 
   test('a stop that throws is logged and still exits, with code 1', async () => {
-    const { shutdown, logs, exits } = setup(async () => {
+    const { shutdown, logs, errors, exits } = setup(async () => {
       throw new Error('boom')
     })
     await shutdown('SIGINT')
     expect(exits).toEqual([1])
-    expect(logs.some((l) => l.includes('boom'))).toBe(true)
+    expect(errors.some((l) => l.startsWith('Shutdown failed:') && l.includes('boom'))).toBe(true)
+    expect(logs.some((l) => l.includes('boom'))).toBe(false)
   })
 })
 
 describe('installProcessHandlers', () => {
   const setupProcess = () => {
     const proc = new EventEmitter()
-    const logs: string[] = []
+    const logs: unknown[][] = []
     const exits: number[] = []
     const signals: string[] = []
     installProcessHandlers(proc, {
       shutdown: async (signal) => void signals.push(signal),
-      log: (m) => void logs.push(m),
+      log: (...args) => void logs.push(args),
       exit: (code) => void exits.push(code)
     })
     return { proc, logs, exits, signals }
@@ -85,15 +88,15 @@ describe('installProcessHandlers', () => {
     const { proc, logs, exits } = setupProcess()
     proc.emit('unhandledRejection', new Error('nope'), Promise.resolve())
     expect(exits).toEqual([1])
-    expect(logs[0]).toContain('[Server] Unhandled rejection:')
-    expect(logs[0]).toContain('nope')
+    expect(logs[0]?.[0]).toBe('[Server] Unhandled rejection:')
+    expect(logs[0]?.[1]).toBeInstanceOf(Error) // its own argument, so the logger keeps the stack multi-line
   })
 
   test('an uncaught exception is logged as fatal with its origin and exits 1 (legacy logs it, then Node crashes)', () => {
     const { proc, logs, exits } = setupProcess()
     proc.emit('uncaughtException', new Error('kaboom'), 'uncaughtException')
     expect(exits).toEqual([1])
-    expect(logs[0]).toContain('[Server] Uncaught exception origin: uncaughtException')
-    expect(logs[0]).toContain('kaboom')
+    expect(logs[0]?.[0]).toBe('[Server] Uncaught exception origin: uncaughtException, error:')
+    expect(logs[0]?.[1]).toBeInstanceOf(Error)
   })
 })

@@ -27,9 +27,10 @@ async function main() {
     },
     exit: (code) => process.exit(code),
     log: (message) => logger.info(message),
+    logError: (message) => logger.error(message),
     timeoutMs: SHUTDOWN_TIMEOUT_MS
   })
-  installProcessHandlers(process, { shutdown, log: (message) => logger.fatal(message), exit: (code) => process.exit(code) })
+  installProcessHandlers(process, { shutdown, log: (...args) => logger.fatal(...args), exit: (code) => process.exit(code) })
 
   deps = await buildDeps(config)
   const app = createApp(deps)
