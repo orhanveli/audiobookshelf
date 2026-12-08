@@ -1,4 +1,4 @@
-import { join, resolve } from 'node:path'
+import { join, normalize, resolve } from 'node:path'
 
 export class ConfigError extends Error {
   constructor(
@@ -89,7 +89,8 @@ function parseUnixSocketPath(host: string | undefined): string | undefined {
 }
 
 export function loadConfig(env: Env): AppConfig {
-  const configPath = env.CONFIG_PATH || resolve('config')
+  // `Path.normalize` like legacy Server.js: DB-stored paths are built from these, `./metadata/x` and `metadata/x` must not both occur.
+  const configPath = env.CONFIG_PATH ? normalize(env.CONFIG_PATH) : resolve('config')
   const sqlitePragmas: AppConfig['sqlitePragmas'] = {}
   if (env.SQLITE_MMAP_SIZE !== undefined) sqlitePragmas.mmap_size = env.SQLITE_MMAP_SIZE
   if (env.SQLITE_CACHE_SIZE !== undefined) sqlitePragmas.cache_size = env.SQLITE_CACHE_SIZE
@@ -101,7 +102,7 @@ export function loadConfig(env: Env): AppConfig {
     host,
     unixSocketPath: parseUnixSocketPath(host),
     configPath,
-    metadataPath: env.METADATA_PATH || resolve('metadata'),
+    metadataPath: env.METADATA_PATH ? normalize(env.METADATA_PATH) : resolve('metadata'),
     // `??` like legacy: an explicit empty string means "serve from root".
     routerBasePath: normalizeBasePath(env.ROUTER_BASE_PATH ?? '/audiobookshelf'),
     dbPath: join(configPath, 'absdatabase.sqlite'),

@@ -163,3 +163,23 @@ describe('token and rate limit envs (legacy parseInt-or-default)', () => {
     expect(loadConfig({ RATE_LIMIT_AUTH_MAX: '0' }).rateLimitAuth.max).toBe(0)
   })
 })
+
+describe('loadConfig path normalisation (legacy Server.js: Path.normalize on both)', () => {
+  test.each([
+    ['./config', 'config'],
+    ['/data//config/../config', '/data/config'],
+    ['/data/config/', '/data/config/'],
+    ['a/./b', 'a/b']
+  ])('CONFIG_PATH %p is %p', (raw, expected) => {
+    const c = loadConfig({ CONFIG_PATH: raw })
+    expect(c.configPath).toBe(expected)
+    expect(c.dbPath).toBe(join(expected, 'absdatabase.sqlite'))
+  })
+
+  test.each([
+    ['./metadata', 'metadata'],
+    ['/data/meta/./items/..', '/data/meta']
+  ])('METADATA_PATH %p is %p (DB-stored paths are built from it, so ./x and x must not both exist)', (raw, expected) => {
+    expect(loadConfig({ METADATA_PATH: raw }).metadataPath).toBe(expected)
+  })
+})
