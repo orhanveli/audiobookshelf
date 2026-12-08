@@ -1,0 +1,43 @@
+import type { MouseEvent, ReactNode } from 'react'
+import { Toaster as Sonner, type ToasterProps } from 'sonner'
+import './sonner.css'
+import { toastIconPaths } from './toast-icons'
+
+// shadcn sonner wrapper restyled to legacy vue-toastification (`hideProgressBar`, not draggable): fixed dark theme,
+// top-right, 5 s default, every toast stacked and expanded. Toasts render `ToastView` (lib/toast.ts) unstyled.
+
+export type ToastType = 'success' | 'error' | 'info' | 'warning' | 'default'
+
+const Toaster = (props: ToasterProps) => <Sonner theme="dark" position="top-right" expand visibleToasts={20} gap={16} duration={5000} offset={{ top: 4, right: 20, bottom: 20, left: 20 }} mobileOffset={0} swipeDirections={[]} className="abs-toaster" {...props} />
+
+interface ToastViewProps {
+  type: ToastType
+  content: ReactNode
+  closeButton: boolean
+  onClick: () => void
+  onClose: () => void
+}
+
+/** Markup and classes of a vue-toastification toast (icon, body, close button); the CSS is in `sonner.css`. */
+function ToastView({ type, content, closeButton, onClick, onClose }: ToastViewProps) {
+  const icon = type === 'default' ? toastIconPaths.info : toastIconPaths[type]
+  const close = (e: MouseEvent) => {
+    e.stopPropagation()
+    onClose()
+  }
+  return (
+    <div role="alert" className={`Vue-Toastification__toast Vue-Toastification__toast--${type}`} onClick={onClick}>
+      <svg aria-hidden="true" className="Vue-Toastification__icon" role="img" xmlns="http://www.w3.org/2000/svg" viewBox={icon.viewBox}>
+        <path fill="currentColor" d={icon.d} />
+      </svg>
+      <div className="Vue-Toastification__toast-body">{content}</div>
+      {closeButton && (
+        <button type="button" aria-label="close" className="Vue-Toastification__close-button" onClick={close}>
+          ×
+        </button>
+      )}
+    </div>
+  )
+}
+
+export { Toaster, ToastView }

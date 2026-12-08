@@ -1,0 +1,108 @@
+/*
+  Port of legacy assets/transitions.css. Vue `<transition name>` enter/leave classes become keyframes on the
+  `data-state` attribute Radix sets (open/closed; Radix waits for the closing animation before unmounting).
+  Use: `transition-menu`, `transition-menux`, `transition-slide`, `list-complete-item`.
+*/
+
+/* menu: translateY(-15px) + fade, in 0.2s / out 0.1s */
+@keyframes transition-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-15px);
+  }
+}
+@keyframes transition-menu-out {
+  to {
+    opacity: 0;
+    transform: translateY(-15px);
+  }
+}
+.transition-menu[data-state='open'] {
+  animation: transition-menu-in 0.2s ease;
+}
+.transition-menu[data-state='closed'] {
+  animation: transition-menu-out 0.1s ease;
+}
+
+/* menux: translateX(15px) + fade, in 0.2s / out 0.1s */
+@keyframes transition-menux-in {
+  from {
+    opacity: 0;
+    transform: translateX(15px);
+  }
+}
+@keyframes transition-menux-out {
+  to {
+    opacity: 0;
+    transform: translateX(15px);
+  }
+}
+.transition-menux[data-state='open'] {
+  animation: transition-menux-in 0.2s ease;
+}
+.transition-menux[data-state='closed'] {
+  animation: transition-menux-out 0.1s ease;
+}
+
+/* slide: max-height 0 <-> 600px, in 0.1s ease-in / out 0.2s cubic-bezier(0, 1, 0.5, 1) */
+@keyframes transition-slide-in {
+  from {
+    max-height: 0;
+  }
+  to {
+    max-height: 600px;
+  }
+}
+@keyframes transition-slide-out {
+  from {
+    max-height: 600px;
+  }
+  to {
+    max-height: 0;
+  }
+}
+.transition-slide[data-state='open'] {
+  overflow: hidden;
+  animation: transition-slide-in 0.1s ease-in;
+}
+.transition-slide[data-state='closed'] {
+  overflow: hidden;
+  animation: transition-slide-out 0.2s cubic-bezier(0, 1, 0.5, 1);
+}
+
+/* list-complete: items move over 0.8s; entering/leaving items fade and slide 30px */
+.list-complete-item {
+  transition: all 0.8s ease;
+}
+@keyframes transition-list-complete-in {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+}
+@keyframes transition-list-complete-out {
+  to {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+}
+.list-complete-item[data-state='open'] {
+  animation: transition-list-complete-in 0.8s ease;
+}
+.list-complete-item[data-state='closed'] {
+  position: absolute;
+  animation: transition-list-complete-out 0.8s ease;
+}
+
+/* Legacy modals scaled their content from 0 to 1 when shown (modals/Modal.vue, prompt/Dialog.vue, prompt/Confirm.vue). */
+@keyframes modal-content-zoom {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+.modal-content-zoom {
+  animation: modal-content-zoom 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}

@@ -18,6 +18,21 @@ const stores = [useSession, useUserSettings, useLibraryStore, usePlayerStore, us
 
 // jsdom has no scrollTo; the router's scroll restoration calls it on every navigation.
 window.scrollTo = () => {}
+// jsdom lacks the pointer-capture, scrollIntoView and ResizeObserver APIs that Radix and Sonner call.
+Element.prototype.setPointerCapture ??= () => {}
+Element.prototype.releasePointerCapture ??= () => {}
+Element.prototype.hasPointerCapture ??= () => false
+Element.prototype.scrollIntoView ??= () => {}
+// jsdom's ElementInternals lacks form validation, which trix 2 calls.
+if (typeof ElementInternals !== 'undefined') {
+  ElementInternals.prototype.setValidity ??= () => {}
+  ElementInternals.prototype.setFormValue ??= () => {}
+}
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {

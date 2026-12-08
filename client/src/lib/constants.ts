@@ -45,8 +45,9 @@ export const Hotkeys = {
   Modal: { NEXT_PAGE: 'ArrowRight', PREV_PAGE: 'ArrowLeft', CLOSE: 'Escape' }
 } as const
 
-type HotkeyGroup = (typeof Hotkeys)[keyof typeof Hotkeys]
-export type HotkeyName = HotkeyGroup[keyof HotkeyGroup]
+type HotkeyGroups = typeof Hotkeys
+// Mapped per group: indexing the union of groups would keep only the keys they share (`CLOSE`).
+export type HotkeyName = { [G in keyof HotkeyGroups]: HotkeyGroups[G][keyof HotkeyGroups[G]] }[keyof HotkeyGroups]
 
 export interface SelectOption<T = string> {
   text: string

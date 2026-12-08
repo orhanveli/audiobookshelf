@@ -1,0 +1,103 @@
+/* vue-toastification 1.7.14 rules legacy used (toast, types, body, icon, close button), applied to Sonner's unstyled toasts. */
+.abs-toaster {
+  --width: 600px;
+}
+.abs-toaster [data-sonner-toast] {
+  pointer-events: none;
+}
+.Vue-Toastification__toast {
+  display: flex;
+  position: relative;
+  max-height: 800px;
+  min-height: 64px;
+  box-sizing: border-box;
+  padding: 22px 24px;
+  border-radius: 8px;
+  box-shadow:
+    0 1px 10px 0 rgba(0, 0, 0, 0.1),
+    0 2px 15px 0 rgba(0, 0, 0, 0.05);
+  justify-content: space-between;
+  font-family: 'Lato', Helvetica, 'Roboto', Arial, sans-serif;
+  max-width: 600px;
+  min-width: 326px;
+  width: fit-content;
+  pointer-events: auto;
+  overflow: hidden;
+  direction: ltr;
+  color: #fff;
+  cursor: pointer;
+}
+[data-x-position='right'] .Vue-Toastification__toast {
+  margin-left: auto;
+}
+[data-x-position='center'] .Vue-Toastification__toast {
+  margin-left: auto;
+  margin-right: auto;
+}
+.Vue-Toastification__toast--default {
+  background-color: #1976d2;
+}
+.Vue-Toastification__toast--info {
+  background-color: #2196f3;
+}
+.Vue-Toastification__toast--success {
+  background-color: #4caf50;
+}
+.Vue-Toastification__toast--error {
+  background-color: #ff5252;
+}
+.Vue-Toastification__toast--warning {
+  background-color: #ffc107;
+}
+.Vue-Toastification__toast-body {
+  flex: 1;
+  line-height: 24px;
+  font-size: 16px;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+.Vue-Toastification__icon {
+  margin: auto 18px auto 0px;
+  width: 20px;
+  height: 100%;
+  flex-shrink: 0;
+}
+.Vue-Toastification__close-button {
+  font-weight: bold;
+  font-size: 24px;
+  line-height: 24px;
+  background: transparent;
+  outline: none;
+  border: none;
+  padding: 0;
+  padding-left: 10px;
+  cursor: pointer;
+  align-items: center;
+  color: #fff;
+  opacity: 0.3;
+  transition:
+    visibility 0s,
+    opacity 0.2s linear;
+}
+.Vue-Toastification__close-button:hover,
+.Vue-Toastification__close-button:focus {
+  opacity: 1;
+}
+@media only screen and (max-width: 600px) {
+  .Vue-Toastification__toast {
+    border-radius: 0px;
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
+/* Legacy app.css: top-right toasts start below the app bar / toolbar (body classes set by the layouts). */
+.app-bar-and-toolbar .abs-toaster[data-y-position='top'] {
+  top: 104px;
+}
+.app-bar .abs-toaster[data-y-position='top'] {
+  top: 64px;
+}
+.no-bars .abs-toaster[data-y-position='top'] {
+  top: 8px;
+}

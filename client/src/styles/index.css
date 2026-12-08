@@ -4,3 +4,11 @@
 @import './absicons.css';
 @import './default-styles.css';
 @import './app.css';
+@import './transitions.css';
+
+/* Classes the UI kit builds from props at runtime (legacy did the same), so the scanner cannot see them. */
+@source inline('{px,py}-{0,0.5,1,1.5,2,2.5,3,4,5,6,8}');
+@source inline('{h,w}-{5,6,7,8,9,10,12}');
+@source inline('bg-{white,bg,primary,success,error,warning,info} border-{gray-400,gray-600} text-{green-500,gray-600,error,success}');
+@source inline('z-{10,40,50,60,70,80}');
+@source inline('rounded-{lg,none}');

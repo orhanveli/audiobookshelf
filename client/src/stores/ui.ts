@@ -27,6 +27,7 @@ export interface ConfirmOptions {
   message: string
   callback: (confirmed: boolean, checkboxValue?: boolean) => void
   checkboxLabel?: string
+  checkboxDefaultValue?: boolean
   yesButtonText?: string
   yesButtonColor?: string
   persistent?: boolean
