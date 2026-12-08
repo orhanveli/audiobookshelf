@@ -1,0 +1,74 @@
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import type { Db } from '../../db'
+import { feeds, libraryItems, type FeedRow, type LibraryItemRow } from '../../db/schema'
+import { loadMedia, type LibraryItemExpanded } from '../library-items'
+
+// The parts of legacy's filtered item queries (`libraryItemsBookFilters` / `libraryItemsPodcastFilters`) both media types share:
+// the item assembly after the ordered ids are known.
+
+/** Legacy's `libraryItem.series` for the series filter: the filtered series and this book's sequence in it. */
+export interface ItemSeriesSequence {
+  id: string
+  name: string | null
+  sequence: string | null
+}
+
+/** The series a collapsed card stands for (legacy `libraryItem.collapsedSeries`, key order as legacy builds it). */
+export interface CollapsedSeries {
+  id: string
+  name: string | null
+  nameIgnorePrefix: string | null
+  sequence: string | null
+  numBooks: number
+  libraryItemIds: string[]
+}
+
+/** An item of the filtered queries: loaded as `getExpandedById` would, plus what legacy hangs on the Sequelize instance. */
+export type FilteredLibraryItem = LibraryItemExpanded & {
+  /** The series group only. */
+  series?: ItemSeriesSequence
+  collapsedSeries?: CollapsedSeries
+  /** `feed-open` or `include=rssfeed`: the item's first feed (legacy `libraryItem.feeds[0]`). */
+  rssFeed?: FeedRow
+  /** Podcasts with `include=numepisodesincomplete`. */
+  numEpisodesIncomplete?: number
+}
+
+/** A query with a long `IN (...)` list is split so a whole-library load never nears SQLite's bound-parameter limit. */
+const CHUNK = 500
+export const chunks = <T>(list: T[]): T[][] => Array.from({ length: Math.ceil(list.length / CHUNK) }, (_, i) => list.slice(i * CHUNK, (i + 1) * CHUNK))
+
+/** The item rows for `ids`, by id. */
+export async function loadItemRows(db: Db, ids: string[]): Promise<Map<string, LibraryItemRow>> {
+  const rows = new Map<string, LibraryItemRow>()
+  for (const part of chunks(ids)) for (const row of await db.select().from(libraryItems).where(inArray(libraryItems.id, part))) rows.set(row.id, row)
+  return rows
+}
+
+/** Legacy's `libraryItem.feeds[0]` for each item (the include is a separate query without ORDER BY: table order). */
+export async function loadFirstFeeds(db: Db, itemIds: string[]): Promise<Map<string, FeedRow>> {
+  const result = new Map<string, FeedRow>()
+  for (const part of chunks(itemIds)) {
+    const rows = await db
+      .select()
+      .from(feeds)
+      .where(and(inArray(feeds.entityId, part), eq(feeds.entityType, 'libraryItem')))
+      .orderBy(sql`${feeds}.rowid`)
+    for (const feed of rows) if (!result.has(feed.entityId!)) result.set(feed.entityId!, feed)
+  }
+  return result
+}
+
+/**
+ * The page of already ordered, distinct item ids as items: each loaded like `getExpandedById` (an item whose book or podcast row is
+ * missing is left out), with `extras` merged in per id.
+ */
+export async function assembleItems(db: Db, ids: string[], extras: (item: LibraryItemRow) => Partial<FilteredLibraryItem>): Promise<FilteredLibraryItem[]> {
+  const rows = await loadItemRows(db, ids)
+  const items = ids.flatMap((id) => (rows.has(id) ? [rows.get(id)!] : []))
+  const media = await loadMedia(db, items)
+  return items.flatMap((item) => {
+    const loaded = media.get(item.id)
+    return loaded ? [{ ...item, media: loaded.media, ...extras(item) }] : []
+  })
+}

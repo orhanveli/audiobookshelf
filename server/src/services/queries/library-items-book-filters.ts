@@ -1,19 +1,220 @@
-// Legacy `utils/queries/libraryItemsBookFilters.js`. S6 ports the `series` (by id) and `authors` filter groups with no sort
-// or `addedAt`; A1.1 adds the other groups, sorts, `collapseseries` and `include`, keeping these signatures.
-import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm'
+// Legacy `utils/queries/libraryItemsBookFilters.js`. S6 ported the `series` (by id) and `authors` filter groups with no sort or
+// `addedAt`; A1.1 adds every other group, every sort, `collapseseries` and the `rssfeed` / `feed-open` includes, keeping S6's signature.
+import { and, asc, desc, eq, gt, gte, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db'
-import { authors, bookAuthors, books, bookSeries, libraryItems, series, type AuthorRow, type LibraryItemRow, type SeriesRow, type UserRow } from '../../db/schema'
-import { loadMedia, type LibraryItemExpanded } from '../library-items'
+import { authors, bookAuthors, books, bookSeries, feeds, libraryItems, mediaItemShares, mediaProgresses, series, type AuthorRow, type SeriesRow, type UserRow } from '../../db/schema'
+import { type LibraryItemExpanded } from '../library-items'
 import { userPermissionBookWhere } from '../permission-filters'
+import { assembleItems, loadFirstFeeds, type CollapsedSeries, type FilteredLibraryItem, type ItemSeriesSequence } from './library-item-filters'
 
-/** Legacy's `libraryItem.series` for the series filter: the filtered series and this book's sequence in it. */
-export interface ItemSeriesSequence {
-  id: string
-  name: string | null
-  sequence: string | null
+export type { CollapsedSeries, FilteredLibraryItem, ItemSeriesSequence }
+
+/** What legacy reads from `global.ServerSettings`. */
+export interface FilterSettings {
+  sortingIgnorePrefix: boolean
 }
-/** An item of `getFilteredLibraryItems`; `series` is set by the `series` group only. */
-export type FilteredLibraryItem = LibraryItemExpanded & { series?: ItemSeriesSequence }
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const rowid = (table: object) => sql`${table}.rowid`
+/** `x = value`, or `x IS NULL` for a null value: how Sequelize writes `{ x: value }`. */
+const eqOrNull = (column: Parameters<typeof eq>[0], value: string | null): SQL => (value === null ? isNull(column) : eq(column, value))
+
+/** What a filter group adds to the query: conditions on the item row (legacy `libraryItemWhere`, part of the join), on the book, and whether it needs the user's progress joined. */
+interface BookGroup {
+  itemWhere: SQL[]
+  where: SQL[]
+  progress: boolean
+}
+
+/** Legacy `getMediaGroupQuery('progress', value)` (`$mediaProgresses.x$`, a left join, so a book without progress has NULLs). */
+function progressConditions(value: string | null): SQL[] {
+  const p = mediaProgresses
+  switch (value) {
+    case 'not-finished':
+      return [or(isNull(p.isFinished), eq(p.isFinished, false))!]
+    case 'not-started':
+      return [or(isNull(p.currentTime), eq(p.currentTime, 0))!, or(isNull(p.isFinished), eq(p.isFinished, false))!]
+    case 'finished':
+      return [eq(p.isFinished, true)]
+    case 'in-progress':
+      return [or(gt(p.currentTime, 0), gt(p.ebookProgress, 0))!, eq(p.isFinished, false)]
+    case 'audio-in-progress':
+      return [gt(p.currentTime, 0), eq(p.isFinished, false)]
+    case 'ebook-in-progress':
+      return [sql`json_array_length(${books.audioFiles}) = 0`, gt(p.ebookProgress, 0), eq(p.isFinished, false)]
+    case 'ebook-finished':
+      return [sql`json_array_length(${books.audioFiles}) = 0`, eq(p.isFinished, true), isNotNull(books.ebookFile)]
+    default:
+      return []
+  }
+}
+
+const hasNoAuthor = sql`NOT EXISTS (SELECT 1 FROM ${bookAuthors} INNER JOIN ${authors} ON ${authors.id} = ${bookAuthors.authorId} WHERE ${bookAuthors.bookId} = ${books.id})`
+const hasNoSeries = sql`NOT EXISTS (SELECT 1 FROM ${bookSeries} INNER JOIN ${series} ON ${series.id} = ${bookSeries.seriesId} WHERE ${bookSeries.bookId} = ${books.id})`
+
+/** Legacy `getMediaGroupQuery` plus the `libraryItemWhere` / include side of `getFilteredLibraryItems` for one filter group. */
+function bookGroup(group: string | null, value: string | null): BookGroup {
+  const result: BookGroup = { itemWhere: [], where: [], progress: false }
+  if (!group) return result
+  const missingKeys = { asin: books.asin, isbn: books.isbn, subtitle: books.subtitle, publishedYear: books.publishedYear, description: books.description, publisher: books.publisher, language: books.language, cover: books.coverPath }
+  const jsonKeys = { genres: books.genres, tags: books.tags, narrators: books.narrators, chapters: books.chapters }
+  if (group === 'progress') {
+    result.progress = true
+    result.where.push(...progressConditions(value))
+  } else if (group === 'series' && value === 'no-series') {
+    result.where.push(hasNoSeries)
+  } else if (group === 'abridged') {
+    result.where.push(eq(books.abridged, true))
+  } else if (group === 'explicit') {
+    result.where.push(eq(books.explicit, true))
+  } else if (group === 'genres' || group === 'tags' || group === 'narrators') {
+    const column = books[group]
+    result.where.push(sql`(SELECT count(*) FROM json_each(${column}) WHERE json_valid(${column}) AND json_each.value = ${value}) >= 1`)
+  } else if (group === 'publishers') {
+    result.where.push(eqOrNull(books.publisher, value))
+  } else if (group === 'languages') {
+    result.where.push(eqOrNull(books.language, value))
+  } else if (group === 'tracks') {
+    const length = sql`json_array_length(${books.audioFiles})`
+    result.where.push(value === 'none' ? sql`${length} = 0` : value === 'multi' ? sql`${length} > 1` : sql`${length} = 1`)
+  } else if (group === 'ebooks') {
+    if (value === 'ebook') result.where.push(isNotNull(books.ebookFile))
+    else if (value === 'no-ebook') result.where.push(isNull(books.ebookFile))
+    // Legacy's `LIKE` workaround for supplementary files.
+    else if (value === 'supplementary') result.itemWhere.push(sql`${libraryItems.libraryFiles} LIKE ${'%"isSupplementary":true%'}`)
+    else if (value === 'no-supplementary') result.itemWhere.push(sql`${libraryItems.libraryFiles} NOT LIKE '%"isSupplementary":true%'`)
+  } else if (group === 'missing') {
+    if (value! in missingKeys) {
+      const column = missingKeys[value as keyof typeof missingKeys]
+      result.where.push(or(isNull(column), eq(column, ''))!)
+    } else if (value! in jsonKeys) {
+      const column = jsonKeys[value as keyof typeof jsonKeys]
+      result.where.push(or(isNull(column), sql`json_array_length(${column}) = 0`)!)
+    } else if (value === 'authors') {
+      result.where.push(hasNoAuthor)
+    } else if (value === 'series') {
+      result.where.push(hasNoSeries)
+    }
+  } else if (group === 'publishedDecades') {
+    const start = parseInt(value!)
+    // Legacy would send `BETWEEN NaN AND NaN`, which SQLite rejects (a 500); nothing is in a decade that is not a number.
+    result.where.push(Number.isNaN(start) ? sql`1 = 0` : sql`CAST(${books.publishedYear} AS INTEGER) BETWEEN ${start} AND ${parseInt(value!, 10) + 9}`)
+  } else if (group === 'feed-open') {
+    result.where.push(sql`EXISTS (SELECT 1 FROM ${feeds} WHERE ${feeds.entityId} = ${libraryItems.id} AND ${feeds.entityType} = 'libraryItem')`)
+  } else if (group === 'share-open') {
+    result.where.push(sql`EXISTS (SELECT 1 FROM ${mediaItemShares} WHERE ${mediaItemShares.mediaItemId} = ${books.id} AND ${mediaItemShares.mediaItemType} = 'book')`)
+  } else if (group === 'issues') {
+    result.itemWhere.push(or(eq(libraryItems.isMissing, true), eq(libraryItems.isInvalid, true))!)
+  } else if (group === 'recent') {
+    result.itemWhere.push(gte(libraryItems.createdAt, new Date(Date.now() - 60 * DAY_MS)))
+  }
+  return result
+}
+
+/** Sorts whose key leads one of `libraryItems`' `(libraryId, mediaType, ...)` indexes: SQLite walks it, backwards for DESC, so ties follow the sort's direction. */
+const INDEXED_SORTS = new Set(['addedAt', 'size', 'media.metadata.title', 'media.metadata.authorName', 'media.metadata.authorNameLF'])
+
+/**
+ * Legacy `getOrder`. Legacy's ORDER BY leaves ties to SQLite's plan; they are pinned here (`libraryItems` row order, in the
+ * sort's direction when the sort is an index walk) so a page never changes between requests.
+ */
+function bookOrder(sortBy: string | null, sortDesc: boolean, collapseseries: boolean, settings: FilterSettings, withTie: boolean): SQL[] {
+  const dir = sql.raw(sortDesc ? 'desc' : 'asc')
+  const title = () => (settings.sortingIgnorePrefix ? sql`${libraryItems.titleIgnorePrefix} COLLATE NOCASE ${dir}` : sql`${libraryItems.title} COLLATE NOCASE ${dir}`)
+  const rowTie = sql`${rowid(libraryItems)} ${INDEXED_SORTS.has(sortBy ?? '') && sortDesc ? sql.raw('desc') : sql.raw('asc')}`
+  // The series group's ties are the series link's (`getFilteredLibraryItems`), added by the caller.
+  const tie = withTie ? [rowTie] : []
+  switch (sortBy) {
+    case 'addedAt':
+      return [sql`${libraryItems.createdAt} ${dir}`, ...tie]
+    case 'size':
+      return [sql`${libraryItems.size} ${dir}`, ...tie]
+    case 'birthtimeMs':
+      return [sql`${libraryItems.birthtime} ${dir}`, ...tie]
+    case 'mtimeMs':
+      return [sql`${libraryItems.mtime} ${dir}`, ...tie]
+    case 'media.duration':
+      return [sql`${books.duration} ${dir}`, ...tie]
+    case 'media.metadata.publishedYear':
+      return [sql`CAST(${books.publishedYear} AS INTEGER) ${dir}`, ...tie]
+    case 'media.metadata.authorNameLF':
+      return [sql`${libraryItems.authorNamesLastFirst} COLLATE NOCASE ${dir}`, title(), ...tie]
+    case 'media.metadata.authorName':
+      return [sql`${libraryItems.authorNamesFirstLast} COLLATE NOCASE ${dir}`, title(), ...tie]
+    case 'media.metadata.title':
+      return [collapseseries ? sql`display_title COLLATE NOCASE ${dir}` : title(), ...tie]
+    case 'sequence':
+      return [sql`CAST(${bookSeries.sequence} AS FLOAT) ${sql.raw(sortDesc ? 'DESC NULLS FIRST' : 'ASC NULLS LAST')}`]
+    case 'progress':
+      return [sql`${mediaProgresses.updatedAt} ${dir} NULLS LAST`, ...tie]
+    case 'progress.createdAt':
+      return [sql`${mediaProgresses.createdAt} ${dir} NULLS LAST`, ...tie]
+    case 'progress.finishedAt':
+      return [sql`${mediaProgresses.finishedAt} ${dir} NULLS LAST`, ...tie]
+    case 'random':
+      return [sql`RANDOM()`]
+    default:
+      return tie
+  }
+}
+
+/** What `getCollapseSeriesBooksToExclude` decided: the books that vanish behind their series' first book, and that first book's series link. */
+interface CollapsePlan {
+  booksToExclude: string[]
+  bookSeriesToInclude: Array<{ id: string; numBooks: number; libraryItemIds: string[] }>
+}
+
+/**
+ * Legacy `getCollapseSeriesBooksToExclude`: every series with a matching book, ordered by the sequence of its books; its first book not
+ * already shown for an earlier series stands for it, the others are excluded. With the progress and `missing.authors` groups legacy
+ * filters the series query by the group alone (no user permission where), so a restricted book can be a series' first book.
+ */
+async function getCollapseSeriesBooksToExclude(db: Db, libraryId: string, user: UserRow, group: string | null, value: string | null, bookGroupQuery: BookGroup, permissionWhere: SQL | undefined): Promise<CollapsePlan> {
+  const conditions: Array<SQL | undefined> = []
+  if (group === 'progress') conditions.push(...progressConditions(['not-finished', 'not-started', 'finished', 'in-progress'].includes(value ?? '') ? value : null))
+  else if (group === 'missing' && value === 'authors') conditions.push(hasNoAuthor)
+  else conditions.push(...bookGroupQuery.where, permissionWhere)
+  const itemJoin = and(eq(books.id, libraryItems.mediaId), eq(libraryItems.libraryId, libraryId), eq(libraryItems.mediaType, 'book'), ...bookGroupQuery.itemWhere)
+  const base = db
+    .select({
+      seriesId: series.id,
+      bookId: books.id,
+      bookSeriesId: bookSeries.id,
+      itemId: libraryItems.id,
+      numBooks: sql<number>`(SELECT count(*) FROM bookSeries bs WHERE bs.seriesId = ${series.id})`
+    })
+    .from(series)
+    .innerJoin(bookSeries, eq(bookSeries.seriesId, series.id))
+    .innerJoin(books, eq(books.id, bookSeries.bookId))
+    .innerJoin(libraryItems, itemJoin)
+    .$dynamic()
+  const query = bookGroupQuery.progress ? base.leftJoin(mediaProgresses, and(eq(books.id, mediaProgresses.mediaItemId), eq(mediaProgresses.userId, user.id))) : base
+  const rows = await query.where(and(...conditions)).orderBy(sql`CAST(${bookSeries.sequence} AS FLOAT) ASC NULLS LAST`, rowid(bookSeries))
+
+  const bySeries = new Map<string, { numBooks: number; books: Array<{ bookId: string; bookSeriesId: string; itemId: string }> }>()
+  for (const row of rows) {
+    const entry = bySeries.get(row.seriesId) ?? { numBooks: row.numBooks, books: [] }
+    if (!entry.books.some((b) => b.bookId === row.bookId)) entry.books.push({ bookId: row.bookId, bookSeriesId: row.bookSeriesId, itemId: row.itemId })
+    bySeries.set(row.seriesId, entry)
+  }
+  const booksToInclude: string[] = []
+  let booksToExclude: string[] = []
+  const bookSeriesToInclude: CollapsePlan['bookSeriesToInclude'] = []
+  for (const s of bySeries.values()) {
+    let found = false
+    for (const book of s.books) {
+      if (!found && !booksToInclude.includes(book.bookId)) {
+        booksToInclude.push(book.bookId)
+        bookSeriesToInclude.push({ id: book.bookSeriesId, numBooks: s.numBooks, libraryItemIds: s.books.map((b) => b.itemId) })
+        booksToExclude = booksToExclude.filter((id) => id !== book.bookId)
+        found = true
+      } else if (!booksToExclude.includes(book.bookId) && !booksToInclude.includes(book.bookId)) {
+        booksToExclude.push(book.bookId)
+      }
+    }
+  }
+  return { booksToExclude, bookSeriesToInclude }
+}
 
 /**
  * Legacy `getFilteredLibraryItems` (`libraryItemsBookFilters.js:402`): the library's books in `filterGroup` that `user` may see,
@@ -21,8 +222,8 @@ export type FilteredLibraryItem = LibraryItemExpanded & { series?: ItemSeriesSeq
  * A book linked twice to the series or author is one item, counted once (legacy's `distinct`, rows folded by book).
  *
  * Legacy's ORDER BY leaves ties to SQLite's plan; they are pinned here to the plan legacy gets on the fixture after its startup
- * ANALYZE: the series group scans `bookSeries` into a sorter (ties in `bookSeries` row order), the authors group walks the
- * `libraryItems (libraryId, mediaType, createdAt)` index (ties in `libraryItems` row order, in the sort's direction).
+ * ANALYZE: the series group scans `bookSeries` into a sorter (ties in `bookSeries` row order), the other groups walk `libraryItems` in
+ * row order (`bookOrder`).
  */
 export async function getFilteredLibraryItems(
   db: Db,
@@ -36,65 +237,102 @@ export async function getFilteredLibraryItems(
   include: string[],
   limit: number | null,
   offset: number | null,
-  isHomePage = false
+  isHomePage = false,
+  settings: FilterSettings = { sortingIgnorePrefix: false }
 ): Promise<{ libraryItems: FilteredLibraryItem[]; count: number }> {
+  // TODO (legacy): handle collapse sub-series.
   if (filterGroup === 'series' && collapseseries) collapseseries = false
-  // shortcut: only what S6's callers use is ported; A1.1 replaces this guard with the rest of legacy's groups (including
-  // `series.no-series`, a left join on series), sorts, `collapseseries` and includes.
-  if (
-    (filterGroup !== 'series' && filterGroup !== 'authors') ||
-    (filterGroup === 'series' && filterValue === 'no-series') ||
-    (sortBy !== null && sortBy !== 'addedAt') ||
-    collapseseries ||
-    include.length ||
-    isHomePage
-  ) {
-    throw new Error(`getFilteredLibraryItems: not ported yet (${JSON.stringify({ filterGroup, filterValue, sortBy, collapseseries, include, isHomePage })})`)
-  }
+  if (filterGroup !== 'series' && sortBy === 'sequence') sortBy = 'media.metadata.title'
+  const includeRSSFeed = include.includes('rssfeed')
 
-  const itemJoin = and(eq(books.id, libraryItems.mediaId), eq(libraryItems.libraryId, libraryId), eq(libraryItems.mediaType, 'book'))
-  const where = userPermissionBookWhere(user)
-  const order: SQL[] = sortBy === 'addedAt' ? [(sortDesc ? desc : asc)(libraryItems.createdAt)] : []
-  let rows: Array<{ item: LibraryItemRow; series?: ItemSeriesSequence }>
-  if (filterGroup === 'series') {
+  const group = bookGroup(filterGroup, filterValue)
+  const permissionWhere = userPermissionBookWhere(user)
+  // Sorting by the user's progress joins it even when the filter is another group.
+  const needsProgress = group.progress || (sortBy !== null && ['progress.createdAt', 'progress.finishedAt', 'progress'].includes(sortBy))
+  const progressJoin = and(eq(books.id, mediaProgresses.mediaItemId), eq(mediaProgresses.userId, user.id), group.progress && isHomePage ? eq(mediaProgresses.hideFromContinueListening, false) : undefined)
+
+  let collapse: CollapsePlan | null = null
+  const where: Array<SQL | undefined> = [...group.where, permissionWhere]
+  if (collapseseries) {
+    collapse = await getCollapseSeriesBooksToExclude(db, libraryId, user, filterGroup, filterValue, group, permissionWhere)
+    if (collapse.booksToExclude.length) where.push(notInArray(books.id, collapse.booksToExclude))
+  }
+  const itemJoin = and(eq(books.id, libraryItems.mediaId), eq(libraryItems.libraryId, libraryId), eq(libraryItems.mediaType, 'book'), ...group.itemWhere)
+  // `series.no-series` is a plain where on the book (`hasNoSeries`), not the series join.
+  const bySeries = filterGroup === 'series' && filterValue !== 'no-series'
+  const order = bookOrder(sortBy, sortDesc, collapseseries, settings, !bySeries)
+
+  let rows: Array<{ id: string; series?: ItemSeriesSequence }>
+  if (bySeries) {
     // Legacy's secondary sort by sequence (any sort but `sequence`).
-    order.push(sql`CAST(${bookSeries.sequence} AS FLOAT) ASC NULLS LAST`, sql`${bookSeries}.rowid ASC`)
-    rows = await db
-      .select({ item: libraryItems, series: { id: series.id, name: series.name, sequence: bookSeries.sequence } })
+    if (sortBy !== 'sequence') order.push(sql`CAST(${bookSeries.sequence} AS FLOAT) ASC NULLS LAST`)
+    order.push(sql`${bookSeries}.rowid ASC`)
+    const base = db
+      .select({ id: libraryItems.id, series: { id: series.id, name: series.name, sequence: bookSeries.sequence } })
       .from(books)
       .innerJoin(libraryItems, itemJoin)
       .innerJoin(bookSeries, eq(books.id, bookSeries.bookId))
-      .innerJoin(series, and(eq(series.id, bookSeries.seriesId), eq(series.id, filterValue!)))
-      .where(where)
-      .orderBy(...order)
+      .innerJoin(series, and(eq(series.id, bookSeries.seriesId), eqOrNull(series.id, filterValue)))
+      .$dynamic()
+    rows = await (needsProgress ? base.leftJoin(mediaProgresses, progressJoin) : base).where(and(...where)).orderBy(...order)
     // Legacy: `sequence: book.series[0].bookSeries?.sequence || null`.
     for (const row of rows) row.series!.sequence ||= null
-  } else {
-    order.push(sql`${libraryItems}.rowid ${sortBy === 'addedAt' && sortDesc ? sql`desc` : sql`asc`}`)
-    rows = await db
-      .select({ item: libraryItems })
+  } else if (filterGroup === 'authors') {
+    const base = db
+      .select({ id: libraryItems.id })
       .from(books)
       .innerJoin(libraryItems, itemJoin)
       .innerJoin(bookAuthors, eq(books.id, bookAuthors.bookId))
-      .innerJoin(authors, and(eq(authors.id, bookAuthors.authorId), eq(authors.id, filterValue!)))
-      .where(where)
-      .orderBy(...order)
+      .innerJoin(authors, and(eq(authors.id, bookAuthors.authorId), eqOrNull(authors.id, filterValue)))
+      .$dynamic()
+    rows = await (needsProgress ? base.leftJoin(mediaProgresses, progressJoin) : base).where(and(...where)).orderBy(...order)
+  } else {
+    const displayTitle = collapse && sql<string>`${displayTitleSql(collapse, settings)}`.as('display_title')
+    const base = db
+      // `display_title` is selected only so the ORDER BY can name it, as legacy's attribute.
+      .select({ id: libraryItems.id, ...(displayTitle && { displayTitle }) })
+      .from(books)
+      .innerJoin(libraryItems, itemJoin)
+      .$dynamic()
+    rows = await (needsProgress ? base.leftJoin(mediaProgresses, progressJoin) : base).where(and(...where)).orderBy(...order)
   }
 
   // First row per item, in order.
-  const byItem = new Map<string, (typeof rows)[number]>()
-  for (const row of rows) if (!byItem.has(row.item.id)) byItem.set(row.item.id, row)
-  const distinct = [...byItem.values()]
+  const ids = [...new Set(rows.map((r) => r.id))]
+  const seriesOf = new Map(rows.flatMap((r) => (r.series ? [[r.id, r.series] as const] : [])))
   const start = offset ?? 0
-  const page = distinct.slice(start, limit ? start + limit : undefined)
-  const media = await loadMedia(db, page.map((r) => r.item))
-  return {
-    libraryItems: page.flatMap(({ item, series: s }) => {
-      const loaded = media.get(item.id)
-      if (!loaded) return []
-      return [s ? { ...item, media: loaded.media, series: s } : { ...item, media: loaded.media }]
-    }),
-    count: distinct.length
+  const page = ids.slice(start, limit ? start + limit : undefined)
+  const feedsByItem = filterGroup === 'feed-open' || includeRSSFeed ? await loadFirstFeeds(db, page) : new Map()
+  const items = await assembleItems(db, page, (item) => ({
+    ...(seriesOf.has(item.id) ? { series: seriesOf.get(item.id)! } : {}),
+    ...(feedsByItem.has(item.id) ? { rssFeed: feedsByItem.get(item.id)! } : {})
+  }))
+  if (collapse) for (const item of items) setCollapsedSeries(item, collapse)
+  return { libraryItems: items, count: ids.length }
+}
+
+/** Legacy's `display_title`: the name of the series a collapsed book stands for, else the item's own title. */
+function displayTitleSql(collapse: CollapsePlan, settings: FilterSettings): SQL {
+  const idList = collapse.bookSeriesToInclude.length ? sql.join(collapse.bookSeriesToInclude.map((v) => sql`${v.id}`), sql`, `) : sql``
+  const name = settings.sortingIgnorePrefix ? sql.raw('s.nameIgnorePrefix') : sql.raw('s.name')
+  const own = settings.sortingIgnorePrefix ? libraryItems.titleIgnorePrefix : libraryItems.title
+  return sql`IFNULL((SELECT ${name} FROM bookSeries AS bs, series AS s WHERE bs.seriesId = s.id AND bs.bookId = ${books.id} AND bs.id IN (${idList})), ${own})`
+}
+
+/** Legacy: the first of the book's series (by link time) whose link is one a collapsed card stands for. */
+function setCollapsedSeries(item: FilteredLibraryItem, collapse: CollapsePlan): void {
+  const book = item.media
+  if (!('series' in book) || !book.series.length) return
+  const collapsed = book.series.find((s) => collapse.bookSeriesToInclude.some((c) => c.id === s.bookSeries.id))
+  if (!collapsed) return
+  const plan = collapse.bookSeriesToInclude.find((c) => c.id === collapsed.bookSeries.id)
+  item.collapsedSeries = {
+    id: collapsed.id,
+    name: collapsed.name,
+    nameIgnorePrefix: collapsed.nameIgnorePrefix,
+    sequence: collapsed.bookSeries.sequence,
+    numBooks: plan?.numBooks || 0,
+    libraryItemIds: plan?.libraryItemIds || []
   }
 }
 
