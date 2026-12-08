@@ -1,1 +1,6 @@
 @import 'tailwindcss';
+@import './theme.css';
+@import './fonts.css';
+@import './absicons.css';
+@import './default-styles.css';
+@import './app.css';
