@@ -4,13 +4,19 @@ import { useUiStore } from '@/stores/ui'
 import { LoadingIndicator } from '../ui/LoadingIndicator'
 import { Dialog, DialogContent, DialogTitle } from '../ui/shadcn/dialog'
 
-export interface ModalProps {
+/**
+ * Every dialog needs an accessible name (screen readers only; the internal `name` is not one): a `title`, or an
+ * `ariaLabel` when there is no title to use. Leaving both out fails the typecheck.
+ */
+export type DialogName = { title: string; ariaLabel?: string } | { title?: string; ariaLabel: string }
+
+export type ModalProps = ModalBaseProps & DialogName
+
+interface ModalBaseProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Pushed on `modalStack` while open (legacy `setOpenModal`). */
   name: string
-  /** The dialog's accessible name (screen readers only); without it the dialog has no name rather than the internal `name`. */
-  title?: string
   width?: number | string
   height?: number | string
   contentMarginTop?: number
@@ -31,7 +37,7 @@ const typingTags = ['input', 'select', 'textarea', 'trix-editor']
 const isTyping = () => typingTags.includes(document.activeElement?.tagName.toLowerCase() ?? '')
 
 /** Legacy `modals/Modal.vue` on a non-modal Radix dialog (legacy did not trap focus or lock the page). */
-export function Modal({ open, onOpenChange, name, title, width = 500, height = 'unset', contentMarginTop = 50, zIndex = 60, bgOpacityClass = 'bg-primary/75', persistent, processing, outerContent, children }: ModalProps) {
+export function Modal({ open, onOpenChange, name, title, ariaLabel, width = 500, height = 'unset', contentMarginTop = 50, zIndex = 60, bgOpacityClass = 'bg-primary/75', persistent, processing, outerContent, children }: ModalProps) {
   const contentRef = useRef<HTMLDivElement>(null)
   const preventClickOutside = useRef(false)
 
@@ -77,7 +83,7 @@ export function Modal({ open, onOpenChange, name, title, width = 500, height = '
         }}
         onClick={clickBg}
       >
-        <DialogTitle className="sr-only">{title}</DialogTitle>
+        <DialogTitle className="sr-only">{title ?? ariaLabel}</DialogTitle>
         <div className="absolute top-0 left-0 right-0 w-full h-36 bg-linear-to-t from-transparent via-black-500 to-black-700 opacity-90 pointer-events-none" />
 
         <button className="absolute top-4 right-4 landscape:top-4 landscape:right-4 md:portrait:top-5 md:portrait:right-5 lg:top-5 lg:right-5 inline-flex text-gray-200 hover:text-white" aria-label="Close modal" onClick={() => onOpenChange(false)}>

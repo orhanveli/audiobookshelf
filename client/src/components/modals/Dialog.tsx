@@ -1,20 +1,21 @@
-import { Modal } from './Modal'
+import { Modal, type DialogName } from './Modal'
 
-export interface DialogProps {
+/** `title` is shown above the list and names the dialog; without one, `ariaLabel` names it. */
+export type DialogProps = DialogName & {
   open: boolean
   onOpenChange: (open: boolean) => void
-  title?: string
   items: { text: string; value: string }[]
   selected?: string
   onAction: (value: string) => void
 }
 
 /** Legacy `modals/Dialog.vue`: a full-height list of actions (mobile item menu). */
-export function Dialog({ open, onOpenChange, title, items, selected, onAction }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, ariaLabel, items, selected, onAction }: DialogProps) {
   return (
     <Modal
       name="dialog"
-      title={title}
+      // The DialogName union guarantees an ariaLabel whenever there is no title.
+      {...(title ? { title, ariaLabel } : { ariaLabel: ariaLabel! })}
       open={open}
       onOpenChange={onOpenChange}
       width={300}

@@ -5,15 +5,16 @@ import { describe, expect, it, vi } from 'vitest'
 import { bus } from '@/lib/bus'
 import { useUiStore } from '@/stores/ui'
 import { Dropdown } from '../ui/Dropdown'
-import { Modal } from './Modal'
+import { Modal, type ModalProps } from './Modal'
 
-type Props = Partial<Parameters<typeof Modal>[0]>
+type Props = Partial<Omit<ModalProps, 'title' | 'ariaLabel'>> & { title?: string }
 
 function Harness({ onChange, ...props }: Props & { onChange?: (open: boolean) => void }) {
   const [open, setOpen] = useState(true)
   return (
     <Modal
       name="test-modal"
+      ariaLabel="Test modal"
       {...props}
       open={open}
       onOpenChange={(v) => {
@@ -32,10 +33,21 @@ const renderWithProviders = (ui: Parameters<typeof render>[0]) => ({ ...render(u
 const backdrop = () => document.querySelector<HTMLElement>('.modal-bg')!
 
 describe('Modal', () => {
+  it('is announced by its title, or by ariaLabel without one; a nameless Modal fails the typecheck', () => {
+    const { rerender } = renderWithProviders(<Modal name="edit-item" title="Edit book" open onOpenChange={() => {}} />)
+    expect(screen.getByRole('dialog', { name: 'Edit book' })).toBeInTheDocument()
+    rerender(<Modal name="edit-item" ariaLabel="Item details" open onOpenChange={() => {}} />)
+    expect(screen.getByRole('dialog', { name: 'Item details' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'edit-item' })).not.toBeInTheDocument()
+    // @ts-expect-error a Modal needs a title or an ariaLabel
+    const nameless = <Modal name="x" open={false} onOpenChange={() => {}} />
+    expect(nameless).toBeTruthy()
+  })
+
   it('pushes its name on modalStack while open and pops it when closed', () => {
-    const { rerender } = renderWithProviders(<Modal name="m1" open onOpenChange={() => {}} />)
+    const { rerender } = renderWithProviders(<Modal name="m1" ariaLabel="m1" open onOpenChange={() => {}} />)
     expect(useUiStore.getState().modalStack).toEqual(['m1'])
-    rerender(<Modal name="m1" open={false} onOpenChange={() => {}} />)
+    rerender(<Modal name="m1" ariaLabel="m1" open={false} onOpenChange={() => {}} />)
     expect(useUiStore.getState().modalStack).toEqual([])
   })
 
@@ -64,7 +76,7 @@ describe('Modal', () => {
   it('ignores Escape while typing in a field (legacy checkActiveElementIsInput) and the modal-hotkey bus', async () => {
     const onChange = vi.fn()
     const { user } = renderWithProviders(
-      <Modal name="m" open onOpenChange={onChange}>
+      <Modal name="m" ariaLabel="m" open onOpenChange={onChange}>
         <input aria-label="Field" />
       </Modal>
     )
@@ -78,7 +90,7 @@ describe('Modal', () => {
   it('Escape with a menu open closes only the menu; a second Escape closes the modal', async () => {
     const onChange = vi.fn()
     const { user } = renderWithProviders(
-      <Modal name="m" open onOpenChange={onChange}>
+      <Modal name="m" ariaLabel="m" open onOpenChange={onChange}>
         <Dropdown label="Pick" value="one" items={['one', 'two']} onChange={() => {}} />
       </Modal>
     )
@@ -95,8 +107,8 @@ describe('Modal', () => {
     const outer = vi.fn()
     const inner = vi.fn()
     const { user } = renderWithProviders(
-      <Modal name="outer" open onOpenChange={outer}>
-        <Modal name="inner" open onOpenChange={inner} />
+      <Modal name="outer" ariaLabel="outer" open onOpenChange={outer}>
+        <Modal name="inner" ariaLabel="inner" open onOpenChange={inner} />
       </Modal>
     )
     await user.keyboard('{Escape}')

@@ -24,7 +24,8 @@ describe('modals/Dialog', () => {
   it('a click around the list closes it; a click in the list does not', async () => {
     const onOpenChange = vi.fn()
     const user = userEvent.setup()
-    render(<Dialog open onOpenChange={onOpenChange} items={items} onAction={() => {}} />)
+    render(<Dialog open onOpenChange={onOpenChange} ariaLabel="Actions" items={items} onAction={() => {}} />)
+    expect(screen.getByRole('dialog', { name: 'Actions' })).toBeInTheDocument()
     await user.click(screen.getByRole('listbox'))
     expect(onOpenChange).not.toHaveBeenCalled()
     await user.click(screen.getByRole('listbox').parentElement!.parentElement!)

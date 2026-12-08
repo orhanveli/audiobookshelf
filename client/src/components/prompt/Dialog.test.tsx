@@ -25,10 +25,11 @@ describe('prompt/Dialog', () => {
     const onOpenChange = vi.fn()
     const user = userEvent.setup()
     render(
-      <Dialog open onOpenChange={onOpenChange} persistent={false}>
+      <Dialog open onOpenChange={onOpenChange} persistent={false} ariaLabel="Prompt">
         <p>body</p>
       </Dialog>
     )
+    expect(screen.getByRole('dialog', { name: 'Prompt' })).toBeInTheDocument()
     await user.click(screen.getByText('body'))
     expect(onOpenChange).not.toHaveBeenCalled()
     await user.click(backdrop())

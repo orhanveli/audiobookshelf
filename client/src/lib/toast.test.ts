@@ -59,4 +59,15 @@ describe('toast', () => {
     expect(screen.getByText('stay')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'close' })).not.toBeInTheDocument()
   })
+
+  it('offsets the toaster like the legacy container: 1em + 4px from 600px up, 0 below (vue-toastification padding 0)', async () => {
+    render(createElement(Toaster))
+    act(() => void toast.info('placed'))
+    await screen.findByText('placed')
+    const toaster = document.querySelector<HTMLElement>('[data-sonner-toaster]')!
+    expect(toaster.style.getPropertyValue('--offset-top')).toBe('calc(1em + 4px)')
+    expect(toaster.style.getPropertyValue('--offset-right')).toBe('20px')
+    expect(toaster.style.getPropertyValue('--mobile-offset-top')).toBe('0px')
+    expect(toaster.style.getPropertyValue('--mobile-offset-right')).toBe('0px')
+  })
 })
