@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
-import { gzipSync } from 'node:zlib'
+import { constants as zlibConstants, createBrotliCompress, createDeflate, createGzip, gzipSync } from 'node:zlib'
 import type { AppConfig } from '../../src/config'
 import { isBlockedAddress, safeFetch, SsrfBlockedError, type SafeFetchHooks } from '../../src/lib/safe-fetch'
 
@@ -223,7 +223,7 @@ describe('safeFetch timeoutMs is an idle timeout', () => {
       const res = await get('/quiet', 300)
       expect(res.status).toBe(200)
       const error = await res.text().then(() => null, (e) => e)
-      expect(error).toBeTruthy()
+      expect(error?.name).toBe('TimeoutError')
     })
     test(`${name}: a server that never answers is aborted after timeoutMs`, async () => {
       const start = Date.now()
@@ -236,6 +236,47 @@ describe('safeFetch timeoutMs is an idle timeout', () => {
       expect((await res.text()).split(';').length).toBe(16)
     })
   }
+})
+
+// A compressed body goes through a decoder; an abort of the request must reach it, or a stalled gzip/deflate/br body hangs for good.
+describe('safeFetch: a compressed body that goes quiet mid-stream is aborted (guarded path)', () => {
+  let server: Server
+  let port: number
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const [encoding, make] = {
+        '/gzip': ['gzip', () => createGzip()],
+        '/deflate': ['deflate', () => createDeflate()],
+        '/br': ['br', () => createBrotliCompress()]
+      }[req.url!] as [string, () => ReturnType<typeof createGzip>]
+      const compressor = make()
+      res.writeHead(200, { 'content-encoding': encoding })
+      compressor.pipe(res)
+      compressor.write('first block;')
+      // flush so the client can decode what was sent, then go quiet without ending the stream
+      ;(compressor as ReturnType<typeof createGzip>).flush(encoding === 'br' ? zlibConstants.BROTLI_OPERATION_FLUSH : zlibConstants.Z_SYNC_FLUSH)
+      res.on('close', () => compressor.destroy())
+    }).listen(0, '127.0.0.1')
+    await new Promise((resolve) => server.once('listening', resolve))
+    port = (server.address() as { port: number }).port
+  })
+  afterAll(() => void server.close(() => {}))
+
+  test.each(['/gzip', '/deflate', '/br'])('%s: the first block is readable, then the stall is a TimeoutError', async (path) => {
+    const start = Date.now()
+    const res = await safeFetch(`http://pub.test:${port}${path}`, { timeoutMs: 300 }, GUARDED, { lookup: resolver({ 'pub.test': ['127.0.0.1'] }), isBlocked: () => false })
+    expect(res.headers.get('content-encoding')).toBeNull() // decoded
+    const reader = res.body!.getReader()
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('first block;')
+    const error = await Promise.race([
+      reader.read().then(() => new Error('read finished'), (e) => e),
+      new Promise((resolve) => setTimeout(() => resolve(new Error('hung')), 3000))
+    ])
+    expect((error as Error).message).not.toBe('hung')
+    expect((error as Error).message).not.toBe('read finished')
+    expect((error as Error).name).toBe('TimeoutError')
+    expect(Date.now() - start).toBeLessThan(2500)
+  })
 })
 
 // https through the pinned lookup: the connection goes to the vetted address, but the TLS handshake must still be for the URL's name.

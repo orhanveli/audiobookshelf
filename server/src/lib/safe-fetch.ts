@@ -2,7 +2,7 @@ import { promises as dns } from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
 import net, { BlockList, isIP } from 'node:net'
-import { Readable } from 'node:stream'
+import { pipeline, Readable } from 'node:stream'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import type { AppConfig } from '../config'
 
@@ -89,7 +89,8 @@ function request(url: URL, init: RequestInit, method: string, body: Uint8Array |
           for (const v of Array.isArray(value) ? value : [value]) if (v !== undefined) out.append(name, v)
         }
         const status = incoming.statusCode ?? 200
-        const stream = decoder ? incoming.pipe(decoder) : incoming
+        // pipeline, not pipe: an abort (idle timeout) or a socket error on `incoming` must destroy the decoder too, or a stalled compressed body never ends
+        const stream = decoder ? pipeline(incoming, decoder, () => {}) : incoming
         const noBody = status === 204 || status === 304 || method === 'HEAD'
         if (noBody) incoming.resume()
         resolve(new Response(noBody ? null : (Readable.toWeb(stream) as unknown as ReadableStream), { status, statusText: incoming.statusMessage, headers: out }))
@@ -136,7 +137,8 @@ function idleTimeout(timeoutMs: number | undefined, userSignal: AbortSignal | nu
           out.enqueue(value)
         } catch (error) {
           stop()
-          throw error
+          // the node client reports its own error for a request it was told to abort; the caller should see why (TimeoutError)
+          throw controller.signal.aborted ? controller.signal.reason : error
         }
       },
       cancel(reason) {
