@@ -22,8 +22,8 @@ export const podcasts = sqliteTable('podcasts', {
   maxEpisodesToKeep: integer('maxEpisodesToKeep'),
   maxNewEpisodesToDownload: integer('maxNewEpisodesToDownload'),
   coverPath: text('coverPath'),
-  tags: jsonText('tags'),
-  genres: jsonText('genres'),
+  tags: jsonText<string[]>('tags'),
+  genres: jsonText<string[]>('genres'),
   numEpisodes: integer('numEpisodes'),
   createdAt: sequelizeDate('createdAt').notNull(),
   updatedAt: sequelizeDate('updatedAt').notNull()

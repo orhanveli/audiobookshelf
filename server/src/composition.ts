@@ -8,9 +8,11 @@ import { applyBaselineIfEmpty, assertSchemaVersion, stampVersion } from './db/sc
 import { openSqlite } from './db/sqlite'
 import { sweepUploadTempFiles } from './http/upload'
 import { logger } from './lib/logger'
+import { useSortingPrefixes } from './lib/sorting'
 import type { Plan3Ports } from './ports'
 import { noopPorts } from './ports/noop'
 import { FilterDataCache } from './services/filter-data-cache'
+import { LibraryItemService } from './services/library-items'
 import { LibraryService } from './services/libraries'
 import { SettingsService } from './services/settings'
 import { TokenService } from './services/tokens'
@@ -39,11 +41,14 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
     await settings.load()
     // From here on the stored `logLevel` decides what is logged, read on every call.
     logger.useLevel(() => settings.serverSettings.logLevel)
+    // Serializers read the title sorting prefixes like legacy reads `global.ServerSettings.sortingPrefixes`.
+    useSortingPrefixes(() => settings.serverSettings.sortingPrefixes)
     const users = new UserService({ db })
     const libraries = new LibraryService({ db })
+    const libraryItems = new LibraryItemService({ db, config, settings })
     const tokens = new TokenService({ config, db, settings, users })
     await tokens.init()
-    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, tokens, ports: opts.ports ?? noopPorts(config, settings), filterData: new FilterDataCache({ db }) }
+    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, libraryItems, tokens, ports: opts.ports ?? noopPorts(config, settings), filterData: new FilterDataCache({ db }) }
     // Same object as `base`, so a bag that keeps `base` reads `areas` at request time (never while the bags are built).
     const deps: AppDeps = Object.assign(base, { areas: createAreas(base) })
     await initAreas(deps.areas)

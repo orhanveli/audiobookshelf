@@ -3,7 +3,7 @@ import types from './mime-types.json'
 // `mime@1.6.0` (what legacy's `send` uses): the extension table is the package's own merged `types` map, copied
 // verbatim into mime-types.json (MIT licence, https://github.com/broofa/mime). Legacy's `utils/constants.js` AudioMimeType
 // is layered on top for audio, because mime 1.x has no `m4b`.
-const AUDIO_MIME_TYPES: Record<string, string> = {
+export const AUDIO_MIME_TYPES: Record<string, string> = {
   MP3: 'audio/mpeg',
   M4B: 'audio/mp4',
   M4A: 'audio/mp4',

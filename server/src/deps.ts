@@ -4,6 +4,7 @@ import type { AppConfig } from './config'
 import type { Db } from './db'
 import type { Plan3Ports } from './ports'
 import type { FilterDataCache } from './services/filter-data-cache'
+import type { LibraryItemService } from './services/library-items'
 import type { LibraryService } from './services/libraries'
 import type { SettingsService } from './services/settings'
 import type { TokenService } from './services/tokens'
@@ -17,6 +18,8 @@ export interface AppDeps {
   settings: SettingsService
   users: UserService
   libraries: LibraryService
+  /** Legacy `LibraryItem` model: expanded loads, cover path, `saveMetadataFile`. */
+  libraryItems: LibraryItemService
   tokens: TokenService
   /** The Plan 3 seam: no-op ports until Plan 3 replaces them. */
   ports: Plan3Ports

@@ -1,4 +1,5 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { LibraryFileObject, LibraryItemExtraData } from '../json-types'
 import { jsonText, sequelizeBool, sequelizeDate, uuid } from '../types'
 import { libraries } from './libraries'
 import { libraryFolders } from './libraryFolders'
@@ -21,8 +22,8 @@ export const libraryItems = sqliteTable(
     size: integer('size'),
     lastScan: sequelizeDate('lastScan'),
     lastScanVersion: text('lastScanVersion'),
-    libraryFiles: jsonText('libraryFiles'),
-    extraData: jsonText('extraData'),
+    libraryFiles: jsonText<LibraryFileObject[]>('libraryFiles'),
+    extraData: jsonText<LibraryItemExtraData>('extraData'),
     title: text('title'),
     titleIgnorePrefix: text('titleIgnorePrefix'),
     authorNamesFirstLast: text('authorNamesFirstLast'),

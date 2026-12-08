@@ -1,0 +1,193 @@
+{
+  "id": "39bc407d-8532-4660-9742-f6499d9d31c0",
+  "ino": "263962884",
+  "oldLibraryItemId": null,
+  "libraryId": "eae156b5-dab6-4b72-a8c2-c35d20af97bb",
+  "folderId": "ee4516cd-d0c4-418f-9f56-cdef964795de",
+  "path": "/private/tmp/abs-contract-media/books/Author One/Series A/Book 1",
+  "relPath": "Author One/Series A/Book 1",
+  "isFile": false,
+  "mtimeMs": 1796747349948,
+  "ctimeMs": 1796747349948,
+  "birthtimeMs": 1796745202545,
+  "addedAt": 1796747350860,
+  "updatedAt": 1796747351034,
+  "lastScan": 1796747350860,
+  "scanVersion": "2.38.0",
+  "isMissing": false,
+  "isInvalid": false,
+  "mediaType": "book",
+  "media": {
+    "id": "8fc0b95f-52a2-4bc4-ba75-bdeab0e8ab2c",
+    "libraryItemId": "39bc407d-8532-4660-9742-f6499d9d31c0",
+    "metadata": {
+      "title": "Book 1",
+      "subtitle": null,
+      "authors": [
+        {
+          "id": "bab437bd-83a9-4c2e-a458-2caec56af163",
+          "name": "Author One"
+        }
+      ],
+      "narrators": [
+        "Narrator Two"
+      ],
+      "series": [
+        {
+          "id": "2e4478c5-d41b-4362-9b8a-8ca32f7281a4",
+          "name": "Series A",
+          "sequence": "1"
+        }
+      ],
+      "genres": [
+        "Fiction"
+      ],
+      "publishedYear": null,
+      "publishedDate": null,
+      "publisher": null,
+      "description": null,
+      "isbn": null,
+      "asin": null,
+      "language": null,
+      "explicit": false,
+      "abridged": false
+    },
+    "coverPath": null,
+    "tags": [
+      "adult"
+    ],
+    "audioFiles": [
+      {
+        "index": 1,
+        "ino": "263962886",
+        "metadata": {
+          "filename": "01.mp3",
+          "ext": ".mp3",
+          "path": "/private/tmp/abs-contract-media/books/Author One/Series A/Book 1/01.mp3",
+          "relPath": "01.mp3",
+          "size": 9449,
+          "mtimeMs": 1796745202546,
+          "ctimeMs": 1796747349948,
+          "birthtimeMs": 1796745202545
+        },
+        "addedAt": 1796747350858,
+        "updatedAt": 1796747350858,
+        "trackNumFromMeta": 1,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": 1,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "MP2/3 (MPEG audio layer 2/3)",
+        "duration": 3.056327,
+        "bitRate": 24000,
+        "language": null,
+        "codec": "mp3",
+        "timeBase": "1/14112000",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagAlbum": "Book 1",
+          "tagArtist": "Author One",
+          "tagTitle": "Book 1 Part 1",
+          "tagTrack": "1"
+        },
+        "mimeType": "audio/mpeg"
+      },
+      {
+        "index": 2,
+        "ino": "263962885",
+        "metadata": {
+          "filename": "02.mp3",
+          "ext": ".mp3",
+          "path": "/private/tmp/abs-contract-media/books/Author One/Series A/Book 1/02.mp3",
+          "relPath": "02.mp3",
+          "size": 9449,
+          "mtimeMs": 1796745202546,
+          "ctimeMs": 1796747349948,
+          "birthtimeMs": 1796745202546
+        },
+        "addedAt": 1796747350858,
+        "updatedAt": 1796747350858,
+        "trackNumFromMeta": 2,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": 2,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "MP2/3 (MPEG audio layer 2/3)",
+        "duration": 3.056327,
+        "bitRate": 24000,
+        "language": null,
+        "codec": "mp3",
+        "timeBase": "1/14112000",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagAlbum": "Book 1",
+          "tagArtist": "Author One",
+          "tagTitle": "Book 1 Part 2",
+          "tagTrack": "2"
+        },
+        "mimeType": "audio/mpeg"
+      }
+    ],
+    "chapters": [
+      {
+        "id": 0,
+        "start": 0,
+        "end": 3.056327,
+        "title": "Book 1 Part 1"
+      },
+      {
+        "id": 1,
+        "start": 3.056327,
+        "end": 6.112654,
+        "title": "Book 1 Part 2"
+      }
+    ],
+    "ebookFile": null
+  },
+  "libraryFiles": [
+    {
+      "ino": "263962886",
+      "metadata": {
+        "filename": "01.mp3",
+        "ext": ".mp3",
+        "path": "/private/tmp/abs-contract-media/books/Author One/Series A/Book 1/01.mp3",
+        "relPath": "01.mp3",
+        "size": 9449,
+        "mtimeMs": 1796745202546,
+        "ctimeMs": 1796747349948,
+        "birthtimeMs": 1796745202545
+      },
+      "isSupplementary": null,
+      "addedAt": 1796747350720,
+      "updatedAt": 1796747350720,
+      "fileType": "audio"
+    },
+    {
+      "ino": "263962885",
+      "metadata": {
+        "filename": "02.mp3",
+        "ext": ".mp3",
+        "path": "/private/tmp/abs-contract-media/books/Author One/Series A/Book 1/02.mp3",
+        "relPath": "02.mp3",
+        "size": 9449,
+        "mtimeMs": 1796745202546,
+        "ctimeMs": 1796747349948,
+        "birthtimeMs": 1796745202546
+      },
+      "isSupplementary": null,
+      "addedAt": 1796747350720,
+      "updatedAt": 1796747350720,
+      "fileType": "audio"
+    }
+  ]
+}

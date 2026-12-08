@@ -4,10 +4,11 @@
 import type { EreaderDevice, Notification } from './db/json-types'
 import type { LibraryFolderRow } from './db/schema'
 import type { UploadedFile } from './http/upload'
+import type { LibraryItemExpanded } from './services/library-items'
 import type { LibraryWithFolders } from './services/libraries'
 import type { AuthedUser } from './services/tokens'
 
-export type LibraryItemExpanded = unknown // replaced by S5
+export type { LibraryItemExpanded }
 export type OpenPlaybackSession = unknown // replaced by S6
 
 /**

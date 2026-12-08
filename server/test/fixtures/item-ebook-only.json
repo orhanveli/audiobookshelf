@@ -1,0 +1,102 @@
+{
+  "id": "1b3549f4-d645-452e-824d-0e723619a1d9",
+  "ino": "263962878",
+  "oldLibraryItemId": null,
+  "libraryId": "eae156b5-dab6-4b72-a8c2-c35d20af97bb",
+  "folderId": "ee4516cd-d0c4-418f-9f56-cdef964795de",
+  "path": "/private/tmp/abs-contract-media/books/Author Three/Ebook Only",
+  "relPath": "Author Three/Ebook Only",
+  "isFile": false,
+  "mtimeMs": 1796747349948,
+  "ctimeMs": 1796747349948,
+  "birthtimeMs": 1796745202546,
+  "addedAt": 1796747350811,
+  "updatedAt": 1796747350811,
+  "isMissing": false,
+  "isInvalid": false,
+  "mediaType": "book",
+  "media": {
+    "id": "4531e2fd-afe6-4720-9ae7-d72b13e79584",
+    "metadata": {
+      "title": "Ebook Only",
+      "subtitle": null,
+      "authors": [
+        {
+          "id": "1d427217-fe17-4c8c-bca3-5e619e7a6e07",
+          "name": "Author Three"
+        }
+      ],
+      "narrators": [],
+      "series": [],
+      "genres": [],
+      "publishedYear": null,
+      "publishedDate": null,
+      "publisher": null,
+      "description": null,
+      "isbn": null,
+      "asin": null,
+      "language": "en",
+      "explicit": false,
+      "abridged": false,
+      "titleIgnorePrefix": "Ebook Only",
+      "authorName": "Author Three",
+      "authorNameLF": "Three, Author",
+      "narratorName": "",
+      "seriesName": "",
+      "descriptionPlain": null
+    },
+    "coverPath": null,
+    "tags": [],
+    "numTracks": 0,
+    "numAudioFiles": 0,
+    "numChapters": 0,
+    "duration": 0,
+    "size": 1951,
+    "ebookFormat": "epub",
+    "libraryItemId": "1b3549f4-d645-452e-824d-0e723619a1d9",
+    "audioFiles": [],
+    "chapters": [],
+    "ebookFile": {
+      "ino": "263962879",
+      "metadata": {
+        "filename": "book.epub",
+        "ext": ".epub",
+        "path": "/private/tmp/abs-contract-media/books/Author Three/Ebook Only/book.epub",
+        "relPath": "book.epub",
+        "size": 1951,
+        "mtimeMs": 1796745202546,
+        "ctimeMs": 1796747349948,
+        "birthtimeMs": 1796745202546
+      },
+      "isSupplementary": null,
+      "addedAt": 1796747350719,
+      "updatedAt": 1796747350719,
+      "fileType": "ebook",
+      "ebookFormat": "epub"
+    },
+    "tracks": []
+  },
+  "numFiles": 1,
+  "size": 1951,
+  "lastScan": 1796747350811,
+  "scanVersion": "2.38.0",
+  "libraryFiles": [
+    {
+      "ino": "263962879",
+      "metadata": {
+        "filename": "book.epub",
+        "ext": ".epub",
+        "path": "/private/tmp/abs-contract-media/books/Author Three/Ebook Only/book.epub",
+        "relPath": "book.epub",
+        "size": 1951,
+        "mtimeMs": 1796745202546,
+        "ctimeMs": 1796747349948,
+        "birthtimeMs": 1796745202546
+      },
+      "isSupplementary": false,
+      "addedAt": 1796747350719,
+      "updatedAt": 1796747350719,
+      "fileType": "ebook"
+    }
+  ]
+}
