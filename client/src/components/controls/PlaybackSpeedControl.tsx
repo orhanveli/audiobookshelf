@@ -61,7 +61,8 @@ export function PlaybackSpeedControl({ value, onChange, onCommit, playbackRateIn
       updateMenuPositions()
       openedWith.current = latest.current
     } else if (openedWith.current !== latest.current) {
-      // Legacy never updates the opened-with rate here, so every later outside click commits again.
+      // Legacy never updated the opened-with rate here and re-sent the change on every later click (fixed, P4-R15).
+      openedWith.current = latest.current
       onCommit?.(latest.current)
     }
     setShowMenuState(val)

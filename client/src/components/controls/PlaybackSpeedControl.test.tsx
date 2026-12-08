@@ -64,7 +64,7 @@ describe('PlaybackSpeedControl', () => {
     expect(onCommit).not.toHaveBeenCalled()
   })
 
-  it('commits a rate changed elsewhere on any outside click, again on every click (legacy)', async () => {
+  it('commits a rate changed elsewhere once, on the next outside click', async () => {
     const user = userEvent.setup()
     const onCommit = vi.fn()
     render(<Harness onCommit={onCommit} />)
@@ -73,10 +73,9 @@ describe('PlaybackSpeedControl', () => {
     await user.click(screen.getByText('outside'))
     expect(onCommit).toHaveBeenCalledWith(1.3)
     await user.click(screen.getByText('outside'))
-    expect(onCommit).toHaveBeenCalledTimes(2)
     await openMenu(user)
     await user.click(screen.getByText('outside'))
-    expect(onCommit).toHaveBeenCalledTimes(2)
+    expect(onCommit).toHaveBeenCalledTimes(1)
   })
 
   it('clamps to the 0.5–10 range', async () => {
