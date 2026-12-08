@@ -1,6 +1,7 @@
-// NOT loaded (cases/pending is never registered). These cases differ from legacy BY DESIGN (P2-R21): legacy leaks items a user may not
-// access through the stats item lists and the search facets/authors; the new server filters them (server/porting/libraries.md).
-// The fixed behaviour is pinned in server/test/libraries/filter-data.test.ts. Running these against both servers shows the intended diff.
+// INTENDED DEVIATIONS, NOT PENDING PORTS (P2-R21, fixed legacy leak): never register these in cases/index.ts or move them to
+// contract/cases/. Legacy leaks items a user may not access through the stats item lists and the search facets/authors; the new
+// server filters them (server/porting/libraries.md), so these cases differ from legacy by design and would always fail the parity run.
+// The fixed behaviour is pinned in server/test/libraries/filter-data.test.ts.
 import { Database } from 'bun:sqlite'
 import path from 'node:path'
 import type { ContractCase } from '../../src/types'
