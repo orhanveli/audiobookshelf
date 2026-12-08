@@ -216,3 +216,64 @@ describe('replaceRoots path boundary', () => {
     expect(replaceRoots('/x/config2 /x/config', roots)).toBe('/x/config2 <CONFIG>')
   })
 })
+
+describe('Plan 2 headers and masks', () => {
+  const h = (headers: Record<string, string>) => res('{}', { headers: { 'content-type': JSON_CT, ...headers } })
+  const text = (body: string, type = 'application/rss+xml; charset=utf-8') => res(body, { headers: { 'content-type': type } })
+
+  test.each(['content-range', 'last-modified', 'accept-ranges', 'content-length', 'x-accel-redirect'])('a %s difference is a header diff', (name) => {
+    expect(compareResponses(h({ [name]: 'a' }), h({ [name]: 'b' }), kase())).toEqual([{ kind: 'header', path: name, legacy: 'a', next: 'b' }])
+  })
+
+  test('a missing accept-ranges on one side is a diff; equal values are not', () => {
+    expect(compareResponses(h({ 'accept-ranges': 'bytes' }), h({}), kase()).map((d) => d.path)).toEqual(['accept-ranges'])
+    expect(compareResponses(h({ 'accept-ranges': 'bytes' }), h({ 'accept-ranges': 'bytes' }), kase())).toEqual([])
+  })
+
+  test('etag stays presence-only', () => {
+    expect(compareResponses(h({ etag: 'W/"a"' }), h({ etag: 'W/"b"' }), kase())).toEqual([])
+    expect(compareResponses(h({ etag: 'W/"a"' }), h({}), kase()).map((d) => d.path)).toEqual(['etag'])
+  })
+
+  test('headerMasks hides the masked part of a header on both sides only', () => {
+    const c = kase({ headerMasks: { location: 'state=[^&]+' } })
+    expect(compareResponses(h({ location: '/cb?state=abc&x=1' }), h({ location: '/cb?state=def&x=1' }), c)).toEqual([])
+    expect(compareResponses(h({ location: '/cb?state=abc&x=1' }), h({ location: '/cb?state=def&x=2' }), c).map((d) => d.path)).toEqual(['location'])
+    // the mask is per header: another header is still compared as is
+    expect(compareResponses(h({ location: '/a?state=1', vary: 'a' }), h({ location: '/a?state=2', vary: 'b' }), c).map((d) => d.path)).toEqual(['vary'])
+  })
+
+  test('headerMasks names are case-insensitive', () => {
+    expect(compareResponses(h({ location: '/cb?state=abc' }), h({ location: '/cb?state=def' }), kase({ headerMasks: { Location: 'state=[^&]+' } }))).toEqual([])
+  })
+
+  test('bodyMasks hides the masked part of a non-JSON text body; a difference elsewhere is still a diff', () => {
+    const c = kase({ bodyMasks: ['<lastBuildDate>[^<]*</lastBuildDate>'] })
+    const xml = (date: string, title = 't') => text(`<rss><title>${title}</title><lastBuildDate>${date}</lastBuildDate></rss>`)
+    expect(compareResponses(xml('Mon'), xml('Tue'), c)).toEqual([])
+    expect(compareResponses(xml('Mon'), xml('Tue', 'other'), c).map((d) => d.kind)).toEqual(['body'])
+  })
+
+  test('bodyMasks does not touch a JSON body', () => {
+    expect(compareResponses(res('{"a":"x1"}'), res('{"a":"x2"}'), kase({ bodyMasks: ['x\\d'] })).map((d) => d.kind)).toEqual(['body'])
+  })
+
+  test('an oidc_session cookie on one side only is not a diff, a refresh_token still is', () => {
+    expect(compareResponses(h({ 'set-cookie': 'oidc_session=abc; Path=/; HttpOnly' }), h({}), kase())).toEqual([])
+    expect(compareResponses(h({ 'set-cookie': 'refresh_token=a; Path=/' }), h({}), kase()).map((d) => d.path)).toEqual(['set-cookie'])
+  })
+})
+
+describe('normalizeCaptured and Content-Length', () => {
+  const roots = { '/tmp/legacy/metadata': '<METADATA>' }
+  test('a Content-Length that matched the body follows the placeholder substitution', () => {
+    const body = '{"p":"/tmp/legacy/metadata/backups"}'
+    const out = normalizeCaptured(res(body, { headers: { 'content-type': JSON_CT, 'content-length': String(enc(body).length) } }), roots)
+    expect(out.headers['content-length']).toBe(String(out.body.length))
+    expect(new TextDecoder().decode(out.body)).toBe('{"p":"<METADATA>/backups"}')
+  })
+
+  test('a Content-Length that is not the body length (HEAD) is left as sent', () => {
+    expect(normalizeCaptured(res('', { headers: { 'content-type': JSON_CT, 'content-length': '16' } }), roots).headers['content-length']).toBe('16')
+  })
+})

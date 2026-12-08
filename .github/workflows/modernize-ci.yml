@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   test:
-    name: Type-check, tests, contract suite, platform gate
+    name: Type-check, tests, platform gate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -84,5 +84,52 @@ jobs:
         working-directory: contract
         run: bun test
 
-      - name: Contract suite (legacy vs rewrite)
-        run: bun contract/src/run.ts
+  contract:
+    name: Contract suite (legacy vs rewrite), shard ${{ matrix.shard }}/4
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      NUSQLITE3_PATH: ${{ github.workspace }}/.ci/nusqlite3/libnusqlite3.so
+      FFMPEG_PATH: /usr/bin/ffmpeg
+      FFPROBE_PATH: /usr/bin/ffprobe
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: legacy/package-lock.json
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install libnusqlite3 (mikiher/nunicode-sqlite v1.2, linux-x64)
+        run: |
+          mkdir -p .ci/nusqlite3
+          curl -fsSL -o .ci/libnusqlite3.zip \
+            "https://github.com/mikiher/nunicode-sqlite/releases/download/v1.2/libnusqlite3-linux-x64.zip"
+          echo "6f82c7561224ee971f39bb341d0d2daf0b182ced496e254c5d14a3189dbcf7d5  .ci/libnusqlite3.zip" | sha256sum -c -
+          unzip -o .ci/libnusqlite3.zip -d .ci/nusqlite3
+          test -f "$NUSQLITE3_PATH"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build legacy server
+        working-directory: legacy
+        run: npm ci && npm run build:server
+
+      - name: Contract suite, shard ${{ matrix.shard }}/4
+        run: bun contract/src/run.ts --shard ${{ matrix.shard }}/4

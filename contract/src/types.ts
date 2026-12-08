@@ -1,4 +1,4 @@
-export type Actor = 'root' | 'admin' | 'user' | 'restricted' | 'guest' | 'apikey' | 'anon'
+export type Actor = 'root' | 'admin' | 'user' | 'restricted' | 'guest' | 'tagged' | 'apikey' | 'anon'
 
 /** One HTTP request of a case, also used for `setup`. */
 export interface ContractRequest {
@@ -6,6 +6,7 @@ export interface ContractRequest {
   /**
    * Without the router base path; the runner prefixes it. `{{accessToken}}` and `{{refreshToken}}` here, in `headers` and in
    * `body` become the tokens this server issued to the `as` actor at login (they differ per server); needs an actor other than `anon`.
+   * `{{stubOrigin}}` (same places, and in `setup`) becomes the origin of the stub server, which the run starts when a selected case uses it.
    */
   path: string
   as: Actor
@@ -33,6 +34,23 @@ export interface ContractCase extends ContractRequest {
    * A status >= 400 fails the run: it means the case is broken, not that the servers differ. A case with `setup` gets a fresh server pair.
    */
   setup?: ContractRequest[]
+  /**
+   * Isolated cases (`mutates`, `env`, `setup`) with the same `pairGroup` share one fresh server pair and run in file order.
+   * The author asserts they compose (later cases see the state earlier ones left). Members must have the same `env`.
+   */
+  pairGroup?: string
+  /** Paths under `<MEDIA>/` or `<METADATA>/` compared after a mutating case: existence on both servers, then bytes. */
+  files?: string[]
+  /**
+   * Header name -> regex source. Matches in that header's value become `<MASKED>` on both sides before comparing, for random
+   * values inside a compared header (the OIDC `state` in a `location`). Add a reason comment next to each, like `allow`.
+   */
+  headerMasks?: Record<string, string>
+  /**
+   * Regex sources applied to a non-JSON text body (XML, HTML, plain text) on both sides before comparing; matches become
+   * `<MASKED>`. For values legacy computes per request (the RSS `<lastBuildDate>`). Add a reason comment next to each, like `allow`.
+   */
+  bodyMasks?: string[]
 }
 
 export interface Captured {
@@ -43,7 +61,7 @@ export interface Captured {
 }
 
 export interface Diff {
-  kind: 'status' | 'header' | 'body' | 'db'
+  kind: 'status' | 'header' | 'body' | 'db' | 'file'
   path?: string
   legacy: unknown
   next: unknown

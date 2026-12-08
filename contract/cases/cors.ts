@@ -8,7 +8,7 @@ const cover = `/api/items/${ID}/cover`
 const capacitor = { origin: 'capacitor://localhost' }
 const evil = { origin: 'https://evil.example' }
 
-export const corsCases: ContractCase[] = [
+export const cases: ContractCase[] = [
   // System routes: not cover/ebook paths, so no CORS headers even for an allowed origin.
   { name: 'cors: OPTIONS system route, allowed origin', method: 'OPTIONS', path: '/ping', as: 'anon', headers: capacitor },
   { name: 'cors: GET system route, allowed origin', method: 'GET', path: '/ping', as: 'anon', headers: capacitor },
