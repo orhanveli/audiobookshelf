@@ -34,6 +34,7 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
   // Upload temp files (`tmp-*`) that an interrupted upload left behind.
   await sweepUploadTempFiles(join(config.metadataPath, 'tmp'))
   const sqlite = openSqlite(config)
+  let shares: ShareRegistry | undefined
   try {
     assertSchemaVersion(sqlite, SERVER_VERSION)
     applyBaselineIfEmpty(sqlite, SERVER_VERSION)
@@ -52,7 +53,7 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
     await tokens.init()
     const ports = opts.ports ?? noopPorts(config, settings)
     const feeds = new FeedCore({ db, ports })
-    const shares = new ShareRegistry({ db, ports })
+    shares = new ShareRegistry({ db, ports })
     // Legacy `Server.js:204`: drop expired shares and schedule the rest before serving.
     await shares.init()
     const base: BaseDeps = { config, db, sqlite, settings, users, libraries, libraryItems, tokens, ports, feeds, shares, filterData: new FilterDataCache({ db }) }
@@ -61,6 +62,8 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
     await initAreas(deps.areas)
     return deps
   } catch (error) {
+    // Pending expiry timers must not fire against the closed DB.
+    shares?.close()
     sqlite.close()
     throw error
   }

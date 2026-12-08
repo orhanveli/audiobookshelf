@@ -5,7 +5,6 @@ import type { OpenPlaybackSession } from '../../src/ports'
 import { mediaItemShareJSONForClient, mediaItemShareToJSON, mediaItemShareToJSONForClient } from '../../src/serializers/media-item-share'
 import { ShareRegistry } from '../../src/services/share-registry'
 import { makeApp, useTempDir } from '../auth/helpers'
-import { fixtureItemIds } from '../helpers/fixture-items'
 import { recordingPorts } from '../helpers/recording-ports'
 
 useTempDir()
@@ -45,22 +44,28 @@ describe('ShareRegistry.init (legacy ShareManager.loadMediaItemShares)', () => {
     expect(registry.findByMediaItemId(expired.mediaItemId!)).toBeNull()
     const fixture = (await deps.db.select().from(mediaItemShares).where(eq(mediaItemShares.slug, 'fixture-share')))[0]!
     expect(registry.findBySlug('fixture-share')!.id).toBe(fixture.id)
-    expect(registry.findByMediaItemId(fixtureItemIds().book1 && fixture.mediaItemId!)!.mediaItemShare.slug).toBe('fixture-share')
+    expect(registry.findByMediaItemId(fixture.mediaItemId!)!.slug).toBe('fixture-share')
   })
 
   test('a share that expires later is loaded and scheduled; the stored JSON is the row (toJSON)', async () => {
     const { registry, insert } = await setup()
     const live = await insert('live', new Date(Date.now() + 3_600_000))
     await registry.init()
-    const open = registry.findBySlug('live')!
-    expect(open.mediaItemShare).toEqual(mediaItemShareToJSON(live))
-    expect(open.timeout).toBeDefined()
+    expect(registry.findBySlug('live')).toEqual(mediaItemShareJSONForClient(mediaItemShareToJSON(live)) as never)
   })
 
-  test('a permanent share has no timeout', async () => {
-    const { registry } = await setup()
+  test('findBy* answer a client-safe copy: no pash, userId or extraData, and changing it leaves the registry alone', async () => {
+    const { registry, insert } = await setup()
+    const share = await insert('safe', null)
     await registry.init()
-    expect(registry.findBySlug('fixture-share')!.timeout).toBeUndefined()
+    const found = registry.findBySlug('safe')! as Record<string, unknown>
+    expect(Object.keys(found)).toEqual(['id', 'mediaItemId', 'mediaItemType', 'slug', 'expiresAt', 'isDownloadable', 'createdAt', 'updatedAt'])
+    expect(JSON.stringify(found)).not.toContain('pw')
+    found.slug = 'changed'
+    found.playbackSession = {}
+    expect(registry.findBySlug('safe')).not.toHaveProperty('playbackSession')
+    expect(registry.findByMediaItemId(share.mediaItemId!)!.slug).toBe('safe')
+    expect(registry.findBySlug('changed')).toBeNull()
   })
 })
 
@@ -102,11 +107,28 @@ describe('ShareRegistry.add (legacy ShareManager.openMediaItemShare)', () => {
     expect(registry.findByMediaItemId(share.mediaItemId!)!.id).toBe(share.id)
   })
 
+  test('stores the creation-shaped object (legacy create().toJSON()): its share_closed payload has that key order, without pash/userId/extraData', async () => {
+    const { registry, insert, adminEmits } = await setup()
+    const share = await insert('created', null)
+    registry.add(share)
+    await registry.remove(share.id)
+    const [event, payload] = adminEmits()[1]!
+    expect(event).toBe('share_closed')
+    expect(Object.keys(payload)).toEqual(['id', 'slug', 'expiresAt', 'mediaItemId', 'mediaItemType', 'isDownloadable', 'updatedAt', 'createdAt'])
+  })
+
+  test('a created share without isDownloadable has no such key (legacy: the request body omitted it)', async () => {
+    const { registry, insert } = await setup()
+    const share = await insert('created-no-dl', null)
+    registry.add({ ...share, isDownloadable: undefined as never })
+    expect(Object.keys(registry.findBySlug('created-no-dl')!)).toEqual(['id', 'slug', 'expiresAt', 'mediaItemId', 'mediaItemType', 'updatedAt', 'createdAt'])
+  })
+
   test('a share with an expiry is scheduled', async () => {
     const { registry, insert, rowExists } = await setup()
     const share = await insert('added-soon', new Date(Date.now() + 50))
     registry.add(share)
-    expect(registry.findBySlug('added-soon')!.timeout).toBeDefined()
+    expect(registry.findBySlug('added-soon')).not.toBeNull()
     await until(async () => !(await rowExists(share.id)))
     expect(await rowExists(share.id)).toBe(false)
   })

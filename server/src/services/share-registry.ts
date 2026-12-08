@@ -4,12 +4,13 @@ import { mediaItemShares, type MediaItemShareRow } from '../db/schema'
 import { LongTimeout } from '../lib/long-timeout'
 import { logger } from '../lib/logger'
 import type { OpenPlaybackSession, Plan3Ports } from '../ports'
-import { mediaItemShareJSONForClient, mediaItemShareToJSON, mediaItemShareToJSONForClient, type MediaItemShareJSON } from '../serializers/media-item-share'
+import { mediaItemShareJSONForClient, mediaItemShareToJSON, mediaItemShareToJSONCreated, mediaItemShareToJSONForClient, type MediaItemShareClientJSON, type MediaItemShareCreatedJSON, type MediaItemShareJSON } from '../serializers/media-item-share'
 
 /** Legacy `OpenMediaItemShareObject`. */
 export interface OpenMediaItemShare {
   id: string
-  mediaItemShare: MediaItemShareJSON
+  /** A share loaded at `init()` holds the full row (`toJSON()` of a loaded instance); one `add()`ed holds the creation-shaped object. */
+  mediaItemShare: MediaItemShareJSON | MediaItemShareCreatedJSON
   timeout?: LongTimeout
 }
 
@@ -63,23 +64,22 @@ export class ShareRegistry {
     }
   }
 
-  /**
-   * Legacy `findByMediaItemId`. Legacy answers the stored object without `pash`, `userId` and `extraData`; this answers the open
-   * share itself, so anything that sends it to a client goes through `mediaItemShareJSONForClient`.
-   */
-  findByMediaItemId(mediaItemId: string): OpenMediaItemShare | null {
-    return this.openShares.find((s) => s.mediaItemShare.mediaItemId === mediaItemId) ?? null
+  /** Legacy `findByMediaItemId`: a copy of the stored object without `pash`, `userId` and `extraData` (client-safe; changing it leaves the registry alone). */
+  findByMediaItemId(mediaItemId: string): MediaItemShareClientJSON | null {
+    const open = this.openShares.find((s) => s.mediaItemShare.mediaItemId === mediaItemId)
+    return open ? mediaItemShareJSONForClient(open.mediaItemShare) : null
   }
 
-  /** Legacy `findBySlug` (same note as `findByMediaItemId`). */
-  findBySlug(slug: string): OpenMediaItemShare | null {
-    return this.openShares.find((s) => s.mediaItemShare.slug === slug) ?? null
+  /** Legacy `findBySlug` (same copy as `findByMediaItemId`). */
+  findBySlug(slug: string): MediaItemShareClientJSON | null {
+    const open = this.openShares.find((s) => s.mediaItemShare.slug === slug)
+    return open ? mediaItemShareJSONForClient(open.mediaItemShare) : null
   }
 
-  /** Legacy `openMediaItemShare`: track a newly created share and tell the admins. */
+  /** Legacy `openMediaItemShare`: track a newly created share (stored as legacy stores the instance `create()` returned) and tell the admins. */
   add(share: MediaItemShareRow): void {
-    if (share.expiresAt) this.schedule(share)
-    else this.openShares.push({ id: share.id, mediaItemShare: mediaItemShareToJSON(share) })
+    if (share.expiresAt) this.schedule(share, mediaItemShareToJSONCreated(share))
+    else this.openShares.push({ id: share.id, mediaItemShare: mediaItemShareToJSONCreated(share) })
     this.ports.realtime.adminEmitter('share_open', mediaItemShareToJSONForClient(share))
   }
 
@@ -110,7 +110,7 @@ export class ShareRegistry {
   }
 
   /** Legacy `scheduleMediaItemShare`. */
-  private schedule(share: MediaItemShareRow): void {
+  private schedule(share: MediaItemShareRow, json: MediaItemShareJSON | MediaItemShareCreatedJSON = mediaItemShareToJSON(share)): void {
     if (!share.expiresAt) return
     const duration = share.expiresAt.valueOf() - Date.now()
     if (duration <= 0) {
@@ -122,7 +122,7 @@ export class ShareRegistry {
       logger.info(`[ShareManager] Removing expired media item share "${share.id}"`)
       this.remove(share.id).catch((error) => logger.error(`[ShareManager] Failed to remove expired media item share "${share.id}"`, error))
     })
-    this.openShares.push({ id: share.id, mediaItemShare: mediaItemShareToJSON(share), timeout })
+    this.openShares.push({ id: share.id, mediaItemShare: json, timeout })
     logger.info(`[ShareManager] Scheduled media item share "${share.id}" to expire in ${elapsedPretty(duration / 1000)}`)
   }
 

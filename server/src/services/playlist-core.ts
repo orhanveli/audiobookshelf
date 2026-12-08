@@ -72,18 +72,20 @@ export async function removeMediaItemsFromPlaylists({ db, ports }: PlaylistDeps,
   for (const playlistId of playlistIds) {
     const playlist = (await db.select().from(playlists).where(eq(playlists.id, playlistId)).limit(1))[0]
     if (!playlist) continue
-    const entries = await db.select().from(playlistMediaItems).where(eq(playlistMediaItems.playlistId, playlistId)).orderBy(asc(playlistMediaItems.order), asc(rowid(playlistMediaItems)))
-    let remaining = 0
-    db.transaction(
+    // Read and write in one transaction, so an entry added meanwhile is neither missed nor left with a duplicate `order`.
+    const remaining = db.transaction(
       (tx) => {
+        const entries = tx.select().from(playlistMediaItems).where(eq(playlistMediaItems.playlistId, playlistId)).orderBy(asc(playlistMediaItems.order), asc(rowid(playlistMediaItems))).all()
+        let kept = 0
         for (const entry of entries) {
           if (mediaItemIds.includes(entry.mediaItemId!)) {
             tx.delete(playlistMediaItems).where(eq(playlistMediaItems.id, entry.id)).run()
           } else {
-            remaining++
-            if (entry.order !== remaining) tx.update(playlistMediaItems).set({ order: remaining }).where(eq(playlistMediaItems.id, entry.id)).run()
+            kept++
+            if (entry.order !== kept) tx.update(playlistMediaItems).set({ order: kept }).where(eq(playlistMediaItems.id, entry.id)).run()
           }
         }
+        return kept
       },
       { behavior: 'immediate' }
     )
