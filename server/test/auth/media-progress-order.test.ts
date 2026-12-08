@@ -21,6 +21,6 @@ describe('login payload: user.mediaProgress order', () => {
 
     const body = (await (await login(app, 'user')).json()) as { user: { mediaProgress: { mediaItemId: string }[] } }
     expect(body.user.mediaProgress.map((p) => p.mediaItemId)).toEqual(inDb('mediaItemId'))
-    expect(body.user.mediaProgress).toHaveLength(3)
+    expect(body.user.mediaProgress).toHaveLength(inDb('rowid').length)
   })
 })

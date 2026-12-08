@@ -116,7 +116,7 @@ describe('POST /login', () => {
         { name: 'specific', email: 's@x', availabilityOption: 'specificUsers', users: [legacyTokens.userId] }
       ]
     })
-    deps.sqlite.run("INSERT INTO settings (key, value, createdAt, updatedAt) VALUES ('email-settings', ?, '2022-01-01 00:00:00.000 +00:00', '2022-01-01 00:00:00.000 +00:00')", [value])
+    deps.sqlite.run("INSERT OR REPLACE INTO settings (key, value, createdAt, updatedAt) VALUES ('email-settings', ?, '2022-01-01 00:00:00.000 +00:00', '2022-01-01 00:00:00.000 +00:00')", [value])
     const names = async (u: 'root' | 'user') => ((await (await login(app, u)).json()) as any).ereaderDevices.map((d: any) => d.name)
     expect(await names('root')).toEqual(['admins', 'users', 'guests'])
     expect(await names('user')).toEqual(['users', 'guests', 'specific'])

@@ -1,5 +1,7 @@
 {
-  "tags": [],
+  "tags": [
+    "adult"
+  ],
   "chapters": [
     {
       "id": 0,
@@ -19,11 +21,15 @@
   "authors": [
     "Author One"
   ],
-  "narrators": [],
+  "narrators": [
+    "Narrator Two"
+  ],
   "series": [
     "Series A #1"
   ],
-  "genres": [],
+  "genres": [
+    "Fiction"
+  ],
   "publishedYear": null,
   "publishedDate": null,
   "publisher": null,
