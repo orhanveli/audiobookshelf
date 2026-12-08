@@ -10,12 +10,14 @@ worktree has its own independent database. Existing files are never overwritten.
 
 - One-time per clone, enable the hook: `git config core.hooksPath "$PWD/.githooks"`
 - Worktree created without the hook (or with `--no-checkout`)? Run `scripts/worktree-setup.sh` inside it.
-- `node_modules` is not copied: run `npm ci` (and `cd client && npm ci`) in the worktree.
+- `node_modules` is not copied. In the worktree run `bun install` at the root (workspaces: `server`, `contract`), then `cd legacy && npm ci && npm run build:server` (the server tests and the contract suite import built legacy code).
 - Add new local-only files to `.worktreeinclude`.
 
 ## Layout during the rewrite
 
 - `legacy/`: old Node/Express/Vue 2 app. Read-only reference and parity oracle; do not add features.
 - `server/`: new Bun + Hono + Drizzle backend.
-- `client/`: new Nuxt 4 frontend.
+- `client/`: new React SPA (Vite, shadcn/ui, TanStack Query/Router, Zustand; same look as today). Not started: Plan 4, see `docs/superpowers/specs/2026-12-07-stack-modernization-design.md` §4 and §5.4.
 - `contract/`: parity suite run against both legacy and new servers.
+
+Porting conventions for the backend: `server/PORTING.md` (read its Conventions block first). Spike evidence behind the stack choice: `docs/superpowers/spikes/2026-12-07-bun-hono-drizzle/REPORT.md`.

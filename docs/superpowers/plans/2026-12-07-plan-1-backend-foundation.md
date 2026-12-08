@@ -8,7 +8,7 @@
 
 **Tech Stack:** Bun 1.4.x, TypeScript (strict), Hono 4, `drizzle-orm` + `drizzle-kit` (dev, with `@libsql/client` dev-only), `bun:sqlite`, `jose`, `bun test`. Legacy oracle on Node 24.
 
-**Spec:** `docs/superpowers/specs/2026-12-07-stack-modernization-design.md` (§3, §5.1–5.3, §5.6). Spike evidence: `spike/REPORT.md` (uncommitted, in the worktree).
+**Spec:** `docs/superpowers/specs/2026-12-07-stack-modernization-design.md` (§3, §5.1–5.3, §5.6). Spike evidence: `docs/superpowers/spikes/2026-12-07-bun-hono-drizzle/REPORT.md`.
 
 ## Global Constraints
 - Server version string `2.39.0` (`server/package.json` `version`, exported as `SERVER_VERSION`).
