@@ -8,19 +8,16 @@ import type { AppConfig } from './config'
  * The socket file is created by Bun and removed again by `server.stop()`.
  */
 export function startServer(handler: (request: Request, server: Bun.Server<undefined>) => Response | Promise<Response>, config: AppConfig): Bun.Server<undefined> {
-  const fetch = (request: Request, server: Bun.Server<undefined>) => {
-    // An upload over a slow link is quiet for longer than Bun's 10 s idle timeout; Node (legacy) has none. Streamed responses lift it themselves (`disableIdleTimeout`).
-    if ((request.headers.get('content-type') ?? '').toLowerCase().startsWith('multipart/form-data')) server.timeout(request, 0)
-    return handler(request, server)
-  }
-  // Legacy has no body size limit (uploads are bounded by disk, bodies are streamed to temp files); Bun's default is 128 MB.
+  // Legacy has no body size limit for uploads (bounded by disk, streamed to temp files); Bun's default is 128 MB. Every other body
+  // reader enforces its own cap while streaming (`parseBody`). The idle timeout stays on until an authorised upload or a file
+  // response lifts it itself (`receiveUpload`, `disableIdleTimeout`), so an anonymous request can't hold a socket open.
   const maxRequestBodySize = Number.MAX_SAFE_INTEGER
   if (config.unixSocketPath) {
-    const server = Bun.serve({ unix: config.unixSocketPath, fetch, maxRequestBodySize })
+    const server = Bun.serve({ unix: config.unixSocketPath, fetch: handler, maxRequestBodySize })
     chmodSync(config.unixSocketPath, 0o666)
     return server
   }
-  return Bun.serve({ port: config.port, hostname: config.host, fetch, maxRequestBodySize })
+  return Bun.serve({ port: config.port, hostname: config.host, fetch: handler, maxRequestBodySize })
 }
 
 /** The three forms of legacy Server.js's listen log line (the contract harness waits for the `HOST=127.0.0.1` one). `port` is the bound port. */

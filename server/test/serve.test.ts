@@ -47,15 +47,14 @@ describe('startServer', () => {
     }
   })
 
-  test('multipart uploads lift the idle timeout, other requests keep it', async () => {
-    const calls: Array<[string | null, number]> = []
+  test('the idle timeout is not lifted before the handler runs, not even for multipart requests', async () => {
+    const calls: unknown[] = []
     const server = startServer(() => new Response('ok'), loadConfig({ PORT: '0', HOST: '127.0.0.1' }))
     const timeout = server.timeout.bind(server)
-    server.timeout = (request: Request, seconds: number) => (calls.push([request.headers.get('content-type'), seconds]), timeout(request, seconds))
+    server.timeout = (request: Request, seconds: number) => (calls.push([request.url, seconds]), timeout(request, seconds))
     try {
       await fetch(`http://127.0.0.1:${server.port}/`, { method: 'POST', body: new FormData() })
-      await fetch(`http://127.0.0.1:${server.port}/`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })
-      expect(calls.map(([type, seconds]) => [type?.split(';')[0], seconds])).toEqual([['multipart/form-data', 0]])
+      expect(calls).toEqual([])
     } finally {
       await server.stop(true)
     }
