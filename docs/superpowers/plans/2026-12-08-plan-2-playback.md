@@ -72,7 +72,7 @@ Route order: `/sessions/open` and `/sessions/batch/delete` before `/sessions/:id
 - Modify: `routes/api/playback.ts`, `routes/public.ts`
 
 **Interfaces:**
-- Consumes: S7 `ShareRegistry`, `mediaItemShareToJSON`, `mediaItemShareToJSONForClient`, `MediaItemShareJSON`; S3 `sendFile`, `zipResponse`, `xAccelResponse`; A4.1 session construction for share sessions (kept in `openSharePlaybackSessions`, never saved).
+- Consumes: S7 `ShareRegistry` (`findBy*` return legacy's stripped, client-safe copy: no `pash`, `userId`, `extraData`; `add()` stores the creation-shaped object), `mediaItemShareToJSON`, `mediaItemShareToJSONForClient`, `MediaItemShareJSON`; S3 `sendFile`, `zipResponse`, `xAccelResponse`; A4.1 session construction for share sessions (kept in `openSharePlaybackSessions`, never saved).
 
 - [ ] **Step 1: Contract cases**: `POST /share/mediaitem` (admin, 201; user 403; duplicate 409; unknown item 404; bad `expiresAt` 400) and `DELETE /share/mediaitem/:id` (204; 404); `GET /public/share/:slug` for the fixture share as `anon` (sets `share_session_id`; the harness compares cookie names and flags, not values), unknown slug 404 (expiry is covered by the unit tests: legacy refuses to create an already expired share, so a contract case cannot set one up); with a valid cookie: `/track/1` (Range), `/cover`, `/download` (single file; and the zip for a multi-file item share created in `setup`), `PATCH /progress` (204); each without the cookie (404).
 - [ ] **Step 2: Unit tests**: an expiring share removes itself and emits `share_closed` to admins; `getMediaItemShareBySlug` on an expired share removes it lazily; a cookie that is not a v4 UUID is cleared.
