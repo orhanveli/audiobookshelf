@@ -2,6 +2,7 @@ import type { MiddlewareHandler } from 'hono'
 import type { AppEnv } from '../app'
 import type { AppConfig } from '../config'
 import { json } from '../http/json'
+import { logger } from '../lib/logger'
 
 /**
  * Legacy `authRateLimiter` (express-rate-limit 7, `skipSuccessfulRequests`, `standardHeaders: 'draft-6'`): one
@@ -29,7 +30,7 @@ export function createAuthRateLimiter({ windowMs, max, message }: AppConfig['rat
     if (hits > max) {
       c.header('retry-after', String(resetSeconds))
       // Legacy's warning; `req.path` there is relative to the router base path.
-      console.warn(`[RateLimiter] Rate limit exceeded - Endpoint: ${c.req.method} ${c.req.path.slice(routerBasePath.length)}, User-Agent: ${c.req.header('user-agent') || 'Unknown'}`)
+      logger.warn(`[RateLimiter] Rate limit exceeded - Endpoint: ${c.req.method} ${c.req.path.slice(routerBasePath.length)}, User-Agent: ${c.req.header('user-agent') || 'Unknown'}`)
       return json(c, { error: message }, 429)
     }
     await next()

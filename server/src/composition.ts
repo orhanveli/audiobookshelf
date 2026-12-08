@@ -4,6 +4,7 @@ import type { AppConfig } from './config'
 import { createDb } from './db'
 import { applyBaselineIfEmpty, assertSchemaVersion, stampVersion } from './db/schema-version'
 import { openSqlite } from './db/sqlite'
+import { logger } from './lib/logger'
 import { LibraryService } from './services/libraries'
 import { SettingsService } from './services/settings'
 import { TokenService } from './services/tokens'
@@ -21,6 +22,8 @@ export async function buildDeps(config: AppConfig): Promise<AppDeps> {
     const db = createDb(sqlite)
     const settings = new SettingsService(db, config)
     await settings.load()
+    // From here on the stored `logLevel` decides what is logged, read on every call.
+    logger.useLevel(() => settings.serverSettings.logLevel)
     const users = new UserService(db, sqlite)
     const libraries = new LibraryService(db)
     const tokens = new TokenService({ config, db, sqlite, settings, users })

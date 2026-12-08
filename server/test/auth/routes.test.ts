@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { BASE, legacyTokens, login, logs, makeApp, post, useTempDir } from './helpers'
+import { BASE, legacyTokens, login, logPrefix, logs, makeApp, post, useTempDir } from './helpers'
 
 useTempDir()
 
@@ -166,7 +166,7 @@ describe('login logging (legacy LocalAuthStrategy)', () => {
     await post(app, '/login', { username: 'user', password: 5 })
     deps.sqlite.run("UPDATE users SET pash = '' WHERE username = 'root'")
     await post(app, '/login', { username: 'root', password: 'x' })
-    expect(logs.error.mock.calls.map((c) => c[0])).toEqual([
+    expect(logs.error.mock.calls.map((c) => c[1])).toEqual([
       failed('user', 'Invalid password'),
       failed('nobody', 'User not found'),
       failed('guest', 'User is not active'),
@@ -181,20 +181,20 @@ describe('login logging (legacy LocalAuthStrategy)', () => {
     const { app } = await makeApp()
     await post(app, '/login', { username: 'x"\n[LocalAuth] Failed login attempt for username "root"', password: 'y' })
     expect(logs.error.mock.calls).toHaveLength(1)
-    expect(String(logs.error.mock.calls[0]![0])).not.toContain('\n')
+    expect(String(logs.error.mock.calls[0]![1])).not.toContain('\n')
   })
 
   test('success is logged as info', async () => {
     const { app } = await makeApp()
     await login(app, 'user')
-    expect(logs.info).toHaveBeenCalledWith('[LocalAuth] User "user" logged in from ip null')
+    expect(logs.info).toHaveBeenCalledWith(logPrefix('INFO'), '[LocalAuth] User "user" logged in from ip null')
   })
 
   test('a rate-limit hit logs the legacy warning, with the path relative to the base path', async () => {
     const { app } = await makeApp({ env: { RATE_LIMIT_AUTH_MAX: '1' } })
     await post(app, '/login', { username: 'user', password: 'bad' })
     await post(app, '/login', { username: 'user', password: 'bad' }, { 'user-agent': 'curl/8' })
-    expect(logs.warn).toHaveBeenCalledWith('[RateLimiter] Rate limit exceeded - Endpoint: POST /login, User-Agent: curl/8')
+    expect(logs.warn).toHaveBeenCalledWith(logPrefix('WARN'), '[RateLimiter] Rate limit exceeded - Endpoint: POST /login, User-Agent: curl/8')
   })
 })
 
@@ -389,7 +389,7 @@ describe('POST /init', () => {
   test('no username defaults to root; no password creates a passwordless root (and logs a warning)', async () => {
     const { app } = await makeApp({ fixture: false })
     expect((await post(app, '/init', { newRoot: {} })).status).toBe(200)
-    expect(logs.warn).toHaveBeenCalledWith('[Server] Creating root user with no password')
+    expect(logs.warn).toHaveBeenCalledWith(logPrefix('WARN'), '[Server] Creating root user with no password')
     expect((await post(app, '/login', { username: 'root', password: '' })).status).toBe(200)
   })
 

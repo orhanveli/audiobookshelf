@@ -1,4 +1,5 @@
 import { chmodSync } from 'node:fs'
+import { isIPv6 } from 'node:net'
 import type { AppConfig } from './config'
 
 /**
@@ -13,4 +14,11 @@ export function startServer(fetch: (request: Request, server: Bun.Server<undefin
     return server
   }
   return Bun.serve({ port: config.port, hostname: config.host, fetch })
+}
+
+/** The three forms of legacy Server.js's listen log line (the contract harness waits for the `HOST=127.0.0.1` one). `port` is the bound port. */
+export function listeningMessage(config: AppConfig, port: number): string {
+  if (config.unixSocketPath) return `Listening on unix socket ${config.unixSocketPath}`
+  if (config.host) return `Listening on http://${isIPv6(config.host) ? `[${config.host}]` : config.host}:${port}`
+  return `Listening on port :${port}`
 }

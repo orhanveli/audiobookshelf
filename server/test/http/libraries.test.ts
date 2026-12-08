@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { BASE, FIXTURE_DB, login, logs, makeApp, useTempDir } from '../auth/helpers'
+import { BASE, FIXTURE_DB, login, logPrefix, logs, makeApp, useTempDir } from '../auth/helpers'
 
 useTempDir()
 
@@ -52,7 +52,7 @@ describe('GET /api/libraries/:id', () => {
     // The id is client-controlled: control characters must not reach the log as a second line.
     logs.warn.mockClear()
     await restricted('/libraries/x%0A[Server]%20forged')
-    expect(logs.warn).toHaveBeenCalledWith('[LibraryController] Library x [Server] forged not accessible to user restricted')
+    expect(logs.warn).toHaveBeenCalledWith(logPrefix('WARN'), '[LibraryController] Library x [Server] forged not accessible to user restricted')
     const missing = await (await as('user'))('/libraries/nope')
     expect([missing.status, await missing.text(), missing.headers.get('content-type')]).toEqual([404, 'Library not found', 'text/html; charset=utf-8'])
   })

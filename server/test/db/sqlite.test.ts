@@ -208,7 +208,7 @@ describe('openSqlite', () => {
     } finally {
       console.error = original
     }
-    expect(String(logged[0]?.[0])).toContain('temp_store')
+    expect(String(logged[0]?.[1])).toContain('temp_store')
   })
 })
 

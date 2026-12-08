@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterEach, beforeEach, spyOn, type Mock } from 'bun:test'
+import { afterEach, beforeEach, expect, spyOn, type Mock } from 'bun:test'
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,6 +14,9 @@ export const PASSWORDS = { root: 'contract-root-pw', admin: 'contract-admin-pw',
 
 let dir: string
 const opened: AppDeps[] = []
+
+/** First console argument of every `logger` line: `[YYYY-MM-DD HH:mm:ss.SSS] LEVEL:`. The message is the second argument. */
+export const logPrefix = (level: 'INFO' | 'WARN' | 'ERROR' | 'FATAL') => expect.stringMatching(new RegExp(`^\\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}\\] ${level}:$`))
 
 /** Console output of the current test (the server logs failed logins and rate-limit hits); silenced, assert on these. */
 export const logs = {} as { error: Mock<typeof console.error>; warn: Mock<typeof console.warn>; info: Mock<typeof console.info> }

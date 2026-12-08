@@ -5,8 +5,8 @@ import { createAuthRateLimiter } from '../auth/rate-limit'
 import { hashPassword, verifyPassword } from '../auth/password'
 import { clearCookie, readCookie, REFRESH_COOKIE, setRefreshCookie } from '../http/cookies'
 import { json } from '../http/json'
-import { logName } from '../http/log'
 import { errorPage } from '../http/not-found'
+import { logger } from '../lib/logger'
 import { endStatus, sendStatus } from '../http/send-status'
 import { userLoginResponse } from '../serializers/user'
 
@@ -19,9 +19,9 @@ const clientOf = (c: Context<AppEnv>) => ({
 })
 
 // Legacy `logFailedLoginAttempt` / success line, which operators feed to fail2ban or CrowdSec. Never the password.
-// The username is client-controlled: control characters are replaced so it cannot forge a second log line.
+// The username is client-controlled; the logger replaces control characters so it cannot forge a second log line.
 const logFailedLogin = (name: string, ip: string | null, reason: string) =>
-  name && console.error(`[LocalAuth] Failed login attempt for username "${logName(name)}" from ip ${ip} (${reason})`)
+  name && logger.error(`[LocalAuth] Failed login attempt for username "${name}" from ip ${ip} (${reason})`)
 
 /** Ported from legacy Auth.initAuthRoutes (local strategy, refresh, logout) and Server.js (`/init`). OpenID is not ported yet. */
 export function authRoutes(deps: AppDeps): Hono<AppEnv> {
@@ -46,7 +46,7 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
       // Only the root user may have no password, and then only an empty password logs in.
       if (!user.pash && user.type !== 'root') return fail(user.username!, 'User has no password set. Might have been created with OpenID')
       if (!(await verifyPassword(password, user.pash))) return fail(user.username!, !user.pash ? 'Root user has no password set' : 'Invalid password')
-      console.info(`[LocalAuth] User "${logName(user.username!)}" logged in from ip ${ip}`)
+      logger.info(`[LocalAuth] User "${user.username}" logged in from ip ${ip}`)
 
       // Mobile apps ask for the refresh token in the body instead of a cookie.
       const returnTokens = c.req.header('x-return-tokens') === 'true'
@@ -98,7 +98,7 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
       if ((username !== undefined && typeof username !== 'string') || (password !== undefined && typeof password !== 'string')) return sendStatus(c, 400)
 
       const pash = password ? await hashPassword(password) : ''
-      if (!pash) console.warn('[Server] Creating root user with no password')
+      if (!pash) logger.warn('[Server] Creating root user with no password')
       const created = await users.createRoot({ username: username || 'root', pash, token: (id) => tokens.generateAccessToken({ id, username: username || 'root' }) })
       return sendStatus(c, created ? 200 : 500)
     })

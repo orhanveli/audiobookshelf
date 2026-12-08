@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from 'hono'
 import type { AppEnv, UserRow } from '../app'
-import { logName } from './log'
+import { logger } from '../lib/logger'
 import { sendStatus } from './send-status'
 
 /** Legacy `User.checkCanAccessLibrary`. */
@@ -20,7 +20,7 @@ export const requireLibraryAccess: MiddlewareHandler<AppEnv> = async (c, next) =
   const id = c.req.param('id')!
   const user = c.get('user')!
   if (!canAccessLibrary(user, id)) {
-    console.warn(`[LibraryController] Library ${logName(id)} not accessible to user ${logName(user.username!)}`)
+    logger.warn(`[LibraryController] Library ${id} not accessible to user ${user.username}`)
     return sendStatus(c, 403)
   }
 
