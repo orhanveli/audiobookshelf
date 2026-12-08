@@ -37,6 +37,15 @@ export interface AppConfig {
   allowCors: boolean
   /** Legacy `Logger.isDev`: NODE_ENV (default production, as in legacy index.js) is not `production`. */
   isDev: boolean
+  /** USE_X_ACCEL: prefix for `X-Accel-Redirect` (legacy `global.XAccel`); any non-empty value switches it on. */
+  xAccel?: string
+  /**
+   * Outbound request filter switches (legacy Server.js:86-115). `expProxySupport` (EXP_PROXY_SUPPORT=1) also sets `disabled`,
+   * as legacy turns the filter off there; `whitelist` holds hostnames and is only read when the filter is not disabled.
+   */
+  ssrf: { disabled: boolean; whitelist: string[]; expProxySupport: boolean }
+  /** PODCAST_DOWNLOAD_TIMEOUT ms for podcast feed requests (legacy `global.PodcastDownloadTimeout`). */
+  podcastDownloadTimeout: number
   /** BACKUP_PATH env; overrides the stored backupPath when a settings row exists (legacy ServerSettings.construct). */
   backupPathOverride?: string
 }
@@ -79,6 +88,17 @@ function parseRateLimit(env: Env): AppConfig['rateLimitAuth'] {
   }
 }
 
+// Legacy Server.js:86-115, same precedence: EXP_PROXY_SUPPORT, then DISABLE_SSRF_REQUEST_FILTER, then the whitelist.
+function parseSsrf(env: Env): AppConfig['ssrf'] {
+  if (env.EXP_PROXY_SUPPORT === '1') return { disabled: true, whitelist: [], expProxySupport: true }
+  if (env.DISABLE_SSRF_REQUEST_FILTER === '1') return { disabled: true, whitelist: [], expProxySupport: false }
+  const whitelist = env.SSRF_REQUEST_FILTER_WHITELIST?.length ? env.SSRF_REQUEST_FILTER_WHITELIST.split(',').map((host) => host.trim()) : []
+  return { disabled: false, whitelist, expProxySupport: false }
+}
+
+// Legacy `toNumber` (utils/index.js:168): not a number (or unset) is the fallback; an empty string is 0.
+const toNumber = (raw: string | undefined, fallback: number): number => (isNaN(raw as unknown as number) ? fallback : Number(raw))
+
 const UNIX_SOCKET_PREFIX = 'unix/'
 
 function parseUnixSocketPath(host: string | undefined): string | undefined {
@@ -120,6 +140,9 @@ export function loadConfig(env: Env): AppConfig {
     allowIframe: env.ALLOW_IFRAME === '1',
     allowCors: env.ALLOW_CORS === '1',
     isDev: (env.NODE_ENV || 'production') !== 'production',
+    xAccel: opt(env.USE_X_ACCEL),
+    ssrf: parseSsrf(env),
+    podcastDownloadTimeout: toNumber(env.PODCAST_DOWNLOAD_TIMEOUT, 30000),
     backupPathOverride: opt(env.BACKUP_PATH)
   }
 }

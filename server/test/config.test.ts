@@ -21,9 +21,11 @@ describe('loadConfig defaults', () => {
       source: 'debian',
       allowIframe: false,
       allowCors: false,
-      isDev: false
+      isDev: false,
+      ssrf: { disabled: false, whitelist: [], expProxySupport: false },
+      podcastDownloadTimeout: 30000
     })
-    for (const key of ['host', 'nusqlite3Path', 'sqliteCustomLibPath', 'ffmpegPath', 'ffprobePath', 'jwtSecretKey', 'backupPathOverride'] as const) {
+    for (const key of ['host', 'nusqlite3Path', 'sqliteCustomLibPath', 'ffmpegPath', 'ffprobePath', 'jwtSecretKey', 'xAccel', 'backupPathOverride'] as const) {
       expect([key, c[key]]).toEqual([key, undefined])
     }
   })
@@ -33,7 +35,7 @@ describe('empty-string envs', () => {
   test('are treated as unset, except ROUTER_BASE_PATH (serve from root)', () => {
     const c = loadConfig({
       PORT: '', HOST: '', CONFIG_PATH: '', METADATA_PATH: '', NUSQLITE3_PATH: '', SQLITE_CUSTOM_LIB_PATH: '', FFMPEG_PATH: '',
-      FFPROBE_PATH: '', JWT_SECRET_KEY: '', ACCESS_TOKEN_EXPIRY: '', REFRESH_TOKEN_EXPIRY: '', REFRESH_TOKEN_GRACE_PERIOD: '', RATE_LIMIT_AUTH_MAX: '', RATE_LIMIT_AUTH_WINDOW: '', RATE_LIMIT_AUTH_MESSAGE: '', SOURCE: '', ALLOW_IFRAME: '', BACKUP_PATH: ''
+      FFPROBE_PATH: '', JWT_SECRET_KEY: '', USE_X_ACCEL: '', DISABLE_SSRF_REQUEST_FILTER: '', SSRF_REQUEST_FILTER_WHITELIST: '', EXP_PROXY_SUPPORT: '', ACCESS_TOKEN_EXPIRY: '', REFRESH_TOKEN_EXPIRY: '', REFRESH_TOKEN_GRACE_PERIOD: '', RATE_LIMIT_AUTH_MAX: '', RATE_LIMIT_AUTH_WINDOW: '', RATE_LIMIT_AUTH_MESSAGE: '', SOURCE: '', ALLOW_IFRAME: '', BACKUP_PATH: ''
     })
     expect(c).toEqual(loadConfig({}))
   })
@@ -182,4 +184,37 @@ describe('loadConfig path normalisation (legacy Server.js: Path.normalize on bot
   ])('METADATA_PATH %p is %p (DB-stored paths are built from it, so ./x and x must not both exist)', (raw, expected) => {
     expect(loadConfig({ METADATA_PATH: raw }).metadataPath).toBe(expected)
   })
+})
+
+describe('USE_X_ACCEL', () => {
+  test('is the prefix as given; unset or empty is off (legacy checks truthiness)', () => {
+    expect(loadConfig({ USE_X_ACCEL: '/protected' }).xAccel).toBe('/protected')
+    expect(loadConfig({}).xAccel).toBeUndefined()
+    expect(loadConfig({ USE_X_ACCEL: '' }).xAccel).toBeUndefined()
+  })
+})
+
+describe('outbound request filter envs (legacy Server.js:86-115)', () => {
+  test.each([
+    [{}, { disabled: false, whitelist: [], expProxySupport: false }],
+    [{ DISABLE_SSRF_REQUEST_FILTER: '1' }, { disabled: true, whitelist: [], expProxySupport: false }],
+    [{ DISABLE_SSRF_REQUEST_FILTER: 'true' }, { disabled: false, whitelist: [], expProxySupport: false }],
+    [{ SSRF_REQUEST_FILTER_WHITELIST: 'localhost, 192.168.1.5 ,abs.lan' }, { disabled: false, whitelist: ['localhost', '192.168.1.5', 'abs.lan'], expProxySupport: false }],
+    [{ SSRF_REQUEST_FILTER_WHITELIST: '' }, { disabled: false, whitelist: [], expProxySupport: false }],
+    // EXP_PROXY_SUPPORT wins and turns the filter off; DISABLE wins over the whitelist.
+    [{ EXP_PROXY_SUPPORT: '1', SSRF_REQUEST_FILTER_WHITELIST: 'a' }, { disabled: true, whitelist: [], expProxySupport: true }],
+    [{ DISABLE_SSRF_REQUEST_FILTER: '1', SSRF_REQUEST_FILTER_WHITELIST: 'a' }, { disabled: true, whitelist: [], expProxySupport: false }],
+    [{ EXP_PROXY_SUPPORT: '0' }, { disabled: false, whitelist: [], expProxySupport: false }]
+  ])('%j', (env, expected) => expect(loadConfig(env).ssrf).toEqual(expected))
+})
+
+describe('PODCAST_DOWNLOAD_TIMEOUT (legacy toNumber)', () => {
+  test.each([
+    [undefined, 30000],
+    ['5000', 5000],
+    ['abc', 30000],
+    ['', 0],
+    ['1e3', 1000],
+    ['-1', -1]
+  ])('%j -> %d', (raw, expected) => expect(loadConfig({ PODCAST_DOWNLOAD_TIMEOUT: raw }).podcastDownloadTimeout).toBe(expected))
 })

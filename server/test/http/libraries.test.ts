@@ -65,6 +65,15 @@ describe('GET /api/libraries/:id', () => {
     }
     for (const q of ['limit=abc', 'limit=0', 'page=3', 'limit=-1&limit=2']) expect([q, (await get(`/libraries/${BOOKS}?${q}`)).status]).toEqual([q, 200])
   })
+  // qs arrays, as Express builds them: Number(['-1']) is -1, Number(['2']) is 2, a longer array is NaN and becomes 0.
+  test('limit[] and page[0] array forms are coerced like legacy', async () => {
+    const get = await as('user')
+    for (const [q, key] of [['limit[]=-1', 'limit'], ['limit[0]=-1', 'limit'], ['page[]=1.5', 'page'], ['limit[]=Infinity', 'limit']] as const) {
+      const res = await get(`/libraries/${BOOKS}?${q}`)
+      expect([q, res.status, await res.text()]).toEqual([q, 400, `Invalid request. ${key} must be a positive integer`])
+    }
+    for (const q of ['limit[]=2', 'limit[]=-1&limit[]=2', 'limit[a]=-1', 'page[]=abc']) expect([q, (await get(`/libraries/${BOOKS}?${q}`)).status]).toEqual([q, 200])
+  })
 })
 
 describe('folder order', () => {

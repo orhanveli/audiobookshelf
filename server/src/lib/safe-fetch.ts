@@ -1,0 +1,172 @@
+import { promises as dns } from 'node:dns'
+import http from 'node:http'
+import https from 'node:https'
+import net, { BlockList, isIP } from 'node:net'
+import { Readable } from 'node:stream'
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
+import type { AppConfig } from '../config'
+
+/** Legacy's message (ssrf-req-filter@1.1.0): `Call to <address> is blocked.` */
+export class SsrfBlockedError extends Error {
+  constructor(readonly address: string) {
+    super(`Call to ${address} is blocked.`)
+    this.name = 'SsrfBlockedError'
+  }
+}
+
+// Everything ssrf-req-filter@1.1.0 refuses: `ipaddr.js@1.9.1` `range()` other than 'unicast' (lib/ipaddr.js SpecialRanges).
+// Two lists: BlockList reads an IPv4 address as IPv4-mapped IPv6 too, so the ::ffff:0:0/96 rule would swallow every IPv4 address.
+const BLOCKED_V4 = new BlockList()
+const BLOCKED_V6 = new BlockList()
+for (const [network, prefix] of [
+  ['0.0.0.0', 8], // unspecified
+  ['255.255.255.255', 32], // broadcast
+  ['224.0.0.0', 4], // multicast
+  ['169.254.0.0', 16], // link local
+  ['127.0.0.0', 8], // loopback
+  ['100.64.0.0', 10], // carrier-grade NAT
+  ['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], // private
+  ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['198.51.100.0', 24], ['203.0.113.0', 24], ['240.0.0.0', 4] // reserved
+] as const) BLOCKED_V4.addSubnet(network, prefix, 'ipv4')
+for (const [network, prefix] of [
+  ['::', 128], // unspecified
+  ['fe80::', 10], // link local
+  ['ff00::', 8], // multicast
+  ['::1', 128], // loopback
+  ['fc00::', 7], // unique local
+  ['::ffff:0:0', 96], // IPv4-mapped
+  ['::ffff:0:0:0', 96], // rfc6145
+  ['64:ff9b::', 96], // rfc6052
+  ['2002::', 16], // 6to4
+  ['2001::', 32], // teredo
+  ['2001:db8::', 32] // reserved
+] as const) BLOCKED_V6.addSubnet(network, prefix, 'ipv6')
+
+/** Is `ip` outside the public unicast space? A string that is not an IP is allowed, as in legacy (only hostnames reach that case). */
+export function isBlockedAddress(ip: string): boolean {
+  const family = isIP(ip)
+  if (!family) return false
+  try {
+    return family === 4 ? BLOCKED_V4.check(ip, 'ipv4') : BLOCKED_V6.check(ip, 'ipv6')
+  } catch {
+    return true // ipaddr.js fails to parse it: legacy blocks
+  }
+}
+
+type Lookup = (hostname: string, options: { all: true }) => Promise<Array<{ address: string; family: number }>>
+
+/** Test seams: the DNS resolver, the HTTP client and the address check (so a loopback test server can stand in for a public host). */
+export interface SafeFetchHooks {
+  lookup?: Lookup
+  request?: typeof http.request
+  isBlocked?: (ip: string) => boolean
+}
+
+const MAX_REDIRECTS = 21 // axios' default `maxRedirects` (follow-redirects: 21)
+const REDIRECT_STATUSES = [301, 302, 303, 307, 308]
+
+const toHeaders = (init: RequestInit): Record<string, string> => Object.fromEntries(new Headers(init.headers))
+
+/** One request to an address that has already been vetted: node's `http(s).request` with a `lookup` that answers it, so there is no second resolution; `Host` and SNI stay the URL's. */
+function request(url: URL, init: RequestInit, method: string, body: Uint8Array | null, address: { address: string; family: number } | null, signal: AbortSignal | undefined, hooks: SafeFetchHooks): Promise<Response> {
+  const client = hooks.request ?? (url.protocol === 'https:' ? https.request : http.request)
+  const headers = toHeaders(init)
+  if (body && !('content-length' in headers)) headers['content-length'] = String(body.length)
+  return new Promise<Response>((resolve, reject) => {
+    // answers node's own resolution with the vetted address, in the shape it asked for
+    const pinned: net.LookupFunction | undefined = address
+      ? (_host, options, callback) => (options.all ? (callback as (e: null, a: unknown) => void)(null, [address]) : callback(null, address.address, address.family))
+      : undefined
+    const req = client(
+      url,
+      { method, headers, signal, lookup: pinned },
+      (incoming) => {
+        const encoding = String(incoming.headers['content-encoding'] ?? '').toLowerCase()
+        const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : null
+        const out = new Headers()
+        for (const [name, value] of Object.entries(incoming.headers)) {
+          if (decoder && (name === 'content-encoding' || name === 'content-length')) continue
+          for (const v of Array.isArray(value) ? value : [value]) if (v !== undefined) out.append(name, v)
+        }
+        const status = incoming.statusCode ?? 200
+        const stream = decoder ? incoming.pipe(decoder) : incoming
+        const noBody = status === 204 || status === 304 || method === 'HEAD'
+        if (noBody) incoming.resume()
+        resolve(new Response(noBody ? null : (Readable.toWeb(stream) as unknown as ReadableStream), { status, statusText: incoming.statusMessage, headers: out }))
+      }
+    )
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
+async function bodyBytes(body: RequestInit['body']): Promise<Uint8Array | null> {
+  if (body === undefined || body === null) return null
+  if (typeof body === 'string') return new TextEncoder().encode(body)
+  if (body instanceof Uint8Array) return body
+  if (body instanceof URLSearchParams) return new TextEncoder().encode(body.toString())
+  return new Uint8Array(await new Response(body).arrayBuffer())
+}
+
+/**
+ * Legacy's guarded outbound request (axios with `ssrf-req-filter`) for cover and author image downloads, podcast feeds and episodes.
+ * The host is resolved here (all addresses); if any is private, loopback, link-local, unspecified, multicast or otherwise not public
+ * unicast the call throws `SsrfBlockedError`, else the connection goes to that checked address. Redirects are followed by hand
+ * (up to 21, as axios) and every hop is checked again. `cfg` is `AppConfig['ssrf']`:
+ * - `disabled` (DISABLE_SSRF_REQUEST_FILTER=1) and `whitelist` (the first URL's hostname is listed; legacy decides once per request, redirects
+ *   included): plain `fetch`, no check.
+ * - `expProxySupport` (EXP_PROXY_SUPPORT=1): no check, and only 301/302 are followed (legacy sets axios `maxRedirects: 0` and re-requests those two by hand).
+ * Plain `fetch` stays allowed only where legacy's call is unguarded; each such call site names the legacy file:line.
+ */
+export async function safeFetch(url: string | URL, init: RequestInit & { timeoutMs?: number }, cfg: AppConfig['ssrf'], hooks: SafeFetchHooks = {}): Promise<Response> {
+  const { timeoutMs, ...rest } = init
+  const signals = [init.signal, timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined].filter((s): s is AbortSignal => !!s)
+  const signal = signals.length ? AbortSignal.any(signals) : undefined
+  const lookup: Lookup = hooks.lookup ?? ((hostname, options) => dns.lookup(hostname, options))
+  const isBlocked = hooks.isBlocked ?? isBlockedAddress
+
+  let current = new URL(url)
+  const unguarded = cfg.disabled || cfg.expProxySupport || cfg.whitelist.includes(current.hostname)
+  const followed = cfg.expProxySupport ? [301, 302] : REDIRECT_STATUSES
+  let method = (rest.method ?? 'GET').toUpperCase()
+  let body = await bodyBytes(rest.body)
+  let headers = rest
+
+  for (let redirects = 0; ; redirects++) {
+    if (current.protocol !== 'http:' && current.protocol !== 'https:') throw new Error(`Unsupported protocol ${current.protocol}`)
+    let response: Response
+    if (unguarded) {
+      response = await fetch(current, { ...headers, method, body: body ? new Blob([body as BlobPart]) : null, redirect: 'manual', signal })
+    } else {
+      const host = current.hostname.replace(/^\[|\]$/g, '')
+      let address: { address: string; family: number } | null = null
+      if (isIP(host)) {
+        if (isBlocked(host)) throw new SsrfBlockedError(host)
+      } else {
+        const addresses = await lookup(host, { all: true })
+        const blocked = addresses.find((a) => isBlocked(a.address))
+        if (blocked) throw new SsrfBlockedError(blocked.address)
+        address = addresses[0] ?? null
+      }
+      response = await request(current, headers, method, body, address, signal, hooks)
+    }
+
+    const location = response.headers.get('location')
+    if (!followed.includes(response.status) || !location) return response
+    if (redirects >= MAX_REDIRECTS) {
+      await response.body?.cancel()
+      throw new Error('Maximum number of redirects exceeded')
+    }
+    await response.body?.cancel()
+    const next = new URL(location, current)
+    // follow-redirects drops credentials when the redirect leaves the host
+    if (next.host !== current.host) headers = { ...headers, headers: Object.fromEntries([...new Headers(headers.headers)].filter(([name]) => name !== 'authorization' && name !== 'cookie')) }
+    current = next
+    // follow-redirects: 303, and 301/302 for POST, become a GET without a body
+    if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === 'POST')) {
+      method = 'GET'
+      body = null
+      headers = { ...headers, headers: Object.fromEntries([...new Headers(headers.headers)].filter(([name]) => !name.startsWith('content-'))) }
+    }
+  }
+}

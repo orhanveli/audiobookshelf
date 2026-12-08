@@ -1,9 +1,11 @@
 import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import type { AppDeps } from './deps'
 import type { AppConfig } from './config'
 import { createDb } from './db'
 import { applyBaselineIfEmpty, assertSchemaVersion, stampVersion } from './db/schema-version'
 import { openSqlite } from './db/sqlite'
+import { sweepUploadTempFiles } from './http/upload'
 import { logger } from './lib/logger'
 import { LibraryService } from './services/libraries'
 import { SettingsService } from './services/settings'
@@ -14,6 +16,12 @@ import { SERVER_VERSION } from './version'
 /** Open the DB, gate on its schema version (or create it), stamp the version, create services. */
 export async function buildDeps(config: AppConfig): Promise<AppDeps> {
   mkdirSync(config.metadataPath, { recursive: true })
+  // Legacy Server.js logs which outbound request filter mode is active.
+  if (config.ssrf.expProxySupport) logger.info('[Server] Experimental Proxy Support Enabled, SSRF Request Filter was Disabled')
+  else if (config.ssrf.disabled) logger.info('[Server] SSRF Request Filter Disabled')
+  else if (config.ssrf.whitelist.length) logger.info(`[Server] SSRF Request Filter Whitelisting: ${config.ssrf.whitelist.join(',')}`)
+  // Upload temp files (`tmp-*`) that an interrupted upload left behind.
+  await sweepUploadTempFiles(join(config.metadataPath, 'tmp'))
   const sqlite = openSqlite(config)
   try {
     assertSchemaVersion(sqlite, SERVER_VERSION)

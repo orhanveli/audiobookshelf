@@ -1,0 +1,214 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { EventEmitter } from 'node:events'
+import type http from 'node:http'
+import { createServer, type Server } from 'node:http'
+import { PassThrough } from 'node:stream'
+import { gzipSync } from 'node:zlib'
+import type { AppConfig } from '../../src/config'
+import { isBlockedAddress, safeFetch, SsrfBlockedError, type SafeFetchHooks } from '../../src/lib/safe-fetch'
+
+// @ts-expect-error legacy CommonJS, no types
+const ipaddr = (await import('../../../legacy/node_modules/ipaddr.js')).default as { isValid(ip: string): boolean; parse(ip: string): { range(): string } }
+
+const GUARDED: AppConfig['ssrf'] = { disabled: false, whitelist: [], expProxySupport: false }
+type Seen = { url: string; address?: string; method?: string; headers?: Record<string, unknown> }
+type Canned = { status: number; headers?: Record<string, string>; body?: string }
+
+/** A stand-in for http.request: records the vetted address node would connect to, answers canned responses in order. */
+function fakeHttp(responses: Canned[], seen: Seen[]): typeof http.request {
+  let i = 0
+  return ((url: URL, options: http.RequestOptions, callback: (res: http.IncomingMessage) => void) => {
+    const req = new EventEmitter() as EventEmitter & { end(body?: unknown): void }
+    req.end = () => {
+      const entry: Seen = { url: String(url), method: options.method, headers: options.headers as Record<string, unknown> }
+      options.lookup?.(url.hostname, {}, (_err, address) => (entry.address = address as string))
+      seen.push(entry)
+      const canned = responses[Math.min(i++, responses.length - 1)]!
+      const res = Object.assign(new PassThrough(), { statusCode: canned.status, statusMessage: '', headers: canned.headers ?? {} })
+      callback(res as never)
+      res.end(canned.body ?? '')
+    }
+    return req
+  }) as never
+}
+const resolver = (table: Record<string, string[]>): NonNullable<SafeFetchHooks['lookup']> => async (host) => (table[host] ?? []).map((address) => ({ address, family: address.includes(':') ? 6 : 4 }))
+
+describe('isBlockedAddress agrees with legacy ssrf-req-filter (ipaddr.js range() !== unicast)', () => {
+  const legacyBlocked = (ip: string) => {
+    if (!ipaddr.isValid(ip)) return false
+    try {
+      return ipaddr.parse(ip).range() !== 'unicast'
+    } catch {
+      return true
+    }
+  }
+  const samples = [
+    '0.0.0.0', '0.255.255.255', '1.0.0.0', '8.8.8.8', '1.1.1.1', '9.255.255.255', '10.0.0.1', '10.255.255.255', '11.0.0.0', '100.63.255.255', '100.64.0.0', '100.127.255.255', '100.128.0.0',
+    '126.255.255.255', '127.0.0.1', '127.255.255.255', '128.0.0.0', '169.253.255.255', '169.254.0.0', '169.254.169.254', '169.255.0.0', '172.15.255.255', '172.16.0.0', '172.31.255.255', '172.32.0.0',
+    '191.255.255.255', '192.0.0.1', '192.0.1.1', '192.0.2.1', '192.88.99.1', '192.167.255.255', '192.168.0.1', '192.169.0.0', '198.18.0.1', '198.51.100.1', '203.0.113.1', '223.255.255.255',
+    '224.0.0.1', '239.255.255.255', '240.0.0.1', '255.255.255.254', '255.255.255.255',
+    '::', '::1', '::2', 'fe80::1', 'febf::1', 'fec0::1', 'fc00::1', 'fd00::1', 'fdff::1', 'fe00::1', 'ff02::1', '::ffff:8.8.8.8', '::ffff:127.0.0.1', '::ffff:0:8.8.8.8', '64:ff9b::808:808', '2002::1',
+    '2001::1', '2001:db8::1', '2001:db9::1', '2606:4700::1111', '2a00:1450:4001::', '2001:4860:4860::8888', '100::1', 'not an ip', 'example.com', ''
+  ]
+  test.each(samples)('%j', (ip) => expect(isBlockedAddress(ip)).toBe(legacyBlocked(ip)))
+})
+
+describe('safeFetch with the filter on', () => {
+  test.each(['http://10.0.0.1/', 'http://127.0.0.1/', 'http://169.254.169.254/latest/meta-data', 'http://[::1]/', 'http://[fd00::1]/', 'http://0.0.0.0:8080/', 'http://[::ffff:127.0.0.1]/'])('%s is blocked before any request', async (url) => {
+    const seen: Seen[] = []
+    const error = await safeFetch(url, {}, GUARDED, { request: fakeHttp([{ status: 200 }], seen) }).catch((e) => e)
+    expect(error).toBeInstanceOf(SsrfBlockedError)
+    expect(seen).toEqual([])
+  })
+  test('the message is the legacy one', async () => {
+    const error = await safeFetch('http://127.0.0.1/', {}, GUARDED).catch((e) => e)
+    expect(error.message).toBe('Call to 127.0.0.1 is blocked.')
+  })
+  test.each([
+    ['a private address', { 'priv.test': ['10.0.0.1'] }],
+    ['loopback via name', { 'priv.test': ['127.0.0.1'] }],
+    ['IPv6 loopback via name', { 'priv.test': ['::1'] }],
+    ['a public and a private address (any one blocks)', { 'priv.test': ['8.8.8.8', '10.0.0.1'] }],
+    ['the private one first', { 'priv.test': ['192.168.1.1', '8.8.8.8'] }]
+  ])('a name resolving to %s is blocked', async (_name, table) => {
+    const seen: Seen[] = []
+    const error = await safeFetch('http://priv.test/x', {}, GUARDED, { lookup: resolver(table), request: fakeHttp([{ status: 200 }], seen) }).catch((e) => e)
+    expect(error).toBeInstanceOf(SsrfBlockedError)
+    expect(seen).toEqual([])
+  })
+  test('a public address: the request goes to exactly that address, Host stays the name, one resolution', async () => {
+    const seen: Seen[] = []
+    let lookups = 0
+    const lookup = resolver({ 'pub.test': ['8.8.8.8'] })
+    const res = await safeFetch('http://pub.test:8080/feed.xml', { headers: { 'user-agent': 'abs' } }, GUARDED, {
+      lookup: (h, o) => (lookups++, lookup(h, o)),
+      request: fakeHttp([{ status: 200, body: 'ok' }], seen)
+    })
+    expect([res.status, await res.text()]).toEqual([200, 'ok'])
+    expect(seen).toEqual([{ url: 'http://pub.test:8080/feed.xml', address: '8.8.8.8', method: 'GET', headers: { 'user-agent': 'abs' } }])
+    expect(lookups).toBe(1)
+  })
+  test('a redirect to http://127.0.0.1/ is blocked on that hop', async () => {
+    const seen: Seen[] = []
+    const error = await safeFetch('http://pub.test/', {}, GUARDED, { lookup: resolver({ 'pub.test': ['8.8.8.8'] }), request: fakeHttp([{ status: 302, headers: { location: 'http://127.0.0.1/' } }], seen) }).catch((e) => e)
+    expect(error).toBeInstanceOf(SsrfBlockedError)
+    expect(seen).toHaveLength(1)
+  })
+  test('a redirect to a name that resolves to a private address is blocked; a relative redirect to a public one is followed', async () => {
+    const seen: Seen[] = []
+    const lookup = resolver({ 'pub.test': ['8.8.8.8'], 'other.test': ['1.1.1.1'], 'evil.test': ['192.168.0.9'] })
+    const ok = await safeFetch('http://pub.test/a', {}, GUARDED, { lookup, request: fakeHttp([{ status: 301, headers: { location: '/b' } }, { status: 302, headers: { location: 'http://other.test/c' } }, { status: 200, body: 'end' }], seen) })
+    expect(await ok.text()).toBe('end')
+    expect(seen.map((s) => [s.url, s.address])).toEqual([['http://pub.test/a', '8.8.8.8'], ['http://pub.test/b', '8.8.8.8'], ['http://other.test/c', '1.1.1.1']])
+    const blocked = await safeFetch('http://pub.test/a', {}, GUARDED, { lookup, request: fakeHttp([{ status: 302, headers: { location: 'http://evil.test/' } }], []) }).catch((e) => e)
+    expect(blocked).toBeInstanceOf(SsrfBlockedError)
+  })
+  test('21 redirects are followed, the 22nd is an error (axios maxRedirects 21)', async () => {
+    const lookup = resolver({ 'pub.test': ['8.8.8.8'] })
+    const loop: Canned = { status: 302, headers: { location: '/again' } }
+    const seen: Seen[] = []
+    const error = await safeFetch('http://pub.test/', {}, GUARDED, { lookup, request: fakeHttp([loop], seen) }).catch((e) => e)
+    expect(error.message).toBe('Maximum number of redirects exceeded')
+    expect(seen).toHaveLength(22)
+  })
+  test('a 303 after POST becomes a GET without the body; credentials do not follow a redirect to another host', async () => {
+    const seen: Seen[] = []
+    const lookup = resolver({ 'pub.test': ['8.8.8.8'], 'other.test': ['1.1.1.1'] })
+    await safeFetch('http://pub.test/', { method: 'POST', body: 'x=1', headers: { authorization: 'Bearer t', 'content-type': 'text/plain' } }, GUARDED, {
+      lookup,
+      request: fakeHttp([{ status: 303, headers: { location: 'http://other.test/' } }, { status: 200 }], seen)
+    })
+    expect(seen.map((s) => [s.method, s.headers])).toEqual([
+      ['POST', { authorization: 'Bearer t', 'content-type': 'text/plain', 'content-length': '3' }],
+      ['GET', {}]
+    ])
+  })
+  test('only http and https', async () => {
+    expect(await safeFetch('file:///etc/passwd', {}, GUARDED).catch((e) => e.message)).toBe('Unsupported protocol file:')
+  })
+  test('timeoutMs aborts', async () => {
+    const slow = (_url: URL, _options: http.RequestOptions, _cb: unknown) => Object.assign(new EventEmitter(), { end() {} })
+    const start = Date.now()
+    const error = await safeFetch('http://8.8.8.8/', { timeoutMs: 50 }, GUARDED, { request: ((url: URL, options: http.RequestOptions) => {
+      const req = slow(url, options, null)
+      options.signal?.addEventListener('abort', () => req.emit('error', new Error('aborted')))
+      return req
+    }) as never }).catch((e) => e)
+    expect(error.message).toBe('aborted')
+    expect(Date.now() - start).toBeLessThan(2000)
+  })
+})
+
+// The real node client path, against a local server standing in for a public host (the address check is stubbed to allow loopback).
+describe('safeFetch connecting for real', () => {
+  let server: Server
+  let port: number
+  const seenHosts: string[] = []
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      seenHosts.push(req.headers.host!)
+      if (req.url === '/gzip') return void res.writeHead(200, { 'content-encoding': 'gzip', 'content-type': 'text/plain' }).end(gzipSync('zipped body'))
+      if (req.url === '/redirect') return void res.writeHead(303, { location: '/final' }).end()
+      if (req.url === '/final') return void res.writeHead(200).end(`final ${req.method}`)
+      let body = ''
+      req.on('data', (d) => (body += d))
+      req.on('end', () => res.writeHead(200, { 'x-method': req.method!, 'set-cookie': ['a=1', 'b=2'] }).end(body))
+    }).listen(0, '127.0.0.1')
+    await new Promise((resolve) => server.once('listening', resolve))
+    port = (server.address() as { port: number }).port
+  })
+  afterAll(() => void server.close())
+  const hooks = (): SafeFetchHooks => ({ lookup: resolver({ 'pub.test': ['127.0.0.1'] }), isBlocked: () => false })
+
+  test('connects to the vetted address with the name as Host, sends a body, repeats set-cookie', async () => {
+    const res = await safeFetch(`http://pub.test:${port}/echo`, { method: 'POST', body: 'hello', headers: { 'content-type': 'text/plain' } }, GUARDED, hooks())
+    expect([res.status, res.headers.get('x-method'), await res.text()]).toEqual([200, 'POST', 'hello'])
+    expect(res.headers.getSetCookie()).toEqual(['a=1', 'b=2'])
+    expect(seenHosts.at(-1)).toBe(`pub.test:${port}`)
+  })
+  test('decodes a gzip body (axios does)', async () => {
+    const res = await safeFetch(`http://pub.test:${port}/gzip`, {}, GUARDED, hooks())
+    expect([await res.text(), res.headers.get('content-encoding')]).toEqual(['zipped body', null])
+  })
+  test('follows a redirect', async () => {
+    expect(await (await safeFetch(`http://pub.test:${port}/redirect`, { method: 'POST', body: 'x' }, GUARDED, hooks())).text()).toBe('final GET')
+  })
+  test('HEAD has no body', async () => {
+    const res = await safeFetch(`http://pub.test:${port}/echo`, { method: 'HEAD' }, GUARDED, hooks())
+    expect([res.status, await res.text()]).toEqual([200, ''])
+  })
+})
+
+describe('safeFetch with the filter off', () => {
+  let server: Server
+  let port: number
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      if (req.url === '/302') return void res.writeHead(302, { location: '/ok' }).end()
+      if (req.url === '/307') return void res.writeHead(307, { location: '/ok' }).end()
+      res.writeHead(200).end('reached')
+    }).listen(0, '127.0.0.1')
+    await new Promise((resolve) => server.once('listening', resolve))
+    port = (server.address() as { port: number }).port
+  })
+  afterAll(() => void server.close())
+
+  test('a whitelisted hostname is allowed (and its redirects: legacy decides once per request)', async () => {
+    const cfg = { ...GUARDED, whitelist: ['localhost'] }
+    expect(await (await safeFetch(`http://localhost:${port}/`, {}, cfg)).text()).toBe('reached')
+    expect(await (await safeFetch(`http://localhost:${port}/302`, {}, cfg)).text()).toBe('reached')
+  })
+  test('a hostname that is not whitelisted is still blocked', async () => {
+    const error = await safeFetch(`http://127.0.0.1:${port}/`, {}, { ...GUARDED, whitelist: ['localhost'] }).catch((e) => e)
+    expect(error).toBeInstanceOf(SsrfBlockedError)
+  })
+  test('disabled allows everything', async () => {
+    expect(await (await safeFetch(`http://127.0.0.1:${port}/307`, {}, { ...GUARDED, disabled: true })).text()).toBe('reached')
+  })
+  test('expProxySupport follows a 302 by hand but returns a 307 as is', async () => {
+    const cfg = { disabled: true, whitelist: [], expProxySupport: true }
+    expect(await (await safeFetch(`http://127.0.0.1:${port}/302`, {}, cfg)).text()).toBe('reached')
+    const res = await safeFetch(`http://127.0.0.1:${port}/307`, {}, cfg)
+    expect([res.status, res.headers.get('location')]).toEqual([307, '/ok'])
+  })
+})
