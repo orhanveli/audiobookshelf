@@ -2,8 +2,8 @@
 # Usage: run-docker-checks.sh <arm64|amd64> <hostPort>
 set -u
 ARCH=$1; PORT=$2
-S=/Users/orhanveli/projects/others/open-source/audiobookshelf-modernize/spike
-AUDIO="/Users/orhanveli/projects/others/open-source/sesli_kitap_test/Gunduz Vassaf/Cehenneme Ovgu/Gündüz_Vassaf_-_Cehenneme_Ovgu.mp3"
+S="${S:?set S to <worktree>/spike}"
+AUDIO="${AUDIO:?set AUDIO to <sample-audio-file>}"
 NAME=abs-spike-$ARCH
 URL=http://localhost:$PORT
 cd "$S"
