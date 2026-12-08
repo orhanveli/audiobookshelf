@@ -12,6 +12,25 @@ describe('cronValidate', () => {
     expect(cronValidate('* * *')).toBe(false)
   })
 
+  // Legacy expands a range before it checks it, so `0-4000000000` never returns. Bounds are checked first here.
+  test.each([
+    '0-4000000000 * * * *', '* 0-4000000000 * * *', '* * 0-4000000000 * *', '* * * 1-4000000000 *', '* * * * 0-4000000000', '0-4000000000 * * * * *',
+    '0-99999999999999999999 * * * *', '*/5 1-4000000000/2 * * *', '* * * * * * 0-4000000000'
+  ])('a huge range is answered at once: %j', (expression) => {
+    const start = performance.now()
+    const answer = cronValidate(expression)
+    expect(performance.now() - start).toBeLessThan(100)
+    // the last case has a valid sixth field and a seventh one legacy never checks
+    expect(answer).toBe(expression === '* * * * * * 0-4000000000')
+  })
+  test.each([
+    ['0-59 * * * *', true], ['0-60 * * * *', false], ['* 0-23 * * *', true], ['* 0-24 * * *', false], ['* * 1-31 * *', true],
+    ['* * 0-31 * *', false], ['* * * 1-12 *', true], ['* * * 0-12 *', false], ['* * * 1-13 *', false], ['* * * * 0-7', true], ['* * * * 0-8', false],
+    ['0-59 0-59 0-23 1-31 1-12 0-7', true], ['0-60 0-59 0-23 1-31 1-12 0-7', false], ['5-1 * * * *', true], ['5-100 * * * *', false]
+  ])('range endpoints are checked against the field bounds: %j -> %p', (expression, expected) => {
+    expect(cronValidate(expression)).toBe(expected)
+  })
+
   // The oracle is legacy's own `validate`: names, ranges, steps, six fields, junk and the odd cases it lets through.
   test.each([
     '* * * * *', '* * * * * *', '0 0 * * 0', '0 0 * * 7', '0 0 * * 8', '0 0 1 1 *', '0 0 0 * *', '0 0 32 * *', '0 0 * 13 *', '0 24 * * *', '60 * * * *',

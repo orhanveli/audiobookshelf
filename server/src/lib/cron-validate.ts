@@ -12,12 +12,21 @@ const replaceNames = (expression: string, names: string[], first: number): strin
 
 const ASTERISK_RANGES = ['0-59', '0-59', '0-23', '1-31', '1-12', '0-6']
 
-function convertRange(expression: string): string {
+// second, minute, hour, day of month, month, week day
+const BOUNDS: Array<[number, number]> = [[0, 59], [0, 59], [0, 23], [1, 31], [1, 12], [0, 7]]
+
+// Deviation from legacy (security fix): legacy expands `a-b` into a list before checking bounds, so `0-4000000000` hangs the
+// process. An endpoint outside its field's bounds makes the expression invalid, which is the answer legacy reaches anyway,
+// after the expansion. Fields past the sixth are not checked by legacy, so their ranges are not expanded.
+function convertRange(expression: string, field: number): string {
+  if (field >= BOUNDS.length) return expression
+  const [min, max] = BOUNDS[field]!
   const rangeRegEx = /(\d+)-(\d+)/
   let match = rangeRegEx.exec(expression)
   while (match !== null) {
     let first = parseInt(match[1]!)
     let last = parseInt(match[2]!)
+    if (first < min || first > max || last < min || last > max) throw new Error(`range ${match[0]} is outside ${min}-${max}`)
     if (first > last) [first, last] = [last, first]
     const numbers: number[] = []
     for (let i = first; i <= last; i++) numbers.push(i)
@@ -65,9 +74,6 @@ function isValidExpression(expression: string, min: number, max: number): boolea
   }
   return true
 }
-
-// second, minute, hour, day of month, month, week day
-const BOUNDS: Array<[number, number]> = [[0, 59], [0, 59], [0, 23], [1, 31], [1, 12], [0, 7]]
 
 /** node-cron `validate`: is this a cron expression legacy accepts (5 or 6 fields)? */
 export function cronValidate(expression: string): boolean {
