@@ -55,6 +55,8 @@ export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }
     if (!UNSAFE_KEYS.has(name)) fields[name] = value
   })
   parser.on('file', (field, stream, info) => {
+    // express-fileupload ignores these field names; nothing may be written for them, or the file would outlive the request
+    if (UNSAFE_KEYS.has(field)) return void stream.resume()
     const tempFilePath = join(opts.tmpDir, `tmp-${(tempCounter = tempCounter >= 65536 ? 1 : tempCounter + 1)}-${Date.now()}`)
     created.push(tempFilePath)
     const out = createWriteStream(tempFilePath)
@@ -62,7 +64,7 @@ export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }
     // legacy names a nameless file like its temp file
     const name = info.filename ? info.filename.slice(0, 255) : basename(tempFilePath)
     const file: UploadedFile = { name, size: 0, mimetype: info.mimeType, tempFilePath, mv: (dest) => moveFile(tempFilePath, dest) }
-    const list = UNSAFE_KEYS.has(field) ? [] : (files[field] ??= [])
+    const list = (files[field] ??= [])
     list.push(file)
     stream.on('data', (chunk: Buffer) => (file.size += chunk.length))
     const written = new Promise<void>((resolve, reject) => {

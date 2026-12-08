@@ -89,6 +89,7 @@ describe('receiveUpload', () => {
       multipart([
         part('a', '1'), part('__proto__', 'x'),
         ...fileBlock('f', 'one.txt', 'first'),
+        ...fileBlock('__proto__', 'evil.txt', 'x'), ...fileBlock('constructor', 'evil2.txt', 'y'), ...fileBlock('prototype', 'evil3.txt', 'z'),
         ...fileBlock('f', 'two.txt', 'second'),
         filePart('empty', '', 'application/octet-stream'), text('\r\n'),
         part('b', '2')
@@ -99,7 +100,7 @@ describe('receiveUpload', () => {
     expect(result!.fields).toEqual({ a: '1', b: '2' })
     expect(Object.keys(result!.files)).toEqual(['f'])
     expect(result!.files.f!.map((f) => [f.name, f.size, readFileSync(f.tempFilePath, 'utf8')])).toEqual([['one.txt', 5, 'first'], ['two.txt', 6, 'second']])
-    expect(readdirSync(tmpDir)).toHaveLength(2) // the empty one was removed
+    expect(readdirSync(tmpDir)).toHaveLength(2) // the empty one was removed, the unsafe names never got a file
     await removeUploadTempFiles(result!.files)
     expect(readdirSync(tmpDir)).toHaveLength(0)
   })
