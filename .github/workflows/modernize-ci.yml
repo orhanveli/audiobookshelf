@@ -28,9 +28,15 @@ jobs:
       FFMPEG_PATH: /usr/bin/ffmpeg
       FFPROBE_PATH: /usr/bin/ffprobe
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: oven-sh/setup-bun@v2
+      # Needs no dependencies: fail fast.
+      - name: No macOS-specific code
+        run: |
+          scripts/check-no-macos.test.sh
+          scripts/check-no-macos.sh
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
 
@@ -75,6 +81,3 @@ jobs:
 
       - name: Contract suite (legacy vs rewrite)
         run: bun contract/src/run.ts
-
-      - name: No macOS-specific code
-        run: scripts/check-no-macos.sh
