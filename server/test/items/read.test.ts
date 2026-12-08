@@ -1,25 +1,18 @@
 import { describe, expect, test } from 'bun:test'
 import type { EpisodeDownloadJSON, Plan3Ports } from '../../src/ports'
-import { BASE, makeApp, post, useTempDir } from '../auth/helpers'
+import { useTempDir } from '../auth/helpers'
 import { fixtureItemIds, fixtureJson } from '../helpers/fixture-items'
 import { recordingPorts } from '../helpers/recording-ports'
+import { signedInApp, type Who } from './helpers'
 
 useTempDir()
 
-const PASSWORDS = { root: 'contract-root-pw', admin: 'contract-admin-pw', user: 'contract-user-pw', tagged: 'contract-tagged-pw' } as const
-type Who = keyof typeof PASSWORDS
-
 /** The app on the fixture DB, with a `get`/`batch` that sign in as a fixture user first. */
 async function setup(ports?: Plan3Ports) {
-  const { app } = await makeApp({ ports })
-  const tokens = new Map<Who, string>()
-  const token = async (who: Who) => {
-    if (!tokens.has(who)) tokens.set(who, (await (await post(app, '/login', { username: who, password: PASSWORDS[who] })).json()).user.accessToken)
-    return tokens.get(who)!
-  }
-  const get = async (who: Who, path: string) => app.request(`${BASE}/api${path}`, { headers: { authorization: `Bearer ${await token(who)}` } })
-  const batch = async (who: Who, body?: unknown) => post(app, '/api/items/batch/get', body, { authorization: `Bearer ${await token(who)}` })
-  return { get, batch, ids: fixtureItemIds() }
+  const { get, request, ids } = await signedInApp(ports)
+  const batch = (who: Who, body?: unknown) =>
+    request(who, '/items/batch/get', { method: 'POST', headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  return { get, batch, ids }
 }
 
 const download = (libraryItemId: string): EpisodeDownloadJSON => ({

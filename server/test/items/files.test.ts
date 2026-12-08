@@ -1,0 +1,215 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Server } from 'node:http'
+import { eq } from 'drizzle-orm'
+import { libraryItems, users } from '../../src/db/schema'
+import { downloadAudioMimeType, isAppleMobileBrowser } from '../../src/services/items/files'
+import { useTempDir } from '../auth/helpers'
+import { signedInApp } from './helpers'
+
+// Legacy's own modules are the oracles.
+// @ts-expect-error legacy CommonJS, no types
+const uaParser = (await import('../../../legacy/server/libs/uaParser/index.js')).default as (ua?: string) => { device: { vendor?: string; type?: string }; engine: { name?: string } }
+// @ts-expect-error legacy CommonJS, no types
+const express = (await import('../../../legacy/node_modules/express')).default as () => any
+
+useTempDir()
+
+let media: string
+let m4b: string // 1000 bytes
+beforeAll(() => {
+  media = mkdtempSync(join(tmpdir(), 'abs-items-files-'))
+  m4b = join(media, 'book.m4b')
+  writeFileSync(m4b, Buffer.alloc(1000, 7))
+  utimesSync(m4b, 1_700_000_000, 1_700_000_000)
+})
+afterAll(() => rmSync(media, { recursive: true, force: true }))
+
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1'
+const USER_AGENTS = [
+  undefined,
+  '',
+  IPHONE,
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.6099.119 Mobile/15E148 Safari/604.1',
+  'Mozilla/5.0 (iPod touch; CPU iPhone OS 12_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/12.1.2 Mobile/15E148 Safari/604.1',
+  'Mozilla/5.0 (iPad; CPU OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1',
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Safari/605.1.15',
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+  // a Samsung token before the iPhone rule wins the device match
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X; SM-G991B) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+  // iPhone with an engine other than WebKit
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) Gecko/20100101 rv:120.0 Firefox/120.0',
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) Presto/2.12 AppleWebKit/605.1.15',
+  'Audiobookshelf/1.0 (iPhone; iOS 17) CFNetwork/1474 Darwin/23.0.0',
+  // the iPhone token past ua-parser's 255-character cut
+  `${'x'.repeat(260)} (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15`,
+  `   ${'y'.repeat(250)} (iPhone; x) AppleWebKit/605.1.15`
+]
+
+describe('isAppleMobileBrowser (legacy ua-parser-js 0.7.31 verdict)', () => {
+  test.each(USER_AGENTS.map((ua) => [ua?.slice(0, 60) ?? 'undefined', ua] as const))('%s', (_label, ua) => {
+    const legacy = uaParser(ua)
+    expect(isAppleMobileBrowser(ua)).toBe(legacy.device.vendor === 'Apple' && legacy.device.type === 'mobile' && legacy.engine.name === 'WebKit')
+  })
+
+  test('audio/mp4 (m4b, m4a, mp4) becomes audio/m4b on an Apple mobile browser; other types and browsers keep theirs', () => {
+    expect(downloadAudioMimeType('audio/mp4', IPHONE)).toBe('audio/m4b')
+    expect(downloadAudioMimeType('audio/mpeg', IPHONE)).toBe('audio/mpeg')
+    expect(downloadAudioMimeType('audio/mp4', USER_AGENTS[7])).toBe('audio/mp4')
+    expect(downloadAudioMimeType(null, IPHONE)).toBeNull()
+  })
+})
+
+/** The fixture app with Book Solo's book.m4b library file (and, with `asFile`, the item itself) pointing at `path`. */
+async function withSoloAt(path: string, asFile = false) {
+  const app = await signedInApp()
+  const solo = (await app.deps.db.select().from(libraryItems).where(eq(libraryItems.id, app.ids.solo)))[0]!
+  const libraryFiles = solo.libraryFiles!.map((lf) => (lf.metadata.filename === 'book.m4b' ? { ...lf, metadata: { ...lf.metadata, path } } : lf))
+  await app.deps.db
+    .update(libraryItems)
+    .set(asFile ? { libraryFiles, isFile: true, path, relPath: 'book.m4b' } : { libraryFiles })
+    .where(eq(libraryItems.id, app.ids.solo))
+  return { ...app, m4bIno: libraryFiles.find((lf) => lf.metadata.filename === 'book.m4b')!.ino }
+}
+
+describe('GET /items/:id/download of a single-file item (res.download)', () => {
+  test('sends the file as an attachment named by relPath, with the audio type', async () => {
+    const { get, ids } = await withSoloAt(m4b, true)
+    const res = await get('root', `/items/${ids.solo}/download`)
+    expect([res.status, res.headers.get('content-type'), res.headers.get('content-disposition'), res.headers.get('content-length')]).toEqual([200, 'audio/mp4', 'attachment; filename="book.m4b"', '1000'])
+    expect((await res.arrayBuffer()).byteLength).toBe(1000)
+  })
+})
+
+describe('download permission', () => {
+  test('a user without `download`: 403 on /download and /file/:fileid/download, /file/:fileid still served', async () => {
+    const { deps, get, ids, m4bIno } = await withSoloAt(m4b)
+    const user = (await deps.db.select().from(users).where(eq(users.username, 'root')))[0]!
+    await deps.db.update(users).set({ permissions: { ...user.permissions!, download: false } }).where(eq(users.id, user.id))
+    expect((await get('root', `/items/${ids.solo}/download`)).status).toBe(403)
+    expect((await get('root', `/items/${ids.solo}/file/${m4bIno}/download`)).status).toBe(403)
+    expect((await get('root', `/items/${ids.solo}/file/${m4bIno}`)).status).toBe(200)
+  })
+})
+
+describe('send errors in the callback form match legacy res.download + handleDownloadError', () => {
+  let server: Server
+  // Connection headers, the app's parity headers (legacy's own middleware, not in this bare Express), and content-length,
+  // which `app.request` leaves to the socket layer (the contract cases compare it over a real socket).
+  const IGNORED = new Set(['date', 'connection', 'keep-alive', 'x-powered-by', 'transfer-encoding', 'content-length', 'referrer-policy', 'content-security-policy'])
+  const snapshot = async (res: Response) => ({ status: res.status, headers: [...res.headers].filter(([k]) => !IGNORED.has(k)).sort(([a], [b]) => (a < b ? -1 : 1)), body: await res.text() })
+  beforeAll(async () => {
+    // LibraryItemController.downloadLibraryFile / getEBookFile, reduced to the response calls.
+    const handleDownloadError = (error: any, res: any) => {
+      if (!res.headersSent) return error.code === 'ENOENT' ? res.status(404).send('File not found') : res.status(500).send('Download failed')
+    }
+    const legacy = express()
+    legacy.set('env', 'production')
+    legacy.get('/file-download', (req: any, res: any) => {
+      res.setHeader('Content-Type', 'audio/mp4')
+      res.download(req.query.path, 'book.m4b', (error: any) => error && handleDownloadError(error, res))
+    })
+    legacy.get('/ebook', (req: any, res: any) => res.sendFile(req.query.path, (error: any) => error && handleDownloadError(error, res)))
+    server = legacy.listen(0)
+    await new Promise((resolve) => server.once('listening', resolve))
+  })
+  afterAll(() => server.close())
+  const theirs = (route: string, path: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/${route}?path=${encodeURIComponent(path)}`, { headers })
+
+  test.each([
+    ['a range past the end (416 inside send)', { range: 'bytes=5000-' }],
+    ['If-Match mismatch (412 inside send)', { 'if-match': '"nope"' }]
+  ])('file download, %s: 500 "Download failed" over the headers send had set', async (_name, headers) => {
+    const { get, ids, m4bIno } = await withSoloAt(m4b)
+    const mine = await snapshot(await get('root', `/items/${ids.solo}/file/${m4bIno}/download`, headers))
+    expect(mine).toEqual(await snapshot(await theirs('file-download', m4b, headers)))
+    expect(mine.status).toBe(500)
+  })
+
+  test('file download of a missing file: 404 "File not found" with the audio type and charset', async () => {
+    const missing = join(media, 'gone.m4b')
+    const { get, ids, m4bIno } = await withSoloAt(missing)
+    const mine = await snapshot(await get('root', `/items/${ids.solo}/file/${m4bIno}/download`))
+    expect(mine).toEqual(await snapshot(await theirs('file-download', missing)))
+    expect([mine.status, mine.body]).toEqual([404, 'File not found'])
+  })
+
+  test('ebook by file id that is missing on disk: 404 "File not found" as text/html', async () => {
+    const missing = join(media, 'gone.epub')
+    const app = await signedInApp()
+    const ebookItem = (await app.deps.db.select().from(libraryItems).where(eq(libraryItems.id, app.ids.ebook)))[0]!
+    const epub = ebookItem.libraryFiles![0]!
+    await app.deps.db.update(libraryItems).set({ libraryFiles: [{ ...epub, metadata: { ...epub.metadata, path: missing } }] }).where(eq(libraryItems.id, app.ids.ebook))
+    const mine = await snapshot(await app.get('user', `/items/${app.ids.ebook}/ebook/${epub.ino}`))
+    expect(mine).toEqual(await snapshot(await theirs('ebook', missing)))
+    expect(mine.headers).toContainEqual(['content-type', 'text/html; charset=utf-8'])
+  })
+})
+
+// @ts-expect-error legacy CommonJS, no types
+const legacyFileUtils = (await import('../../../legacy/server/utils/fileUtils.js')).default as { sanitizeFilename: (name: unknown) => string | false }
+
+describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
+  // legacy's Logger writes its debug lines with console.debug
+  let consoleDebug: ReturnType<typeof spyOn>
+  beforeEach(() => void (consoleDebug = spyOn(console, 'debug').mockImplementation(() => {})))
+  afterEach(() => consoleDebug.mockRestore())
+
+  test.each(['a:b:c?.mp3', 'con.mp3', '...', 'tail. . ', 'tab\there  two', 'Ünïcödé.m4b', 'x'.repeat(300) + '.mp3', '😀'.repeat(140) + '.flac', 'line\nbreak', 5, null])('sanitizeFilename(%p) as legacy', async (name) => {
+    const { sanitizeFilename } = await import('../../src/services/items/upload')
+    expect(sanitizeFilename(name)).toBe(legacyFileUtils.sanitizeFilename(name))
+  })
+
+  /** The upload service with the books library folder moved to a temp dir; `as` is a fixture user with permission overrides. */
+  async function uploadSetup() {
+    const { deps } = await signedInApp()
+    const root = mkdtempSync(join(media, 'lib-'))
+    const { libraryFolders, libraries } = await import('../../src/db/schema')
+    const books = (await deps.db.select().from(libraries).where(eq(libraries.mediaType, 'book')))[0]!
+    const folder = (await deps.db.select().from(libraryFolders).where(eq(libraryFolders.libraryId, books.id)))[0]!
+    await deps.db.update(libraryFolders).set({ path: root }).where(eq(libraryFolders.id, folder.id))
+    const as = async (username: string, permissions: Record<string, unknown> = {}) => {
+      const user = (await deps.db.select().from(users).where(eq(users.username, username)))[0]!
+      return { ...user, permissions: { ...user.permissions!, ...permissions } }
+    }
+    const fields = (extra: Record<string, string>) => ({ library: books.id, folder: folder.id, ...extra })
+    const file = (name: string, content = name, fail = false) => ({ name, mv: async (dest: string) => (fail ? Promise.reject(Object.assign(new Error('disk full'), { code: 'ENOSPC' })) : writeFileSync(dest, content)) })
+    return { upload: deps.areas.items.upload, root, as, fields, file }
+  }
+
+  test('a new folder: every file written, 200', async () => {
+    const { upload, root, as, fields, file } = await uploadSetup()
+    expect(await upload.handleUpload(await as('admin'), fields({ title: 'T', author: 'A' }), [file('a.mp3'), file('b.mp3')])).toEqual({ kind: 'status', status: 200 })
+    expect(await Bun.file(join(root, 'A/T/b.mp3')).text()).toBe('b.mp3')
+  })
+
+  test('a failed move rolls back the folders this request created', async () => {
+    const { upload, root, as, fields, file } = await uploadSetup()
+    expect(await upload.handleUpload(await as('admin'), fields({ title: 'T', author: 'A' }), [file('a.mp3'), file('b.mp3', '', true)])).toEqual({ kind: 'status', status: 500 })
+    expect((await import('node:fs')).existsSync(join(root, 'A'))).toBe(false)
+  })
+
+  test('a failed move into an existing folder removes only the files this request created', async () => {
+    const { upload, root, as, fields, file } = await uploadSetup()
+    const { mkdirSync, existsSync } = await import('node:fs')
+    mkdirSync(join(root, 'A/T'), { recursive: true })
+    writeFileSync(join(root, 'A/T/old.mp3'), 'old')
+    expect(await upload.handleUpload(await as('admin'), fields({ title: 'T', author: 'A' }), [file('a.mp3'), file('b.mp3', '', true)])).toEqual({ kind: 'status', status: 500 })
+    expect([existsSync(join(root, 'A/T/old.mp3')), existsSync(join(root, 'A/T/a.mp3')), existsSync(join(root, 'A/T/b.mp3'))]).toEqual([true, false, false])
+  })
+
+  test('an existing folder needs update permission: 403 "Forbidden" as text/plain', async () => {
+    const { upload, root, as, fields, file } = await uploadSetup()
+    ;(await import('node:fs')).mkdirSync(join(root, 'A/T'), { recursive: true })
+    expect(await upload.handleUpload(await as('user', { upload: true }), fields({ title: 'T', author: 'A' }), [file('a.mp3')])).toEqual({ kind: 'text', status: 403, message: 'Forbidden' })
+  })
+
+  test('a library the user cannot access: 403', async () => {
+    const { upload, as, fields, file } = await uploadSetup()
+    const user = await as('user', { upload: true, accessAllLibraries: false, librariesAccessible: [] })
+    expect(await upload.handleUpload(user, fields({ title: 'T' }), [file('a.mp3')])).toEqual({ kind: 'status', status: 403 })
+  })
+})
