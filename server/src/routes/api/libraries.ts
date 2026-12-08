@@ -48,7 +48,7 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
       const limit = (raw === undefined ? 0 : !isNaN(raw as number) ? Number(raw) : 0) || 12
       return json(c, await deps.areas.libraries.stats.search(c.get('library')!, c.get('user')!, q.trim(), limit))
     })
-    .get('/libraries/:id/stats', requireLibraryAccess, async (c) => json(c, await deps.areas.libraries.stats.getStats(c.get('library')!)))
+    .get('/libraries/:id/stats', requireLibraryAccess, async (c) => json(c, await deps.areas.libraries.stats.getStats(c.get('library')!, c.get('user')!)))
     .get('/libraries/:id/items', requireLibraryAccess, async (c) => {
       const library = c.get('library')!
       const user = c.get('user')!

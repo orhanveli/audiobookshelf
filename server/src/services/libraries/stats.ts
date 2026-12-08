@@ -1,8 +1,9 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { Db } from '../../db'
-import { playlists, type UserRow } from '../../db/schema'
+import { books, libraryItems, playlists, podcasts, type UserRow } from '../../db/schema'
 import type { FilterDataCache, LibraryFilterData } from '../filter-data-cache'
 import type { LibraryWithFolders } from '../libraries'
+import { userPermissionBookWhere, userPermissionPodcastWhere } from '../permission-filters'
 import { getAuthorsTotalCount, getAuthorsWithCount } from '../queries/author-filters'
 import { getFilterData } from '../queries/library-filters'
 import { getLargestItems, TextSearch } from '../queries/library-item-filters'
@@ -39,13 +40,18 @@ export class LibraryStatsService {
   }
 
   /** Legacy `LibraryController.stats`, keys in legacy's order. */
-  async getStats(library: LibraryWithFolders) {
-    const stats: Record<string, unknown> = { largestItems: await getLargestItems(this.db, library.id, 10) }
+  async getStats(library: LibraryWithFolders, user: UserRow) {
+    // Fixed legacy leak (P2-R21): the item lists (largest, longest) only hold items the user may see. The authors and genres
+    // aggregates stay library-wide as in legacy (known leak, porting/libraries.md).
+    const mediaPermission = library.mediaType === 'book' ? userPermissionBookWhere(user) : userPermissionPodcastWhere(user)
+    const table = library.mediaType === 'book' ? books : podcasts
+    const permitted = mediaPermission ? sql`${libraryItems.mediaId} IN (SELECT id FROM ${table} WHERE ${mediaPermission})` : undefined
+    const stats: Record<string, unknown> = { largestItems: await getLargestItems(this.db, library.id, 10, permitted) }
     if (library.mediaType === 'book') {
       const authors = await getAuthorsWithCount(this.db, library.id, 10)
       const genres = await getBookGenresWithCount(this.db, library.id)
       const bookStats = await getBookLibraryStats(this.db, library.id)
-      const longestBooks = await getLongestBooks(this.db, library.id, 10)
+      const longestBooks = await getLongestBooks(this.db, library.id, 10, user)
       stats.totalAuthors = await getAuthorsTotalCount(this.db, library.id)
       stats.authorsWithCount = authors
       stats.totalGenres = genres.length
@@ -58,7 +64,7 @@ export class LibraryStatsService {
     } else {
       const genres = await getPodcastGenresWithCount(this.db, library.id)
       const podcastStats = await getPodcastLibraryStats(this.db, library.id)
-      const longestPodcasts = await getLongestPodcasts(this.db, library.id, 10)
+      const longestPodcasts = await getLongestPodcasts(this.db, library.id, 10, user)
       stats.totalGenres = genres.length
       stats.genresWithCount = genres
       stats.totalItems = podcastStats.totalItems

@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { authors } from '../../db/schema'
 import { authorToOldJSONExpanded } from '../../serializers/author'
@@ -16,12 +16,18 @@ export async function getAuthorsWithCount(db: Db, libraryId: string, limit: numb
   )
 }
 
-/** Legacy `authorFilters.search`: authors whose name matches, each with `numBooks`. */
-export async function searchAuthors(db: Db, libraryId: string, query: TextSearch, limit: number, offset: number) {
+/**
+ * Legacy `authorFilters.search`: authors whose name matches, each with `numBooks`. With `bookPermission` (fixed legacy leak, P2-R21)
+ * `numBooks` counts only books the user may see, and an author who has books but none of them visible is left out.
+ */
+export async function searchAuthors(db: Db, libraryId: string, query: TextSearch, limit: number, offset: number, bookPermission?: SQL) {
+  const visible = bookPermission ? sql` AND ba.bookId IN (SELECT id FROM books WHERE ${bookPermission})` : sql``
+  const numBooks = sql<number>`(SELECT count(*) FROM bookAuthors ba WHERE ba.authorId = ${authors}.id${visible})`
+  const hasVisibleOrNone = bookPermission ? sql`(${numBooks} > 0 OR NOT EXISTS (SELECT 1 FROM bookAuthors ba WHERE ba.authorId = ${authors}.id))` : undefined
   const rows = await db
-    .select({ author: authors, numBooks: sql<number>`(SELECT count(*) FROM bookAuthors ba WHERE ba.authorId = ${authors}.id)` })
+    .select({ author: authors, numBooks })
     .from(authors)
-    .where(and(query.match(authors.name), eq(authors.libraryId, libraryId)))
+    .where(and(query.match(authors.name), eq(authors.libraryId, libraryId), hasVisibleOrNone))
     .orderBy(sql`${authors}.rowid`)
     .limit(limit)
     .offset(offset)

@@ -369,12 +369,13 @@ export async function getBookLibraryStats(db: Db, libraryId: string): Promise<{ 
   return { totalSize: row?.totalSize || 0, totalDuration: row?.totalDuration || 0, numAudioFiles: row?.numAudioFiles || 0, totalItems: row?.totalItems || 0 }
 }
 
-/** Legacy `getLongestBooks`. */
-export async function getLongestBooks(db: Db, libraryId: string, limit: number): Promise<Array<{ id: string; title: string | null; duration: number | null }>> {
+/** Legacy `getLongestBooks`, limited to books `user` may see (fixed legacy leak, P2-R21). */
+export async function getLongestBooks(db: Db, libraryId: string, limit: number, user: UserRow): Promise<Array<{ id: string; title: string | null; duration: number | null }>> {
   return db
     .select({ id: libraryItems.id, title: books.title, duration: books.duration })
     .from(books)
     .innerJoin(libraryItems, and(eq(libraryItems.mediaId, books.id), eq(libraryItems.libraryId, libraryId), eq(libraryItems.mediaType, 'book')))
+    .where(userPermissionBookWhere(user))
     .orderBy(sql`${books.duration} DESC`)
     .limit(limit)
 }
@@ -395,9 +396,12 @@ export async function searchBooks(db: Db, library: { id: string }, user: UserRow
     .offset(offset)
   const items = await assembleItems(db, [...new Set(ids.map((r) => r.id))], () => ({}))
   const matchValue = text.match(sql`json_each.value`)
-  const narrators = await db.all<{ value: string; numBooks: number }>(sql`SELECT value, count(*) AS numBooks FROM books b, libraryItems li, json_each(b.narrators) WHERE json_valid(b.narrators) AND ${matchValue} AND b.id = li.mediaId AND li.libraryId = ${library.id} GROUP BY value LIMIT ${limit} OFFSET ${offset};`)
-  const tags = await db.all<{ value: string; numItems: number }>(sql`SELECT value, count(*) AS numItems FROM books b, libraryItems li, json_each(b.tags) WHERE json_valid(b.tags) AND ${matchValue} AND b.id = li.mediaId AND li.libraryId = ${library.id} GROUP BY value ORDER BY numItems DESC LIMIT ${limit} OFFSET ${offset};`)
-  const genres = await db.all<{ value: string; numItems: number }>(sql`SELECT value, count(*) AS numItems FROM books b, libraryItems li, json_each(b.genres) WHERE json_valid(b.genres) AND ${matchValue} AND b.id = li.mediaId AND li.libraryId = ${library.id} GROUP BY value ORDER BY numItems DESC LIMIT ${limit} OFFSET ${offset};`)
+  // Fixed legacy leak (P2-R21): facets only count books the user may see.
+  const bookPermission = userPermissionBookWhere(user)
+  const permitted = bookPermission ? sql` AND b.id IN (SELECT id FROM books WHERE ${bookPermission})` : sql``
+  const narrators = await db.all<{ value: string; numBooks: number }>(sql`SELECT value, count(*) AS numBooks FROM books b, libraryItems li, json_each(b.narrators) WHERE json_valid(b.narrators) AND ${matchValue} AND b.id = li.mediaId AND li.libraryId = ${library.id}${permitted} GROUP BY value LIMIT ${limit} OFFSET ${offset};`)
+  const tags = await db.all<{ value: string; numItems: number }>(sql`SELECT value, count(*) AS numItems FROM books b, libraryItems li, json_each(b.tags) WHERE json_valid(b.tags) AND ${matchValue} AND b.id = li.mediaId AND li.libraryId = ${library.id}${permitted} GROUP BY value ORDER BY numItems DESC LIMIT ${limit} OFFSET ${offset};`)
+  const genres = await db.all<{ value: string; numItems: number }>(sql`SELECT value, count(*) AS numItems FROM books b, libraryItems li, json_each(b.genres) WHERE json_valid(b.genres) AND ${matchValue} AND b.id = li.mediaId AND li.libraryId = ${library.id}${permitted} GROUP BY value ORDER BY numItems DESC LIMIT ${limit} OFFSET ${offset};`)
 
   const matchedSeries = await db
     .select()
@@ -421,7 +425,7 @@ export async function searchBooks(db: Db, library: { id: string }, user: UserRow
       if (seriesBooks.length) seriesMatches.push({ series: seriesToOldJSON(s), books: seriesBooks })
     }
   }
-  const authorMatches = await searchAuthors(db, library.id, text, limit, offset)
+  const authorMatches = await searchAuthors(db, library.id, text, limit, offset, bookPermission)
   return {
     book: items.map((libraryItem) => ({ libraryItem: libraryItemToOldJSONExpanded(libraryItem) })),
     narrators: narrators.map((row) => ({ name: row.value, numBooks: row.numBooks })),

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { feeds, libraryItems, type FeedRow, type LibraryItemRow } from '../../db/schema'
 import { loadMedia, type LibraryItemExpanded } from '../library-items'
@@ -91,15 +91,15 @@ export class TextSearch {
   }
 
   /** Legacy `matchExpression(column)`; the pattern is bound, not spliced in. */
-  match(column: object): SQL {
+  match(column: SQL | AnyColumn): SQL {
     const pattern = `%${this.query}%`
     return this.supportsUnaccent && !this.hasAccents ? sql`unaccent(${column}) LIKE ${pattern}` : sql`${column} LIKE ${pattern}`
   }
 }
 
-/** Legacy `getLargestItems`: the biggest items of a library with their title. */
-export async function getLargestItems(db: Db, libraryId: string, limit: number): Promise<Array<{ id: string; title: string | null; size: number | null }>> {
-  const rows = await db.select().from(libraryItems).where(eq(libraryItems.libraryId, libraryId)).orderBy(desc(libraryItems.size), sql`${libraryItems}.rowid`).limit(limit)
+/** Legacy `getLargestItems`: the biggest items of a library with their title; `permitted` (a condition on `libraryItems`) hides what the user may not see (fixed legacy leak, P2-R21). */
+export async function getLargestItems(db: Db, libraryId: string, limit: number, permitted?: SQL): Promise<Array<{ id: string; title: string | null; size: number | null }>> {
+  const rows = await db.select().from(libraryItems).where(and(eq(libraryItems.libraryId, libraryId), permitted)).orderBy(desc(libraryItems.size), sql`${libraryItems}.rowid`).limit(limit)
   const media = await loadMedia(db, rows)
   return rows.map((item) => ({ id: item.id, title: media.get(item.id)?.media.title ?? null, size: item.size }))
 }

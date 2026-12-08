@@ -116,17 +116,40 @@ describe('LibraryStatsService.search / getStats', () => {
     expect(Object.keys(result)).toEqual(['book', 'narrators', 'tags', 'genres', 'series', 'authors'])
   })
 
-  test('a user restricted by tag never gets the blocked book, its tag, its genres or its series', async () => {
+  test('a user restricted by tag gets no blocked book, series, tag, genre, narrator or author from search (P2-R21)', async () => {
     const { deps, stats, bookLibrary } = await setup()
     const tagged = await fixtureUser(deps, 'tagged')
-    const result = (await stats.search(bookLibrary, tagged, 'Series', 12)) as { series: unknown[]; book: unknown[] }
-    expect(result.series).toEqual([]) // Series A holds only Book 1
-    expect(result.book).toEqual([])
+    const search = async (q: string) => (await stats.search(bookLibrary, tagged, q, 12)) as { series: unknown[]; book: unknown[]; tags: unknown[]; genres: unknown[]; narrators: unknown[]; authors: unknown[] }
+    const series = await search('Series')
+    expect([series.series, series.book]).toEqual([[], []]) // Series A holds only Book 1
+    expect((await search('adult')).tags).toEqual([]) // the tag exists only on blocked books
+    const root = await fixtureUser(deps, 'root')
+    expect(((await stats.search(bookLibrary, root, 'adult', 12)) as { tags: unknown[] }).tags).not.toEqual([])
+    // Every facet a blocked book contributes to is gone for tagged and present for root.
+    const everything = async (user: typeof tagged) => (await stats.search(bookLibrary, user, 'e', 50)) as { narrators: unknown[]; genres: unknown[]; authors: Array<{ numBooks: number }> }
+    const [t, r] = [await everything(tagged), await everything(root)]
+    expect(r.narrators.length).toBeGreaterThan(t.narrators.length)
+    expect(r.authors.length).toBeGreaterThan(t.authors.length)
+    for (const author of t.authors) expect(author.numBooks).toBeGreaterThan(0)
+  })
+
+  test('stats: largest and longest items hold only items the user may see; authors and genres aggregates stay library-wide (P2-R21, known leak)', async () => {
+    const { deps, stats, bookLibrary, podcastLibrary } = await setup()
+    const [root, tagged] = [await fixtureUser(deps, 'root'), await fixtureUser(deps, 'tagged')]
+    const ids = (list: unknown) => (list as Array<{ id: string }>).map((i) => i.id)
+    const all = (await stats.getStats(bookLibrary, root)) as Record<string, unknown>
+    const mine = (await stats.getStats(bookLibrary, tagged)) as Record<string, unknown>
+    expect(ids(all.largestItems)).toHaveLength(3)
+    expect(ids(mine.largestItems)).toHaveLength(1)
+    expect(ids(mine.longestItems)).toHaveLength(1)
+    expect(mine.authorsWithCount).toEqual(all.authorsWithCount)
+    expect(mine.genresWithCount).toEqual(all.genresWithCount)
+    expect(ids(((await stats.getStats(podcastLibrary, tagged)) as { largestItems: unknown }).largestItems)).toHaveLength(1)
   })
 
   test('stats: key order for books and podcasts', async () => {
-    const { stats, bookLibrary, podcastLibrary } = await setup()
-    expect(Object.keys(await stats.getStats(bookLibrary))).toEqual(['largestItems', 'totalAuthors', 'authorsWithCount', 'totalGenres', 'genresWithCount', 'totalItems', 'longestItems', 'totalSize', 'totalDuration', 'numAudioTracks'])
-    expect(Object.keys(await stats.getStats(podcastLibrary))).toEqual(['largestItems', 'totalGenres', 'genresWithCount', 'totalItems', 'longestItems', 'totalSize', 'totalDuration', 'numAudioTracks'])
+    const { deps, stats, bookLibrary, podcastLibrary } = await setup()
+    expect(Object.keys(await stats.getStats(bookLibrary, await fixtureUser(deps, 'root')))).toEqual(['largestItems', 'totalAuthors', 'authorsWithCount', 'totalGenres', 'genresWithCount', 'totalItems', 'longestItems', 'totalSize', 'totalDuration', 'numAudioTracks'])
+    expect(Object.keys(await stats.getStats(podcastLibrary, await fixtureUser(deps, 'root')))).toEqual(['largestItems', 'totalGenres', 'genresWithCount', 'totalItems', 'longestItems', 'totalSize', 'totalDuration', 'numAudioTracks'])
   })
 })

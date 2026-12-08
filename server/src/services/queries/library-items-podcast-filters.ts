@@ -120,12 +120,13 @@ export async function getPodcastGenresWithCount(db: Db, libraryId: string): Prom
   return rows.map((row) => ({ genre: row.value, count: row.numItems }))
 }
 
-/** Legacy `getLongestPodcasts`: `duration` is the sum of the episodes' audio durations (null for none). */
-export async function getLongestPodcasts(db: Db, libraryId: string, limit: number): Promise<Array<{ id: string; title: string | null; duration: number | null }>> {
+/** Legacy `getLongestPodcasts` (limited to podcasts `user` may see, fixed legacy leak P2-R21): `duration` is the sum of the episodes' audio durations (null for none). */
+export async function getLongestPodcasts(db: Db, libraryId: string, limit: number, user: UserRow): Promise<Array<{ id: string; title: string | null; duration: number | null }>> {
   return db
     .select({ id: libraryItems.id, title: podcasts.title, duration: sql<number | null>`(SELECT SUM(json_extract(pe.audioFile, '$.duration')) FROM podcastEpisodes pe WHERE pe.podcastId = ${podcasts.id})`.as('duration') })
     .from(podcasts)
     .innerJoin(libraryItems, and(eq(libraryItems.mediaId, podcasts.id), eq(libraryItems.libraryId, libraryId), eq(libraryItems.mediaType, 'podcast')))
+    .where(userPermissionPodcastWhere(user))
     .orderBy(sql`duration DESC`)
     .limit(limit)
 }
@@ -158,14 +159,16 @@ export async function searchPodcasts(db: Db, library: { id: string }, user: User
   const episodeMatches = episodes.flatMap(({ episode, item }) => {
     const podcast = episodeMedia.get(item.id)?.media
     if (!podcast) return []
-    const json: Record<string, unknown> = libraryItemToOldJSONExpanded({ ...item, media: { ...podcast, podcastEpisodes: [] } as never })
+    const json: Record<string, unknown> = libraryItemToOldJSONExpanded({ ...item, media: { ...podcast, podcastEpisodes: [] } })
     json.recentEpisode = podcastEpisodeToOldJSONExpanded(episode, item.id)
     return [{ libraryItem: json }]
   })
 
   const matchValue = text.match(sql`json_each.value`)
-  const tags = await db.all<{ value: string; numItems: number }>(sql`SELECT value, count(*) AS numItems FROM podcasts p, libraryItems li, json_each(p.tags) WHERE json_valid(p.tags) AND ${matchValue} AND p.id = li.mediaId AND li.libraryId = ${library.id} GROUP BY value ORDER BY numItems DESC LIMIT ${limit} OFFSET ${offset};`)
-  const genres = await db.all<{ value: string; numItems: number }>(sql`SELECT value, count(*) AS numItems FROM podcasts p, libraryItems li, json_each(p.genres) WHERE json_valid(p.genres) AND ${matchValue} AND p.id = li.mediaId AND li.libraryId = ${library.id} GROUP BY value ORDER BY numItems DESC LIMIT ${limit} OFFSET ${offset};`)
+  // Fixed legacy leak (P2-R21): facets only count podcasts the user may see.
+  const permitted = permission ? sql` AND p.id IN (SELECT id FROM podcasts WHERE ${permission})` : sql``
+  const tags = await db.all<{ value: string; numItems: number }>(sql`SELECT value, count(*) AS numItems FROM podcasts p, libraryItems li, json_each(p.tags) WHERE json_valid(p.tags) AND ${matchValue} AND p.id = li.mediaId AND li.libraryId = ${library.id}${permitted} GROUP BY value ORDER BY numItems DESC LIMIT ${limit} OFFSET ${offset};`)
+  const genres = await db.all<{ value: string; numItems: number }>(sql`SELECT value, count(*) AS numItems FROM podcasts p, libraryItems li, json_each(p.genres) WHERE json_valid(p.genres) AND ${matchValue} AND p.id = li.mediaId AND li.libraryId = ${library.id}${permitted} GROUP BY value ORDER BY numItems DESC LIMIT ${limit} OFFSET ${offset};`)
   return {
     podcast: items.map((libraryItem) => ({ libraryItem: libraryItemToOldJSONExpanded(libraryItem) })),
     tags: tags.map((row) => ({ name: row.value, numItems: row.numItems })),
