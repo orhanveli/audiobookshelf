@@ -4,11 +4,11 @@ on:
   push:
     branches:
       - feat/modernize-stack
-      - feat/modernize-stack/**
+      - modernize/**
   pull_request:
     branches:
       - feat/modernize-stack
-      - feat/modernize-stack/**
+      - modernize/**
 
 permissions:
   contents: read

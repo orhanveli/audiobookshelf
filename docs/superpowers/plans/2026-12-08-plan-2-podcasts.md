@@ -1,6 +1,6 @@
 # Plan 2 · A6 Podcasts
 
-> Part of Plan 2. Read the index first: `docs/superpowers/plans/2026-12-08-plan-2-backend-api-areas.md` (Global Constraints, Review Focus, the Plan 3 seam, branches and merging), then the Interfaces blocks of the shared tasks in `2026-12-08-plan-2-shared.md` (S1–S7, referred to below by number). Branch `feat/modernize-stack/p2-podcasts`. Deviations go in `server/porting/podcasts.md`. Every task follows `server/PORTING.md` and ends with: `bun contract/src/run.ts --case podcasts:` → no diffs, `cd server && bun test` → pass, `bunx tsc --noEmit -p server` → clean, then its commit.
+> Part of Plan 2. Read the index first: `docs/superpowers/plans/2026-12-08-plan-2-backend-api-areas.md` (Global Constraints, Review Focus, the Plan 3 seam, branches and merging), then the Interfaces blocks of the shared tasks in `2026-12-08-plan-2-shared.md` (S1–S7, referred to below by number). Branch `modernize/p2-podcasts`. Deviations go in `server/porting/podcasts.md`. Every task follows `server/PORTING.md` and ends with: `bun contract/src/run.ts --case podcasts:` → no diffs, `cd server && bun test` → pass, `bunx tsc --noEmit -p server` → clean, then its commit.
 
 **Owns:** `server/src/routes/api/podcasts.ts`, `server/src/areas/podcasts.ts`, `server/src/services/podcasts/**`, `server/src/http/podcast.ts`, `server/src/lib/{podcast-feed,opml}.ts`, `server/test/podcasts/**`, `contract/cases/podcasts*.ts`, `contract/stubs/podcasts.ts` (a podcast RSS feed and its episode/cover files), `contract/cases/pending/plan3/podcasts.ts`.
 
