@@ -55,7 +55,7 @@ test('buildDeps takes the ports to use, so a test app records the calls its rout
   const seen: unknown[] = []
   const spy = spyOn(itemsArea, 'createItemsArea').mockImplementation((base) => {
     seen.push(base.ports)
-    return {}
+    return {} as itemsArea.ItemsArea
   })
   try {
     const { deps } = await makeApp({ ports })
