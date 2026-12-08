@@ -1,11 +1,10 @@
 import { eq, sql } from 'drizzle-orm'
-import type { Database } from 'bun:sqlite'
-import type { UserRow } from '../app'
 import type { Db } from '../db'
-import { users } from '../db/schema'
+import { users, type UserRow } from '../db/schema'
+import type { UserPermissions } from '../db/json-types'
 
 /** Legacy `User.getDefaultPermissionsForUserType`. */
-export function defaultPermissions(type: string) {
+export function defaultPermissions(type: string): UserPermissions {
   const elevated = type === 'root' || type === 'admin'
   return {
     download: true,
@@ -17,16 +16,17 @@ export function defaultPermissions(type: string) {
     accessAllTags: true,
     accessExplicitContent: elevated,
     selectedTagsNotAccessible: false,
-    librariesAccessible: [] as string[],
-    itemTagsSelected: [] as string[]
+    librariesAccessible: [],
+    itemTagsSelected: []
   }
 }
 
 export class UserService {
-  constructor(
-    private readonly db: Db,
-    private readonly sqlite: Database
-  ) {}
+  private readonly db: Db
+
+  constructor({ db }: { db: Db }) {
+    this.db = db
+  }
 
   async getById(id: string | null | undefined): Promise<UserRow | null> {
     if (!id) return null
@@ -37,28 +37,45 @@ export class UserService {
   async getByIdOrOldId(id: string | null | undefined): Promise<UserRow | null> {
     if (!id) return null
     // The id lookup uses the primary key; the json_extract scan only runs for a pre-2.3.0 token.
-    return (await this.getById(id)) ?? (await this.db.select().from(users).where(sql`json_extract(${users.extraData}, '$.oldUserId') = ${id}`).limit(1))[0] ?? null
+    return (
+      (await this.getById(id)) ??
+      (
+        await this.db
+          .select()
+          .from(users)
+          .where(sql`json_extract(${users.extraData}, '$.oldUserId') = ${id}`)
+          .limit(1)
+      )[0] ??
+      null
+    )
   }
 
   /** Case-insensitive, like legacy (`lower(username) = lower(input)`). */
   async getByUsername(username: string): Promise<UserRow | null> {
     if (!username) return null
-    return (await this.db.select().from(users).where(sql`lower(${users.username}) = ${username.toLowerCase()}`).limit(1))[0] ?? null
+    return (
+      (
+        await this.db
+          .select()
+          .from(users)
+          .where(sql`lower(${users.username}) = ${username.toLowerCase()}`)
+          .limit(1)
+      )[0] ?? null
+    )
   }
 
   /**
    * Legacy `Database.createRootUser`: only when no root exists yet, checked and inserted in one immediate transaction
-   * (R10) so two concurrent /init calls cannot both win. `token` is the old non-expiring access token legacy stores.
+   * (R10, see PORTING step 6) so two concurrent /init calls cannot both win. `token` is the old non-expiring access token legacy stores.
    */
   createRoot(fields: { username: string; pash: string; token: (id: string) => Promise<string> }): Promise<boolean> {
     const id = crypto.randomUUID()
     return fields.token(id).then((token) => {
       const now = new Date()
-      return this.sqlite
-        .transaction(() => {
-          if (this.db.select({ id: users.id }).from(users).where(eq(users.type, 'root')).limit(1).all().length > 0) return false
-          this.db
-            .insert(users)
+      return this.db.transaction(
+        (tx) => {
+          if (tx.select({ id: users.id }).from(users).where(eq(users.type, 'root')).limit(1).all().length > 0) return false
+          tx.insert(users)
             .values({
               id,
               type: 'root',
@@ -75,8 +92,9 @@ export class UserService {
             })
             .run()
           return true
-        })
-        .immediate()
+        },
+        { behavior: 'immediate' }
+      )
     })
   }
 }

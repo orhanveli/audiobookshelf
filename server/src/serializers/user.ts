@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm'
-import type { AppDeps, UserRow } from '../app'
-import { libraries, mediaProgresses, settings } from '../db/schema'
+import type { AppDeps } from '../app'
+import type { EreaderDevice } from '../db/json-types'
+import { libraries, mediaProgresses, type UserRow } from '../db/schema'
 import { canAccessLibrary } from '../http/permissions'
 
 type Row<T> = T extends { $inferSelect: infer R } ? R : never
@@ -34,13 +35,9 @@ function oldMediaProgress(mp: Row<typeof mediaProgresses>) {
 
 /** Legacy `User.toOldJSONForBrowser()` (no root-token hiding, not minimal). */
 export function oldUserJson(user: UserRow & { isOldToken?: boolean }, progress: Row<typeof mediaProgresses>[]) {
-  const extra = (user.extraData ?? {}) as Json
-  const perms = { ...((user.permissions ?? {}) as Json) }
-  const librariesAccessible: string[] = perms.librariesAccessible || []
-  const itemTagsSelected: string[] = perms.itemTagsSelected || []
-  delete perms.librariesAccessible
-  delete perms.itemTagsSelected
-  const bookmarks = user.bookmarks as Json[] | null
+  const extra = user.extraData ?? {}
+  const { librariesAccessible = [], itemTagsSelected = [], ...perms } = user.permissions ?? {}
+  const bookmarks = user.bookmarks
   return {
     id: user.id,
     username: user.username,
@@ -63,7 +60,7 @@ export function oldUserJson(user: UserRow & { isOldToken?: boolean }, progress: 
 }
 
 /** Legacy `EmailSettings.checkUserCanAccessDevice`. */
-function canUseDevice(device: Json, user: UserRow): boolean {
+function canUseDevice(device: EreaderDevice, user: UserRow): boolean {
   const adminOrUp = user.type === 'root' || user.type === 'admin'
   const availability = device.availabilityOption || 'adminOrUp'
   if (availability === 'adminOrUp' && adminOrUp) return true
@@ -77,12 +74,11 @@ function canUseDevice(device: Json, user: UserRow): boolean {
  * Legacy `Auth.getUserLoginResponsePayload`: what /login and /auth/refresh send. The caller then adds
  * `user.refreshToken` and `user.accessToken` (in the order legacy does, which differs between the two routes).
  */
-export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }, deps: AppDeps): Promise<{ user: Json; userDefaultLibraryId: string | null; serverSettings: Json; ereaderDevices: Json[]; Source: string }> {
+export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }, deps: AppDeps): Promise<{ user: Json; userDefaultLibraryId: string | null; serverSettings: Json; ereaderDevices: EreaderDevice[]; Source: string }> {
   const { db, config, settings: serverSettings } = deps
   const libraryIds = (await db.select({ id: libraries.id }).from(libraries).orderBy(asc(libraries.displayOrder))).map((l) => l.id)
   const progress = await db.select().from(mediaProgresses).where(eq(mediaProgresses.userId, user.id))
-  const [emailRow] = await db.select().from(settings).where(eq(settings.key, 'email-settings')).limit(1)
-  const devices = ((emailRow?.value as Json | null)?.ereaderDevices as Json[] | undefined)?.map((d) => ({ ...d })) ?? []
+  const devices = ((await serverSettings.getEmailSettings())?.ereaderDevices ?? []).map((d) => ({ ...d }))
 
   const browserSettings: Json = { ...serverSettings.serverSettings }
   for (const key of HIDDEN_SETTINGS) delete browserSettings[key]

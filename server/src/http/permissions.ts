@@ -1,11 +1,12 @@
 import type { MiddlewareHandler } from 'hono'
-import type { AppEnv, UserRow } from '../app'
+import type { AppEnv } from '../app'
+import type { UserRow } from '../db/schema'
 import { logger } from '../lib/logger'
 import { sendStatus } from './send-status'
 
 /** Legacy `User.checkCanAccessLibrary`. */
 export function canAccessLibrary(user: UserRow, libraryId: string): boolean {
-  const perms = user.permissions as { accessAllLibraries?: boolean; librariesAccessible?: string[] } | null
+  const perms = user.permissions
   if (perms?.accessAllLibraries) return true
   if (!perms?.librariesAccessible) return false
   return perms.librariesAccessible.includes(libraryId)

@@ -24,3 +24,11 @@ export * from './feedEpisodes'
 export * from './settings'
 export * from './customMetadataProviders'
 export * from './mediaItemShares'
+
+// Row types live with the schema so services and the HTTP layer import them from here, not from each other.
+import type { libraries } from './libraries'
+import type { libraryFolders } from './libraryFolders'
+import type { users } from './users'
+export type UserRow = typeof users.$inferSelect
+export type LibraryRow = typeof libraries.$inferSelect
+export type LibraryFolderRow = typeof libraryFolders.$inferSelect

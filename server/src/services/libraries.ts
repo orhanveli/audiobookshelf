@@ -1,12 +1,15 @@
 import { asc, eq } from 'drizzle-orm'
 import type { Db } from '../db'
-import { libraries, libraryFolders } from '../db/schema'
-import type { LibraryFolderRow, LibraryRow } from '../serializers/library'
+import { libraries, libraryFolders, type LibraryFolderRow, type LibraryRow } from '../db/schema'
 
 export type LibraryWithFolders = LibraryRow & { folders: LibraryFolderRow[] }
 
 export class LibraryService {
-  constructor(private readonly db: Db) {}
+  private readonly db: Db
+
+  constructor({ db }: { db: Db }) {
+    this.db = db
+  }
 
   /** Legacy `Library.getAllWithFolders`: ordered by `displayOrder`. */
   async getAllWithFolders(): Promise<LibraryWithFolders[]> {

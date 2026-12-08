@@ -1,4 +1,5 @@
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { LibrarySettings } from '../json-types'
 import { jsonText, sequelizeDate, uuid } from '../types'
 
 export const libraries = sqliteTable('libraries', {
@@ -10,7 +11,7 @@ export const libraries = sqliteTable('libraries', {
   provider: text('provider'),
   lastScan: sequelizeDate('lastScan'),
   lastScanVersion: text('lastScanVersion'),
-  settings: jsonText('settings'),
+  settings: jsonText<LibrarySettings>('settings'),
   extraData: jsonText('extraData'),
   createdAt: sequelizeDate('createdAt').notNull(),
   updatedAt: sequelizeDate('updatedAt').notNull()

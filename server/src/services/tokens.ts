@@ -1,11 +1,9 @@
 import { randomBytes } from 'node:crypto'
-import type { Database } from 'bun:sqlite'
 import { and, eq, or, type SQL } from 'drizzle-orm'
 import { compactVerify, errors, SignJWT } from 'jose'
-import type { UserRow } from '../app'
 import type { AppConfig } from '../config'
 import type { Db } from '../db'
-import { apiKeys, sessions } from '../db/schema'
+import { apiKeys, sessions, type UserRow } from '../db/schema'
 import type { SettingsService } from './settings'
 import type { UserService } from './users'
 
@@ -30,14 +28,12 @@ const nowSeconds = () => Math.floor(Date.now() / 1000)
 /**
  * Ported from legacy `TokenManager`: JWT secret, access/refresh tokens, sessions, refresh rotation with a grace period,
  * and the api-key branch of `jwtAuthCheck`. Secrets and tokens are never logged.
- * Every write runs in an immediate transaction (R10).
+ * Every write runs in an immediate transaction (R10, PORTING step 6).
  */
 export class TokenService {
   private secret: Uint8Array | null = null
 
-  constructor(
-    private readonly deps: { config: AppConfig; db: Db; sqlite: Database; settings: SettingsService; users: UserService }
-  ) {}
+  constructor(private readonly deps: { config: AppConfig; db: Db; settings: SettingsService; users: UserService }) {}
 
   /** Legacy `initTokenSecret`: JWT_SECRET_KEY, else the stored secret, else generate (256 random bytes, base64) and store it. */
   async init(): Promise<void> {
@@ -104,7 +100,7 @@ export class TokenService {
       if (!apiKey?.isActive) return null
       // An expired key is switched off for good, as legacy does.
       if (payload.exp && payload.exp < Date.now() / 1000) {
-        this.deps.sqlite.transaction(() => db.update(apiKeys).set({ isActive: false, updatedAt: new Date() }).where(eq(apiKeys.id, apiKey.id)).run()).immediate()
+        db.transaction((tx) => tx.update(apiKeys).set({ isActive: false, updatedAt: new Date() }).where(eq(apiKeys.id, apiKey.id)).run(), { behavior: 'immediate' })
         return null
       }
       const user = await users.getById(apiKey.userId)
@@ -129,14 +125,14 @@ export class TokenService {
     const refreshToken = await this.generateRefreshToken(user)
     const now = new Date()
     const expiresAt = new Date(now.getTime() + this.deps.config.refreshTokenExpiry * 1000)
-    this.deps.sqlite
-      .transaction(() =>
-        this.deps.db
+    this.deps.db.transaction(
+      (tx) =>
+        tx
           .insert(sessions)
           .values({ id: crypto.randomUUID(), userId: user.id, ipAddress: client.ip, userAgent: client.userAgent ?? null, refreshToken, expiresAt, createdAt: now, updatedAt: now })
-          .run()
-      )
-      .immediate()
+          .run(),
+      { behavior: 'immediate' }
+    )
     return { accessToken, refreshToken }
   }
 
@@ -150,7 +146,7 @@ export class TokenService {
   }
 
   private destroySessionsWhere(where: SQL): void {
-    this.deps.sqlite.transaction(() => this.deps.db.delete(sessions).where(where).run()).immediate()
+    this.deps.db.transaction((tx) => tx.delete(sessions).where(where).run(), { behavior: 'immediate' })
   }
 
   /** Legacy `handleRefreshToken` (+ `rotateTokensForSession`). Errors are the strings legacy sends as `{ error }`. */
@@ -185,10 +181,10 @@ export class TokenService {
     const accessToken = await this.generateTempAccessToken(user)
     const newRefreshToken = await this.generateRefreshToken(user)
     const now = Date.now()
-    const nextRefreshToken = this.deps.sqlite
-      .transaction(() => {
+    const nextRefreshToken = this.deps.db.transaction(
+      (tx) => {
         // Only update if the row still holds the token we read; otherwise a concurrent refresh won and we reuse its token.
-        const updated = this.deps.db
+        const updated = tx
           .update(sessions)
           .set({
             refreshToken: newRefreshToken,
@@ -202,9 +198,10 @@ export class TokenService {
           .all()
         if (updated.length > 0) return newRefreshToken
         // A missing row means a logout deleted the session meanwhile: legacy then fails and answers 'Invalid refresh token'.
-        return this.deps.db.select({ refreshToken: sessions.refreshToken }).from(sessions).where(eq(sessions.id, session.id)).get()?.refreshToken ?? null
-      })
-      .immediate()
+        return tx.select({ refreshToken: sessions.refreshToken }).from(sessions).where(eq(sessions.id, session.id)).get()?.refreshToken ?? null
+      },
+      { behavior: 'immediate' }
+    )
     if (!nextRefreshToken) return { error: 'Invalid refresh token' }
     return { accessToken, refreshToken: nextRefreshToken, user }
   }

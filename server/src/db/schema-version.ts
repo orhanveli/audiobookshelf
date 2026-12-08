@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import baselineSql from './baseline.sql' with { type: 'text' }
+import { createDb } from './index'
 
 const MIN_VERSION = '2.35.0'
 const LEGACY_IMAGE = 'ghcr.io/orhanveli/audiobookshelf:2.38.0'
@@ -73,10 +74,14 @@ export function assertSchemaVersion(sqlite: Database, serverVersion: string): vo
  */
 export function applyBaselineIfEmpty(sqlite: Database, serverVersion: string): boolean {
   if (!isEmpty(sqlite)) return false
-  sqlite.transaction(() => {
-    sqlite.run(baselineSql)
-    sqlite.run("INSERT INTO migrationsMeta (key, value) VALUES ('version', ?), ('maxVersion', ?)", [serverVersion, serverVersion])
-  })()
+  // Raw SQL (the baseline is many statements) inside the same immediate transaction idiom as every other write (PORTING step 6).
+  createDb(sqlite).transaction(
+    () => {
+      sqlite.run(baselineSql)
+      sqlite.run("INSERT INTO migrationsMeta (key, value) VALUES ('version', ?), ('maxVersion', ?)", [serverVersion, serverVersion])
+    },
+    { behavior: 'immediate' }
+  )
   return true
 }
 
@@ -95,8 +100,11 @@ export function stampVersion(sqlite: Database, serverVersion: string): void {
   // prerelease like 2.39.0-beta.1 is older than 2.39.0 and gets rewritten. semver throws on garbage; so do we.
   const raiseMax = compareRaw(serverVersion, rawMaxVersion, 'max schema version') > 0
   const sameVersion = compareRaw(serverVersion, rawVersion, 'schema version') === 0
-  sqlite.transaction(() => {
-    if (raiseMax) sqlite.run("UPDATE migrationsMeta SET value = ? WHERE key = 'maxVersion'", [serverVersion])
-    if (!sameVersion) sqlite.run("UPDATE migrationsMeta SET value = ? WHERE key = 'version'", [serverVersion])
-  })()
+  createDb(sqlite).transaction(
+    () => {
+      if (raiseMax) sqlite.run("UPDATE migrationsMeta SET value = ? WHERE key = 'maxVersion'", [serverVersion])
+      if (!sameVersion) sqlite.run("UPDATE migrationsMeta SET value = ? WHERE key = 'version'", [serverVersion])
+    },
+    { behavior: 'immediate' }
+  )
 }

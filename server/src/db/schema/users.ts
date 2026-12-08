@@ -1,4 +1,5 @@
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { UserBookmark, UserExtraData, UserPermissions } from '../json-types'
 import { jsonText, sequelizeBool, sequelizeDate, uuid } from '../types'
 
 export const users = sqliteTable('users', {
@@ -11,9 +12,9 @@ export const users = sqliteTable('users', {
   isActive: sequelizeBool('isActive').default(false),
   isLocked: sequelizeBool('isLocked').default(false),
   lastSeen: sequelizeDate('lastSeen'),
-  permissions: jsonText('permissions'),
-  bookmarks: jsonText('bookmarks'),
-  extraData: jsonText('extraData'),
+  permissions: jsonText<Partial<UserPermissions>>('permissions'),
+  bookmarks: jsonText<UserBookmark[]>('bookmarks'),
+  extraData: jsonText<UserExtraData>('extraData'),
   createdAt: sequelizeDate('createdAt').notNull(),
   updatedAt: sequelizeDate('updatedAt').notNull()
 })

@@ -20,13 +20,13 @@ export async function buildDeps(config: AppConfig): Promise<AppDeps> {
     applyBaselineIfEmpty(sqlite, SERVER_VERSION)
     stampVersion(sqlite, SERVER_VERSION)
     const db = createDb(sqlite)
-    const settings = new SettingsService(db, config)
+    const settings = new SettingsService({ db, config })
     await settings.load()
     // From here on the stored `logLevel` decides what is logged, read on every call.
     logger.useLevel(() => settings.serverSettings.logLevel)
-    const users = new UserService(db, sqlite)
-    const libraries = new LibraryService(db)
-    const tokens = new TokenService({ config, db, sqlite, settings, users })
+    const users = new UserService({ db })
+    const libraries = new LibraryService({ db })
+    const tokens = new TokenService({ config, db, settings, users })
     await tokens.init()
     return { config, db, sqlite, settings, users, libraries, tokens }
   } catch (error) {

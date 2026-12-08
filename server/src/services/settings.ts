@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { join } from 'node:path'
 import type { AppConfig } from '../config'
 import type { Db } from '../db'
+import type { EmailSettings } from '../db/json-types'
 import { settings, users } from '../db/schema'
 import { sanitize } from '../lib/sanitize'
 import { SERVER_VERSION } from '../version'
@@ -72,8 +73,7 @@ export interface ServerSettings {
 
 type Stored = Record<string, any>
 
-const isOpenIDValid = (s: ServerSettings): boolean =>
-  !!(s.authOpenIDIssuerURL && s.authOpenIDAuthorizationURL && s.authOpenIDTokenURL && s.authOpenIDUserInfoURL && s.authOpenIDJwksURL && s.authOpenIDClientID && s.authOpenIDClientSecret && s.authOpenIDTokenSigningAlgorithm)
+const isOpenIDValid = (s: ServerSettings): boolean => !!(s.authOpenIDIssuerURL && s.authOpenIDAuthorizationURL && s.authOpenIDTokenURL && s.authOpenIDUserInfoURL && s.authOpenIDJwksURL && s.authOpenIDClientID && s.authOpenIDClientSecret && s.authOpenIDTokenSigningAlgorithm)
 
 /** Legacy `new ServerSettings()` with no stored row. */
 function defaults(config: AppConfig, logLevel: number): ServerSettings {
@@ -210,11 +210,19 @@ function fromStored(s: Stored, config: AppConfig, logLevel: number): ServerSetti
 
 export class SettingsService {
   serverSettings!: ServerSettings
+  private readonly db: Db
+  private readonly config: AppConfig
 
-  constructor(
-    private readonly db: Db,
-    private readonly config: AppConfig
-  ) {}
+  constructor({ db, config }: { db: Db; config: AppConfig }) {
+    this.db = db
+    this.config = config
+  }
+
+  /** The `email-settings` row (legacy `EmailSettings`), or null when it was never saved. */
+  async getEmailSettings(): Promise<EmailSettings | null> {
+    const [row] = await this.db.select().from(settings).where(eq(settings.key, 'email-settings')).limit(1)
+    return (row?.value as EmailSettings | null | undefined) ?? null
+  }
 
   async hasRootUser(): Promise<boolean> {
     const row = await this.db.select({ id: users.id }).from(users).where(eq(users.type, 'root')).limit(1)
@@ -225,7 +233,7 @@ export class SettingsService {
   async load(): Promise<void> {
     const logLevel = this.config.isDev ? LOG_LEVEL_TRACE : LOG_LEVEL_INFO
     const [row] = await this.db.select().from(settings).where(eq(settings.key, SETTINGS_KEY)).limit(1)
-    const stored = row?.value as Stored | null | undefined
+    const stored = row?.value as Stored | null | undefined // rows from old versions have no fixed shape; fromStored reads them tolerantly
     const loaded = stored ? fromStored(stored, this.config, logLevel) : defaults(this.config, logLevel)
 
     let dirty = !stored
@@ -244,7 +252,7 @@ export class SettingsService {
   async save(): Promise<void> {
     const now = new Date()
     const value = this.serverSettings
-    // Immediate transaction (R10): take the write lock up front instead of upgrading from a read lock.
+    // Immediate transaction (R10, PORTING step 6): take the write lock up front instead of upgrading from a read lock.
     this.db.transaction(
       (tx) => {
         tx.insert(settings)

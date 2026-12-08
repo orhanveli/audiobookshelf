@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { UserRow } from '../../src/app'
+import type { UserRow } from '../../src/db/schema'
 import { canAccessLibrary } from '../../src/http/permissions'
 
 const user = (permissions: unknown) => ({ permissions }) as UserRow

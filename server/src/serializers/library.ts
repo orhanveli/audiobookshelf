@@ -1,7 +1,4 @@
-import type { libraries, libraryFolders } from '../db/schema'
-
-export type LibraryRow = typeof libraries.$inferSelect
-export type LibraryFolderRow = typeof libraryFolders.$inferSelect
+import type { LibraryFolderRow, LibraryRow } from '../db/schema'
 
 /** Legacy `LibraryFolder.toOldJSON`. */
 function folderToOldJSON(folder: LibraryFolderRow) {
@@ -23,7 +20,7 @@ export function libraryToOldJSON(lib: LibraryRow, folders: LibraryFolderRow[]) {
     icon: lib.icon,
     mediaType: lib.mediaType,
     provider: lib.provider,
-    settings: { ...(lib.settings as Record<string, unknown> | null) },
+    settings: { ...lib.settings },
     lastScan: lib.lastScan?.valueOf() || null,
     lastScanVersion: lib.lastScanVersion,
     createdAt: lib.createdAt.valueOf(),

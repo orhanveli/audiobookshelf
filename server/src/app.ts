@@ -1,7 +1,6 @@
 import { Hono } from 'hono'
 import type { AppConfig } from './config'
 import type { Db } from './db'
-import type { users } from './db/schema'
 import { authMiddleware } from './auth/middleware'
 import { bodyParser } from './http/body'
 import { withBasePath } from './http/base-path'
@@ -19,8 +18,6 @@ import type { SettingsService } from './services/settings'
 import type { AuthedUser, TokenService } from './services/tokens'
 import type { UserService } from './services/users'
 import type { Database } from 'bun:sqlite'
-
-export type UserRow = typeof users.$inferSelect
 
 export interface AppDeps {
   config: AppConfig
@@ -53,7 +50,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // Auth runs before route matching, so an unknown /api path is 401 for anonymous requests (as in legacy).
   app.use(`${deps.config.routerBasePath}/api/*`, authMiddleware)
 
-  app.route(deps.config.routerBasePath, systemRoutes)
+  app.route(deps.config.routerBasePath, systemRoutes(deps))
   app.route(deps.config.routerBasePath, authRoutes(deps))
   app.route(`${deps.config.routerBasePath}/api`, apiRouter(deps))
   app.notFound((c) => implicitOptions(app, c) ?? notFound(c))
