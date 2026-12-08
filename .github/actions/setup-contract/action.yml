@@ -1,0 +1,41 @@
+name: Set up the modernize toolchain
+description: Bun, Node, ffmpeg, libnusqlite3 (pinned), workspace dependencies and the legacy server build. The calling job sets NUSQLITE3_PATH, FFMPEG_PATH and FFPROBE_PATH.
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: 1.4.5
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: legacy/package-lock.json
+
+    - name: Install ffmpeg
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends ffmpeg
+
+    - name: Install libnusqlite3 (mikiher/nunicode-sqlite v1.2, linux-x64)
+      shell: bash
+      run: |
+        # The release publishes no checksum file: the sha256 below was computed from the v1.2 asset.
+        mkdir -p .ci/nusqlite3
+        curl -fsSL -o .ci/libnusqlite3.zip \
+          "https://github.com/mikiher/nunicode-sqlite/releases/download/v1.2/libnusqlite3-linux-x64.zip"
+        echo "6f82c7561224ee971f39bb341d0d2daf0b182ced496e254c5d14a3189dbcf7d5  .ci/libnusqlite3.zip" | sha256sum -c -
+        unzip -o .ci/libnusqlite3.zip -d .ci/nusqlite3
+        test -f "$NUSQLITE3_PATH"
+
+    - name: Install dependencies
+      shell: bash
+      run: bun install --frozen-lockfile
+
+    # Server tests import legacy code (server/test uses legacy/server/libs), so legacy deps come first.
+    - name: Build legacy server
+      shell: bash
+      working-directory: legacy
+      run: npm ci && npm run build:server

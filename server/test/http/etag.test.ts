@@ -21,6 +21,14 @@ app.post('/json', (c) => c.body('{"success":true}', 200, { 'content-type': 'appl
 const JSON_ETAG = 'W/"10-oV4hJxRVSENxc/wX8+mA4/Pe4tA"'
 const get = (path: string, headers: Record<string, string> = {}, method = 'GET') => app.request(path, { method, headers })
 
+describe('HEAD (Express res.send sends the Content-Length of the body it leaves out)', () => {
+  test('HEAD has the GET Content-Length and no body', async () => {
+    const res = await get('/json', {}, 'HEAD')
+    expect(res.headers.get('content-length')).toBe('16')
+    expect(await res.text()).toBe('')
+  })
+})
+
 describe('ETag value (etag@1.8.1, weak)', () => {
   test.each([
     ['/json', JSON_ETAG],

@@ -50,8 +50,11 @@ export const expressEtag: MiddlewareHandler<AppEnv> = async (c, next) => {
 
   let etag = res.headers.get('etag')
   if (!etag) {
-    etag = entityTag(new Uint8Array(await res.clone().arrayBuffer()))
+    const bytes = new Uint8Array(await res.clone().arrayBuffer())
+    etag = entityTag(bytes)
     res.headers.set('etag', etag)
+    // Hono answers HEAD by rewrapping the GET response with a null body, which would send Content-Length: 0; Express sends the body's length.
+    if (c.req.method === 'HEAD' && !res.headers.has('content-length')) res.headers.set('content-length', String(bytes.length))
   }
 
   const method = c.req.method

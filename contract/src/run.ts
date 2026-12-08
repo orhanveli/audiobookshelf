@@ -1,10 +1,11 @@
 import { Database } from 'bun:sqlite'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { cases } from '../cases/index'
 import { FIXTURE_USERS } from '../fixtures/users'
 import { compareResponses, diffParsed, normalizeCaptured, replaceRoots } from './compare'
 import { rootPlaceholders, startServers, type ServerHandle } from './servers'
+import { startStubServer, type StubServer } from '../stubs/index'
 import type { Actor, Captured, ContractCase, ContractRequest, Diff } from './types'
 
 /** Per actor: its access token, and under `refresh:<actor>` the refresh token login returned. */
@@ -33,10 +34,14 @@ export async function loginActors(server: ServerHandle, only?: Set<Actor>): Prom
   return tokens
 }
 
-/** Fill `{{accessToken}}` / `{{refreshToken}}` with this server's tokens for the request's actor. */
-function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }) {
+/** Fill `{{accessToken}}` / `{{refreshToken}}` with this server's tokens for the request's actor, and `{{stubOrigin}}` with the stub's origin. */
+function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stubOrigin?: string) {
   const fill = (text: string): string =>
-    text.replace(/\{\{(accessToken|refreshToken)\}\}/g, (_m, kind: 'accessToken' | 'refreshToken') => {
+    text.replace(/\{\{(accessToken|refreshToken|stubOrigin)\}\}/g, (_m, kind: 'accessToken' | 'refreshToken' | 'stubOrigin') => {
+      if (kind === 'stubOrigin') {
+        if (!stubOrigin) throw new Error(`case "${c.name}": {{stubOrigin}} but no stub server is running`)
+        return stubOrigin
+      }
       const token = kind === 'accessToken' ? tokens[c.as as Actor] : tokens[`refresh:${c.as as Actor}`]
       if (!token) throw new Error(`case "${c.name}": no ${kind} for actor ${c.as}`)
       return token
@@ -48,14 +53,24 @@ function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }) {
   }
 }
 
-export async function capture(server: ServerHandle, tokens: Tokens, c: ContractRequest): Promise<Captured> {
-  const { path: casePath, headers: caseHeaders, body: caseBody } = fillTokens(tokens, c)
+/** True when any selected case (its request or its `setup`) uses `{{stubOrigin}}`: then the stub server runs for the whole run. */
+export function needsStub(selected: ContractCase[]): boolean {
+  const uses = (r: ContractRequest) => JSON.stringify([r.path, r.headers, r.body]).includes('{{stubOrigin}}')
+  return selected.some((c) => uses(c) || (c.setup ?? []).some(uses))
+}
+
+export async function startStubIfNeeded(selected: ContractCase[], dir?: string): Promise<StubServer | undefined> {
+  return needsStub(selected) ? startStubServer(dir) : undefined
+}
+
+export async function capture(server: ServerHandle, tokens: Tokens, c: ContractRequest, stubOrigin?: string): Promise<Captured> {
+  // An actor without a login (S2 adds `tagged` to the fixture) must never go out as anonymous; checked before any placeholder fill.
+  if (c.as !== 'anon' && !tokens[c.as]) throw new Error(`no fixture credentials for actor "${c.as}"`)
+  const { path: casePath, headers: caseHeaders, body: caseBody } = fillTokens(tokens, c, stubOrigin)
   // Header names are case-insensitive: lower-case the case's, then add ours only where the case didn't set one (the case wins).
   const headers: Record<string, string> = Object.fromEntries(Object.entries(caseHeaders).map(([k, v]) => [k.toLowerCase(), v]))
   if (c.as !== 'anon') {
-    const token = tokens[c.as]
-    if (!token) throw new Error(`no token for actor ${c.as}`)
-    headers['authorization'] ??= `Bearer ${token}`
+    headers['authorization'] ??= `Bearer ${tokens[c.as]}`
   }
   if (caseBody !== undefined) headers['content-type'] ??= 'application/json'
   const res = await fetch(`${server.baseUrl}${casePath}`, {
@@ -75,9 +90,9 @@ export async function capture(server: ServerHandle, tokens: Tokens, c: ContractR
 }
 
 /** A case's `setup`: send its requests to this server in order. A failing request is a broken case, so it throws. */
-export async function runSetup(server: ServerHandle, tokens: Tokens, caseName: string, setup: ContractRequest[]): Promise<void> {
+export async function runSetup(server: ServerHandle, tokens: Tokens, caseName: string, setup: ContractRequest[], stubOrigin?: string): Promise<void> {
   for (const request of setup) {
-    const { status } = await capture(server, tokens, request)
+    const { status } = await capture(server, tokens, { ...request, name: caseName } as ContractRequest, stubOrigin)
     if (status >= 400) throw new Error(`${caseName}: setup ${request.method} ${request.path} as ${request.as} answered ${status} on ${server.name}`)
   }
 }
@@ -92,15 +107,44 @@ export interface RunGroup {
 
 /**
  * Read-only cases share one server pair and run in file order. A case that changes server state (`mutates`), the
- * environment (`env`) or the settings (`setup`) gets a fresh pair of its own.
+ * environment (`env`) or the settings (`setup`) gets a fresh pair of its own, unless it names a `pairGroup`: then every
+ * isolated case with that name shares one fresh pair, in input order (placed where its first member is).
  */
 export function runGroups(selected: ContractCase[]): RunGroup[] {
   const actorsOf = (cases: ContractCase[]) => new Set(cases.flatMap((c) => [c.as, ...(c.setup ?? []).map((r) => r.as)]))
   const isolated = (c: ContractCase) => c.mutates || !!c.setup?.length || !!c.env
   const shared = selected.filter((c) => !isolated(c))
   const groups: RunGroup[] = shared.length ? [{ cases: shared, actors: actorsOf(shared), area: 'ro' }] : []
-  for (const c of selected.filter(isolated)) groups.push({ cases: [c], env: c.env, actors: actorsOf([c]), area: 'mut' })
+  for (const c of selected) if (c.files?.length && !c.mutates) throw new Error(`case "${c.name}": \`files\` is compared only after a mutating case; add \`mutates: true\``)
+  const named = new Map<string, RunGroup>()
+  for (const c of selected.filter(isolated)) {
+    const group = c.pairGroup === undefined ? undefined : named.get(c.pairGroup)
+    if (!group) {
+      const g: RunGroup = { cases: [c], env: c.env, actors: actorsOf([c]), area: 'mut' }
+      groups.push(g)
+      if (c.pairGroup !== undefined) named.set(c.pairGroup, g)
+      continue
+    }
+    if (JSON.stringify(group.env ?? {}) !== JSON.stringify(c.env ?? {})) throw new Error(`pairGroup "${c.pairGroup}": "${c.name}" has a different env than "${group.cases[0]!.name}"; one server pair has one environment`)
+    group.cases.push(c)
+    for (const a of actorsOf([c])) group.actors.add(a)
+  }
   return groups
+}
+
+/** `--shard i/n` (1-based), or undefined when the value is not that. */
+export function parseShard(value: string): { index: number; total: number } | undefined {
+  const m = /^(\d+)\/(\d+)$/.exec(value)
+  const [index, total] = m ? [Number(m[1]), Number(m[2])] : [0, 0]
+  return index >= 1 && index <= total ? { index, total } : undefined
+}
+
+/** FNV-1a: a fixed function of the name, so a group lands in the same shard on every machine and Bun version. */
+const hash = (s: string) => [...new TextEncoder().encode(s)].reduce((h, b) => Math.imul(h ^ b, 16777619) >>> 0, 2166136261)
+
+/** The run groups of one shard: split by a stable hash of the group's first case name, so shards stay whole groups. */
+export function selectShard(groups: RunGroup[], { index, total }: { index: number; total: number }): RunGroup[] {
+  return groups.filter((g) => hash(g.cases[0]!.name) % total === index - 1)
 }
 
 function readTables(server: ServerHandle, tables: string[]) {
@@ -114,15 +158,40 @@ function readTables(server: ServerHandle, tables: string[]) {
   }
 }
 
-async function runCase(legacy: ServerHandle, next: ServerHandle, lt: Tokens, nt: Tokens, c: ContractCase): Promise<Diff[]> {
+/** `files` after a mutating case: per path, does it exist on both servers, then are the bytes equal. */
+export function compareFiles(legacy: ServerHandle, next: ServerHandle, c: ContractCase): Diff[] {
+  const diffs: Diff[] = []
+  for (const file of c.files ?? []) {
+    const m = /^<(MEDIA|METADATA)>\/(.+)$/.exec(file)
+    if (!m) throw new Error(`case "${c.name}": files entry "${file}" must start with <MEDIA>/ or <METADATA>/`)
+    const on = (s: ServerHandle) => {
+      const root = path.resolve(m[1] === 'MEDIA' ? s.mediaDir : s.metadataDir)
+      const full = path.resolve(root, m[2]!)
+      if (!full.startsWith(root + path.sep)) throw new Error(`case "${c.name}": files entry "${file}" leaves ${m[1]}`)
+      return full
+    }
+    const [a, b] = [on(legacy), on(next)]
+    const [ea, eb] = [existsSync(a), existsSync(b)]
+    if (ea !== eb) diffs.push({ kind: 'file', path: file, legacy: ea ? 'exists' : 'missing', next: eb ? 'exists' : 'missing' })
+    else if (ea) {
+      // shortcut: reads whole files into memory, fine for fixtures; a directory entry throws EISDIR.
+      const [ba, bb] = [readFileSync(a), readFileSync(b)]
+      if (Buffer.compare(ba, bb) !== 0) diffs.push({ kind: 'file', path: file, legacy: `${ba.length} bytes`, next: `${bb.length} bytes, content differs` })
+    }
+  }
+  return diffs
+}
+
+async function runCase(legacy: ServerHandle, next: ServerHandle, lt: Tokens, nt: Tokens, c: ContractCase, stubOrigin?: string): Promise<Diff[]> {
   // `repeat`: earlier sends only move server state (rate limiter); the last response is the one compared.
-  for (let i = 1; i < (c.repeat ?? 1); i++) await Promise.all([capture(legacy, lt, c), capture(next, nt, c)])
-  const [a, b] = [await capture(legacy, lt, c), await capture(next, nt, c)]
+  for (let i = 1; i < (c.repeat ?? 1); i++) await Promise.all([capture(legacy, lt, c, stubOrigin), capture(next, nt, c, stubOrigin)])
+  const [a, b] = [await capture(legacy, lt, c, stubOrigin), await capture(next, nt, c, stubOrigin)]
   const diffs = compareResponses(a, b, c)
   if (c.mutates && c.dbTables?.length) {
     const d = diffParsed(readTables(legacy, c.dbTables), readTables(next, c.dbTables), c.allow ?? [])
     if (d) diffs.push({ kind: 'db', ...d })
   }
+  if (c.mutates) diffs.push(...compareFiles(legacy, next, c))
   return diffs
 }
 
@@ -138,10 +207,23 @@ export async function main(argv: string[]): Promise<number> {
     console.error('--case needs a value')
     return 2
   }
+  const j = argv.indexOf('--shard')
+  const shard = j >= 0 ? parseShard(argv[j + 1] ?? '') : undefined
+  if (j >= 0 && !shard) {
+    console.error('--shard needs i/n, e.g. 2/4 (1 <= i <= n)')
+    return 2
+  }
   const selected = cases.filter((c) => !filter || c.name.includes(filter))
   if (selected.length === 0) {
     console.log(filter ? `no case matches "${filter}"` : 'no cases registered')
     return filter ? 1 : 0
+  }
+  const allGroups = runGroups(selected)
+  const groups = shard ? selectShard(allGroups, shard) : allGroups
+  const inRun = groups.flatMap((g) => g.cases)
+  if (shard && inRun.length === 0) {
+    console.log(`shard ${shard.index}/${shard.total} has no groups`)
+    return 0
   }
 
   let failed = 0
@@ -152,21 +234,26 @@ export async function main(argv: string[]): Promise<number> {
     for (const d of diffs) console.log(`  ${d.kind}${d.path ? ` ${d.path}` : ''}\n    legacy: ${show(d.legacy)}\n    next:   ${show(d.next)}`)
   }
 
-  for (const group of runGroups(selected)) {
-    const s = await startServers({ area: group.area, env: group.env })
-    try {
-      // Only log in the actors this group uses, so anon-only cases run before the next server has /login.
-      const [lt, nt] = [await loginActors(s.legacy, group.actors), await loginActors(s.next, group.actors)]
-      for (const c of group.cases) {
-        if (c.setup?.length) await Promise.all([runSetup(s.legacy, lt, c.name, c.setup), runSetup(s.next, nt, c.name, c.setup)])
-        report(c, await runCase(s.legacy, s.next, lt, nt, c))
+  const stub = await startStubIfNeeded(inRun)
+  try {
+    for (const group of groups) {
+      const s = await startServers({ area: group.area, env: group.env, ownMedia: group.area === 'mut' })
+      try {
+        // Only log in the actors this group uses, so anon-only cases run before the next server has /login.
+        const [lt, nt] = [await loginActors(s.legacy, group.actors), await loginActors(s.next, group.actors)]
+        for (const c of group.cases) {
+          if (c.setup?.length) await Promise.all([runSetup(s.legacy, lt, c.name, c.setup, stub?.origin), runSetup(s.next, nt, c.name, c.setup, stub?.origin)])
+          report(c, await runCase(s.legacy, s.next, lt, nt, c, stub?.origin))
+        }
+      } finally {
+        await s.stop()
       }
-    } finally {
-      await s.stop()
     }
+  } finally {
+    await stub?.stop()
   }
 
-  console.log(failed ? `\n${failed} of ${selected.length} case(s) differ` : `\nall ${selected.length} case(s) match`)
+  console.log(failed ? `\n${failed} of ${inRun.length} case(s) differ` : `\nall ${inRun.length} case(s) match`)
   return failed ? 1 : 0
 }
 

@@ -19,6 +19,8 @@ export interface ServerHandle {
   /** Temp config dir holding this server's own copy of absdatabase.sqlite. */
   configDir: string
   metadataDir: string
+  /** The media copy this server scans; in a read-only pair both servers share one, in an isolated group each has its own. */
+  mediaDir: string
   logFile: string
   pid: number
 }
@@ -30,14 +32,19 @@ export interface StartOpts {
   only?: 'legacy' | 'next'
   /** Extra environment for both servers (a case's `env`); validated by `caseEnv`. */
   env?: Record<string, string>
+  /** Give each server its own media copy (isolated groups, so a case that changes media files can't affect the other server). Default: one shared copy. */
+  ownMedia?: boolean
   /** Test seam: called with `prepare:<name>` once a server's data is copied and rewritten, `spawn:<name>` just before it starts. */
   onStep?: (step: string) => void
 }
 
-/** The server's own temp roots mapped to placeholders; see `normalizeCaptured` and contract/README.md. */
-export function rootPlaceholders(s: Pick<ServerHandle, 'configDir' | 'metadataDir'>): Record<string, string> {
-  return { [s.configDir]: '<CONFIG>', [s.metadataDir]: '<METADATA>' }
+/** The server's own temp roots and origin mapped to placeholders; see `normalizeCaptured` and contract/README.md. */
+export function rootPlaceholders(s: Pick<ServerHandle, 'configDir' | 'metadataDir' | 'mediaDir' | 'baseUrl'>): Record<string, string> {
+  return { [s.configDir]: '<CONFIG>', [s.metadataDir]: '<METADATA>', [s.mediaDir]: '<MEDIA>', [new URL(s.baseUrl).origin]: '<ORIGIN>' }
 }
+
+/** Every fixture copy keeps mtimes, so `last-modified` and file ETags match on both servers. */
+const copyTree = (src: string, dest: string) => cpSync(src, dest, { recursive: true, preserveTimestamps: true })
 
 /**
  * Replace every recorded build root with its real temp path in every text value of every table, at a path boundary only
@@ -185,28 +192,31 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
   process.on('exit', onExit)
 
   try {
-    // One shared, read-only media copy; both servers must see byte-identical path strings (realpath: legacy scans with it).
-    const mediaDir = path.join(tmpRoot, 'media')
-    cpSync(path.join(FIXTURES, 'media'), mediaDir, { recursive: true })
+    // Read-only pair: one shared media copy, so both servers see byte-identical path strings (realpath: legacy scans with it).
+    // Isolated group (`ownMedia`): a copy per server, because a case may change media files; the paths become <MEDIA>.
+    const sharedMedia = path.join(tmpRoot, 'media')
+    if (!opts.ownMedia) copyTree(path.join(FIXTURES, 'media'), sharedMedia)
 
     // Copy and rewrite for every server first, then start any of them (spec order).
     const prepared = names.map((name) => {
       const dir = path.join(tmpRoot, name)
       const configDir = path.join(dir, 'config')
       const metadataDir = path.join(dir, 'metadata')
-      cpSync(path.join(FIXTURES, 'data/config'), configDir, { recursive: true })
-      cpSync(path.join(FIXTURES, 'data/metadata'), metadataDir, { recursive: true })
+      const mediaDir = opts.ownMedia ? path.join(dir, 'media') : sharedMedia
+      if (opts.ownMedia) copyTree(path.join(FIXTURES, 'media'), mediaDir)
+      copyTree(path.join(FIXTURES, 'data/config'), configDir)
+      copyTree(path.join(FIXTURES, 'data/metadata'), metadataDir)
       rewriteBuildRoots(path.join(configDir, 'absdatabase.sqlite'), {
         [FIXTURE_BUILD_ROOTS.media]: mediaDir,
         [FIXTURE_BUILD_ROOTS.config]: configDir,
         [FIXTURE_BUILD_ROOTS.metadata]: metadataDir
       })
       opts.onStep?.(`prepare:${name}`)
-      return { name, dir, configDir, metadataDir }
+      return { name, dir, configDir, metadataDir, mediaDir }
     })
 
     const handles: Record<string, ServerHandle> = {}
-    for (const { name, dir, configDir, metadataDir } of prepared) {
+    for (const { name, dir, configDir, metadataDir, mediaDir } of prepared) {
       const port = await freePort()
       const logFile = path.join(dir, 'server.log')
       const env = serverEnv(process.env, caseEnv(opts.env, {
@@ -224,7 +234,7 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
       children.push(child)
       const baseUrl = `http://127.0.0.1:${port}${BASE_PATH}`
       await waitHealthy(baseUrl, port, child, name, logFile)
-      handles[name] = { name, baseUrl, configDir, metadataDir, logFile, pid: child.pid }
+      handles[name] = { name, baseUrl, configDir, metadataDir, mediaDir, logFile, pid: child.pid }
     }
     return { ...handles, stop }
   } catch (err) {

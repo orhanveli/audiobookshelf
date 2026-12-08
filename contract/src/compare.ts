@@ -2,7 +2,7 @@ import { replacePathRoots } from './roots'
 import type { Captured, ContractCase, Diff } from './types'
 
 // `x-powered-by` is here so its absence is compared: legacy disables it (`app.disable('x-powered-by')`).
-const EXACT_HEADERS = ['content-type', 'content-security-policy', 'x-content-type-options', 'x-powered-by', 'referrer-policy', 'cache-control', 'location', 'content-disposition', 'www-authenticate', 'content-encoding', 'vary', 'allow', 'ratelimit-policy', 'ratelimit-limit', 'ratelimit-remaining']
+const EXACT_HEADERS = ['content-type', 'content-security-policy', 'x-content-type-options', 'x-powered-by', 'referrer-policy', 'cache-control', 'location', 'content-disposition', 'www-authenticate', 'content-encoding', 'vary', 'allow', 'ratelimit-policy', 'ratelimit-limit', 'ratelimit-remaining', 'accept-ranges', 'content-range', 'last-modified', 'content-length', 'x-accel-redirect']
 /**
  * Rate-limit headers whose value is seconds left in the window, so it moves with the clock and with the instant each
  * server started its window (header name -> reason). Compared as present-on-both-sides and a whole number of seconds,
@@ -18,6 +18,12 @@ const secondsShape = (v: string | undefined) => (v === undefined ? undefined : W
 const CORS_PREFIX = 'access-control-'
 const ALLOWED = '\u0000allowed'
 const dec = new TextDecoder()
+const MASKED = '<MASKED>'
+const mask = (text: string, sources: string[]) => sources.reduce((t, src) => t.replace(new RegExp(src, 'g'), MASKED), text)
+// Text bodies a `bodyMasks` entry may touch: JSON is compared parsed, binary is never masked.
+// JSON, text/*, and XML text types (application/xml, application/<x>+xml); image/svg+xml and the like are not matched.
+const isTextType = (type: string | undefined) => /^(?:text\/|(?:application\/json|application\/(?:[^;\s\/]+\+)?xml)(?:[;\s]|$))/i.test(type ?? '')
+const isMaskableText = (c: Captured) => !isJson(c) && isTextType(c.headers['content-type'])
 
 /**
  * Cookies legacy sets that the rewrite deliberately does not (name -> reason). Dropped from both sides before comparing;
@@ -26,7 +32,8 @@ const dec = new TextDecoder()
  * to authenticate /api (JWT only); spec section 5 drops express-session (OIDC state moves to signed cookies).
  */
 export const IGNORED_COOKIES: Record<string, string> = {
-  'connect.sid': 'express-session id, dropped by the spec (section 5); legacy never authenticates with it'
+  'connect.sid': 'express-session id, dropped by the spec (section 5); legacy never authenticates with it',
+  oidc_session: "the signed cookie that replaces express-session's `connect.sid` for OIDC state (spec section 5.2); legacy never sets it"
 }
 
 /** Cookie names + attributes, without the cookie values and without the time-dependent Expires value (Max-Age is compared). */
@@ -111,8 +118,14 @@ export function compareResponses(a: Captured, b: Captured, c: ContractCase): Dif
   if (a.status !== b.status) diffs.push({ kind: 'status', legacy: a.status, next: b.status })
 
   const corsHeaders = [...new Set([...Object.keys(a.headers), ...Object.keys(b.headers)].filter((h) => h.startsWith(CORS_PREFIX)))].sort()
+  // A mask on a header that is not compared by value (set-cookie, etag, the seconds headers) would silently do nothing.
+  for (const name of Object.keys(c.headerMasks ?? {})) {
+    if (!EXACT_HEADERS.includes(name.toLowerCase()) && !name.toLowerCase().startsWith(CORS_PREFIX)) throw new Error(`case "${c.name}": headerMasks "${name}" is not a header compared by value`)
+  }
+  const masks = Object.fromEntries(Object.entries(c.headerMasks ?? {}).map(([name, src]) => [name.toLowerCase(), [src]]))
+  const header = (side: Captured, h: string) => (side.headers[h] === undefined || !masks[h] ? side.headers[h] : mask(side.headers[h], masks[h]))
   for (const h of [...EXACT_HEADERS, ...corsHeaders]) {
-    if (a.headers[h] !== b.headers[h]) diffs.push({ kind: 'header', path: h, legacy: a.headers[h], next: b.headers[h] })
+    if (header(a, h) !== header(b, h)) diffs.push({ kind: 'header', path: h, legacy: header(a, h), next: header(b, h) })
   }
   for (const h of Object.keys(SECONDS_LEFT_HEADERS)) {
     if (secondsShape(a.headers[h]) !== secondsShape(b.headers[h])) diffs.push({ kind: 'header', path: h, legacy: a.headers[h], next: b.headers[h] })
@@ -145,6 +158,11 @@ export function compareResponses(a: Captured, b: Captured, c: ContractCase): Dif
       // number formatting, escapes, whitespace, duplicate keys, big ints, and order of integer-like keys.
     }
   }
+  if (c.bodyMasks?.length && isMaskableText(a) && isMaskableText(b)) {
+    const [ma, mb] = [mask(textA, c.bodyMasks), mask(textB, c.bodyMasks)]
+    if (ma !== mb) diffs.push({ kind: 'body', legacy: ma, next: mb })
+    return diffs
+  }
   if (Buffer.compare(a.body, b.body) !== 0) diffs.push({ kind: 'body', legacy: textA, next: textB })
   return diffs
 }
@@ -156,11 +174,11 @@ export function replaceRoots(text: string, roots: Record<string, string>): strin
 
 /** Normalize a capture before compareResponses: bodies (JSON/text only, on raw text) and header values. */
 export function normalizeCaptured(c: Captured, roots: Record<string, string>): Captured {
-  const type = (c.headers['content-type'] ?? '').toLowerCase()
-  const textual = type.startsWith('application/json') || type.startsWith('text/')
-  return {
-    status: c.status,
-    headers: Object.fromEntries(Object.entries(c.headers).map(([k, v]) => [k, replaceRoots(v, roots)])),
-    body: textual ? new TextEncoder().encode(replaceRoots(dec.decode(c.body), roots)) : c.body
-  }
+  const textual = isTextType(c.headers['content-type'])
+  const body = textual ? new TextEncoder().encode(replaceRoots(dec.decode(c.body), roots)) : c.body
+  const headers = Object.fromEntries(Object.entries(c.headers).map(([k, v]) => [k, replaceRoots(v, roots)]))
+  // A placeholder is shorter or longer than the path it replaces, so a Content-Length that matched the raw body follows the normalized one
+  // (otherwise two servers with temp dirs of different length would differ by construction). A HEAD's length (empty body) stays as sent.
+  if (headers['content-length'] === String(c.body.length)) headers['content-length'] = String(body.length)
+  return { status: c.status, headers, body }
 }

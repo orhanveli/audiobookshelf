@@ -27,7 +27,7 @@ function sessionlessRefreshToken(): string {
 }
 const revoked = sessionlessRefreshToken()
 
-const loginAs = (actor: Exclude<Actor, 'apikey' | 'anon'>): ContractCase => ({
+const loginAs = (actor: Exclude<Actor, 'apikey' | 'anon' | 'tagged'>): ContractCase => ({
   name: `auth: login as ${actor}`,
   method: 'POST',
   path: '/login',
@@ -36,7 +36,7 @@ const loginAs = (actor: Exclude<Actor, 'apikey' | 'anon'>): ContractCase => ({
   allow: loginAllow
 })
 
-export const authCases: ContractCase[] = [
+export const cases: ContractCase[] = [
   ...(['root', 'admin', 'user', 'restricted', 'guest'] as const).map(loginAs),
   { name: 'auth: login, refresh token in body (x-return-tokens)', method: 'POST', path: '/login', as: 'anon', headers: { 'x-return-tokens': 'true' }, body: FIXTURE_USERS.user, allow: [...loginAllow, '/user/refreshToken' /* random jti + iat */] },
   { name: 'auth: login, username in other case', method: 'POST', path: '/login', as: 'anon', body: { username: 'USER', password: FIXTURE_USERS.user.password }, allow: loginAllow },

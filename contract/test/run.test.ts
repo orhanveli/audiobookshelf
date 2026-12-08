@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { capture, runSetup, runGroups } from '../src/run'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { capture, compareFiles, runSetup, runGroups } from '../src/run'
 import type { ServerHandle } from '../src/servers'
 import type { ContractCase } from '../src/types'
 
@@ -12,7 +15,7 @@ beforeAll(() => {
     // x-seen-method makes the method visible on HEAD too (no body).
     fetch: async (req) => Response.json({ method: req.method, url: req.url, body: await req.text(), headers: [...req.headers.entries()].filter(([k]) => ['authorization', 'origin', 'content-type', 'x-a', 'cookie'].includes(k)) }, { headers: { 'x-seen-method': req.method } })
   })
-  handle = { name: 'legacy', baseUrl: `http://127.0.0.1:${echo.port}`, configDir: '/c', metadataDir: '/m', logFile: '/l', pid: 0 }
+  handle = { name: 'legacy', baseUrl: `http://127.0.0.1:${echo.port}`, configDir: '/c', metadataDir: '/m', mediaDir: '/media', logFile: '/l', pid: 0 }
 })
 afterAll(() => echo.stop(true))
 
@@ -61,6 +64,50 @@ describe('token placeholders', () => {
   test('a placeholder without a token for the actor is an error, not an empty string', async () => {
     await expect(capture(handle, {}, kase({ as: 'anon', headers: { 'x-a': '{{refreshToken}}' } }))).rejects.toThrow('no refreshToken for actor anon')
     await expect(capture(handle, { root: 'runner-token' }, kase({ headers: { 'x-a': '{{refreshToken}}' } }))).rejects.toThrow('no refreshToken for actor root')
+  })
+})
+
+describe('actors without fixture credentials', () => {
+  test('a case whose actor has no token is a harness error, never sent anonymously', async () => {
+    let hit = false
+    const server = Bun.serve({ port: 0, fetch: () => ((hit = true), new Response('ok')) })
+    try {
+      const h: ServerHandle = { ...handle, baseUrl: `http://127.0.0.1:${server.port}` }
+      const fakeTokens = { root: 'runner-token' } // no `tagged` entry: S2 adds the user
+      await expect(capture(h, fakeTokens, kase({ as: 'tagged' }))).rejects.toThrow('no fixture credentials for actor "tagged"')
+      expect(hit).toBe(false)
+      expect((await capture(h, { ...fakeTokens, tagged: 'tag-token' }, kase({ as: 'tagged' }))).status).toBe(200)
+    } finally {
+      server.stop(true)
+    }
+  })
+})
+
+describe('credential check order', () => {
+  test('an actor without a token reports the missing credentials even when the case uses {{accessToken}}', async () => {
+    await expect(capture(handle, {}, kase({ as: 'tagged', path: '/p?t={{accessToken}}' }))).rejects.toThrow('no fixture credentials for actor "tagged"')
+  })
+})
+
+describe('{{stubOrigin}}', () => {
+  test('is filled in path, headers and body, and is an error when no stub runs', async () => {
+    const r = JSON.parse(new TextDecoder().decode((await capture(handle, {}, kase({ as: 'anon', method: 'POST', path: '/p?u={{stubOrigin}}/f', headers: { 'x-a': '{{stubOrigin}}' }, body: { u: '{{stubOrigin}}/b' } }), 'http://127.0.0.1:9')).body))
+    expect(r.url).toEndWith('/p?u=http://127.0.0.1:9/f')
+    expect(Object.fromEntries(r.headers)['x-a']).toBe('http://127.0.0.1:9')
+    expect(JSON.parse(r.body)).toEqual({ u: 'http://127.0.0.1:9/b' })
+    await expect(capture(handle, {}, kase({ as: 'anon', path: '/p?u={{stubOrigin}}' }))).rejects.toThrow('no stub server')
+  })
+
+  test('runSetup fills it too', async () => {
+    const seen: string[] = []
+    const server = Bun.serve({ port: 0, fetch: async (req) => (seen.push(await req.text()), new Response('ok')) })
+    try {
+      const h: ServerHandle = { ...handle, baseUrl: `http://127.0.0.1:${server.port}` }
+      await runSetup(h, { admin: 't' }, 'c', [{ method: 'PATCH', path: '/a', as: 'admin', body: { u: '{{stubOrigin}}/x' } }], 'http://127.0.0.1:7')
+      expect(seen).toEqual(['{"u":"http://127.0.0.1:7/x"}'])
+    } finally {
+      server.stop(true)
+    }
   })
 })
 
@@ -113,5 +160,36 @@ describe('runSetup', () => {
     } finally {
       server.stop(true)
     }
+  })
+})
+
+describe('compareFiles (`files` after a mutating case)', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'abs-files-test-'))
+  afterAll(() => rmSync(root, { recursive: true, force: true }))
+  const side = (name: 'legacy' | 'next', files: Record<string, string>): ServerHandle => {
+    const dir = path.join(root, name)
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+      writeFileSync(path.join(dir, rel), text)
+    }
+    return { ...handle, name, mediaDir: path.join(dir, 'media'), metadataDir: path.join(dir, 'metadata') }
+  }
+  const c = (files: string[]) => kase({ name: 'f', mutates: true, files })
+
+  test('equal files, and a file missing on both sides, are no diff', () => {
+    const [a, b] = [side('legacy', { 'media/a.txt': 'same', 'metadata/m.json': '{}' }), side('next', { 'media/a.txt': 'same', 'metadata/m.json': '{}' })]
+    expect(compareFiles(a, b, c(['<MEDIA>/a.txt', '<METADATA>/m.json', '<MEDIA>/gone.txt']))).toEqual([])
+  })
+
+  test('existence is compared first, then bytes', () => {
+    const [a, b] = [side('legacy', { 'media/a.txt': 'one', 'media/only.txt': 'x' }), side('next', { 'media/a.txt': 'two' })]
+    expect(compareFiles(a, b, c(['<MEDIA>/only.txt']))).toEqual([{ kind: 'file', path: '<MEDIA>/only.txt', legacy: 'exists', next: 'missing' }])
+    expect(compareFiles(a, b, c(['<MEDIA>/a.txt'])).map((d) => d.kind)).toEqual(['file'])
+  })
+
+  test('an entry outside <MEDIA>/ and <METADATA>/ or one that climbs out is a harness error', () => {
+    const [a, b] = [side('legacy', {}), side('next', {})]
+    expect(() => compareFiles(a, b, c(['/etc/passwd']))).toThrow('must start with <MEDIA>/ or <METADATA>/')
+    expect(() => compareFiles(a, b, c(['<MEDIA>/../metadata/m.json']))).toThrow('leaves MEDIA')
   })
 })
