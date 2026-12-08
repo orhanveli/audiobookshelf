@@ -1,0 +1,132 @@
+import { eq } from 'drizzle-orm'
+import type { Db } from '../db'
+import { mediaItemShares, type MediaItemShareRow } from '../db/schema'
+import { LongTimeout } from '../lib/long-timeout'
+import { logger } from '../lib/logger'
+import type { OpenPlaybackSession, Plan3Ports } from '../ports'
+import { mediaItemShareJSONForClient, mediaItemShareToJSON, mediaItemShareToJSONForClient, type MediaItemShareJSON } from '../serializers/media-item-share'
+
+/** Legacy `OpenMediaItemShareObject`. */
+export interface OpenMediaItemShare {
+  id: string
+  mediaItemShare: MediaItemShareJSON
+  timeout?: LongTimeout
+}
+
+const STALE_SESSION_MS = 1000 * 60 * 60 * 24
+
+/** Legacy `utils/index.js` `elapsedPretty`, for the schedule log line. */
+function elapsedPretty(seconds: number): string {
+  if (seconds > 0 && seconds < 1) return `${Math.floor(seconds * 1000)} ms`
+  if (seconds < 60) return `${Math.floor(seconds)} sec`
+  let minutes = Math.floor(seconds / 60)
+  if (minutes < 70) return `${minutes} min`
+  let hours = Math.floor(minutes / 60)
+  minutes -= hours * 60
+  const days = Math.floor(hours / 24)
+  hours -= days * 24
+  const parts: string[] = []
+  if (days) parts.push(`${days} d`)
+  if (hours || (days && minutes)) parts.push(`${hours} hr`)
+  if (minutes) parts.push(`${minutes} min`)
+  return parts.join(' ')
+}
+
+/**
+ * Legacy `managers/ShareManager.js`: the open media item shares (kept in memory, expiry timers included) and the open share
+ * playback sessions (never saved). A share is deleted when it expires, so an expired share is never findable by slug.
+ */
+export class ShareRegistry {
+  private readonly db: Db
+  private readonly ports: Pick<Plan3Ports, 'realtime'>
+  private openShares: OpenMediaItemShare[] = []
+  /** Share sessions A4.3 opens; legacy `ShareManager.openSharePlaybackSessions`. */
+  openSharePlaybackSessions: OpenPlaybackSession[] = []
+
+  constructor({ db, ports }: { db: Db; ports: Pick<Plan3Ports, 'realtime'> }) {
+    this.db = db
+    this.ports = ports
+  }
+
+  /** Legacy `loadMediaItemShares`: remove the expired shares, schedule the rest. */
+  async init(): Promise<void> {
+    for (const share of await this.db.select().from(mediaItemShares)) {
+      if (share.expiresAt && share.expiresAt.valueOf() < Date.now()) {
+        logger.info(`[ShareManager] Removing expired media item share "${share.id}"`)
+        await this.destroy(share.id)
+      } else if (share.expiresAt) {
+        this.schedule(share)
+      } else {
+        logger.info(`[ShareManager] Loaded permanent media item share "${share.id}"`)
+        this.openShares.push({ id: share.id, mediaItemShare: mediaItemShareToJSON(share) })
+      }
+    }
+  }
+
+  /**
+   * Legacy `findByMediaItemId`. Legacy answers the stored object without `pash`, `userId` and `extraData`; this answers the open
+   * share itself, so anything that sends it to a client goes through `mediaItemShareJSONForClient`.
+   */
+  findByMediaItemId(mediaItemId: string): OpenMediaItemShare | null {
+    return this.openShares.find((s) => s.mediaItemShare.mediaItemId === mediaItemId) ?? null
+  }
+
+  /** Legacy `findBySlug` (same note as `findByMediaItemId`). */
+  findBySlug(slug: string): OpenMediaItemShare | null {
+    return this.openShares.find((s) => s.mediaItemShare.slug === slug) ?? null
+  }
+
+  /** Legacy `openMediaItemShare`: track a newly created share and tell the admins. */
+  add(share: MediaItemShareRow): void {
+    if (share.expiresAt) this.schedule(share)
+    else this.openShares.push({ id: share.id, mediaItemShare: mediaItemShareToJSON(share) })
+    this.ports.realtime.adminEmitter('share_open', mediaItemShareToJSONForClient(share))
+  }
+
+  /** Legacy `removeMediaItemShare`: stop tracking the share and its sessions, delete the row, tell the admins. */
+  async remove(shareId: string): Promise<void> {
+    const open = this.openShares.find((s) => s.id === shareId)
+    if (!open) return
+    open.timeout?.clear()
+    this.openShares = this.openShares.filter((s) => s.id !== shareId)
+    this.openSharePlaybackSessions = this.openSharePlaybackSessions.filter((s) => s.mediaItemShareId !== shareId)
+    await this.destroy(shareId)
+    this.ports.realtime.adminEmitter('share_closed', mediaItemShareJSONForClient(open.mediaItemShare))
+  }
+
+  /** Legacy `closeStaleOpenShareSessions`: drop open share sessions not updated in the last 24 hours. */
+  closeStaleOpenShareSessions(): void {
+    const cutoff = Date.now() - STALE_SESSION_MS
+    for (const session of this.openSharePlaybackSessions.filter((s) => s.updatedAt < cutoff)) {
+      logger.info(`[PlaybackSessionManager] Closing stale session "${session.displayTitle}" (${session.id}) last updated at ${new Date(session.updatedAt)}`)
+      logger.info(`[ShareManager] Closing share playback session "${session.displayTitle}"`)
+      this.openSharePlaybackSessions = this.openSharePlaybackSessions.filter((s) => s.id !== session.id)
+    }
+  }
+
+  /** Cancel every pending expiry timer (shutdown, tests). The shares stay open and in the DB. */
+  close(): void {
+    for (const share of this.openShares) share.timeout?.clear()
+  }
+
+  /** Legacy `scheduleMediaItemShare`. */
+  private schedule(share: MediaItemShareRow): void {
+    if (!share.expiresAt) return
+    const duration = share.expiresAt.valueOf() - Date.now()
+    if (duration <= 0) {
+      logger.warn(`[ShareManager] Attempted to schedule expired media item share "${share.id}"`)
+      this.destroy(share.id).catch((error) => logger.error(`[ShareManager] Failed to remove expired media item share "${share.id}"`, error))
+      return
+    }
+    const timeout = new LongTimeout(duration, () => {
+      logger.info(`[ShareManager] Removing expired media item share "${share.id}"`)
+      this.remove(share.id).catch((error) => logger.error(`[ShareManager] Failed to remove expired media item share "${share.id}"`, error))
+    })
+    this.openShares.push({ id: share.id, mediaItemShare: mediaItemShareToJSON(share), timeout })
+    logger.info(`[ShareManager] Scheduled media item share "${share.id}" to expire in ${elapsedPretty(duration / 1000)}`)
+  }
+
+  private async destroy(shareId: string): Promise<void> {
+    await this.db.delete(mediaItemShares).where(eq(mediaItemShares.id, shareId))
+  }
+}

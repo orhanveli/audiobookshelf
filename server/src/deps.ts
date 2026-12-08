@@ -3,9 +3,11 @@ import type { AreaServices } from './areas'
 import type { AppConfig } from './config'
 import type { Db } from './db'
 import type { Plan3Ports } from './ports'
+import type { FeedCore } from './services/feed-core'
 import type { FilterDataCache } from './services/filter-data-cache'
 import type { LibraryItemService } from './services/library-items'
 import type { LibraryService } from './services/libraries'
+import type { ShareRegistry } from './services/share-registry'
 import type { SettingsService } from './services/settings'
 import type { TokenService } from './services/tokens'
 import type { UserService } from './services/users'
@@ -23,6 +25,10 @@ export interface AppDeps {
   tokens: TokenService
   /** The Plan 3 seam: no-op ports until Plan 3 replaces them. */
   ports: Plan3Ports
+  /** Legacy `RssFeedManager` lookups and closing. */
+  feeds: FeedCore
+  /** Legacy `ShareManager`: open media item shares and share playback sessions. */
+  shares: ShareRegistry
   /** Legacy `Database.libraryFilterData`. */
   filterData: FilterDataCache
   /** Every Plan 2 area's service bag (`areas/index.ts`). */
