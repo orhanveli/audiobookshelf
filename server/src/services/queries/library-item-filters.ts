@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { feeds, libraryItems, type FeedRow, type LibraryItemRow } from '../../db/schema'
 import { loadMedia, type LibraryItemExpanded } from '../library-items'
@@ -71,4 +71,35 @@ export async function assembleItems(db: Db, ids: string[], extras: (item: Librar
     const loaded = media.get(item.id)
     return loaded ? [{ ...item, media: loaded.media, ...extras(item) }] : []
   })
+}
+
+/**
+ * Legacy `Database.TextSearchQuery`: `LIKE %query%`, with `unaccent` on the column too when the nunicode extension is loaded
+ * (`NUSQLITE3_PATH`) and the query itself has no accent (a query with an accent matches the column as it is).
+ */
+export class TextSearch {
+  private constructor(
+    private readonly query: string,
+    private readonly supportsUnaccent: boolean,
+    private readonly hasAccents: boolean
+  ) {}
+
+  static async create(db: Db, supportsUnaccent: boolean, query: string): Promise<TextSearch> {
+    if (!supportsUnaccent) return new TextSearch(query, false, false)
+    const [row] = await db.all<{ normalized_query: string }>(sql`SELECT unaccent(${query}) AS normalized_query`)
+    return new TextSearch(query, true, query !== row!.normalized_query)
+  }
+
+  /** Legacy `matchExpression(column)`; the pattern is bound, not spliced in. */
+  match(column: object): SQL {
+    const pattern = `%${this.query}%`
+    return this.supportsUnaccent && !this.hasAccents ? sql`unaccent(${column}) LIKE ${pattern}` : sql`${column} LIKE ${pattern}`
+  }
+}
+
+/** Legacy `getLargestItems`: the biggest items of a library with their title. */
+export async function getLargestItems(db: Db, libraryId: string, limit: number): Promise<Array<{ id: string; title: string | null; size: number | null }>> {
+  const rows = await db.select().from(libraryItems).where(eq(libraryItems.libraryId, libraryId)).orderBy(desc(libraryItems.size), sql`${libraryItems}.rowid`).limit(limit)
+  const media = await loadMedia(db, rows)
+  return rows.map((item) => ({ id: item.id, title: media.get(item.id)?.media.title ?? null, size: item.size }))
 }

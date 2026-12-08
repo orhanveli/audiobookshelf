@@ -18,12 +18,37 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
       const user = c.get('user')!
       // An empty `librariesAccessible` without `accessAllLibraries` means no libraries, as in legacy.
       const all = await deps.libraries.getAllWithFolders()
-      return json(c, { libraries: all.filter((lib) => canAccessLibrary(user, lib.id)).map((lib) => libraryToOldJSON(lib, lib.folders)) })
+      const libraries: Array<ReturnType<typeof libraryToOldJSON> & { stats?: unknown }> = all.filter((lib) => canAccessLibrary(user, lib.id)).map((lib) => libraryToOldJSON(lib, lib.folders))
+      if (String(qsQuery(c).include || '').split(',').includes('stats')) {
+        for (const library of libraries) {
+          const stats = await deps.areas.libraries.stats.getLibraryListStats(library)
+          if (stats) library.stats = stats
+        }
+      }
+      return json(c, { libraries })
     })
-    .get('/libraries/:id', requireLibraryAccess, (c) => {
+    .get('/libraries/:id', requireLibraryAccess, async (c) => {
       const library = c.get('library')!
+      if (String(qsQuery(c).include || '').split(',').includes('filterdata')) {
+        const stats = deps.areas.libraries.stats
+        const filterdata = await stats.getFilterData(library.mediaType!, library.id)
+        return json(c, { filterdata, issues: filterdata.numIssues, numUserPlaylists: await stats.getNumPlaylistsForUserAndLibrary(c.get('user')!.id, library.id), library: libraryToOldJSON(library, library.folders) })
+      }
       return json(c, libraryToOldJSON(library, library.folders))
     })
+    .get('/libraries/:id/filterdata', requireLibraryAccess, async (c) => {
+      const library = c.get('library')!
+      return json(c, await deps.areas.libraries.stats.getFilterData(library.mediaType!, library.id))
+    })
+    .get('/libraries/:id/search', requireLibraryAccess, async (c) => {
+      const q = qsQuery(c).q
+      if (!q || typeof q !== 'string') return c.body('Invalid request. Query param "q" must be a string', 400, { 'content-type': 'text/html; charset=utf-8' })
+      // Legacy's middleware already coerced `limit`; a zero (or none) falls back to 12.
+      const raw = qsQuery(c).limit
+      const limit = (raw === undefined ? 0 : !isNaN(raw as number) ? Number(raw) : 0) || 12
+      return json(c, await deps.areas.libraries.stats.search(c.get('library')!, c.get('user')!, q.trim(), limit))
+    })
+    .get('/libraries/:id/stats', requireLibraryAccess, async (c) => json(c, await deps.areas.libraries.stats.getStats(c.get('library')!)))
     .get('/libraries/:id/items', requireLibraryAccess, async (c) => {
       const library = c.get('library')!
       const user = c.get('user')!

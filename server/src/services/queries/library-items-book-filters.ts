@@ -1,11 +1,14 @@
 // Legacy `utils/queries/libraryItemsBookFilters.js`. S6 ported the `series` (by id) and `authors` filter groups with no sort or
 // `addedAt`; A1.1 adds every other group, every sort, `collapseseries` and the `rssfeed` / `feed-open` includes, keeping S6's signature.
-import { and, asc, desc, eq, gt, gte, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm'
+import { and, eq, gt, gte, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { authors, bookAuthors, books, bookSeries, feeds, libraryItems, mediaItemShares, mediaProgresses, series, type AuthorRow, type SeriesRow, type UserRow } from '../../db/schema'
+import { libraryItemToOldJSON, libraryItemToOldJSONExpanded } from '../../serializers/library-item'
+import { seriesToOldJSON } from '../../serializers/series'
 import { type LibraryItemExpanded } from '../library-items'
 import { userPermissionBookWhere } from '../permission-filters'
-import { assembleItems, loadFirstFeeds, type CollapsedSeries, type FilteredLibraryItem, type ItemSeriesSequence } from './library-item-filters'
+import { searchAuthors } from './author-filters'
+import { assembleItems, loadFirstFeeds, type TextSearch, type CollapsedSeries, type FilteredLibraryItem, type ItemSeriesSequence } from './library-item-filters'
 
 export type { CollapsedSeries, FilteredLibraryItem, ItemSeriesSequence }
 
@@ -344,4 +347,81 @@ export async function getLibraryItemsForSeries(db: Db, series: SeriesRow, user: 
 /** Legacy `LibraryItem.getForAuthor` (`libraryFilters.getLibraryItemsForAuthor`): the author's books the user may see, newest first. */
 export async function getForAuthor(db: Db, author: AuthorRow, user: UserRow): Promise<LibraryItemExpanded[]> {
   return (await getFilteredLibraryItems(db, author.libraryId!, user, 'authors', author.id, 'addedAt', true, false, [], null, null)).libraryItems
+}
+
+/** Legacy `getGenresWithCount` (same SQL, so ties fall as legacy's plan does). */
+export async function getBookGenresWithCount(db: Db, libraryId: string): Promise<Array<{ genre: string; count: number }>> {
+  const rows = await db.all<{ value: string; numItems: number }>(sql`SELECT value, count(*) AS numItems FROM books b, libraryItems li, json_each(b.genres) WHERE json_valid(b.genres) AND b.id = li.mediaId AND li.libraryId = ${libraryId} GROUP BY value ORDER BY numItems DESC;`)
+  return rows.map((row) => ({ genre: row.value, count: row.numItems }))
+}
+
+/** Legacy `getBookLibraryStats`. */
+export async function getBookLibraryStats(db: Db, libraryId: string): Promise<{ totalSize: number; totalDuration: number; numAudioFiles: number; totalItems: number }> {
+  const [row] = await db.all<{ totalSize: number | null; totalDuration: number | null; numAudioFiles: number | null; totalItems: number | null }>(
+    sql`SELECT SUM(li.size) AS totalSize, SUM(b.duration) AS totalDuration, SUM(json_array_length(b.audioFiles)) AS numAudioFiles, COUNT(*) AS totalItems FROM libraryItems li, books b WHERE b.id = li.mediaId AND li.libraryId = ${libraryId};`
+  )
+  return { totalSize: row?.totalSize || 0, totalDuration: row?.totalDuration || 0, numAudioFiles: row?.numAudioFiles || 0, totalItems: row?.totalItems || 0 }
+}
+
+/** Legacy `getLongestBooks`. */
+export async function getLongestBooks(db: Db, libraryId: string, limit: number): Promise<Array<{ id: string; title: string | null; duration: number | null }>> {
+  return db
+    .select({ id: libraryItems.id, title: books.title, duration: books.duration })
+    .from(books)
+    .innerJoin(libraryItems, and(eq(libraryItems.mediaId, books.id), eq(libraryItems.libraryId, libraryId), eq(libraryItems.mediaType, 'book')))
+    .orderBy(sql`${books.duration} DESC`)
+    .limit(limit)
+}
+
+/**
+ * Legacy `libraryItemsBookFilters.search`: books (title, subtitle, asin, isbn), narrators, tags, genres, series and authors matching `query`.
+ * Rows come in table order where legacy's queries have no ORDER BY.
+ */
+export async function searchBooks(db: Db, library: { id: string }, user: UserRow, query: string, limit: number, offset: number, text: TextSearch) {
+  const like = `%${query}%`
+  const ids = await db
+    .select({ id: libraryItems.id })
+    .from(books)
+    .innerJoin(libraryItems, and(eq(books.id, libraryItems.mediaId), eq(libraryItems.libraryId, library.id), eq(libraryItems.mediaType, 'book')))
+    .where(and(or(text.match(books.title), text.match(books.subtitle), sql`${books.asin} LIKE ${like}`, sql`${books.isbn} LIKE ${like}`), userPermissionBookWhere(user)))
+    .orderBy(sql`${books}.rowid`)
+    .limit(limit)
+    .offset(offset)
+  const items = await assembleItems(db, [...new Set(ids.map((r) => r.id))], () => ({}))
+  const matchValue = text.match(sql`json_each.value`)
+  const narrators = await db.all<{ value: string; numBooks: number }>(sql`SELECT value, count(*) AS numBooks FROM books b, libraryItems li, json_each(b.narrators) WHERE json_valid(b.narrators) AND ${matchValue} AND b.id = li.mediaId AND li.libraryId = ${library.id} GROUP BY value LIMIT ${limit} OFFSET ${offset};`)
+  const tags = await db.all<{ value: string; numItems: number }>(sql`SELECT value, count(*) AS numItems FROM books b, libraryItems li, json_each(b.tags) WHERE json_valid(b.tags) AND ${matchValue} AND b.id = li.mediaId AND li.libraryId = ${library.id} GROUP BY value ORDER BY numItems DESC LIMIT ${limit} OFFSET ${offset};`)
+  const genres = await db.all<{ value: string; numItems: number }>(sql`SELECT value, count(*) AS numItems FROM books b, libraryItems li, json_each(b.genres) WHERE json_valid(b.genres) AND ${matchValue} AND b.id = li.mediaId AND li.libraryId = ${library.id} GROUP BY value ORDER BY numItems DESC LIMIT ${limit} OFFSET ${offset};`)
+
+  const matchedSeries = await db
+    .select()
+    .from(series)
+    .where(and(text.match(series.name), eq(series.libraryId, library.id)))
+    .orderBy(sql`${series}.rowid`)
+    .limit(limit)
+    .offset(offset)
+  const seriesMatches: Array<{ series: ReturnType<typeof seriesToOldJSON>; books: Array<ReturnType<typeof libraryItemToOldJSON>> }> = []
+  if (matchedSeries.length) {
+    const links = await db
+      .select({ seriesId: bookSeries.seriesId, item: libraryItems, book: books })
+      .from(bookSeries)
+      .innerJoin(books, and(eq(books.id, bookSeries.bookId), userPermissionBookWhere(user)))
+      .innerJoin(libraryItems, and(eq(libraryItems.mediaId, books.id), eq(libraryItems.mediaType, 'book')))
+      .where(inArray(bookSeries.seriesId, matchedSeries.map((s) => s.id)))
+      .orderBy(sql`${bookSeries}.rowid`)
+    for (const s of matchedSeries) {
+      // Legacy hangs the bare book on the item: no authors, no series.
+      const seriesBooks = links.filter((l) => l.seriesId === s.id).map((l) => libraryItemToOldJSON({ ...l.item, media: { ...l.book, authors: [], series: [] } }))
+      if (seriesBooks.length) seriesMatches.push({ series: seriesToOldJSON(s), books: seriesBooks })
+    }
+  }
+  const authorMatches = await searchAuthors(db, library.id, text, limit, offset)
+  return {
+    book: items.map((libraryItem) => ({ libraryItem: libraryItemToOldJSONExpanded(libraryItem) })),
+    narrators: narrators.map((row) => ({ name: row.value, numBooks: row.numBooks })),
+    tags: tags.map((row) => ({ name: row.value, numItems: row.numItems })),
+    genres: genres.map((row) => ({ name: row.value, numItems: row.numItems })),
+    series: seriesMatches,
+    authors: authorMatches
+  }
 }

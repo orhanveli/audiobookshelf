@@ -1,0 +1,132 @@
+import { describe, expect, test } from 'bun:test'
+import { eq } from 'drizzle-orm'
+import { books, libraryItems } from '../../src/db/schema'
+import { LibraryStatsService } from '../../src/services/libraries/stats'
+import { makeApp, useTempDir } from '../auth/helpers'
+import { fixtureItemIds, fixtureUser } from '../helpers/fixture-items'
+
+useTempDir()
+
+const MIN = 60 * 1000
+
+async function setup() {
+  const { deps } = await makeApp()
+  const stats = new LibraryStatsService({ db: deps.db, filterData: deps.filterData, supportsUnaccent: false })
+  const bookLibrary = (await deps.libraries.getAllWithFolders()).find((l) => l.mediaType === 'book')!
+  const podcastLibrary = (await deps.libraries.getAllWithFolders()).find((l) => l.mediaType === 'podcast')!
+  return { deps, stats, bookLibrary, podcastLibrary, ids: fixtureItemIds() }
+}
+
+describe('getFilterData (legacy libraryFilters.getFilterData)', () => {
+  test('book library: sorted lists, decades, counts, keys in legacy order', async () => {
+    const { stats, bookLibrary } = await setup()
+    const data = await stats.getFilterData('book', bookLibrary.id)
+    expect(Object.keys(data)).toEqual(['authors', 'genres', 'tags', 'series', 'narrators', 'languages', 'publishers', 'publishedDecades', 'bookCount', 'authorCount', 'seriesCount', 'podcastCount', 'numIssues', 'loadedAt'])
+    expect(data.authors.map((a) => a.name)).toEqual(['Author One', 'Author Three', 'Author Two'])
+    expect([data.genres, data.tags, data.narrators, data.languages, data.publishers, data.publishedDecades]).toEqual([['Fiction', 'Mystery'], ['adult'], ['Narrator One', 'Narrator Two'], ['en', 'English'], ['Fixture Press'], ['2020']])
+    expect([data.bookCount, data.authorCount, data.seriesCount, data.podcastCount, data.numIssues]).toEqual([3, 3, 1, 0, 0])
+  })
+
+  test('natural sort and decade rules: numbers compare as numbers; years outside 1..2999 add no decade; a series without a name is "No Title"', async () => {
+    const { deps, stats, bookLibrary, ids } = await setup()
+    const mediaId = (await deps.libraryItems.getExpandedById(ids.book1))!.mediaId!
+    await deps.db.update(books).set({ publishedYear: '1999', genres: ['Fiction', 'Genre 10', 'Genre 9'] }).where(eq(books.id, mediaId))
+    await deps.db.update(books).set({ publishedYear: '3000' }).where(eq(books.title, 'Ebook Only'))
+    deps.sqlite.run("UPDATE series SET name = NULL")
+    const data = await stats.getFilterData('book', bookLibrary.id)
+    expect(data.genres).toEqual(['Fiction', 'Genre 9', 'Genre 10', 'Mystery'])
+    expect(data.publishedDecades).toEqual(['1990', '2020'])
+    expect(data.series.map((s) => s.name)).toEqual(['No Title'])
+  })
+
+  test('podcast library: tags, genres and languages only; the podcast count', async () => {
+    const { stats, podcastLibrary } = await setup()
+    const data = await stats.getFilterData('podcast', podcastLibrary.id)
+    expect([data.podcastCount, data.bookCount, data.authors, data.narrators]).toEqual([1, 0, [], []])
+  })
+
+  test('within 30 minutes the cached object itself comes back, mutators included', async () => {
+    const { deps, stats, bookLibrary } = await setup()
+    const first = await stats.getFilterData('book', bookLibrary.id)
+    deps.filterData.addTagsToFilterData(bookLibrary.id, ['new-tag'])
+    deps.sqlite.run("UPDATE books SET genres = '[\"Changed\"]'")
+    const second = await stats.getFilterData('book', bookLibrary.id)
+    expect(second).toBe(first)
+    expect(second.tags).toContain('new-tag')
+    expect(second.genres).toEqual(['Fiction', 'Mystery'])
+  })
+
+  test('expired and nothing changed: the same object, only loadedAt moves', async () => {
+    const { stats, bookLibrary } = await setup()
+    const first = await stats.getFilterData('book', bookLibrary.id)
+    first.loadedAt = Date.now() - 31 * MIN
+    const before = first.loadedAt
+    const second = await stats.getFilterData('book', bookLibrary.id)
+    expect(second).toBe(first)
+    expect(second.loadedAt).toBeGreaterThan(before)
+  })
+
+  test('expired and a book changed since loadedAt: rebuilt (a new object), then cached again', async () => {
+    const { deps, stats, bookLibrary } = await setup()
+    const first = await stats.getFilterData('book', bookLibrary.id)
+    first.loadedAt = Date.now() - 31 * MIN
+    const later = new Date(Date.now() - 1 * MIN)
+    // Both the book and its item need an updatedAt after loadedAt (legacy joins them).
+    deps.sqlite.run("UPDATE books SET genres = '[\"Changed\"]'")
+    await deps.db.update(books).set({ updatedAt: later })
+    await deps.db.update(libraryItems).set({ updatedAt: later })
+    const second = await stats.getFilterData('book', bookLibrary.id)
+    expect(second).not.toBe(first)
+    expect(second.genres).toEqual(['Changed'])
+    expect(await stats.getFilterData('book', bookLibrary.id)).toBe(second)
+  })
+
+  test('expired, only the book row changed (the item did not): legacy sees no change and keeps the cache', async () => {
+    const { deps, stats, bookLibrary } = await setup()
+    const first = await stats.getFilterData('book', bookLibrary.id)
+    first.loadedAt = Date.now() - 31 * MIN
+    await deps.db.update(books).set({ updatedAt: new Date() })
+    expect(await stats.getFilterData('book', bookLibrary.id)).toBe(first)
+  })
+
+  test('expired and the book count differs: rebuilt even though no updatedAt moved', async () => {
+    const { deps, stats, bookLibrary, ids } = await setup()
+    const first = await stats.getFilterData('book', bookLibrary.id)
+    first.loadedAt = Date.now() - 31 * MIN
+    deps.sqlite.run('PRAGMA foreign_keys = OFF')
+    await deps.db.delete(libraryItems).where(eq(libraryItems.id, ids.ebook))
+    const second = await stats.getFilterData('book', bookLibrary.id)
+    expect(second).not.toBe(first)
+    expect(second.bookCount).toBe(2)
+  })
+
+  test('numIssues counts missing or invalid items', async () => {
+    const { deps, stats, bookLibrary, ids } = await setup()
+    await deps.db.update(libraryItems).set({ isInvalid: true }).where(eq(libraryItems.id, ids.solo))
+    expect((await stats.getFilterData('book', bookLibrary.id)).numIssues).toBe(1)
+  })
+})
+
+describe('LibraryStatsService.search / getStats', () => {
+  test('without the unaccent extension a query matches by LIKE only, case-insensitively', async () => {
+    const { deps, stats, bookLibrary } = await setup()
+    const root = await fixtureUser(deps, 'root')
+    const result = (await stats.search(bookLibrary, root, 'BOOK 1', 12)) as { book: Array<{ libraryItem: { media: { metadata: { title: string } } } }> }
+    expect(result.book.map((b) => b.libraryItem.media.metadata.title)).toEqual(['Book 1'])
+    expect(Object.keys(result)).toEqual(['book', 'narrators', 'tags', 'genres', 'series', 'authors'])
+  })
+
+  test('a user restricted by tag never gets the blocked book, its tag, its genres or its series', async () => {
+    const { deps, stats, bookLibrary } = await setup()
+    const tagged = await fixtureUser(deps, 'tagged')
+    const result = (await stats.search(bookLibrary, tagged, 'Series', 12)) as { series: unknown[]; book: unknown[] }
+    expect(result.series).toEqual([]) // Series A holds only Book 1
+    expect(result.book).toEqual([])
+  })
+
+  test('stats: key order for books and podcasts', async () => {
+    const { stats, bookLibrary, podcastLibrary } = await setup()
+    expect(Object.keys(await stats.getStats(bookLibrary))).toEqual(['largestItems', 'totalAuthors', 'authorsWithCount', 'totalGenres', 'genresWithCount', 'totalItems', 'longestItems', 'totalSize', 'totalDuration', 'numAudioTracks'])
+    expect(Object.keys(await stats.getStats(podcastLibrary))).toEqual(['largestItems', 'totalGenres', 'genresWithCount', 'totalItems', 'longestItems', 'totalSize', 'totalDuration', 'numAudioTracks'])
+  })
+})

@@ -18,9 +18,6 @@ export const librariesPending: ContractCase[] = [
   { name: 'libraries: OPTIONS unknown sub-path as user', method: 'OPTIONS', path: `/api/libraries/${books}/nope`, as: 'user' },
   // Express routes ignore path case (no `caseSensitive`); Hono's do not. See server/porting/libraries.md (R22).
   { name: 'libraries: list, mixed-case path', method: 'GET', path: '/api/Libraries', as: 'user' },
-  // Plan 2's libraries worker: stats come from libraryItemsBookFilters / libraryItemsPodcastFilters.
-  { name: 'libraries: list include=stats', method: 'GET', path: '/api/libraries?include=stats', as: 'user' },
-  { name: 'libraries: get include=filterdata', method: 'GET', path: `/api/libraries/${books}?include=filterdata`, as: 'user' },
   // qs parses `limit[]=-1` to an array; Number(['-1']) is -1, so legacy answers 400 (here 200, see deviations).
   { name: 'libraries: get, limit[] array form', method: 'GET', path: `/api/libraries/${books}?limit[]=-1`, as: 'user' }
 ]

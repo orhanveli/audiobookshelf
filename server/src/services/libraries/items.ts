@@ -3,6 +3,7 @@ import { checkCanAccessLibraryItem } from '../../auth/item-access'
 import type { Db } from '../../db'
 import { bookSeries, books, libraryItems, series, type UserRow } from '../../db/schema'
 import { logger } from '../../lib/logger'
+import { sortBySorters, type Sorter } from '../../lib/natural-sort'
 import { getTitlePrefixAtEnd, sortingPrefixes } from '../../lib/sorting'
 import { feedToOldJSONMinified } from '../../serializers/feed'
 import { libraryItemToOldJSONMinified } from '../../serializers/library-item'
@@ -28,24 +29,6 @@ export interface ItemListOptions {
 }
 
 const VALID_COLLAPSE_SUBSERIES_SORTS = new Set(['addedAt', 'size', 'birthtimeMs', 'mtimeMs', 'media.duration', 'media.metadata.publishedYear', 'media.metadata.authorName', 'media.metadata.authorNameLF', 'media.metadata.title', 'sequence', 'progress', 'progress.createdAt', 'progress.finishedAt', 'random'])
-// Legacy `createNewSortInstance({ comparer: new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare })`.
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-const naturalCompare = (a: unknown, b: unknown) => collator.compare(a as string, b as string)
-type Sorter<T> = { dir: 1 | -1; by: (item: T) => unknown }
-
-/** fast-sort's `by([...])` with the natural comparer: the next sorter breaks a tie (or two nulls); stable. */
-function sortBySorters<T>(list: T[], sorters: Sorter<T>[]): T[] {
-  return [...list].sort((a, b) => {
-    for (const { dir, by } of sorters) {
-      const va = by(a)
-      const vb = by(b)
-      const eq = naturalCompare(va, vb) * dir
-      if (eq !== 0 && !(va == null && vb == null)) return eq
-    }
-    return 0
-  })
-}
-
 type Collapsible = { item: LibraryItemExpanded & { media: BookExpanded }; collapsedSeries?: CollapsedSubseries }
 interface CollapsedSubseries {
   id: string
