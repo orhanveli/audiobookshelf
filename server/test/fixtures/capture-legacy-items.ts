@@ -9,7 +9,9 @@
 // It starts the legacy server on a copy of the contract fixture and writes, per item slug: `item-<slug>.json`
 // (`GET /api/items/:id?expanded=1`), `item-<slug>.plain.json` (`GET /api/items/:id`) and `item-<slug>.minified.json`
 // (the item's entry in `GET /api/libraries/:id/items?minified=1`); plus the authors, the series and the
-// `metadata.json` legacy wrote for `Book Solo`.
+// `metadata.json` legacy wrote for `Book Solo`; and `listening-sessions-user.json` (`GET /api/me/listening-sessions` as `user`,
+// who holds the fixture's closed playback sessions), and `series-filter-items.json` (`GET /api/libraries/:id/items?filter=series.<id>&minified=1`
+// per series, keyed by series id: the per-item `media.metadata.series` legacy adds for that filter).
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { loginActors } from '../../../contract/src/run'
@@ -21,9 +23,9 @@ const SLUGS: Record<string, string> = { 'Book Solo': 'book-solo', 'Fixture Podca
 
 const { legacy, stop } = await startServers({ only: 'legacy', area: 'capture' })
 try {
-  const tokens = await loginActors(legacy, new Set(['root']))
-  const get = async (path: string) => {
-    const res = await fetch(`${legacy.baseUrl}${path}`, { headers: { authorization: `Bearer ${tokens.root}` } })
+  const tokens = await loginActors(legacy, new Set(['root', 'user']))
+  const get = async (path: string, token = tokens.root) => {
+    const res = await fetch(`${legacy.baseUrl}${path}`, { headers: { authorization: `Bearer ${token}` } })
     if (res.status !== 200) throw new Error(`${path}: ${res.status}`)
     return res.text()
   }
@@ -48,13 +50,20 @@ try {
   }
   const authors: unknown[] = []
   const series: unknown[] = []
+  const seriesFilterItems: Record<string, unknown> = {}
   for (const lib of libraries) {
     for (const a of JSON.parse(await get(`/api/libraries/${lib.id}/authors`)).authors ?? []) authors.push(JSON.parse(await get(`/api/authors/${a.id}`)))
     // filterdata lists every series; `/series` would hide single-book ones (library setting hideSingleBookSeries).
-    for (const s of JSON.parse(await get(`/api/libraries/${lib.id}/filterdata`)).series ?? []) series.push(JSON.parse(await get(`/api/series/${s.id}`)))
+    for (const s of JSON.parse(await get(`/api/libraries/${lib.id}/filterdata`)).series ?? []) {
+      series.push(JSON.parse(await get(`/api/series/${s.id}`)))
+      // Legacy decodes the filter value with `Buffer.from(decodeURIComponent(v), 'base64')`.
+      seriesFilterItems[s.id] = JSON.parse(await get(`/api/libraries/${lib.id}/items?minified=1&filter=series.${encodeURIComponent(btoa(s.id))}`))
+    }
   }
   write('authors.json', JSON.stringify(authors))
   write('series.json', JSON.stringify(series))
+  write('series-filter-items.json', JSON.stringify(seriesFilterItems))
+  write('listening-sessions-user.json', await get('/api/me/listening-sessions', tokens.user))
 } finally {
   await stop()
 }

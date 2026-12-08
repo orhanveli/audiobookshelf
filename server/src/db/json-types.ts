@@ -190,3 +190,24 @@ export interface PodcastEpisodeExtraData {
   oldEpisodeId?: string
   guid?: string
 }
+
+/** `mediaProgresses.extraData` (legacy `MediaProgress`). */
+export interface MediaProgressExtraData {
+  libraryItemId?: string
+  /** 0..1 */
+  progress?: number
+}
+
+/** `playbackSessions.extraData` (legacy `PlaybackSession.getFromOld`). */
+export interface PlaybackSessionExtraData {
+  libraryItemId?: string | null
+}
+
+/** `devices.extraData` (legacy `Device.getFromOld`: only the values the client sent). */
+export interface DeviceExtraData {
+  manufacturer?: string
+  model?: string
+  osName?: string
+  osVersion?: string
+  browserName?: string
+}

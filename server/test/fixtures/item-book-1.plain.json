@@ -1,31 +1,31 @@
 {
-  "id": "39bc407d-8532-4660-9742-f6499d9d31c0",
-  "ino": "263962884",
+  "id": "7ae8a326-77b4-473d-910c-7a76794365a2",
+  "ino": "264271921",
   "oldLibraryItemId": null,
-  "libraryId": "eae156b5-dab6-4b72-a8c2-c35d20af97bb",
-  "folderId": "ee4516cd-d0c4-418f-9f56-cdef964795de",
+  "libraryId": "0d9693ea-6530-4308-81d2-031badf5d98f",
+  "folderId": "d8158dc5-1e20-4b65-8604-e66223f2aa25",
   "path": "/private/tmp/abs-contract-media/books/Author One/Series A/Book 1",
   "relPath": "Author One/Series A/Book 1",
   "isFile": false,
-  "mtimeMs": 1796747349948,
-  "ctimeMs": 1796747349948,
-  "birthtimeMs": 1796745202545,
-  "addedAt": 1796747350860,
-  "updatedAt": 1796747351034,
-  "lastScan": 1796747350860,
+  "mtimeMs": 1796753900817,
+  "ctimeMs": 1796753900817,
+  "birthtimeMs": 1796749777761,
+  "addedAt": 1796753910502,
+  "updatedAt": 1796753910600,
+  "lastScan": 1796753910502,
   "scanVersion": "2.38.0",
   "isMissing": false,
   "isInvalid": false,
   "mediaType": "book",
   "media": {
-    "id": "8fc0b95f-52a2-4bc4-ba75-bdeab0e8ab2c",
-    "libraryItemId": "39bc407d-8532-4660-9742-f6499d9d31c0",
+    "id": "2105e8ff-2653-49aa-aa62-ae5fa77ede69",
+    "libraryItemId": "7ae8a326-77b4-473d-910c-7a76794365a2",
     "metadata": {
       "title": "Book 1",
       "subtitle": null,
       "authors": [
         {
-          "id": "bab437bd-83a9-4c2e-a458-2caec56af163",
+          "id": "c2cd5d40-f24f-4f7a-b16a-a64f820d8ae1",
           "name": "Author One"
         }
       ],
@@ -34,7 +34,7 @@
       ],
       "series": [
         {
-          "id": "2e4478c5-d41b-4362-9b8a-8ca32f7281a4",
+          "id": "36320c2b-22ea-40c4-a968-5cedeb9e4b35",
           "name": "Series A",
           "sequence": "1"
         }
@@ -59,19 +59,19 @@
     "audioFiles": [
       {
         "index": 1,
-        "ino": "263962886",
+        "ino": "264271923",
         "metadata": {
           "filename": "01.mp3",
           "ext": ".mp3",
           "path": "/private/tmp/abs-contract-media/books/Author One/Series A/Book 1/01.mp3",
           "relPath": "01.mp3",
           "size": 9449,
-          "mtimeMs": 1796745202546,
-          "ctimeMs": 1796747349948,
-          "birthtimeMs": 1796745202545
+          "mtimeMs": 1796749777761,
+          "ctimeMs": 1796753900817,
+          "birthtimeMs": 1796749777761
         },
-        "addedAt": 1796747350858,
-        "updatedAt": 1796747350858,
+        "addedAt": 1796753910500,
+        "updatedAt": 1796753910500,
         "trackNumFromMeta": 1,
         "discNumFromMeta": null,
         "trackNumFromFilename": 1,
@@ -99,19 +99,19 @@
       },
       {
         "index": 2,
-        "ino": "263962885",
+        "ino": "264271922",
         "metadata": {
           "filename": "02.mp3",
           "ext": ".mp3",
           "path": "/private/tmp/abs-contract-media/books/Author One/Series A/Book 1/02.mp3",
           "relPath": "02.mp3",
           "size": 9449,
-          "mtimeMs": 1796745202546,
-          "ctimeMs": 1796747349948,
-          "birthtimeMs": 1796745202546
+          "mtimeMs": 1796749777761,
+          "ctimeMs": 1796753900817,
+          "birthtimeMs": 1796749777761
         },
-        "addedAt": 1796747350858,
-        "updatedAt": 1796747350858,
+        "addedAt": 1796753910500,
+        "updatedAt": 1796753910500,
         "trackNumFromMeta": 2,
         "discNumFromMeta": null,
         "trackNumFromFilename": 2,
@@ -156,37 +156,37 @@
   },
   "libraryFiles": [
     {
-      "ino": "263962886",
+      "ino": "264271923",
       "metadata": {
         "filename": "01.mp3",
         "ext": ".mp3",
         "path": "/private/tmp/abs-contract-media/books/Author One/Series A/Book 1/01.mp3",
         "relPath": "01.mp3",
         "size": 9449,
-        "mtimeMs": 1796745202546,
-        "ctimeMs": 1796747349948,
-        "birthtimeMs": 1796745202545
+        "mtimeMs": 1796749777761,
+        "ctimeMs": 1796753900817,
+        "birthtimeMs": 1796749777761
       },
       "isSupplementary": null,
-      "addedAt": 1796747350720,
-      "updatedAt": 1796747350720,
+      "addedAt": 1796753905997,
+      "updatedAt": 1796753905997,
       "fileType": "audio"
     },
     {
-      "ino": "263962885",
+      "ino": "264271922",
       "metadata": {
         "filename": "02.mp3",
         "ext": ".mp3",
         "path": "/private/tmp/abs-contract-media/books/Author One/Series A/Book 1/02.mp3",
         "relPath": "02.mp3",
         "size": 9449,
-        "mtimeMs": 1796745202546,
-        "ctimeMs": 1796747349948,
-        "birthtimeMs": 1796745202546
+        "mtimeMs": 1796749777761,
+        "ctimeMs": 1796753900817,
+        "birthtimeMs": 1796749777761
       },
       "isSupplementary": null,
-      "addedAt": 1796747350720,
-      "updatedAt": 1796747350720,
+      "addedAt": 1796753905997,
+      "updatedAt": 1796753905997,
       "fileType": "audio"
     }
   ]

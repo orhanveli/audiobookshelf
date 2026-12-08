@@ -1,4 +1,5 @@
 import { index, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { MediaProgressExtraData } from '../json-types'
 import { jsonText, sequelizeBool, sequelizeDate, uuid } from '../types'
 import { users } from './users'
 
@@ -15,7 +16,7 @@ export const mediaProgresses = sqliteTable(
     ebookLocation: text('ebookLocation'),
     ebookProgress: real('ebookProgress'),
     finishedAt: sequelizeDate('finishedAt'),
-    extraData: jsonText('extraData'),
+    extraData: jsonText<MediaProgressExtraData>('extraData'),
     podcastId: uuid('podcastId'),
     createdAt: sequelizeDate('createdAt').notNull(),
     updatedAt: sequelizeDate('updatedAt').notNull(),

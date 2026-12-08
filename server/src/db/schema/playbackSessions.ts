@@ -1,4 +1,5 @@
 import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { PlaybackSessionExtraData } from '../json-types'
 import { jsonText, sequelizeDate, uuid } from '../types'
 import { devices } from './devices'
 import { libraries } from './libraries'
@@ -21,7 +22,7 @@ export const playbackSessions = sqliteTable('playbackSessions', {
   mediaMetadata: jsonText('mediaMetadata'),
   date: text('date'),
   dayOfWeek: text('dayOfWeek'),
-  extraData: jsonText('extraData'),
+  extraData: jsonText<PlaybackSessionExtraData>('extraData'),
   createdAt: sequelizeDate('createdAt').notNull(),
   updatedAt: sequelizeDate('updatedAt').notNull(),
   userId: uuid('userId').references(() => users.id, { onDelete: 'set null', onUpdate: 'cascade' }),

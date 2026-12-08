@@ -3,38 +3,15 @@ import type { AppDeps } from '../deps'
 import type { EreaderDevice } from '../db/json-types'
 import { libraries, mediaProgresses, type UserRow } from '../db/schema'
 import { canAccessLibrary } from '../auth/library-access'
+import { mediaProgressToOldJSON, type MediaProgressRow } from './media-progress'
 
-type Row<T> = T extends { $inferSelect: infer R } ? R : never
 type Json = Record<string, any>
 
 // ServerSettings.toJSONForBrowser drops these.
 const HIDDEN_SETTINGS = ['tokenSecret', 'authOpenIDClientID', 'authOpenIDClientSecret', 'authOpenIDMobileRedirectURIs', 'authOpenIDGroupClaim', 'authOpenIDAdvancedPermsClaim'] as const
 
-/** Legacy `MediaProgress.getOldMediaProgress`. */
-function oldMediaProgress(mp: Row<typeof mediaProgresses>) {
-  const extra = mp.extraData as Json | null
-  return {
-    id: mp.id,
-    userId: mp.userId,
-    libraryItemId: extra?.libraryItemId || null,
-    episodeId: mp.mediaItemType === 'podcastEpisode' ? mp.mediaItemId : null,
-    mediaItemId: mp.mediaItemId,
-    mediaItemType: mp.mediaItemType,
-    duration: mp.duration,
-    progress: extra?.progress || 0,
-    currentTime: mp.currentTime,
-    isFinished: !!mp.isFinished,
-    hideFromContinueListening: !!mp.hideFromContinueListening,
-    ebookLocation: mp.ebookLocation,
-    ebookProgress: mp.ebookProgress,
-    lastUpdate: mp.updatedAt.valueOf(),
-    startedAt: mp.createdAt.valueOf(),
-    finishedAt: mp.finishedAt?.valueOf() || null
-  }
-}
-
 /** Legacy `User.toOldJSONForBrowser()` (no root-token hiding, not minimal). */
-export function oldUserJson(user: UserRow & { isOldToken?: boolean }, progress: Row<typeof mediaProgresses>[]) {
+export function oldUserJson(user: UserRow & { isOldToken?: boolean }, progress: MediaProgressRow[]) {
   const extra = user.extraData ?? {}
   const { librariesAccessible = [], itemTagsSelected = [], ...perms } = user.permissions ?? {}
   const bookmarks = user.bookmarks
@@ -45,7 +22,7 @@ export function oldUserJson(user: UserRow & { isOldToken?: boolean }, progress: 
     type: user.type,
     token: user.token,
     isOldToken: user.isOldToken,
-    mediaProgress: progress.map(oldMediaProgress),
+    mediaProgress: progress.map(mediaProgressToOldJSON),
     seriesHideFromContinueListening: [...(extra.seriesHideFromContinueListening || [])],
     bookmarks: Array.isArray(bookmarks) ? bookmarks.map((b) => ({ ...b })) : [],
     isActive: user.isActive,
@@ -58,6 +35,12 @@ export function oldUserJson(user: UserRow & { isOldToken?: boolean }, progress: 
     hasOpenIDLink: !!extra.authOpenIDSub
   } as Json
 }
+
+/**
+ * The minimal user legacy sends next to playback sessions: `{ id, username }` (`SessionController.getAllWithUserData`'s
+ * `user` include, `User.getMinifiedUserObjects` for `/sessions/open`). Legacy has no `User.toOldJSONMinimal`.
+ */
+export const userToOldJSONMinimal = (user: UserRow): { id: string; username: string | null } => ({ id: user.id, username: user.username })
 
 /** Legacy `EmailSettings.checkUserCanAccessDevice`. */
 function canUseDevice(device: EreaderDevice, user: UserRow): boolean {

@@ -260,6 +260,7 @@ async function buildViaLegacy(base: string, authorImageUrl: string): Promise<{ c
   await api(base, 'POST', `/api/authors/${authorOne.id}/image`, { token: root, body: { url: authorImageUrl } })
 
   // Sessions: one device id everywhere. startSession closes the device's open session, and we close each anyway.
+  // Every session must last more than 3 s: legacy deletes shorter ones at startup (`Database.cleanDatabase`), checked below (P2-R11).
   const deviceInfo = { deviceId: FIXTURE_DEVICE_ID, clientName: 'contract', manufacturer: 'contract', model: 'fixture' }
   const playBody = { deviceInfo, mediaPlayer: 'contract', supportedMimeTypes: ['audio/mp4', 'audio/mpeg'] }
   const now = Date.now()
@@ -270,17 +271,17 @@ async function buildViaLegacy(base: string, authorImageUrl: string): Promise<{ c
       solo.media.id,
       async () => {
         const session = await api(base, 'POST', `/api/items/${solo.id}/play`, { token: user, body: playBody })
-        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 1 } })
-        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 2 } })
-        await api(base, 'POST', `/api/session/${session.id}/close`, { token: user, body: { timeListened: 1, currentTime: 3 } })
+        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 2, currentTime: 1 } })
+        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 2, currentTime: 2 } })
+        await api(base, 'POST', `/api/session/${session.id}/close`, { token: user, body: { timeListened: 2, currentTime: 3 } })
       }
     ],
     [
       episodes[0].id,
       async () => {
         const session = await api(base, 'POST', `/api/items/${podItem.id}/play/${episodes[0].id}`, { token: user, body: playBody })
-        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 1 } })
-        await api(base, 'POST', `/api/session/${session.id}/close`, { token: user, body: { timeListened: 1, currentTime: 2 } })
+        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 2, currentTime: 1 } })
+        await api(base, 'POST', `/api/session/${session.id}/close`, { token: user, body: { timeListened: 2, currentTime: 2 } })
         // The sessions moved the progress; set the finished state the fixture documents.
         await api(base, 'PATCH', `/api/me/progress/${podItem.id}/${episodes[0].id}`, { token: user, body: { duration: episodes[0].duration, currentTime: episodes[0].duration, isFinished: true } })
       }
@@ -291,7 +292,7 @@ async function buildViaLegacy(base: string, authorImageUrl: string): Promise<{ c
         await api(base, 'POST', '/api/session/local', {
           token: user,
           body: {
-            id: 'play_local_contract_1', libraryItemId: book1.id, mediaType: 'book', currentTime: 4, timeListening: 2, startTime: 2, duration: book1.media.duration,
+            id: 'play_local_contract_1', libraryItemId: book1.id, mediaType: 'book', currentTime: 4, timeListening: 4, startTime: 2, duration: book1.media.duration,
             startedAt: now - 5000, updatedAt: now, date: '2026-01-01', dayOfWeek: 'Thursday', displayTitle: 'Book 1', displayAuthor: 'Author One', deviceInfo
           }
         })
@@ -411,4 +412,6 @@ const progressOrder = (order: string) =>
   Bun.spawnSync(['sqlite3', join(DATA, 'config/absdatabase.sqlite'), `select p.mediaItemId from mediaProgresses p join users u on u.id = p.userId where u.username = 'user' order by ${order}`]).stdout.toString()
 if (progressOrder('p.rowid') !== progressOrder('p.mediaItemId')) throw new Error("fixture user's mediaProgress rowid order must equal mediaItemId order (P2-R4)")
 if ((rows.playbackSessions ?? 0) < 3 || rows.devices !== 1 || rows.customMetadataProviders !== 1 || rows.collections !== 2 || rows.playlists !== 2) throw new Error(`unexpected fixture rows: ${JSON.stringify(rows)}`)
+const shortSessions = Bun.spawnSync(['sqlite3', join(DATA, 'config/absdatabase.sqlite'), 'select count(*) from playbackSessions where timeListening is null or timeListening <= 3']).stdout.toString().trim()
+if (shortSessions !== '0') throw new Error(`${shortSessions} fixture session(s) of 3 s or less: legacy deletes them at startup (P2-R11)`)
 for (const key of ['server-settings', 'notification-settings', 'email-settings']) if (!settingKeys.includes(key)) throw new Error(`settings row ${key} missing`)

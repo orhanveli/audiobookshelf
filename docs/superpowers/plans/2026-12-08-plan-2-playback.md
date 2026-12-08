@@ -4,6 +4,8 @@
 
 **Owns:** `server/src/routes/api/playback.ts`, `server/src/areas/playback.ts`, `server/src/services/playback/**`, `server/src/routes/public.ts`, `server/src/routes/hls.ts`, `server/test/playback/**`, `contract/cases/{play,sessions,public,share,hls}*.ts`, `contract/cases/pending/plan3/playback.ts`.
 
+**Startup cleanup (P2-R11).** Legacy deletes every playback session of 3 seconds or less at startup (`legacy/server/Database.js:777-787`, in `cleanDatabase` (`:680`), called from `:392`; warns `Removed <n> sessions that were 3 seconds or less` when n > 0). A4 ports it in its area bag's `init()` (A4.1): `DELETE FROM playbackSessions WHERE timeListening <= 3`, the same log line. The contract fixture's sessions all last more than 3 s, so this cleanup leaves them in place on both servers.
+
 **Produces for other areas** (`PlaybackArea`):
 - `playbackSessions: PlaybackSessionService` with `sessions: OpenPlaybackSession[]`, `getStream(sessionId: string): StreamHandle | null`, `closeStaleOpenSessions(): Promise<void>` (Plan 3 cron), `removeSession(id: string): Promise<void>`. Plan 3's socket and cron code call these; A3/A8 read nothing from here.
 
@@ -58,7 +60,7 @@ Route order: `/sessions/open` and `/sessions/batch/delete` before `/sessions/:id
 - Modify: `routes/api/playback.ts`
 
 **Interfaces:**
-- Consumes: A4.1 service; S6 `userToOldJSONMinimal` (`serializers/user.ts`); `ports.realtime.getUsersOnline`; S7 `ShareRegistry.openSharePlaybackSessions`.
+- Consumes: A4.1 service; S6 `userToOldJSONMinimal` (`serializers/user.ts`; returns `{ id, username }`, legacy's shape for `/sessions` and `/sessions/open`: there is no `User.toOldJSONMinimal`, P2-R11); `ports.realtime.getUsersOnline`; S7 `ShareRegistry.openSharePlaybackSessions`.
 
 - [ ] **Step 1: Contract cases**: `GET /sessions` as admin (`user=<id>`, `itemsPerPage`, `page`, `sort`, `desc`) and as user (404, not 403); `GET /sessions/open` (admin: empty in both servers when nothing is open; user 404); `DELETE /sessions/:id` (owner with `delete`, other user 403, unknown 404), `POST /sessions/batch/delete` (admin; user 403; empty 400); `POST /session/local` and `/local-all` (`mutates`, `dbTables: ['playbackSessions','devices','mediaProgresses']`, a legacy `play_local_…` id); `GET /users/online` (admin: `{ usersOnline: [], openSessions: […] }` after starting a session in `setup`; user 403).
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS. **Step 5: Commit** `feat(server): session admin, local session sync, online users`

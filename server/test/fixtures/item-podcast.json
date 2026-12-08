@@ -1,22 +1,22 @@
 {
-  "id": "1eb78d57-bdd8-4f48-b64b-4f6028bf93df",
-  "ino": "263962872",
+  "id": "24f6941e-d8ee-47ac-8d26-e329fb6e1e7c",
+  "ino": "264271909",
   "oldLibraryItemId": null,
-  "libraryId": "9b2d6374-e4f2-485b-93d5-7aad856efd61",
-  "folderId": "e826601c-1f0e-45a1-80ed-5d6d894a2913",
+  "libraryId": "3959f9a2-d2a4-44d7-bb8c-c6de95a5f484",
+  "folderId": "ad8c67da-bc30-4fde-a4a9-be8f85d824e1",
   "path": "/private/tmp/abs-contract-media/podcasts/Fixture Podcast",
   "relPath": "Fixture Podcast",
   "isFile": false,
-  "mtimeMs": 1796747349948,
-  "ctimeMs": 1796747349948,
-  "birthtimeMs": 1796745202546,
-  "addedAt": 1796747350790,
-  "updatedAt": 1796747350790,
+  "mtimeMs": 1796753900817,
+  "ctimeMs": 1796753900817,
+  "birthtimeMs": 1796749777762,
+  "addedAt": 1796753910442,
+  "updatedAt": 1796753910442,
   "isMissing": false,
   "isInvalid": false,
   "mediaType": "podcast",
   "media": {
-    "id": "f9b076df-8f54-40b5-a4f4-5ebaebbfcf99",
+    "id": "bb2812d5-33de-4dc6-b252-7e01d7fbf58c",
     "metadata": {
       "title": "Fixture Podcast",
       "author": "Fixture Podcast",
@@ -42,12 +42,12 @@
     "maxEpisodesToKeep": 0,
     "maxNewEpisodesToDownload": 3,
     "size": 12940,
-    "libraryItemId": "1eb78d57-bdd8-4f48-b64b-4f6028bf93df",
+    "libraryItemId": "24f6941e-d8ee-47ac-8d26-e329fb6e1e7c",
     "episodes": [
       {
-        "libraryItemId": "1eb78d57-bdd8-4f48-b64b-4f6028bf93df",
-        "podcastId": "f9b076df-8f54-40b5-a4f4-5ebaebbfcf99",
-        "id": "34cb546c-486b-49f6-8c2f-a12902c93734",
+        "libraryItemId": "24f6941e-d8ee-47ac-8d26-e329fb6e1e7c",
+        "podcastId": "bb2812d5-33de-4dc6-b252-7e01d7fbf58c",
+        "id": "c28b49bd-8df6-40d9-8582-5a222f71c963",
         "oldEpisodeId": null,
         "index": null,
         "season": null,
@@ -62,19 +62,19 @@
         "chapters": [],
         "audioFile": {
           "index": 1,
-          "ino": "263962873",
+          "ino": "264271910",
           "metadata": {
             "filename": "ep1.mp3",
             "ext": ".mp3",
             "path": "/private/tmp/abs-contract-media/podcasts/Fixture Podcast/ep1.mp3",
             "relPath": "ep1.mp3",
             "size": 6470,
-            "mtimeMs": 1796745202546,
-            "ctimeMs": 1796747349948,
-            "birthtimeMs": 1796745202546
+            "mtimeMs": 1796749777762,
+            "ctimeMs": 1796753900817,
+            "birthtimeMs": 1796749777762
           },
-          "addedAt": 1796747350789,
-          "updatedAt": 1796747350789,
+          "addedAt": 1796753910441,
+          "updatedAt": 1796753910441,
           "trackNumFromMeta": null,
           "discNumFromMeta": null,
           "trackNumFromFilename": null,
@@ -100,23 +100,23 @@
           "mimeType": "audio/mpeg"
         },
         "publishedAt": null,
-        "addedAt": 1796747350793,
-        "updatedAt": 1796747350793,
+        "addedAt": 1796753910444,
+        "updatedAt": 1796753910444,
         "audioTrack": {
           "index": 1,
-          "ino": "263962873",
+          "ino": "264271910",
           "metadata": {
             "filename": "ep1.mp3",
             "ext": ".mp3",
             "path": "/private/tmp/abs-contract-media/podcasts/Fixture Podcast/ep1.mp3",
             "relPath": "ep1.mp3",
             "size": 6470,
-            "mtimeMs": 1796745202546,
-            "ctimeMs": 1796747349948,
-            "birthtimeMs": 1796745202546
+            "mtimeMs": 1796749777762,
+            "ctimeMs": 1796753900817,
+            "birthtimeMs": 1796749777762
           },
-          "addedAt": 1796747350789,
-          "updatedAt": 1796747350789,
+          "addedAt": 1796753910441,
+          "updatedAt": 1796753910441,
           "trackNumFromMeta": null,
           "discNumFromMeta": null,
           "trackNumFromFilename": null,
@@ -142,15 +142,15 @@
           "mimeType": "audio/mpeg",
           "startOffset": 0,
           "title": "ep1.mp3",
-          "contentUrl": "/api/items/1eb78d57-bdd8-4f48-b64b-4f6028bf93df/file/263962873"
+          "contentUrl": "/api/items/24f6941e-d8ee-47ac-8d26-e329fb6e1e7c/file/264271910"
         },
         "size": 6470,
         "duration": 2.063673
       },
       {
-        "libraryItemId": "1eb78d57-bdd8-4f48-b64b-4f6028bf93df",
-        "podcastId": "f9b076df-8f54-40b5-a4f4-5ebaebbfcf99",
-        "id": "fe491a12-b56b-48f0-a097-56cfa76aae4f",
+        "libraryItemId": "24f6941e-d8ee-47ac-8d26-e329fb6e1e7c",
+        "podcastId": "bb2812d5-33de-4dc6-b252-7e01d7fbf58c",
+        "id": "e31025a6-549b-4171-8274-49feade66984",
         "oldEpisodeId": null,
         "index": null,
         "season": null,
@@ -165,19 +165,19 @@
         "chapters": [],
         "audioFile": {
           "index": 1,
-          "ino": "263962874",
+          "ino": "264271911",
           "metadata": {
             "filename": "ep2.mp3",
             "ext": ".mp3",
             "path": "/private/tmp/abs-contract-media/podcasts/Fixture Podcast/ep2.mp3",
             "relPath": "ep2.mp3",
             "size": 6470,
-            "mtimeMs": 1796745202546,
-            "ctimeMs": 1796747349948,
-            "birthtimeMs": 1796745202546
+            "mtimeMs": 1796749777763,
+            "ctimeMs": 1796753900817,
+            "birthtimeMs": 1796749777763
           },
-          "addedAt": 1796747350786,
-          "updatedAt": 1796747350786,
+          "addedAt": 1796753910441,
+          "updatedAt": 1796753910441,
           "trackNumFromMeta": null,
           "discNumFromMeta": null,
           "trackNumFromFilename": null,
@@ -203,23 +203,23 @@
           "mimeType": "audio/mpeg"
         },
         "publishedAt": null,
-        "addedAt": 1796747350793,
-        "updatedAt": 1796747350793,
+        "addedAt": 1796753910444,
+        "updatedAt": 1796753910444,
         "audioTrack": {
           "index": 1,
-          "ino": "263962874",
+          "ino": "264271911",
           "metadata": {
             "filename": "ep2.mp3",
             "ext": ".mp3",
             "path": "/private/tmp/abs-contract-media/podcasts/Fixture Podcast/ep2.mp3",
             "relPath": "ep2.mp3",
             "size": 6470,
-            "mtimeMs": 1796745202546,
-            "ctimeMs": 1796747349948,
-            "birthtimeMs": 1796745202546
+            "mtimeMs": 1796749777763,
+            "ctimeMs": 1796753900817,
+            "birthtimeMs": 1796749777763
           },
-          "addedAt": 1796747350786,
-          "updatedAt": 1796747350786,
+          "addedAt": 1796753910441,
+          "updatedAt": 1796753910441,
           "trackNumFromMeta": null,
           "discNumFromMeta": null,
           "trackNumFromFilename": null,
@@ -245,7 +245,7 @@
           "mimeType": "audio/mpeg",
           "startOffset": 0,
           "title": "ep2.mp3",
-          "contentUrl": "/api/items/1eb78d57-bdd8-4f48-b64b-4f6028bf93df/file/263962874"
+          "contentUrl": "/api/items/24f6941e-d8ee-47ac-8d26-e329fb6e1e7c/file/264271911"
         },
         "size": 6470,
         "duration": 2.063673
@@ -254,41 +254,41 @@
   },
   "numFiles": 2,
   "size": 12940,
-  "lastScan": 1796747350790,
+  "lastScan": 1796753910441,
   "scanVersion": "2.38.0",
   "libraryFiles": [
     {
-      "ino": "263962873",
+      "ino": "264271910",
       "metadata": {
         "filename": "ep1.mp3",
         "ext": ".mp3",
         "path": "/private/tmp/abs-contract-media/podcasts/Fixture Podcast/ep1.mp3",
         "relPath": "ep1.mp3",
         "size": 6470,
-        "mtimeMs": 1796745202546,
-        "ctimeMs": 1796747349948,
-        "birthtimeMs": 1796745202546
+        "mtimeMs": 1796749777762,
+        "ctimeMs": 1796753900817,
+        "birthtimeMs": 1796749777762
       },
       "isSupplementary": null,
-      "addedAt": 1796747350713,
-      "updatedAt": 1796747350713,
+      "addedAt": 1796753905992,
+      "updatedAt": 1796753905992,
       "fileType": "audio"
     },
     {
-      "ino": "263962874",
+      "ino": "264271911",
       "metadata": {
         "filename": "ep2.mp3",
         "ext": ".mp3",
         "path": "/private/tmp/abs-contract-media/podcasts/Fixture Podcast/ep2.mp3",
         "relPath": "ep2.mp3",
         "size": 6470,
-        "mtimeMs": 1796745202546,
-        "ctimeMs": 1796747349948,
-        "birthtimeMs": 1796745202546
+        "mtimeMs": 1796749777763,
+        "ctimeMs": 1796753900817,
+        "birthtimeMs": 1796749777763
       },
       "isSupplementary": null,
-      "addedAt": 1796747350713,
-      "updatedAt": 1796747350713,
+      "addedAt": 1796753905992,
+      "updatedAt": 1796753905992,
       "fileType": "audio"
     }
   ]

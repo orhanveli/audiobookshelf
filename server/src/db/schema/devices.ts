@@ -1,4 +1,5 @@
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { DeviceExtraData } from '../json-types'
 import { jsonText, sequelizeDate, uuid } from '../types'
 import { users } from './users'
 
@@ -10,7 +11,7 @@ export const devices = sqliteTable('devices', {
   ipAddress: text('ipAddress'),
   deviceName: text('deviceName'),
   deviceVersion: text('deviceVersion'),
-  extraData: jsonText('extraData'),
+  extraData: jsonText<DeviceExtraData>('extraData'),
   createdAt: sequelizeDate('createdAt').notNull(),
   updatedAt: sequelizeDate('updatedAt').notNull(),
   userId: uuid('userId').references(() => users.id, { onDelete: 'cascade', onUpdate: 'cascade' })
