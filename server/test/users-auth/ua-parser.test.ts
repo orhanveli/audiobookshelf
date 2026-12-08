@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { parseUserAgent } from '../../src/lib/ua-parser'
+import { parseUserAgent } from '../../src/services/users-auth/user-agent'
 
 // @ts-expect-error legacy CommonJS, no types
 const legacyParse = (await import('../../../legacy/server/utils/parsers/parseUserAgent')).default as (ua: string | null | undefined) => unknown
