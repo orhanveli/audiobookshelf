@@ -8,10 +8,15 @@ export interface ToastOptions {
   id?: string
   /** Milliseconds; `false` keeps it until closed (legacy `timeout: null`/`false`). Default 5000. */
   timeout?: number | false
-  position?: 'top-right' | 'bottom-center'
+  position?: 'top-right' | 'top-center' | 'bottom-center'
   /** Legacy vue-toastification defaults: both `true`. */
   closeButton?: boolean
   closeOnClick?: boolean
+  /** Legacy `hideProgressBar: false` (the app default hides it). */
+  progressBar?: boolean
+  /** Legacy `toastClassName` / `bodyClassName`. */
+  toastClassName?: string
+  bodyClassName?: string
   onClick?(): void
   onClose?(): void
 }
@@ -40,9 +45,11 @@ function show(id: string, entry: Entry): string {
     entry.onClick?.()
     if (entry.closeOnClick !== false) close()
   }
-  sonner.custom(() => createElement(ToastView, { type: entry.type, content: entry.content, closeButton: entry.closeButton !== false, onClick, onClose: close }), {
+  const duration = entry.timeout === false ? Infinity : (entry.timeout ?? 5000)
+  const progressMs = entry.progressBar && duration !== Infinity ? duration : undefined
+  sonner.custom(() => createElement(ToastView, { type: entry.type, content: entry.content, closeButton: entry.closeButton !== false, progressMs, toastClassName: entry.toastClassName, bodyClassName: entry.bodyClassName, onClick, onClose: close }), {
     id,
-    duration: entry.timeout === false ? Infinity : (entry.timeout ?? 5000),
+    duration,
     position: entry.position ?? 'top-right',
     unstyled: true,
     onDismiss: closed,

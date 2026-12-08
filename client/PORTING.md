@@ -33,6 +33,14 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | `api/libraries.ts` `addUpdateLibrary` | Pushed onto the array; `libraries/load` decided by `lastLoad`, so the full list still loaded | Does nothing while `qk.libraries()` is not cached, so the first `useLibraries()` fetches the full list | A seeded one-item list looked fresh for 5 minutes |
 | `styles/app.css` toast offsets | `.app-bar*` / `.no-bars` padding on vue-toastification containers | Dropped here; Sonner offsets in Task 2 | Different toast library |
 | `components/modals/Modal.tsx` Escape | The layout's keydown sent Escape to the open modal through `modal-hotkey`, except while an input, select, textarea, trix editor or button had focus; dropdown menus ignored Escape. With a menu open its trigger button had focus, so Escape did nothing | Escape closes only the innermost open layer (menu, popover, inner modal), through Radix's layer stack; a second Escape closes the modal. Ignored while typing in an input, select, textarea or trix editor, but not on a focused button (a closed menu returns focus to its trigger) | Coordinator ruling P4-R8; the layout's `modal-hotkey` Escape is not needed by Modal |
+| `router.tsx` search params | `$route.query` values are strings, Vue Router 3 `encode` | Custom `parseSearch` / `stringifySearch`: strings only (first value of a repeated key), same encoding; TanStack's default would turn `1`, `true` and JSON into numbers, booleans and objects | `?filter=` / `?desc=1` round-trip as legacy wrote them |
+| `pages/login.tsx` `?redirect=` | `$router.replace(redirect)`: Vue Router resolves any value as an app path | Followed only when it starts with `/` (not `//` or `/\`); otherwise the default library | TanStack `navigate({ href })` leaves the app for `https://…` (open redirect) |
+| `components/app/ConfigSideNav.tsx` active marker | The yellow bar compares `route.iod` (typo for `id`), so it never shows | Not rendered | Dead: never visible |
+| `lib/global-socket-handlers.ts` `stream_error` | Toast reads `payload.errorMessage`; the server sends `error`, so it says `Stream Failed: undefined` | Kept | Legacy bug kept (server payload is the contract) |
+| `lib/global-socket-handlers.ts` `playlist_removed` | `numUserPlaylists` set to the length of the cached playlist list, which is empty (0) when the playlists page was never opened; `playlist_added` adds 1 when the playlist is not in that (possibly unloaded) list | Kept | Legacy bug kept |
+| `lib/hotkeys.ts` | `modal-hotkey` Escape went to the open modal | Still emitted; Modal does not listen (P4-R8), so only the listeners Task 6+ add see it | Bus contract unchanged |
+| `api/libraries.ts` `useLibrary` | `libraries/fetch` result kept in Vuex until the next `fetch` | `staleTime: Infinity` (`ensureLibrary` refreshes it on library change; socket events patch it) | SideRail and the filter inputs must not refetch per mount |
+| `components/app/Appbar.tsx` `isHttps` | `process.env.NODE_ENV === 'development'` counts as secure | `import.meta.env.DEV` | Same rule |
 
 ### Task 4
 
@@ -96,6 +104,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 
 ## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
 
-| Where                                  | Credential   | Why                                             | Mitigation                                                                                                        |
-| -------------------------------------- | ------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| OIDC callback (`/login?accessToken=…`) | Access token | The legacy server's OIDC redirect puts it there | Stored, then removed from the address bar and history (`history.replaceState`) before anything else runs (Task 3) |
+| Where                                                                 | Credential   | Why                                                                                       | Mitigation                                                                                                        |
+| --------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| OIDC callback (`/login?accessToken=…`)                                | Access token | The legacy server's OIDC redirect puts it there                                           | Stored, then removed from the address bar and history (`history.replaceState`) before anything else runs (Task 3) |
+| Batch download (`/api/libraries/<id>/download?token=…&ids=…`, Appbar) | Access token | A plain link/iframe download cannot send a header; the legacy server reads `?token` there | Same as legacy; at most 40 items so the URL stays under 2000 characters (Task 3)                                  |

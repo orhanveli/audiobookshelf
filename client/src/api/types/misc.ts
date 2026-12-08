@@ -154,6 +154,28 @@ export interface PodcastEpisodeDownload {
   guid?: string | null
 }
 
+/** An episode of a parsed podcast RSS feed (legacy server `podcastUtils.extractEpisodeData`; `publishedAt` added by the feed parser). */
+export interface PodcastFeedEpisode {
+  title: string
+  subtitle: string
+  description: string
+  descriptionPlain?: string
+  pubDate?: string
+  publishedAt?: number | null
+  guid?: string
+  episodeType: string
+  season: string
+  episode: string
+  author: string
+  duration: string
+  durationSeconds: number | null
+  explicit: string
+  enclosure: { url: string; type?: string; length?: string }
+  chaptersUrl?: string
+  chaptersType?: string
+  chapters?: { id: number; title: string; start: number; end?: number }[]
+}
+
 export interface ServerStatus {
   isInit: boolean
   language: string

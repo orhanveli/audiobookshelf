@@ -1,0 +1,7 @@
+/* Legacy app/SideRail.vue <style> */
+#siderail-buttons-container {
+  max-height: calc(100vh - 64px - 48px);
+}
+#siderail-buttons-container.player-open {
+  max-height: calc(100vh - 64px - 48px - 160px);
+}

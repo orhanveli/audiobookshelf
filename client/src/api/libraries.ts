@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Constants } from '@/lib/constants'
 import { api } from '@/lib/http'
 import { canAccessLibrary } from '@/lib/permissions'
 import { useLibraryStore } from '@/stores/library'
@@ -31,8 +32,9 @@ function fetchLibrary(id: string): Promise<LibraryWithFilterData> {
   return api.get<LibraryWithFilterData>(`/api/libraries/${id}`, { query: { include: 'filterdata' } })
 }
 
+/** Reads the library that `ensureLibrary` loaded (legacy kept it in the store until the next `libraries/fetch`); fetches only when not cached. */
 export function useLibrary(id: string | null | undefined) {
-  return useQuery({ queryKey: qk.library(id ?? ''), queryFn: () => fetchLibrary(id ?? ''), enabled: !!id })
+  return useQuery({ queryKey: qk.library(id ?? ''), queryFn: () => fetchLibrary(id ?? ''), enabled: !!id, staleTime: Infinity })
 }
 
 /** Replaces or appends a library in the cached `qk.libraries()` list (legacy `libraries/addUpdate`); does nothing while the list is not loaded. */
@@ -112,4 +114,11 @@ export function updateFilterDataWithItem(libraryId: string | null, item: Library
     if (language && !fd.languages.includes(language)) fd.languages = addSorted(fd.languages, language, byText)
     return { ...old, filterdata: fd }
   })
+}
+
+/** Legacy `libraries/getBookCoverAspectRatio`: 1.6 for the current library's standard covers, else 1. */
+export function useBookCoverAspectRatio(): number {
+  const coverAspectRatio = useCurrentLibrary()?.settings?.coverAspectRatio
+  if (coverAspectRatio === undefined || isNaN(coverAspectRatio)) return 1
+  return coverAspectRatio === Constants.BookCoverAspectRatio.STANDARD ? 1.6 : 1
 }

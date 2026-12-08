@@ -1,0 +1,12 @@
+/* Legacy modals/changelog/ViewModal.vue scoped styles for the parsed markdown (`@apply text-lg font-bold`, `list-disc list-inside pb-4`). */
+.custom-text > h2,
+.custom-text > h3 {
+  font-size: var(--text-lg);
+  line-height: var(--text-lg--line-height);
+  font-weight: 700;
+}
+.custom-text > ul {
+  list-style-type: disc;
+  list-style-position: inside;
+  padding-bottom: 1rem;
+}

@@ -9,27 +9,1009 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as AuthedRouteImport } from './routes/_authed'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
+import { Route as AuthedAccountRouteImport } from './routes/_authed/account'
+import { Route as AuthedConfigRouteImport } from './routes/_authed/config'
+import { Route as AuthedOopsRouteImport } from './routes/_authed/oops'
+import { Route as ShareSlugRouteImport } from './routes/share/$slug'
+import { Route as AuthedAuthorIdRouteImport } from './routes/_authed/author/$id'
+import { Route as AuthedBatchIndexRouteImport } from './routes/_authed/batch/index'
+import { Route as AuthedCollectionIdRouteImport } from './routes/_authed/collection/$id'
+import { Route as AuthedConfigIndexRouteImport } from './routes/_authed/config/index'
+import { Route as AuthedConfigAuthenticationRouteImport } from './routes/_authed/config/authentication'
+import { Route as AuthedConfigBackupsRouteImport } from './routes/_authed/config/backups'
+import { Route as AuthedConfigEmailRouteImport } from './routes/_authed/config/email'
+import { Route as AuthedConfigLibrariesRouteImport } from './routes/_authed/config/libraries'
+import { Route as AuthedConfigLogRouteImport } from './routes/_authed/config/log'
+import { Route as AuthedConfigNotificationsRouteImport } from './routes/_authed/config/notifications'
+import { Route as AuthedConfigRssFeedsRouteImport } from './routes/_authed/config/rss-feeds'
+import { Route as AuthedConfigSessionsRouteImport } from './routes/_authed/config/sessions'
+import { Route as AuthedConfigStatsRouteImport } from './routes/_authed/config/stats'
+import { Route as AuthedLibraryLibraryRouteRouteImport } from './routes/_authed/library/$library/route'
+import { Route as AuthedPlaylistIdRouteImport } from './routes/_authed/playlist/$id'
+import { Route as AuthedUploadIndexRouteImport } from './routes/_authed/upload/index'
+import { Route as AuthedAudiobookIdChaptersRouteImport } from './routes/_authed/audiobook/$id/chapters'
+import { Route as AuthedAudiobookIdEditRouteImport } from './routes/_authed/audiobook/$id/edit'
+import { Route as AuthedAudiobookIdManageRouteImport } from './routes/_authed/audiobook/$id/manage'
+import { Route as AuthedConfigApiKeysIndexRouteImport } from './routes/_authed/config/api-keys/index'
+import { Route as AuthedConfigItemMetadataUtilsIndexRouteImport } from './routes/_authed/config/item-metadata-utils/index'
+import { Route as AuthedConfigItemMetadataUtilsCustomMetadataProvidersRouteImport } from './routes/_authed/config/item-metadata-utils/custom-metadata-providers'
+import { Route as AuthedConfigItemMetadataUtilsGenresRouteImport } from './routes/_authed/config/item-metadata-utils/genres'
+import { Route as AuthedConfigItemMetadataUtilsTagsRouteImport } from './routes/_authed/config/item-metadata-utils/tags'
+import { Route as AuthedConfigUsersIndexRouteImport } from './routes/_authed/config/users/index'
+import { Route as AuthedItemIdIndexRouteImport } from './routes/_authed/item/$id/index'
+import { Route as AuthedLibraryLibraryIndexRouteImport } from './routes/_authed/library/$library/index'
+import { Route as AuthedLibraryLibraryNarratorsRouteImport } from './routes/_authed/library/$library/narrators'
+import { Route as AuthedLibraryLibrarySearchRouteImport } from './routes/_authed/library/$library/search'
+import { Route as AuthedLibraryLibraryStatsRouteImport } from './routes/_authed/library/$library/stats'
+import { Route as AuthedConfigUsersIdIndexRouteImport } from './routes/_authed/config/users/$id/index'
+import { Route as AuthedConfigUsersIdSessionsRouteImport } from './routes/_authed/config/users/$id/sessions'
+import { Route as AuthedLibraryLibraryBookshelfChar123IdChar125RouteImport } from './routes/_authed/library/$library/bookshelf/{-$id}'
+import { Route as AuthedLibraryLibraryPodcastDownloadQueueRouteImport } from './routes/_authed/library/$library/podcast/download-queue'
+import { Route as AuthedLibraryLibraryPodcastLatestRouteImport } from './routes/_authed/library/$library/podcast/latest'
+import { Route as AuthedLibraryLibraryPodcastSearchRouteImport } from './routes/_authed/library/$library/podcast/search'
+import { Route as AuthedLibraryLibrarySeriesChar123IdChar125RouteImport } from './routes/_authed/library/$library/series/{-$id}'
 
-export interface FileRoutesByFullPath {}
-export interface FileRoutesByTo {}
+const AuthedRoute = AuthedRouteImport.update({
+  id: '/_authed',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthedIndexRoute = AuthedIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedAccountRoute = AuthedAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedConfigRoute = AuthedConfigRouteImport.update({
+  id: '/config',
+  path: '/config',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedOopsRoute = AuthedOopsRouteImport.update({
+  id: '/oops',
+  path: '/oops',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const ShareSlugRoute = ShareSlugRouteImport.update({
+  id: '/share/$slug',
+  path: '/share/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthedAuthorIdRoute = AuthedAuthorIdRouteImport.update({
+  id: '/author/$id',
+  path: '/author/$id',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedBatchIndexRoute = AuthedBatchIndexRouteImport.update({
+  id: '/batch/',
+  path: '/batch/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedCollectionIdRoute = AuthedCollectionIdRouteImport.update({
+  id: '/collection/$id',
+  path: '/collection/$id',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedConfigIndexRoute = AuthedConfigIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedConfigRoute,
+} as any)
+const AuthedConfigAuthenticationRoute =
+  AuthedConfigAuthenticationRouteImport.update({
+    id: '/authentication',
+    path: '/authentication',
+    getParentRoute: () => AuthedConfigRoute,
+  } as any)
+const AuthedConfigBackupsRoute = AuthedConfigBackupsRouteImport.update({
+  id: '/backups',
+  path: '/backups',
+  getParentRoute: () => AuthedConfigRoute,
+} as any)
+const AuthedConfigEmailRoute = AuthedConfigEmailRouteImport.update({
+  id: '/email',
+  path: '/email',
+  getParentRoute: () => AuthedConfigRoute,
+} as any)
+const AuthedConfigLibrariesRoute = AuthedConfigLibrariesRouteImport.update({
+  id: '/libraries',
+  path: '/libraries',
+  getParentRoute: () => AuthedConfigRoute,
+} as any)
+const AuthedConfigLogRoute = AuthedConfigLogRouteImport.update({
+  id: '/log',
+  path: '/log',
+  getParentRoute: () => AuthedConfigRoute,
+} as any)
+const AuthedConfigNotificationsRoute =
+  AuthedConfigNotificationsRouteImport.update({
+    id: '/notifications',
+    path: '/notifications',
+    getParentRoute: () => AuthedConfigRoute,
+  } as any)
+const AuthedConfigRssFeedsRoute = AuthedConfigRssFeedsRouteImport.update({
+  id: '/rss-feeds',
+  path: '/rss-feeds',
+  getParentRoute: () => AuthedConfigRoute,
+} as any)
+const AuthedConfigSessionsRoute = AuthedConfigSessionsRouteImport.update({
+  id: '/sessions',
+  path: '/sessions',
+  getParentRoute: () => AuthedConfigRoute,
+} as any)
+const AuthedConfigStatsRoute = AuthedConfigStatsRouteImport.update({
+  id: '/stats',
+  path: '/stats',
+  getParentRoute: () => AuthedConfigRoute,
+} as any)
+const AuthedLibraryLibraryRouteRoute =
+  AuthedLibraryLibraryRouteRouteImport.update({
+    id: '/library/$library',
+    path: '/library/$library',
+    getParentRoute: () => AuthedRoute,
+  } as any)
+const AuthedPlaylistIdRoute = AuthedPlaylistIdRouteImport.update({
+  id: '/playlist/$id',
+  path: '/playlist/$id',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedUploadIndexRoute = AuthedUploadIndexRouteImport.update({
+  id: '/upload/',
+  path: '/upload/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedAudiobookIdChaptersRoute =
+  AuthedAudiobookIdChaptersRouteImport.update({
+    id: '/audiobook/$id/chapters',
+    path: '/audiobook/$id/chapters',
+    getParentRoute: () => AuthedRoute,
+  } as any)
+const AuthedAudiobookIdEditRoute = AuthedAudiobookIdEditRouteImport.update({
+  id: '/audiobook/$id/edit',
+  path: '/audiobook/$id/edit',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedAudiobookIdManageRoute = AuthedAudiobookIdManageRouteImport.update({
+  id: '/audiobook/$id/manage',
+  path: '/audiobook/$id/manage',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedConfigApiKeysIndexRoute =
+  AuthedConfigApiKeysIndexRouteImport.update({
+    id: '/api-keys/',
+    path: '/api-keys/',
+    getParentRoute: () => AuthedConfigRoute,
+  } as any)
+const AuthedConfigItemMetadataUtilsIndexRoute =
+  AuthedConfigItemMetadataUtilsIndexRouteImport.update({
+    id: '/item-metadata-utils/',
+    path: '/item-metadata-utils/',
+    getParentRoute: () => AuthedConfigRoute,
+  } as any)
+const AuthedConfigItemMetadataUtilsCustomMetadataProvidersRoute =
+  AuthedConfigItemMetadataUtilsCustomMetadataProvidersRouteImport.update({
+    id: '/item-metadata-utils/custom-metadata-providers',
+    path: '/item-metadata-utils/custom-metadata-providers',
+    getParentRoute: () => AuthedConfigRoute,
+  } as any)
+const AuthedConfigItemMetadataUtilsGenresRoute =
+  AuthedConfigItemMetadataUtilsGenresRouteImport.update({
+    id: '/item-metadata-utils/genres',
+    path: '/item-metadata-utils/genres',
+    getParentRoute: () => AuthedConfigRoute,
+  } as any)
+const AuthedConfigItemMetadataUtilsTagsRoute =
+  AuthedConfigItemMetadataUtilsTagsRouteImport.update({
+    id: '/item-metadata-utils/tags',
+    path: '/item-metadata-utils/tags',
+    getParentRoute: () => AuthedConfigRoute,
+  } as any)
+const AuthedConfigUsersIndexRoute = AuthedConfigUsersIndexRouteImport.update({
+  id: '/users/',
+  path: '/users/',
+  getParentRoute: () => AuthedConfigRoute,
+} as any)
+const AuthedItemIdIndexRoute = AuthedItemIdIndexRouteImport.update({
+  id: '/item/$id/',
+  path: '/item/$id/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedLibraryLibraryIndexRoute =
+  AuthedLibraryLibraryIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthedLibraryLibraryRouteRoute,
+  } as any)
+const AuthedLibraryLibraryNarratorsRoute =
+  AuthedLibraryLibraryNarratorsRouteImport.update({
+    id: '/narrators',
+    path: '/narrators',
+    getParentRoute: () => AuthedLibraryLibraryRouteRoute,
+  } as any)
+const AuthedLibraryLibrarySearchRoute =
+  AuthedLibraryLibrarySearchRouteImport.update({
+    id: '/search',
+    path: '/search',
+    getParentRoute: () => AuthedLibraryLibraryRouteRoute,
+  } as any)
+const AuthedLibraryLibraryStatsRoute =
+  AuthedLibraryLibraryStatsRouteImport.update({
+    id: '/stats',
+    path: '/stats',
+    getParentRoute: () => AuthedLibraryLibraryRouteRoute,
+  } as any)
+const AuthedConfigUsersIdIndexRoute =
+  AuthedConfigUsersIdIndexRouteImport.update({
+    id: '/users/$id/',
+    path: '/users/$id/',
+    getParentRoute: () => AuthedConfigRoute,
+  } as any)
+const AuthedConfigUsersIdSessionsRoute =
+  AuthedConfigUsersIdSessionsRouteImport.update({
+    id: '/users/$id/sessions',
+    path: '/users/$id/sessions',
+    getParentRoute: () => AuthedConfigRoute,
+  } as any)
+const AuthedLibraryLibraryBookshelfChar123IdChar125Route =
+  AuthedLibraryLibraryBookshelfChar123IdChar125RouteImport.update({
+    id: '/bookshelf/{-$id}',
+    path: '/bookshelf/{-$id}',
+    getParentRoute: () => AuthedLibraryLibraryRouteRoute,
+  } as any)
+const AuthedLibraryLibraryPodcastDownloadQueueRoute =
+  AuthedLibraryLibraryPodcastDownloadQueueRouteImport.update({
+    id: '/podcast/download-queue',
+    path: '/podcast/download-queue',
+    getParentRoute: () => AuthedLibraryLibraryRouteRoute,
+  } as any)
+const AuthedLibraryLibraryPodcastLatestRoute =
+  AuthedLibraryLibraryPodcastLatestRouteImport.update({
+    id: '/podcast/latest',
+    path: '/podcast/latest',
+    getParentRoute: () => AuthedLibraryLibraryRouteRoute,
+  } as any)
+const AuthedLibraryLibraryPodcastSearchRoute =
+  AuthedLibraryLibraryPodcastSearchRouteImport.update({
+    id: '/podcast/search',
+    path: '/podcast/search',
+    getParentRoute: () => AuthedLibraryLibraryRouteRoute,
+  } as any)
+const AuthedLibraryLibrarySeriesChar123IdChar125Route =
+  AuthedLibraryLibrarySeriesChar123IdChar125RouteImport.update({
+    id: '/series/{-$id}',
+    path: '/series/{-$id}',
+    getParentRoute: () => AuthedLibraryLibraryRouteRoute,
+  } as any)
+
+export interface FileRoutesByFullPath {
+  '/': typeof AuthedIndexRoute
+  '/login': typeof LoginRoute
+  '/account': typeof AuthedAccountRoute
+  '/config': typeof AuthedConfigRouteWithChildren
+  '/oops': typeof AuthedOopsRoute
+  '/share/$slug': typeof ShareSlugRoute
+  '/library/$library': typeof AuthedLibraryLibraryRouteRouteWithChildren
+  '/author/$id': typeof AuthedAuthorIdRoute
+  '/collection/$id': typeof AuthedCollectionIdRoute
+  '/config/authentication': typeof AuthedConfigAuthenticationRoute
+  '/config/backups': typeof AuthedConfigBackupsRoute
+  '/config/email': typeof AuthedConfigEmailRoute
+  '/config/libraries': typeof AuthedConfigLibrariesRoute
+  '/config/log': typeof AuthedConfigLogRoute
+  '/config/notifications': typeof AuthedConfigNotificationsRoute
+  '/config/rss-feeds': typeof AuthedConfigRssFeedsRoute
+  '/config/sessions': typeof AuthedConfigSessionsRoute
+  '/config/stats': typeof AuthedConfigStatsRoute
+  '/playlist/$id': typeof AuthedPlaylistIdRoute
+  '/batch/': typeof AuthedBatchIndexRoute
+  '/config/': typeof AuthedConfigIndexRoute
+  '/upload/': typeof AuthedUploadIndexRoute
+  '/audiobook/$id/chapters': typeof AuthedAudiobookIdChaptersRoute
+  '/audiobook/$id/edit': typeof AuthedAudiobookIdEditRoute
+  '/audiobook/$id/manage': typeof AuthedAudiobookIdManageRoute
+  '/config/item-metadata-utils/custom-metadata-providers': typeof AuthedConfigItemMetadataUtilsCustomMetadataProvidersRoute
+  '/config/item-metadata-utils/genres': typeof AuthedConfigItemMetadataUtilsGenresRoute
+  '/config/item-metadata-utils/tags': typeof AuthedConfigItemMetadataUtilsTagsRoute
+  '/library/$library/narrators': typeof AuthedLibraryLibraryNarratorsRoute
+  '/library/$library/search': typeof AuthedLibraryLibrarySearchRoute
+  '/library/$library/stats': typeof AuthedLibraryLibraryStatsRoute
+  '/config/api-keys/': typeof AuthedConfigApiKeysIndexRoute
+  '/config/item-metadata-utils/': typeof AuthedConfigItemMetadataUtilsIndexRoute
+  '/config/users/': typeof AuthedConfigUsersIndexRoute
+  '/item/$id/': typeof AuthedItemIdIndexRoute
+  '/library/$library/': typeof AuthedLibraryLibraryIndexRoute
+  '/config/users/$id/sessions': typeof AuthedConfigUsersIdSessionsRoute
+  '/library/$library/bookshelf/{-$id}': typeof AuthedLibraryLibraryBookshelfChar123IdChar125Route
+  '/library/$library/podcast/download-queue': typeof AuthedLibraryLibraryPodcastDownloadQueueRoute
+  '/library/$library/podcast/latest': typeof AuthedLibraryLibraryPodcastLatestRoute
+  '/library/$library/podcast/search': typeof AuthedLibraryLibraryPodcastSearchRoute
+  '/library/$library/series/{-$id}': typeof AuthedLibraryLibrarySeriesChar123IdChar125Route
+  '/config/users/$id/': typeof AuthedConfigUsersIdIndexRoute
+}
+export interface FileRoutesByTo {
+  '/login': typeof LoginRoute
+  '/account': typeof AuthedAccountRoute
+  '/oops': typeof AuthedOopsRoute
+  '/share/$slug': typeof ShareSlugRoute
+  '/': typeof AuthedIndexRoute
+  '/author/$id': typeof AuthedAuthorIdRoute
+  '/collection/$id': typeof AuthedCollectionIdRoute
+  '/config/authentication': typeof AuthedConfigAuthenticationRoute
+  '/config/backups': typeof AuthedConfigBackupsRoute
+  '/config/email': typeof AuthedConfigEmailRoute
+  '/config/libraries': typeof AuthedConfigLibrariesRoute
+  '/config/log': typeof AuthedConfigLogRoute
+  '/config/notifications': typeof AuthedConfigNotificationsRoute
+  '/config/rss-feeds': typeof AuthedConfigRssFeedsRoute
+  '/config/sessions': typeof AuthedConfigSessionsRoute
+  '/config/stats': typeof AuthedConfigStatsRoute
+  '/playlist/$id': typeof AuthedPlaylistIdRoute
+  '/batch': typeof AuthedBatchIndexRoute
+  '/config': typeof AuthedConfigIndexRoute
+  '/upload': typeof AuthedUploadIndexRoute
+  '/audiobook/$id/chapters': typeof AuthedAudiobookIdChaptersRoute
+  '/audiobook/$id/edit': typeof AuthedAudiobookIdEditRoute
+  '/audiobook/$id/manage': typeof AuthedAudiobookIdManageRoute
+  '/config/item-metadata-utils/custom-metadata-providers': typeof AuthedConfigItemMetadataUtilsCustomMetadataProvidersRoute
+  '/config/item-metadata-utils/genres': typeof AuthedConfigItemMetadataUtilsGenresRoute
+  '/config/item-metadata-utils/tags': typeof AuthedConfigItemMetadataUtilsTagsRoute
+  '/library/$library/narrators': typeof AuthedLibraryLibraryNarratorsRoute
+  '/library/$library/search': typeof AuthedLibraryLibrarySearchRoute
+  '/library/$library/stats': typeof AuthedLibraryLibraryStatsRoute
+  '/config/api-keys': typeof AuthedConfigApiKeysIndexRoute
+  '/config/item-metadata-utils': typeof AuthedConfigItemMetadataUtilsIndexRoute
+  '/config/users': typeof AuthedConfigUsersIndexRoute
+  '/item/$id': typeof AuthedItemIdIndexRoute
+  '/library/$library': typeof AuthedLibraryLibraryIndexRoute
+  '/config/users/$id/sessions': typeof AuthedConfigUsersIdSessionsRoute
+  '/library/$library/bookshelf/{-$id}': typeof AuthedLibraryLibraryBookshelfChar123IdChar125Route
+  '/library/$library/podcast/download-queue': typeof AuthedLibraryLibraryPodcastDownloadQueueRoute
+  '/library/$library/podcast/latest': typeof AuthedLibraryLibraryPodcastLatestRoute
+  '/library/$library/podcast/search': typeof AuthedLibraryLibraryPodcastSearchRoute
+  '/library/$library/series/{-$id}': typeof AuthedLibraryLibrarySeriesChar123IdChar125Route
+  '/config/users/$id': typeof AuthedConfigUsersIdIndexRoute
+}
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/_authed': typeof AuthedRouteWithChildren
+  '/login': typeof LoginRoute
+  '/_authed/account': typeof AuthedAccountRoute
+  '/_authed/config': typeof AuthedConfigRouteWithChildren
+  '/_authed/oops': typeof AuthedOopsRoute
+  '/share/$slug': typeof ShareSlugRoute
+  '/_authed/': typeof AuthedIndexRoute
+  '/_authed/library/$library': typeof AuthedLibraryLibraryRouteRouteWithChildren
+  '/_authed/author/$id': typeof AuthedAuthorIdRoute
+  '/_authed/collection/$id': typeof AuthedCollectionIdRoute
+  '/_authed/config/authentication': typeof AuthedConfigAuthenticationRoute
+  '/_authed/config/backups': typeof AuthedConfigBackupsRoute
+  '/_authed/config/email': typeof AuthedConfigEmailRoute
+  '/_authed/config/libraries': typeof AuthedConfigLibrariesRoute
+  '/_authed/config/log': typeof AuthedConfigLogRoute
+  '/_authed/config/notifications': typeof AuthedConfigNotificationsRoute
+  '/_authed/config/rss-feeds': typeof AuthedConfigRssFeedsRoute
+  '/_authed/config/sessions': typeof AuthedConfigSessionsRoute
+  '/_authed/config/stats': typeof AuthedConfigStatsRoute
+  '/_authed/playlist/$id': typeof AuthedPlaylistIdRoute
+  '/_authed/batch/': typeof AuthedBatchIndexRoute
+  '/_authed/config/': typeof AuthedConfigIndexRoute
+  '/_authed/upload/': typeof AuthedUploadIndexRoute
+  '/_authed/audiobook/$id/chapters': typeof AuthedAudiobookIdChaptersRoute
+  '/_authed/audiobook/$id/edit': typeof AuthedAudiobookIdEditRoute
+  '/_authed/audiobook/$id/manage': typeof AuthedAudiobookIdManageRoute
+  '/_authed/config/item-metadata-utils/custom-metadata-providers': typeof AuthedConfigItemMetadataUtilsCustomMetadataProvidersRoute
+  '/_authed/config/item-metadata-utils/genres': typeof AuthedConfigItemMetadataUtilsGenresRoute
+  '/_authed/config/item-metadata-utils/tags': typeof AuthedConfigItemMetadataUtilsTagsRoute
+  '/_authed/library/$library/narrators': typeof AuthedLibraryLibraryNarratorsRoute
+  '/_authed/library/$library/search': typeof AuthedLibraryLibrarySearchRoute
+  '/_authed/library/$library/stats': typeof AuthedLibraryLibraryStatsRoute
+  '/_authed/config/api-keys/': typeof AuthedConfigApiKeysIndexRoute
+  '/_authed/config/item-metadata-utils/': typeof AuthedConfigItemMetadataUtilsIndexRoute
+  '/_authed/config/users/': typeof AuthedConfigUsersIndexRoute
+  '/_authed/item/$id/': typeof AuthedItemIdIndexRoute
+  '/_authed/library/$library/': typeof AuthedLibraryLibraryIndexRoute
+  '/_authed/config/users/$id/sessions': typeof AuthedConfigUsersIdSessionsRoute
+  '/_authed/library/$library/bookshelf/{-$id}': typeof AuthedLibraryLibraryBookshelfChar123IdChar125Route
+  '/_authed/library/$library/podcast/download-queue': typeof AuthedLibraryLibraryPodcastDownloadQueueRoute
+  '/_authed/library/$library/podcast/latest': typeof AuthedLibraryLibraryPodcastLatestRoute
+  '/_authed/library/$library/podcast/search': typeof AuthedLibraryLibraryPodcastSearchRoute
+  '/_authed/library/$library/series/{-$id}': typeof AuthedLibraryLibrarySeriesChar123IdChar125Route
+  '/_authed/config/users/$id/': typeof AuthedConfigUsersIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: never
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/account'
+    | '/config'
+    | '/oops'
+    | '/share/$slug'
+    | '/library/$library'
+    | '/author/$id'
+    | '/collection/$id'
+    | '/config/authentication'
+    | '/config/backups'
+    | '/config/email'
+    | '/config/libraries'
+    | '/config/log'
+    | '/config/notifications'
+    | '/config/rss-feeds'
+    | '/config/sessions'
+    | '/config/stats'
+    | '/playlist/$id'
+    | '/batch/'
+    | '/config/'
+    | '/upload/'
+    | '/audiobook/$id/chapters'
+    | '/audiobook/$id/edit'
+    | '/audiobook/$id/manage'
+    | '/config/item-metadata-utils/custom-metadata-providers'
+    | '/config/item-metadata-utils/genres'
+    | '/config/item-metadata-utils/tags'
+    | '/library/$library/narrators'
+    | '/library/$library/search'
+    | '/library/$library/stats'
+    | '/config/api-keys/'
+    | '/config/item-metadata-utils/'
+    | '/config/users/'
+    | '/item/$id/'
+    | '/library/$library/'
+    | '/config/users/$id/sessions'
+    | '/library/$library/bookshelf/{-$id}'
+    | '/library/$library/podcast/download-queue'
+    | '/library/$library/podcast/latest'
+    | '/library/$library/podcast/search'
+    | '/library/$library/series/{-$id}'
+    | '/config/users/$id/'
   fileRoutesByTo: FileRoutesByTo
-  to: never
-  id: '__root__'
+  to:
+    | '/login'
+    | '/account'
+    | '/oops'
+    | '/share/$slug'
+    | '/'
+    | '/author/$id'
+    | '/collection/$id'
+    | '/config/authentication'
+    | '/config/backups'
+    | '/config/email'
+    | '/config/libraries'
+    | '/config/log'
+    | '/config/notifications'
+    | '/config/rss-feeds'
+    | '/config/sessions'
+    | '/config/stats'
+    | '/playlist/$id'
+    | '/batch'
+    | '/config'
+    | '/upload'
+    | '/audiobook/$id/chapters'
+    | '/audiobook/$id/edit'
+    | '/audiobook/$id/manage'
+    | '/config/item-metadata-utils/custom-metadata-providers'
+    | '/config/item-metadata-utils/genres'
+    | '/config/item-metadata-utils/tags'
+    | '/library/$library/narrators'
+    | '/library/$library/search'
+    | '/library/$library/stats'
+    | '/config/api-keys'
+    | '/config/item-metadata-utils'
+    | '/config/users'
+    | '/item/$id'
+    | '/library/$library'
+    | '/config/users/$id/sessions'
+    | '/library/$library/bookshelf/{-$id}'
+    | '/library/$library/podcast/download-queue'
+    | '/library/$library/podcast/latest'
+    | '/library/$library/podcast/search'
+    | '/library/$library/series/{-$id}'
+    | '/config/users/$id'
+  id:
+    | '__root__'
+    | '/_authed'
+    | '/login'
+    | '/_authed/account'
+    | '/_authed/config'
+    | '/_authed/oops'
+    | '/share/$slug'
+    | '/_authed/'
+    | '/_authed/library/$library'
+    | '/_authed/author/$id'
+    | '/_authed/collection/$id'
+    | '/_authed/config/authentication'
+    | '/_authed/config/backups'
+    | '/_authed/config/email'
+    | '/_authed/config/libraries'
+    | '/_authed/config/log'
+    | '/_authed/config/notifications'
+    | '/_authed/config/rss-feeds'
+    | '/_authed/config/sessions'
+    | '/_authed/config/stats'
+    | '/_authed/playlist/$id'
+    | '/_authed/batch/'
+    | '/_authed/config/'
+    | '/_authed/upload/'
+    | '/_authed/audiobook/$id/chapters'
+    | '/_authed/audiobook/$id/edit'
+    | '/_authed/audiobook/$id/manage'
+    | '/_authed/config/item-metadata-utils/custom-metadata-providers'
+    | '/_authed/config/item-metadata-utils/genres'
+    | '/_authed/config/item-metadata-utils/tags'
+    | '/_authed/library/$library/narrators'
+    | '/_authed/library/$library/search'
+    | '/_authed/library/$library/stats'
+    | '/_authed/config/api-keys/'
+    | '/_authed/config/item-metadata-utils/'
+    | '/_authed/config/users/'
+    | '/_authed/item/$id/'
+    | '/_authed/library/$library/'
+    | '/_authed/config/users/$id/sessions'
+    | '/_authed/library/$library/bookshelf/{-$id}'
+    | '/_authed/library/$library/podcast/download-queue'
+    | '/_authed/library/$library/podcast/latest'
+    | '/_authed/library/$library/podcast/search'
+    | '/_authed/library/$library/series/{-$id}'
+    | '/_authed/config/users/$id/'
   fileRoutesById: FileRoutesById
 }
-export interface RootRouteChildren {}
-
-declare module '@tanstack/react-router' {
-  interface FileRoutesByPath {}
+export interface RootRouteChildren {
+  AuthedRoute: typeof AuthedRouteWithChildren
+  LoginRoute: typeof LoginRoute
+  ShareSlugRoute: typeof ShareSlugRoute
 }
 
-const rootRouteChildren: RootRouteChildren = {}
+declare module '@tanstack/react-router' {
+  interface FileRoutesByPath {
+    '/_authed': {
+      id: '/_authed'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authed/': {
+      id: '/_authed/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof AuthedIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/account': {
+      id: '/_authed/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AuthedAccountRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/config': {
+      id: '/_authed/config'
+      path: '/config'
+      fullPath: '/config'
+      preLoaderRoute: typeof AuthedConfigRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/oops': {
+      id: '/_authed/oops'
+      path: '/oops'
+      fullPath: '/oops'
+      preLoaderRoute: typeof AuthedOopsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/share/$slug': {
+      id: '/share/$slug'
+      path: '/share/$slug'
+      fullPath: '/share/$slug'
+      preLoaderRoute: typeof ShareSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authed/author/$id': {
+      id: '/_authed/author/$id'
+      path: '/author/$id'
+      fullPath: '/author/$id'
+      preLoaderRoute: typeof AuthedAuthorIdRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/batch/': {
+      id: '/_authed/batch/'
+      path: '/batch'
+      fullPath: '/batch/'
+      preLoaderRoute: typeof AuthedBatchIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/collection/$id': {
+      id: '/_authed/collection/$id'
+      path: '/collection/$id'
+      fullPath: '/collection/$id'
+      preLoaderRoute: typeof AuthedCollectionIdRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/config/': {
+      id: '/_authed/config/'
+      path: '/'
+      fullPath: '/config/'
+      preLoaderRoute: typeof AuthedConfigIndexRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/authentication': {
+      id: '/_authed/config/authentication'
+      path: '/authentication'
+      fullPath: '/config/authentication'
+      preLoaderRoute: typeof AuthedConfigAuthenticationRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/backups': {
+      id: '/_authed/config/backups'
+      path: '/backups'
+      fullPath: '/config/backups'
+      preLoaderRoute: typeof AuthedConfigBackupsRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/email': {
+      id: '/_authed/config/email'
+      path: '/email'
+      fullPath: '/config/email'
+      preLoaderRoute: typeof AuthedConfigEmailRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/libraries': {
+      id: '/_authed/config/libraries'
+      path: '/libraries'
+      fullPath: '/config/libraries'
+      preLoaderRoute: typeof AuthedConfigLibrariesRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/log': {
+      id: '/_authed/config/log'
+      path: '/log'
+      fullPath: '/config/log'
+      preLoaderRoute: typeof AuthedConfigLogRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/notifications': {
+      id: '/_authed/config/notifications'
+      path: '/notifications'
+      fullPath: '/config/notifications'
+      preLoaderRoute: typeof AuthedConfigNotificationsRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/rss-feeds': {
+      id: '/_authed/config/rss-feeds'
+      path: '/rss-feeds'
+      fullPath: '/config/rss-feeds'
+      preLoaderRoute: typeof AuthedConfigRssFeedsRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/sessions': {
+      id: '/_authed/config/sessions'
+      path: '/sessions'
+      fullPath: '/config/sessions'
+      preLoaderRoute: typeof AuthedConfigSessionsRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/stats': {
+      id: '/_authed/config/stats'
+      path: '/stats'
+      fullPath: '/config/stats'
+      preLoaderRoute: typeof AuthedConfigStatsRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/library/$library': {
+      id: '/_authed/library/$library'
+      path: '/library/$library'
+      fullPath: '/library/$library'
+      preLoaderRoute: typeof AuthedLibraryLibraryRouteRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/playlist/$id': {
+      id: '/_authed/playlist/$id'
+      path: '/playlist/$id'
+      fullPath: '/playlist/$id'
+      preLoaderRoute: typeof AuthedPlaylistIdRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/upload/': {
+      id: '/_authed/upload/'
+      path: '/upload'
+      fullPath: '/upload/'
+      preLoaderRoute: typeof AuthedUploadIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/audiobook/$id/chapters': {
+      id: '/_authed/audiobook/$id/chapters'
+      path: '/audiobook/$id/chapters'
+      fullPath: '/audiobook/$id/chapters'
+      preLoaderRoute: typeof AuthedAudiobookIdChaptersRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/audiobook/$id/edit': {
+      id: '/_authed/audiobook/$id/edit'
+      path: '/audiobook/$id/edit'
+      fullPath: '/audiobook/$id/edit'
+      preLoaderRoute: typeof AuthedAudiobookIdEditRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/audiobook/$id/manage': {
+      id: '/_authed/audiobook/$id/manage'
+      path: '/audiobook/$id/manage'
+      fullPath: '/audiobook/$id/manage'
+      preLoaderRoute: typeof AuthedAudiobookIdManageRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/config/api-keys/': {
+      id: '/_authed/config/api-keys/'
+      path: '/api-keys'
+      fullPath: '/config/api-keys/'
+      preLoaderRoute: typeof AuthedConfigApiKeysIndexRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/item-metadata-utils/': {
+      id: '/_authed/config/item-metadata-utils/'
+      path: '/item-metadata-utils'
+      fullPath: '/config/item-metadata-utils/'
+      preLoaderRoute: typeof AuthedConfigItemMetadataUtilsIndexRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/item-metadata-utils/custom-metadata-providers': {
+      id: '/_authed/config/item-metadata-utils/custom-metadata-providers'
+      path: '/item-metadata-utils/custom-metadata-providers'
+      fullPath: '/config/item-metadata-utils/custom-metadata-providers'
+      preLoaderRoute: typeof AuthedConfigItemMetadataUtilsCustomMetadataProvidersRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/item-metadata-utils/genres': {
+      id: '/_authed/config/item-metadata-utils/genres'
+      path: '/item-metadata-utils/genres'
+      fullPath: '/config/item-metadata-utils/genres'
+      preLoaderRoute: typeof AuthedConfigItemMetadataUtilsGenresRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/item-metadata-utils/tags': {
+      id: '/_authed/config/item-metadata-utils/tags'
+      path: '/item-metadata-utils/tags'
+      fullPath: '/config/item-metadata-utils/tags'
+      preLoaderRoute: typeof AuthedConfigItemMetadataUtilsTagsRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/users/': {
+      id: '/_authed/config/users/'
+      path: '/users'
+      fullPath: '/config/users/'
+      preLoaderRoute: typeof AuthedConfigUsersIndexRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/item/$id/': {
+      id: '/_authed/item/$id/'
+      path: '/item/$id'
+      fullPath: '/item/$id/'
+      preLoaderRoute: typeof AuthedItemIdIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/library/$library/': {
+      id: '/_authed/library/$library/'
+      path: '/'
+      fullPath: '/library/$library/'
+      preLoaderRoute: typeof AuthedLibraryLibraryIndexRouteImport
+      parentRoute: typeof AuthedLibraryLibraryRouteRoute
+    }
+    '/_authed/library/$library/narrators': {
+      id: '/_authed/library/$library/narrators'
+      path: '/narrators'
+      fullPath: '/library/$library/narrators'
+      preLoaderRoute: typeof AuthedLibraryLibraryNarratorsRouteImport
+      parentRoute: typeof AuthedLibraryLibraryRouteRoute
+    }
+    '/_authed/library/$library/search': {
+      id: '/_authed/library/$library/search'
+      path: '/search'
+      fullPath: '/library/$library/search'
+      preLoaderRoute: typeof AuthedLibraryLibrarySearchRouteImport
+      parentRoute: typeof AuthedLibraryLibraryRouteRoute
+    }
+    '/_authed/library/$library/stats': {
+      id: '/_authed/library/$library/stats'
+      path: '/stats'
+      fullPath: '/library/$library/stats'
+      preLoaderRoute: typeof AuthedLibraryLibraryStatsRouteImport
+      parentRoute: typeof AuthedLibraryLibraryRouteRoute
+    }
+    '/_authed/config/users/$id/': {
+      id: '/_authed/config/users/$id/'
+      path: '/users/$id'
+      fullPath: '/config/users/$id/'
+      preLoaderRoute: typeof AuthedConfigUsersIdIndexRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/config/users/$id/sessions': {
+      id: '/_authed/config/users/$id/sessions'
+      path: '/users/$id/sessions'
+      fullPath: '/config/users/$id/sessions'
+      preLoaderRoute: typeof AuthedConfigUsersIdSessionsRouteImport
+      parentRoute: typeof AuthedConfigRoute
+    }
+    '/_authed/library/$library/bookshelf/{-$id}': {
+      id: '/_authed/library/$library/bookshelf/{-$id}'
+      path: '/bookshelf/{-$id}'
+      fullPath: '/library/$library/bookshelf/{-$id}'
+      preLoaderRoute: typeof AuthedLibraryLibraryBookshelfChar123IdChar125RouteImport
+      parentRoute: typeof AuthedLibraryLibraryRouteRoute
+    }
+    '/_authed/library/$library/podcast/download-queue': {
+      id: '/_authed/library/$library/podcast/download-queue'
+      path: '/podcast/download-queue'
+      fullPath: '/library/$library/podcast/download-queue'
+      preLoaderRoute: typeof AuthedLibraryLibraryPodcastDownloadQueueRouteImport
+      parentRoute: typeof AuthedLibraryLibraryRouteRoute
+    }
+    '/_authed/library/$library/podcast/latest': {
+      id: '/_authed/library/$library/podcast/latest'
+      path: '/podcast/latest'
+      fullPath: '/library/$library/podcast/latest'
+      preLoaderRoute: typeof AuthedLibraryLibraryPodcastLatestRouteImport
+      parentRoute: typeof AuthedLibraryLibraryRouteRoute
+    }
+    '/_authed/library/$library/podcast/search': {
+      id: '/_authed/library/$library/podcast/search'
+      path: '/podcast/search'
+      fullPath: '/library/$library/podcast/search'
+      preLoaderRoute: typeof AuthedLibraryLibraryPodcastSearchRouteImport
+      parentRoute: typeof AuthedLibraryLibraryRouteRoute
+    }
+    '/_authed/library/$library/series/{-$id}': {
+      id: '/_authed/library/$library/series/{-$id}'
+      path: '/series/{-$id}'
+      fullPath: '/library/$library/series/{-$id}'
+      preLoaderRoute: typeof AuthedLibraryLibrarySeriesChar123IdChar125RouteImport
+      parentRoute: typeof AuthedLibraryLibraryRouteRoute
+    }
+  }
+}
+
+interface AuthedConfigRouteChildren {
+  AuthedConfigAuthenticationRoute: typeof AuthedConfigAuthenticationRoute
+  AuthedConfigBackupsRoute: typeof AuthedConfigBackupsRoute
+  AuthedConfigEmailRoute: typeof AuthedConfigEmailRoute
+  AuthedConfigLibrariesRoute: typeof AuthedConfigLibrariesRoute
+  AuthedConfigLogRoute: typeof AuthedConfigLogRoute
+  AuthedConfigNotificationsRoute: typeof AuthedConfigNotificationsRoute
+  AuthedConfigRssFeedsRoute: typeof AuthedConfigRssFeedsRoute
+  AuthedConfigSessionsRoute: typeof AuthedConfigSessionsRoute
+  AuthedConfigStatsRoute: typeof AuthedConfigStatsRoute
+  AuthedConfigIndexRoute: typeof AuthedConfigIndexRoute
+  AuthedConfigItemMetadataUtilsCustomMetadataProvidersRoute: typeof AuthedConfigItemMetadataUtilsCustomMetadataProvidersRoute
+  AuthedConfigItemMetadataUtilsGenresRoute: typeof AuthedConfigItemMetadataUtilsGenresRoute
+  AuthedConfigItemMetadataUtilsTagsRoute: typeof AuthedConfigItemMetadataUtilsTagsRoute
+  AuthedConfigApiKeysIndexRoute: typeof AuthedConfigApiKeysIndexRoute
+  AuthedConfigItemMetadataUtilsIndexRoute: typeof AuthedConfigItemMetadataUtilsIndexRoute
+  AuthedConfigUsersIndexRoute: typeof AuthedConfigUsersIndexRoute
+  AuthedConfigUsersIdSessionsRoute: typeof AuthedConfigUsersIdSessionsRoute
+  AuthedConfigUsersIdIndexRoute: typeof AuthedConfigUsersIdIndexRoute
+}
+
+const AuthedConfigRouteChildren: AuthedConfigRouteChildren = {
+  AuthedConfigAuthenticationRoute: AuthedConfigAuthenticationRoute,
+  AuthedConfigBackupsRoute: AuthedConfigBackupsRoute,
+  AuthedConfigEmailRoute: AuthedConfigEmailRoute,
+  AuthedConfigLibrariesRoute: AuthedConfigLibrariesRoute,
+  AuthedConfigLogRoute: AuthedConfigLogRoute,
+  AuthedConfigNotificationsRoute: AuthedConfigNotificationsRoute,
+  AuthedConfigRssFeedsRoute: AuthedConfigRssFeedsRoute,
+  AuthedConfigSessionsRoute: AuthedConfigSessionsRoute,
+  AuthedConfigStatsRoute: AuthedConfigStatsRoute,
+  AuthedConfigIndexRoute: AuthedConfigIndexRoute,
+  AuthedConfigItemMetadataUtilsCustomMetadataProvidersRoute:
+    AuthedConfigItemMetadataUtilsCustomMetadataProvidersRoute,
+  AuthedConfigItemMetadataUtilsGenresRoute:
+    AuthedConfigItemMetadataUtilsGenresRoute,
+  AuthedConfigItemMetadataUtilsTagsRoute:
+    AuthedConfigItemMetadataUtilsTagsRoute,
+  AuthedConfigApiKeysIndexRoute: AuthedConfigApiKeysIndexRoute,
+  AuthedConfigItemMetadataUtilsIndexRoute:
+    AuthedConfigItemMetadataUtilsIndexRoute,
+  AuthedConfigUsersIndexRoute: AuthedConfigUsersIndexRoute,
+  AuthedConfigUsersIdSessionsRoute: AuthedConfigUsersIdSessionsRoute,
+  AuthedConfigUsersIdIndexRoute: AuthedConfigUsersIdIndexRoute,
+}
+
+const AuthedConfigRouteWithChildren = AuthedConfigRoute._addFileChildren(
+  AuthedConfigRouteChildren,
+)
+
+interface AuthedLibraryLibraryRouteRouteChildren {
+  AuthedLibraryLibraryNarratorsRoute: typeof AuthedLibraryLibraryNarratorsRoute
+  AuthedLibraryLibrarySearchRoute: typeof AuthedLibraryLibrarySearchRoute
+  AuthedLibraryLibraryStatsRoute: typeof AuthedLibraryLibraryStatsRoute
+  AuthedLibraryLibraryIndexRoute: typeof AuthedLibraryLibraryIndexRoute
+  AuthedLibraryLibraryBookshelfChar123IdChar125Route: typeof AuthedLibraryLibraryBookshelfChar123IdChar125Route
+  AuthedLibraryLibraryPodcastDownloadQueueRoute: typeof AuthedLibraryLibraryPodcastDownloadQueueRoute
+  AuthedLibraryLibraryPodcastLatestRoute: typeof AuthedLibraryLibraryPodcastLatestRoute
+  AuthedLibraryLibraryPodcastSearchRoute: typeof AuthedLibraryLibraryPodcastSearchRoute
+  AuthedLibraryLibrarySeriesChar123IdChar125Route: typeof AuthedLibraryLibrarySeriesChar123IdChar125Route
+}
+
+const AuthedLibraryLibraryRouteRouteChildren: AuthedLibraryLibraryRouteRouteChildren =
+  {
+    AuthedLibraryLibraryNarratorsRoute: AuthedLibraryLibraryNarratorsRoute,
+    AuthedLibraryLibrarySearchRoute: AuthedLibraryLibrarySearchRoute,
+    AuthedLibraryLibraryStatsRoute: AuthedLibraryLibraryStatsRoute,
+    AuthedLibraryLibraryIndexRoute: AuthedLibraryLibraryIndexRoute,
+    AuthedLibraryLibraryBookshelfChar123IdChar125Route:
+      AuthedLibraryLibraryBookshelfChar123IdChar125Route,
+    AuthedLibraryLibraryPodcastDownloadQueueRoute:
+      AuthedLibraryLibraryPodcastDownloadQueueRoute,
+    AuthedLibraryLibraryPodcastLatestRoute:
+      AuthedLibraryLibraryPodcastLatestRoute,
+    AuthedLibraryLibraryPodcastSearchRoute:
+      AuthedLibraryLibraryPodcastSearchRoute,
+    AuthedLibraryLibrarySeriesChar123IdChar125Route:
+      AuthedLibraryLibrarySeriesChar123IdChar125Route,
+  }
+
+const AuthedLibraryLibraryRouteRouteWithChildren =
+  AuthedLibraryLibraryRouteRoute._addFileChildren(
+    AuthedLibraryLibraryRouteRouteChildren,
+  )
+
+interface AuthedRouteChildren {
+  AuthedAccountRoute: typeof AuthedAccountRoute
+  AuthedConfigRoute: typeof AuthedConfigRouteWithChildren
+  AuthedOopsRoute: typeof AuthedOopsRoute
+  AuthedIndexRoute: typeof AuthedIndexRoute
+  AuthedLibraryLibraryRouteRoute: typeof AuthedLibraryLibraryRouteRouteWithChildren
+  AuthedAuthorIdRoute: typeof AuthedAuthorIdRoute
+  AuthedCollectionIdRoute: typeof AuthedCollectionIdRoute
+  AuthedPlaylistIdRoute: typeof AuthedPlaylistIdRoute
+  AuthedBatchIndexRoute: typeof AuthedBatchIndexRoute
+  AuthedUploadIndexRoute: typeof AuthedUploadIndexRoute
+  AuthedAudiobookIdChaptersRoute: typeof AuthedAudiobookIdChaptersRoute
+  AuthedAudiobookIdEditRoute: typeof AuthedAudiobookIdEditRoute
+  AuthedAudiobookIdManageRoute: typeof AuthedAudiobookIdManageRoute
+  AuthedItemIdIndexRoute: typeof AuthedItemIdIndexRoute
+}
+
+const AuthedRouteChildren: AuthedRouteChildren = {
+  AuthedAccountRoute: AuthedAccountRoute,
+  AuthedConfigRoute: AuthedConfigRouteWithChildren,
+  AuthedOopsRoute: AuthedOopsRoute,
+  AuthedIndexRoute: AuthedIndexRoute,
+  AuthedLibraryLibraryRouteRoute: AuthedLibraryLibraryRouteRouteWithChildren,
+  AuthedAuthorIdRoute: AuthedAuthorIdRoute,
+  AuthedCollectionIdRoute: AuthedCollectionIdRoute,
+  AuthedPlaylistIdRoute: AuthedPlaylistIdRoute,
+  AuthedBatchIndexRoute: AuthedBatchIndexRoute,
+  AuthedUploadIndexRoute: AuthedUploadIndexRoute,
+  AuthedAudiobookIdChaptersRoute: AuthedAudiobookIdChaptersRoute,
+  AuthedAudiobookIdEditRoute: AuthedAudiobookIdEditRoute,
+  AuthedAudiobookIdManageRoute: AuthedAudiobookIdManageRoute,
+  AuthedItemIdIndexRoute: AuthedItemIdIndexRoute,
+}
+
+const AuthedRouteWithChildren =
+  AuthedRoute._addFileChildren(AuthedRouteChildren)
+
+const rootRouteChildren: RootRouteChildren = {
+  AuthedRoute: AuthedRouteWithChildren,
+  LoginRoute: LoginRoute,
+  ShareSlugRoute: ShareSlugRoute,
+}
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()

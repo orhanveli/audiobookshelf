@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   test:
-    name: Type-check, tests, contract suite, platform gate
+    name: Type-check, tests, contract suite, client, platform gate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -86,3 +86,13 @@ jobs:
 
       - name: Contract suite (legacy vs rewrite)
         run: bun contract/src/run.ts
+
+      # New client (Plan 4): both tsconfigs (app and node-side scripts), unit tests, production build.
+      - name: Type-check client
+        run: bun run --cwd client typecheck
+
+      - name: Client tests
+        run: bun run --cwd client test
+
+      - name: Build client
+        run: bun --bun run --cwd client build

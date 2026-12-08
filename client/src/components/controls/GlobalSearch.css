@@ -1,0 +1,4 @@
+/* Legacy controls/GlobalSearch.vue scoped style */
+.globalSearchMenu {
+  max-height: calc(100vh - 75px);
+}

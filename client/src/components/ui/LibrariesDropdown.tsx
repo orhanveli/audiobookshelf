@@ -1,6 +1,7 @@
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { ensureLibrary, useLibraries } from '@/api/libraries'
+import { cn } from '@/lib/cn'
 import type { Library } from '@/api/types/library'
 import { useStrings } from '@/lib/i18n'
 import { userCan } from '@/lib/permissions'
@@ -22,7 +23,7 @@ export function libraryRedirect(pathname: string, from: string, to: Library): { 
 }
 
 /** Legacy `ui/LibrariesDropdown.vue` (app bar library switcher). */
-export function LibrariesDropdown() {
+export function LibrariesDropdown({ className }: { className?: string }) {
   const strings = useStrings()
   const navigate = useNavigate()
   const location = useLocation()
@@ -46,7 +47,7 @@ export function LibrariesDropdown() {
   }
 
   return (
-    <div className="relative h-8 max-w-52 md:min-w-32">
+    <div className={cn('relative h-8 max-w-52 md:min-w-32', className)}>
       <DropdownMenu open={showMenu} onOpenChange={setShowMenu}>
         <DropdownMenuTrigger asChild disabled={disabled}>
           <button type="button" className="w-10 sm:w-full relative h-full border border-white/10 hover:border-opacity-20 rounded-sm shadow-xs px-2 text-left text-sm cursor-pointer bg-black/20 text-gray-400 hover:text-gray-200" aria-label={strings.ButtonLibrary + ': ' + currentLibrary.name}>

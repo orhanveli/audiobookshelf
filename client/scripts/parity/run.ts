@@ -1,0 +1,86 @@
+/**
+ * Screenshot parity between the legacy client and this one: each route of an area is opened in both apps (same legacy
+ * server and data), screenshotted at fixed viewports and diffed. Output: client/.parity/<area>/ with report.html.
+ *
+ * Needs the legacy build (see servers.ts), FFMPEG_PATH/FFPROBE_PATH and Playwright's Chromium.
+ * Run: `bun client/scripts/parity/run.ts --area <name> [--route <name>] [--viewport desktop|mobile]`
+ */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { chromium, type Browser, type Page } from '@playwright/test'
+import pixelmatch from 'pixelmatch'
+import { PNG } from 'pngjs'
+import { openAs } from './login.ts'
+import { renderReport, type ReportRow } from './report.ts'
+import { startParityServers } from './servers.ts'
+import { VIEWPORTS, type App, type ParityRoute, type ViewportName } from './types.ts'
+
+// Toasts and motion would make two otherwise equal screens differ.
+const STABILIZE_CSS = `
+[data-sonner-toaster], .Vue-Toastification__container { display: none !important; }
+*, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent !important; }
+`
+
+const { values } = parseArgs({ options: { area: { type: 'string' }, route: { type: 'string' }, viewport: { type: 'string' } } })
+if (!values.area || !/^[a-z0-9-]+$/.test(values.area)) {
+  console.error('Usage: bun client/scripts/parity/run.ts --area <name> [--route <name>] [--viewport desktop|mobile]')
+  process.exit(2)
+}
+if (values.viewport && !(values.viewport in VIEWPORTS)) {
+  console.error(`--viewport must be one of ${Object.keys(VIEWPORTS).join(', ')}`)
+  process.exit(2)
+}
+const area = values.area
+const { routes } = (await import(`./routes/${area}.ts`)) as { routes: ParityRoute[] }
+const selected = routes.filter((r) => !values.route || r.name === values.route)
+if (!selected.length) {
+  console.error(`No route ${values.route} in area ${area}: ${routes.map((r) => r.name).join(', ')}`)
+  process.exit(2)
+}
+
+const outDir = fileURLToPath(new URL(`../../.parity/${area}/`, import.meta.url))
+mkdirSync(outDir, { recursive: true })
+
+async function capture(browser: Browser, app: App, origin: string, apiOrigin: string, basePath: string, route: ParityRoute, viewport: ViewportName): Promise<Buffer> {
+  const context = await browser.newContext({ viewport: VIEWPORTS[viewport], deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC' })
+  const page: Page = await context.newPage()
+  try {
+    await openAs(page, origin, apiOrigin, basePath, route.actor, route.path)
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await page.addStyleTag({ content: STABILIZE_CSS })
+    await page.evaluate(() => document.fonts.ready)
+    if (route.prepare) await route.prepare(page, app)
+    await page.waitForTimeout(300)
+    return await page.screenshot()
+  } finally {
+    await context.close()
+  }
+}
+
+const servers = await startParityServers()
+const browser = await chromium.launch()
+const rows: ReportRow[] = []
+try {
+  for (const route of selected) {
+    const viewports = (route.viewports ?? (['desktop', 'mobile'] as ViewportName[])).filter((v) => !values.viewport || v === values.viewport)
+    for (const viewport of viewports) {
+      const base = `${route.name}-${viewport}`
+      const legacyPng = PNG.sync.read(await capture(browser, 'legacy', servers.legacyOrigin, servers.legacyOrigin, servers.basePath, route, viewport))
+      const newPng = PNG.sync.read(await capture(browser, 'new', servers.clientOrigin, servers.legacyOrigin, servers.basePath, route, viewport))
+      const { width, height } = legacyPng
+      const diff = new PNG({ width, height })
+      const mismatchedPixels = newPng.width === width && newPng.height === height ? pixelmatch(legacyPng.data, newPng.data, diff.data, width, height, { threshold: 0.1 }) : width * height
+      writeFileSync(`${outDir}${base}-legacy.png`, PNG.sync.write(legacyPng))
+      writeFileSync(`${outDir}${base}-new.png`, PNG.sync.write(newPng))
+      writeFileSync(`${outDir}${base}-diff.png`, PNG.sync.write(diff))
+      rows.push({ route: route.name, viewport, legacy: `${base}-legacy.png`, next: `${base}-new.png`, diff: `${base}-diff.png`, mismatchedPixels, totalPixels: width * height })
+      console.log(`${base}: ${((mismatchedPixels / (width * height)) * 100).toFixed(2)}% differ`)
+    }
+  }
+} finally {
+  await browser.close()
+  await servers.stop()
+}
+writeFileSync(`${outDir}report.html`, renderReport(area, rows))
+console.log(`Report: ${outDir}report.html`)

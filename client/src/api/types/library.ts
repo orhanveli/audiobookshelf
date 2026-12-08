@@ -1,3 +1,6 @@
+import type { LibraryItem, PodcastEpisode } from './library-item'
+import type { Author, Series } from './misc'
+
 export type MediaType = 'book' | 'podcast'
 
 export interface LibraryFolder {
@@ -67,4 +70,16 @@ export interface LibraryWithFilterData {
   filterdata: FilterData
   issues: number
   numUserPlaylists: number
+}
+
+/** `GET /api/libraries/:id/search?q=` (global search menu and the search page). */
+export interface LibrarySearchResults {
+  book?: { libraryItem: LibraryItem }[]
+  podcast?: { libraryItem: LibraryItem }[]
+  episodes?: { libraryItem: LibraryItem & { recentEpisode: PodcastEpisode } }[]
+  authors?: (Author & { numBooks?: number })[]
+  series?: { series: Series; books: LibraryItem[] }[]
+  tags?: { name: string; numItems: number }[]
+  genres?: { name: string; numItems: number }[]
+  narrators?: { name: string; numBooks: number }[]
 }

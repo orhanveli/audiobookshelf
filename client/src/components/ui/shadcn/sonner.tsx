@@ -19,28 +19,33 @@ interface ToastViewProps {
   type: ToastType
   content: ReactNode
   closeButton: boolean
+  /** Shows the legacy progress bar running for this many milliseconds. */
+  progressMs?: number
+  toastClassName?: string
+  bodyClassName?: string
   onClick: () => void
   onClose: () => void
 }
 
 /** Markup and classes of a vue-toastification toast (icon, body, close button); the CSS is in `sonner.css`. */
-function ToastView({ type, content, closeButton, onClick, onClose }: ToastViewProps) {
+function ToastView({ type, content, closeButton, progressMs, toastClassName, bodyClassName, onClick, onClose }: ToastViewProps) {
   const icon = type === 'default' ? toastIconPaths.info : toastIconPaths[type]
   const close = (e: MouseEvent) => {
     e.stopPropagation()
     onClose()
   }
   return (
-    <div role="alert" className={`Vue-Toastification__toast Vue-Toastification__toast--${type}`} onClick={onClick}>
+    <div role="alert" className={`Vue-Toastification__toast Vue-Toastification__toast--${type} ${toastClassName ?? ''}`} onClick={onClick}>
       <svg aria-hidden="true" className="Vue-Toastification__icon" role="img" xmlns="http://www.w3.org/2000/svg" viewBox={icon.viewBox}>
         <path fill="currentColor" d={icon.d} />
       </svg>
-      <div className="Vue-Toastification__toast-body">{content}</div>
+      <div className={`Vue-Toastification__toast-body ${bodyClassName ?? ''}`}>{content}</div>
       {closeButton && (
         <button type="button" aria-label="close" className="Vue-Toastification__close-button" onClick={close}>
           ×
         </button>
       )}
+      {progressMs !== undefined && <div className="Vue-Toastification__progress-bar" style={{ animationDuration: `${progressMs}ms` }} />}
     </div>
   )
 }
