@@ -7,7 +7,7 @@ import type { Server } from 'node:http'
 import type { AppEnv } from '../../src/app'
 import { loadConfig } from '../../src/config'
 import { notFound } from '../../src/http/not-found'
-import { pipeFile, sendFile, xAccelResponse, type SendFileOptions } from '../../src/http/send-file'
+import { pipeFile, sendFile, xAccelResponse, type SendFileError, type SendFileOptions } from '../../src/http/send-file'
 
 // Legacy's own modules are the oracle.
 // @ts-expect-error legacy CommonJS, no types
@@ -184,6 +184,33 @@ describe('sendFile', () => {
       expect((await appFor(() => `${dir}/folder/../book.mp3`).request('/f')).status).toBe(403)
     })
     test('a path below a file (ENOTDIR) is 404', async () => expect((await appFor(() => `${file}/x`).request('/f')).status).toBe(404))
+  })
+
+  describe('onError: the callback form (`res.download(path, name, cb)`)', () => {
+    const seen: SendFileError[] = []
+    const answer = (path: string, headers: Record<string, string> = {}) =>
+      appFor(() => path, () => ({ download: 'b.mp3', onError: (e) => (seen.push(e), new Response(`cb ${e.status ?? '-'} ${e.code ?? '-'}`, { status: 599 })) })).request('/f', { headers })
+    test('gets every error send reports, with its status and fs code, and answers the request', async () => {
+      seen.length = 0
+      expect(await (await answer(join(dir, 'nope.mp3'))).text()).toBe('cb 404 ENOENT')
+      expect(await (await answer(`${file}/x`)).text()).toBe('cb 404 ENOTDIR')
+      expect(await (await answer(join(dir, 'folder'))).text()).toBe('cb - EISDIR')
+      expect(await (await answer(join(dir, '.hidden'))).text()).toBe('cb 404 -')
+      expect(await (await answer(`${dir}/folder/../book.mp3`)).text()).toBe('cb 403 -')
+      expect(seen.every((e) => [...e.headers].length === 0)).toBe(true)
+    })
+    test('416 and 412 come with the headers send had already set', async () => {
+      seen.length = 0
+      expect((await answer(file, { range: 'bytes=5000-' })).status).toBe(599)
+      expect(Object.fromEntries(seen[0]!.headers)).toEqual({ 'content-disposition': 'attachment; filename="b.mp3"', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=0', 'last-modified': LAST_MODIFIED, etag: ETAG(), 'content-type': 'audio/mpeg', 'content-range': 'bytes */1000' })
+      await answer(file, { 'if-match': '"zzz"' })
+      expect([seen[1]!.status, seen[1]!.headers.get('etag')]).toEqual([412, ETAG()])
+    })
+    test('a successful response never calls it', async () => {
+      seen.length = 0
+      expect((await answer(file)).status).toBe(200)
+      expect(seen).toEqual([])
+    })
   })
 
   test('the body is not buffered: a 2 GB sparse file, a 100 byte range, RSS stays flat', async () => {

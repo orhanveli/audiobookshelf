@@ -68,6 +68,7 @@ With `allow` set on a JSON response, if no allowed value actually differs the bo
 - `headerMasks: { location: 'state=[^&]+' }`: header name (any case) to a regex source; matches in that header's value become `<MASKED>` on both sides before comparing. For a random value inside a compared header (the OIDC `state` in a `location`). The name must be a header compared by value (not `set-cookie`, `etag` or the seconds headers), else the run fails. Give each entry a reason comment, like `allow`.
 - `bodyMasks: ['<lastBuildDate>[^<]*</lastBuildDate>']`: regex sources applied to a non-JSON text body (XML, HTML, plain text) on both sides before comparing; matches become `<MASKED>`. For a value legacy computes per request. Give each entry a reason comment, like `allow`.
 - `{{stubOrigin}}` in `path`, `headers`, `body` or a `setup` request: the stub server's origin (below).
+- `multipart: { fields: { library: '<id>' }, files: [{ field: '0', filename: 'a.mp3', content: 'bytes' }] }`: sends a `multipart/form-data` body instead of `body` (uploads); `fetch` sets the content type with its own boundary. Field values take the placeholders `body` takes.
 - `repeat: n`: the request is sent n times and only the last response is compared (rate limit cases; pair with `mutates`, since the limiter's counter outlives the case).
 
 ## Request details
