@@ -31,7 +31,7 @@ export const languageCodeMap: Record<string, { label: string; dateFnsLocale: str
   hu: { label: 'Magyar', dateFnsLocale: 'hu' },
   ko: { label: '한국어', dateFnsLocale: 'ko' },
   nl: { label: 'Nederlands', dateFnsLocale: 'nl' },
-  no: { label: 'Norsk', dateFnsLocale: 'no' },
+  no: { label: 'Norsk', dateFnsLocale: 'nb' },
   pl: { label: 'Polski', dateFnsLocale: 'pl' },
   'pt-br': { label: 'Português (Brasil)', dateFnsLocale: 'ptBR' },
   ru: { label: 'Русский', dateFnsLocale: 'ru' },
@@ -46,7 +46,8 @@ export const languageCodeMap: Record<string, { label: string; dateFnsLocale: str
 }
 
 /** Per-language date-fns locale chunks (legacy bundled all of them). Keyed by `languageCodeMap[code].dateFnsLocale`. */
-const dateFnsLocaleLoaders: Record<string, () => Promise<Locale>> = {
+/** Exported so tests can simulate a failing or slow chunk load. */
+export const dateFnsLocaleLoaders: Record<string, () => Promise<Locale>> = {
   ar: () => import('date-fns/locale/ar').then((m) => m.ar),
   be: () => import('date-fns/locale/be').then((m) => m.be),
   bg: () => import('date-fns/locale/bg').then((m) => m.bg),
@@ -67,6 +68,7 @@ const dateFnsLocaleLoaders: Record<string, () => Promise<Locale>> = {
   lt: () => import('date-fns/locale/lt').then((m) => m.lt),
   hu: () => import('date-fns/locale/hu').then((m) => m.hu),
   ko: () => import('date-fns/locale/ko').then((m) => m.ko),
+  nb: () => import('date-fns/locale/nb').then((m) => m.nb),
   nl: () => import('date-fns/locale/nl').then((m) => m.nl),
   pl: () => import('date-fns/locale/pl').then((m) => m.pl),
   ptBR: () => import('date-fns/locale/pt-BR').then((m) => m.ptBR),
@@ -184,22 +186,34 @@ export function getDaysOfWeek(): string[] {
   return days
 }
 
-/** Loads and applies a language: localStorage `lang`, date-fns default locale, `<html lang>`. Resolves `false` when unchanged or unknown. */
+let latestRequest = 0
+
+/**
+ * Loads and applies a language: localStorage `lang`, date-fns default locale, `<html lang>`. Resolves `false` when unchanged or unknown,
+ * or when a newer call superseded this one (the last call wins, not the last import to resolve).
+ */
 export async function setLanguageCode(code: string): Promise<boolean> {
   if (!code || useLanguage.getState().current === code) return false
   if (!languageCodeMap[code]) {
     console.warn(`Invalid lang code ${code}`)
     return false
   }
+  const request = ++latestRequest
   const strings = translations[code] || (await loadTranslationStrings(code))
   if (!strings) {
     console.warn(`Invalid lang code ${code}`)
     return false
   }
   translations[code] = strings
+  // The date locale is a lazy chunk: a failed load keeps the previous date locale but must not block the strings switch.
+  let locale: Locale | undefined
+  try {
+    locale = await dateFnsLocaleLoaders[languageCodeMap[code].dateFnsLocale]?.()
+  } catch (error) {
+    console.error('Failed to load date locale', code, error)
+  }
+  if (request !== latestRequest) return false
   localStorage.setItem('lang', code)
-  // Legacy names `no`, which date-fns lacks (it has `nb`): Norwegian keeps the previous date locale, as in legacy (ledger row).
-  const locale = await dateFnsLocaleLoaders[languageCodeMap[code].dateFnsLocale]?.()
   if (locale) setDefaultOptions({ locale })
   document.documentElement.lang = code
   useLanguage.setState({ current: code, strings: mergeStrings(enUs as Strings, strings) })

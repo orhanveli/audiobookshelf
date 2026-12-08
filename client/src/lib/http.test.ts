@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { User } from '@/api/types/user'
 import { useSession } from '@/stores/session'
 import { apiPath, server } from '@/test/msw'
-import { api, apiFetch, ApiError, configureHttp } from './http'
+import { api, apiFetch, ApiError, configureHttp, refreshAccessToken } from './http'
 
 const onAuthFailure = vi.fn()
 
@@ -159,6 +159,70 @@ describe('401 and token refresh', () => {
     expect(localStorage.getItem('token')).toBeNull()
     expect(useSession.getState().user).toBeNull()
     expect(onAuthFailure).toHaveBeenCalledTimes(1)
+  })
+
+  test('a 401 that arrives after another request already refreshed retries with the current token and starts no refresh', async () => {
+    signIn('t1')
+    const refresh = vi.fn(() => HttpResponse.json({ user: { accessToken: 't2' } }))
+    const seen: Record<string, string[]> = { slow: [], fast: [] }
+    server.use(
+      http.get(apiPath('/api/slow'), async ({ request }) => {
+        const auth = request.headers.get('authorization') ?? ''
+        seen.slow.push(auth)
+        if (auth !== 'Bearer t1') return HttpResponse.json({ ok: 'slow' })
+        await delay(80)
+        return new HttpResponse(null, { status: 401 })
+      }),
+      http.get(apiPath('/api/fast'), ({ request }) => {
+        const auth = request.headers.get('authorization') ?? ''
+        seen.fast.push(auth)
+        return auth === 'Bearer t2' ? HttpResponse.json({ ok: 'fast' }) : new HttpResponse(null, { status: 401 })
+      }),
+      http.post(apiPath('/auth/refresh'), refresh)
+    )
+    const results = await Promise.all([api.get('/api/slow'), api.get('/api/fast')])
+    expect(results).toEqual([{ ok: 'slow' }, { ok: 'fast' }])
+    expect(seen.slow).toEqual(['Bearer t1', 'Bearer t2'])
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(onAuthFailure).not.toHaveBeenCalled()
+  })
+
+  test('a 401 that arrives after a failed refresh rejects without another refresh or onAuthFailure', async () => {
+    signIn('t1')
+    const refresh = vi.fn(() => new HttpResponse('Unauthorized', { status: 401 }))
+    server.use(
+      http.get(apiPath('/api/slow'), async () => {
+        await delay(80)
+        return new HttpResponse(null, { status: 401 })
+      }),
+      http.get(apiPath('/api/fast'), () => new HttpResponse(null, { status: 401 })),
+      http.post(apiPath('/auth/refresh'), refresh)
+    )
+    const results = await Promise.allSettled([api.get('/api/slow'), api.get('/api/fast')])
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected'])
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(onAuthFailure).toHaveBeenCalledTimes(1)
+  })
+
+  test('a refresh answer without a token counts as a failure', async () => {
+    signIn('t1')
+    server.use(
+      http.get(apiPath('/api/a'), () => new HttpResponse(null, { status: 401 })),
+      http.post(apiPath('/auth/refresh'), () => HttpResponse.json({ user: {} }))
+    )
+    await expect(api.get('/api/a')).rejects.toThrow('No new access token received')
+    expect(useSession.getState().user).toBeNull()
+    expect(localStorage.getItem('token')).toBeNull()
+    expect(onAuthFailure).toHaveBeenCalledTimes(1)
+  })
+
+  test('a refresh that throws before its first await does not stay stuck', async () => {
+    // A token that is not a valid header value makes `Headers.set` throw synchronously inside the refresh.
+    useSession.getState().setAccessToken('bad\ntoken')
+    await expect(refreshAccessToken()).rejects.toThrow()
+    signIn('t1')
+    server.use(http.post(apiPath('/auth/refresh'), () => HttpResponse.json({ user: { accessToken: 't2' } })))
+    await expect(refreshAccessToken()).resolves.toBe('t2')
   })
 
   test('POST /login answering 401 clears the session and calls onAuthFailure without a refresh', async () => {

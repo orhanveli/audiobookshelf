@@ -63,8 +63,8 @@ export function secondsToTimestamp(seconds: number, includeMs = false, alwaysInc
   const _hours = Math.floor(_minutes / 60)
   _minutes -= _hours * 60
 
-  // Legacy subtracts the whole input here, so the milliseconds are wrong past one minute (ledger row).
-  const ms = _seconds - Math.floor(seconds)
+  // Legacy subtracted the whole input from the remaining seconds, which broke the milliseconds past one minute (ledger row).
+  const ms = seconds - Math.floor(seconds)
   _seconds = Math.floor(_seconds)
 
   const msString = includeMs ? '.' + ms.toFixed(3).split('.')[1] : ''

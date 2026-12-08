@@ -14,7 +14,7 @@ export interface RenderOptions {
   queryClient?: QueryClient
 }
 
-/** Renders `ui` inside a fresh QueryClient and an in-memory router whose every path shows `ui`. */
+/** Renders `ui` inside the app's shared QueryClient (not isolated per render; pass `queryClient` for that) and an in-memory router whose every path shows `ui`. */
 export function renderWithProviders(ui: ReactElement, opts: RenderOptions = {}): RenderResult & { user: UserEvent; queryClient: QueryClient } {
   if (opts.session) useSession.setState(opts.session)
   const queryClient = opts.queryClient ?? appQueryClient

@@ -88,9 +88,8 @@ export async function checkForUpdate(): Promise<boolean | null> {
   const lastVerCheck = localStorage.getItem('lastVerCheck') || 0
   const saved = readSavedVersionData()
   let shouldCheck = Date.now() - Number(lastVerCheck) > VERSION_CHECK_BUFF
-  // Legacy compares `version`, which saved version data never has, so it re-checks on every call while data is saved (ledger row).
-  const savedVersion = (saved as { version?: string } | null)?.version
-  if (!shouldCheck && saved && (savedVersion !== CLIENT_VERSION || !saved.releasesToShow)) shouldCheck = true
+  // Legacy compared a `version` field that saved data never has, so its cache never held (ledger row); `currentVersion` is what is stored.
+  if (!shouldCheck && saved && (saved.currentVersion !== CLIENT_VERSION || !saved.releasesToShow)) shouldCheck = true
 
   if (shouldCheck) {
     try {

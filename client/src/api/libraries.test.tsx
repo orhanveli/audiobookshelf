@@ -1,8 +1,14 @@
-import { expect, test } from 'vitest'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { renderHook, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw/http'
+import { expect, test, vi } from 'vitest'
+import { useSession } from '@/stores/session'
+import { apiPath, server } from '@/test/msw'
 import { qk } from './keys'
-import { updateFilterDataWithItem } from './libraries'
+import { ensureLibrary, updateFilterDataWithItem, useLibraries } from './libraries'
 import { queryClient } from './query-client'
 import type { LibraryWithFilterData } from './types/library'
+import type { User } from './types/user'
 import type { LibraryItem } from './types/library-item'
 
 const filterdata = { authors: [{ id: 'a2', name: 'Zed' }], genres: ['Sci-Fi'], tags: [], series: [], narrators: [], languages: [], publishers: [], publishedDecades: ['2010'] }
@@ -47,4 +53,20 @@ test('updateFilterDataWithItem adds new values sorted, replaces known authors, i
     publishedDecades: ['1990', '2010']
   })
   expect(filterdata.genres).toEqual(['Sci-Fi'])
+})
+
+test('ensureLibrary does not seed qk.libraries(): a later useLibraries still fetches the full list', async () => {
+  const lib = (id: string) => ({ id, name: id, mediaType: 'book' })
+  const list = vi.fn(() => HttpResponse.json({ libraries: [lib('lib1'), lib('lib2')] }))
+  server.use(
+    http.get(apiPath('/api/libraries/lib1'), () => HttpResponse.json({ library: lib('lib1'), filterdata: filterdata, issues: 0, numUserPlaylists: 0 })),
+    http.get(apiPath('/api/libraries'), list)
+  )
+  useSession.setState({ user: { id: 'u1', type: 'root', permissions: { accessAllLibraries: true } } as unknown as User })
+
+  await expect(ensureLibrary('lib1')).resolves.not.toBeNull()
+  const { result } = renderHook(() => useLibraries(), { wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider> })
+
+  await waitFor(() => expect(result.current.data).toHaveLength(2))
+  expect(list).toHaveBeenCalledTimes(1)
 })

@@ -100,8 +100,10 @@ describe('secondsToTimestamp', () => {
   ])('%j -> %j', (input, expected) => expect(secondsToTimestamp(input)).toBe(expected))
 
   test('flags', () => {
-    // Legacy computes the milliseconds from the remaining seconds minus the whole input: .750 for 3661.25 (ledger row).
-    expect(secondsToTimestamp(3661.25, true)).toBe('1:01:01.750')
+    // Legacy printed .750 for 3661.25 (it subtracted the whole input from the remaining seconds); fixed, see the ledger.
+    expect(secondsToTimestamp(3661.25, true)).toBe('1:01:01.250')
+    expect(secondsToTimestamp(65.5, true)).toBe('1:05.500')
+    expect(secondsToTimestamp(5.25, true)).toBe('0:05.250')
     expect(secondsToTimestamp(65, false, true)).toBe('00:01:05')
   })
 })

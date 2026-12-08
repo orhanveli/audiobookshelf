@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import de from '@/strings/de.json'
 import { renderWithProviders } from '@/test/render'
 import { formatDate } from './format'
-import { getString, initLanguage, mergeStrings, setLanguageCode, setServerLanguageCode, supplant, useLanguage, useStrings } from './i18n'
+import { dateFnsLocaleLoaders, getString, initLanguage, mergeStrings, setLanguageCode, setServerLanguageCode, supplant, useLanguage, useStrings } from './i18n'
 
 describe('supplant', () => {
   test('replaces string/number placeholders and leaves missing ones literal', () => {
@@ -47,6 +47,30 @@ describe('setLanguageCode', () => {
     expect(document.documentElement.lang).toBe('de')
     expect(formatDate(new Date(2024, 2, 15).valueOf(), 'MMMM')).toBe('März')
     expect(useLanguage.getState().current).toBe('de')
+  })
+
+  test('Norwegian formats dates in Norwegian instead of keeping the previous language', async () => {
+    await act(() => setLanguageCode('de'))
+    await act(() => setLanguageCode('no'))
+    expect(formatDate(new Date(2024, 2, 15).valueOf(), 'MMMM')).toBe('mars')
+  })
+
+  test('a failed date locale load still switches the strings', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(dateFnsLocaleLoaders, 'de').mockRejectedValue(new Error('chunk failed'))
+    await expect(setLanguageCode('de')).resolves.toBe(true)
+    expect(getString('ButtonCancel')).toBe(de.ButtonCancel)
+    expect(localStorage.getItem('lang')).toBe('de')
+  })
+
+  test('the last call wins when an earlier one resolves later', async () => {
+    const fr = await dateFnsLocaleLoaders.fr()
+    vi.spyOn(dateFnsLocaleLoaders, 'de').mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(fr), 50)))
+    const slow = setLanguageCode('de')
+    await expect(setLanguageCode('fr')).resolves.toBe(true)
+    await expect(slow).resolves.toBe(false)
+    expect(useLanguage.getState().current).toBe('fr')
+    expect(localStorage.getItem('lang')).toBe('fr')
   })
 
   test('an unknown code changes nothing', async () => {

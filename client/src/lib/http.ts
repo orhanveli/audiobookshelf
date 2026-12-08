@@ -89,23 +89,24 @@ function failAuth(): void {
  * On success stores and returns the new access token; on failure clears the session, calls `onAuthFailure` once and rethrows.
  */
 export function refreshAccessToken(): Promise<string> {
-  refreshing ??= (async () => {
-    try {
-      const res = await send('/auth/refresh', { method: 'POST' }, session.getState().accessToken)
-      if (!res.ok) throw await toApiError(res)
-      const data = (await readBody(res)) as { user?: { accessToken?: string } } | null
-      const token = data?.user?.accessToken
-      if (!token) throw new Error('No new access token received')
-      session.getState().setAccessToken(token)
-      return token
-    } catch (error) {
-      failAuth()
-      throw error
-    } finally {
-      refreshing = null
-    }
-  })()
+  // Not `??=` with an IIFE: a synchronous throw would run `finally` before the assignment and leave a rejected promise stored.
+  if (!refreshing) refreshing = doRefresh().finally(() => (refreshing = null))
   return refreshing
+}
+
+async function doRefresh(): Promise<string> {
+  try {
+    const res = await send('/auth/refresh', { method: 'POST' }, session.getState().accessToken)
+    if (!res.ok) throw await toApiError(res)
+    const data = (await readBody(res)) as { user?: { accessToken?: string } } | null
+    const token = data?.user?.accessToken
+    if (!token) throw new Error('No new access token received')
+    session.getState().setAccessToken(token)
+    return token
+  } catch (error) {
+    failAuth()
+    throw error
+  }
 }
 
 /**

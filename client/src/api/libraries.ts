@@ -35,10 +35,11 @@ export function useLibrary(id: string | null | undefined) {
   return useQuery({ queryKey: qk.library(id ?? ''), queryFn: () => fetchLibrary(id ?? ''), enabled: !!id })
 }
 
-/** Replaces or appends a library in the `qk.libraries()` list (legacy `libraries/addUpdate`). */
+/** Replaces or appends a library in the cached `qk.libraries()` list (legacy `libraries/addUpdate`); does nothing while the list is not loaded. */
 export function addUpdateLibrary(library: Library): void {
   queryClient.setQueryData<Library[]>(qk.libraries(), (old) => {
-    if (!old) return [library]
+    // Not cached yet: seeding a one-item list would look fresh to `useLibraries` and suppress the real fetch.
+    if (!old) return old
     return old.some((l) => l.id === library.id) ? old.map((l) => (l.id === library.id ? library : l)) : [...old, library]
   })
 }
