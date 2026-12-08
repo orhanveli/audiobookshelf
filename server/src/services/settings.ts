@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { join } from 'node:path'
 import type { AppConfig } from '../config'
 import type { Db } from '../db'
-import type { EmailSettings } from '../db/json-types'
+import type { EmailSettings, NotificationSettings } from '../db/json-types'
 import { settings, users } from '../db/schema'
 import { sanitize } from '../lib/sanitize'
 import { SERVER_VERSION } from '../version'
@@ -72,6 +72,31 @@ export interface ServerSettings {
 }
 
 type Stored = Record<string, any>
+
+/** Legacy `new EmailSettings()` (`objects/settings/EmailSettings.js` constructor): what `Database.emailSettings` is when no row was saved. A fresh object per call. */
+export const defaultEmailSettings = (): EmailSettings => ({
+  id: 'email-settings',
+  host: null,
+  port: 465,
+  secure: true,
+  rejectUnauthorized: true,
+  user: null,
+  pass: null,
+  testAddress: null,
+  fromAddress: null,
+  ereaderDevices: []
+})
+
+/** Legacy `new NotificationSettings()` (`objects/settings/NotificationSettings.js` constructor). A fresh object per call. */
+export const defaultNotificationSettings = (): NotificationSettings => ({
+  id: 'notification-settings',
+  appriseType: 'api',
+  appriseApiUrl: null,
+  notifications: [],
+  maxFailedAttempts: 5,
+  maxNotificationQueue: 20,
+  notificationDelay: 1000
+})
 
 const isOpenIDValid = (s: ServerSettings): boolean => !!(s.authOpenIDIssuerURL && s.authOpenIDAuthorizationURL && s.authOpenIDTokenURL && s.authOpenIDUserInfoURL && s.authOpenIDJwksURL && s.authOpenIDClientID && s.authOpenIDClientSecret && s.authOpenIDTokenSigningAlgorithm)
 
@@ -218,10 +243,98 @@ export class SettingsService {
     this.config = config
   }
 
-  /** The `email-settings` row (legacy `EmailSettings`), or null when it was never saved. */
-  async getEmailSettings(): Promise<EmailSettings | null> {
-    const [row] = await this.db.select().from(settings).where(eq(settings.key, 'email-settings')).limit(1)
-    return (row?.value as EmailSettings | null | undefined) ?? null
+  /** Legacy `Database.emailSettings`: the `email-settings` row read like `new EmailSettings(row)` (`construct()`), the constructor defaults when there is none (`Setting.getOldSettings`). */
+  async getEmailSettings(): Promise<EmailSettings> {
+    const s = (await this.readRow('email-settings')) as Stored | null
+    if (!s) return defaultEmailSettings()
+    return {
+      id: 'email-settings',
+      host: s.host,
+      port: s.port,
+      secure: !!s.secure,
+      // Added after v2.10.1: an older row lacks it and it defaults to true.
+      rejectUnauthorized: s.rejectUnauthorized === undefined ? true : !!s.rejectUnauthorized,
+      user: s.user,
+      pass: s.pass,
+      testAddress: s.testAddress,
+      fromAddress: s.fromAddress,
+      ereaderDevices: s.ereaderDevices?.map((d: object) => ({ ...d })) || []
+    }
+  }
+
+  /** Legacy `Database.updateSetting(emailSettings)`: the row is `EmailSettings.toJSON()`, keys in that order. */
+  async saveEmailSettings(value: EmailSettings): Promise<void> {
+    const { id, host, port, secure, rejectUnauthorized, user, pass, testAddress, fromAddress, ereaderDevices } = value
+    this.writeRow('email-settings', { id, host, port, secure, rejectUnauthorized, user, pass, testAddress, fromAddress, ereaderDevices: ereaderDevices.map((d) => ({ ...d })) })
+  }
+
+  /** Legacy `Database.notificationSettings`: the row read like `new NotificationSettings(row)` (and `new Notification(n)` per entry), the constructor defaults when there is none. */
+  async getNotificationSettings(): Promise<NotificationSettings> {
+    const s = (await this.readRow('notification-settings')) as Stored | null
+    if (!s) return defaultNotificationSettings()
+    return {
+      id: 'notification-settings',
+      appriseType: s.appriseType,
+      appriseApiUrl: s.appriseApiUrl || null,
+      notifications: ((s.notifications || []) as Stored[]).map((n) => ({
+        id: n.id,
+        libraryId: n.libraryId || null,
+        eventName: n.eventName,
+        urls: n.urls || [],
+        titleTemplate: n.titleTemplate || '',
+        bodyTemplate: n.bodyTemplate || '',
+        enabled: !!n.enabled,
+        type: n.type || 'info',
+        lastFiredAt: n.lastFiredAt || null,
+        lastAttemptFailed: !!n.lastAttemptFailed,
+        numConsecutiveFailedAttempts: n.numConsecutiveFailedAttempts || 0,
+        numTimesFired: n.numTimesFired || 0,
+        createdAt: n.createdAt
+      })),
+      maxFailedAttempts: s.maxFailedAttempts || 5,
+      maxNotificationQueue: s.maxNotificationQueue || 20,
+      notificationDelay: s.notificationDelay || 1000
+    }
+  }
+
+  /** Legacy `Database.updateSetting(notificationSettings)`: `NotificationSettings.toJSON()`, each notification `Notification.toJSON()`. */
+  async saveNotificationSettings(value: NotificationSettings): Promise<void> {
+    const { id, appriseType, appriseApiUrl, maxFailedAttempts, maxNotificationQueue, notificationDelay } = value
+    const notifications = value.notifications.map((n) => ({
+      id: n.id,
+      libraryId: n.libraryId,
+      eventName: n.eventName,
+      urls: n.urls,
+      titleTemplate: n.titleTemplate,
+      bodyTemplate: n.bodyTemplate,
+      enabled: n.enabled,
+      type: n.type,
+      lastFiredAt: n.lastFiredAt,
+      lastAttemptFailed: n.lastAttemptFailed,
+      numConsecutiveFailedAttempts: n.numConsecutiveFailedAttempts,
+      numTimesFired: n.numTimesFired,
+      createdAt: n.createdAt
+    }))
+    this.writeRow('notification-settings', { id, appriseType, appriseApiUrl, notifications, maxFailedAttempts, maxNotificationQueue, notificationDelay })
+  }
+
+  private async readRow(key: string): Promise<object | null> {
+    const [row] = await this.db.select().from(settings).where(eq(settings.key, key)).limit(1)
+    return row?.value ?? null
+  }
+
+  /** Legacy `Setting.updateSettingObj`: upsert `{ key: value.id, value }`. Immediate transaction (R10, PORTING step 6). */
+  private writeRow(key: string, value: object): void {
+    const now = new Date()
+    this.db.transaction(
+      (tx) => {
+        tx.insert(settings)
+          .values({ key, value, createdAt: now, updatedAt: now })
+          .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: now } })
+          .run()
+      },
+      { behavior: 'immediate' }
+    )
   }
 
   async hasRootUser(): Promise<boolean> {
@@ -250,17 +363,6 @@ export class SettingsService {
   }
 
   async save(): Promise<void> {
-    const now = new Date()
-    const value = this.serverSettings
-    // Immediate transaction (R10, PORTING step 6): take the write lock up front instead of upgrading from a read lock.
-    this.db.transaction(
-      (tx) => {
-        tx.insert(settings)
-          .values({ key: SETTINGS_KEY, value, createdAt: now, updatedAt: now })
-          .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: now } })
-          .run()
-      },
-      { behavior: 'immediate' }
-    )
+    this.writeRow(SETTINGS_KEY, this.serverSettings)
   }
 }

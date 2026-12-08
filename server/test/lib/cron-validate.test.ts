@@ -43,7 +43,7 @@ describe('cronValidate', () => {
   })
 })
 
-// Documented deviation (PORTING): legacy lets a step filter out-of-range values after expanding the range; the port rejects the endpoint.
+// Documented deviation (porting/foundation.md): legacy lets a step filter out-of-range values after expanding the range; the port rejects the endpoint.
 test.each(['0-61/7 * * * *', '* 0-24/5 * * *', '* * 1-32/5 * *', '* * * 1-13/2 *', '* * * * 0-8/3'])('out-of-range endpoint with a step: legacy valid, port invalid: %j', (expression) => {
   expect(legacy.validate(expression)).toBe(true)
   expect(cronValidate(expression)).toBe(false)

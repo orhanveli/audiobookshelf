@@ -1,6 +1,9 @@
 import type { Database } from 'bun:sqlite'
+import type { AreaServices } from './areas'
 import type { AppConfig } from './config'
 import type { Db } from './db'
+import type { Plan3Ports } from './ports'
+import type { FilterDataCache } from './services/filter-data-cache'
 import type { LibraryService } from './services/libraries'
 import type { SettingsService } from './services/settings'
 import type { TokenService } from './services/tokens'
@@ -15,4 +18,13 @@ export interface AppDeps {
   users: UserService
   libraries: LibraryService
   tokens: TokenService
+  /** The Plan 3 seam: no-op ports until Plan 3 replaces them. */
+  ports: Plan3Ports
+  /** Legacy `Database.libraryFilterData`. */
+  filterData: FilterDataCache
+  /** Every Plan 2 area's service bag (`areas/index.ts`). */
+  areas: AreaServices
 }
+
+/** What an area's bag factory receives: everything but the bags themselves. */
+export type BaseDeps = Omit<AppDeps, 'areas'>

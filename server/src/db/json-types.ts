@@ -66,7 +66,44 @@ export interface EreaderDevice {
   users?: string[]
 }
 
-/** `email-settings` (legacy `EmailSettings.toJSON`). Only what the login payload needs is read so far. */
+/** `email-settings` (legacy `objects/settings/EmailSettings.js` `toJSON()`, keys in that order). `SettingsService` fills what an older row lacks, as legacy `construct()` does. */
 export interface EmailSettings {
-  ereaderDevices?: EreaderDevice[]
+  id: 'email-settings'
+  host: string | null
+  port: number
+  secure: boolean
+  rejectUnauthorized: boolean
+  user: string | null
+  pass: string | null
+  testAddress: string | null
+  fromAddress: string | null
+  ereaderDevices: EreaderDevice[]
+}
+
+/** A notification in `notification-settings.notifications` (legacy `objects/Notification.js` `toJSON()`). */
+export interface Notification {
+  id: string
+  libraryId: string | null
+  eventName: string
+  urls: string[]
+  titleTemplate: string
+  bodyTemplate: string
+  enabled: boolean
+  type: string
+  lastFiredAt: number | null
+  lastAttemptFailed: boolean
+  numConsecutiveFailedAttempts: number
+  numTimesFired: number
+  createdAt: number
+}
+
+/** `notification-settings` (legacy `objects/settings/NotificationSettings.js` `toJSON()`, keys in that order). */
+export interface NotificationSettings {
+  id: 'notification-settings'
+  appriseType: string
+  appriseApiUrl: string | null
+  notifications: Notification[]
+  maxFailedAttempts: number
+  maxNotificationQueue: number
+  notificationDelay: number
 }

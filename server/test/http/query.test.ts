@@ -20,7 +20,7 @@ describe('qsQuery (Express 4 extended query parser)', () => {
   test('no query string', async () => expect(await parse('')).toEqual({}))
   test('percent-decoding and plus', async () => expect(await parse('?q=a%20b+c&%E2%82%AC=1')).toEqual({ q: 'a b c', '€': '1' }))
 
-  // Deviation (PORTING Server/config table): legacy's qs@6.11.0 made an array of any length, qs@6.17.1 caps `arrayLimit` at 20.
+  // Deviation (porting/foundation.md): legacy's qs@6.11.0 made an array of any length, qs@6.17.1 caps `arrayLimit` at 20.
   test('20 `a[]=` values are an array, 21 become an object keyed by index', async () => {
     const values = (n: number) => Array.from({ length: n }, (_, i) => String(i))
     const query = (n: number) => `?${values(n).map((v) => `a[]=${v}`).join('&')}`

@@ -72,8 +72,11 @@ Behaviour of the no-op ports (`server/src/ports/noop.ts`):
 - Fire-and-forget methods (emits, enqueue, cron/watcher updates) do nothing and return `void`.
 - Read methods return what legacy returns at idle: empty arrays, `null` stream, `false` for "is scanning/encoding".
 - Methods whose result legacy awaits before answering (backup create/apply/upload, email send, notification test send, ffprobe, item scan) reject with `PortNotReadyError`; `app.onError` turns that into the 500 page. Their success cases live in `contract/cases/pending/plan3/<area>.ts`.
+- `scan.scan(library, force)` resolves at once (nothing runs). Plan 3's resolves when the scan has finished: legacy answers 200 first, then awaits the scan, recounts the library's issues (`FilterDataCache.resetLibraryIssuesFilterData`) and logs `[LibraryController] Scan complete` (`LibraryController.js:1273-1279`), so A1 does the same with the port.
 
-`server/test/helpers/recording-ports.ts` gives every port a recording implementation (`{ ports, calls }`); unit tests assert legacy's event names, recipients and payloads through it.
+Where a legacy manager writes the response itself (`EmailManager.sendTest` / `sendEBookToDevice`, `BackupManager.requestCreateBackup` / `requestApplyBackup` / `uploadBackup`), the port answers `PortResult<T> = { ok: true; value: T } | { ok: false; status: number; message?: string }` (P2-R8). The handler sends `value` as legacy does on success; on `ok: false` it answers `res.status(status).send(message)` (`text/html`), or `sendStatus(status)` when there is no `message`. `NotificationPort.fireTestEvent(fail)` takes legacy's `req.query.fail === '1'`.
+
+`server/test/helpers/recording-ports.ts` gives every port a recording implementation (`{ ports, calls }`); unit tests assert legacy's event names, recipients and payloads through it, in a whole app via `makeApp({ ports })` (`buildDeps(config, { ports })`).
 
 ### Blocked on Plan 3
 
