@@ -20,18 +20,19 @@ test('buildDeps awaits every bag init in AreaServices key order before it resolv
         await Bun.sleep(20)
         events.push('libraries done')
       }
-    })),
+    }) as libraries.LibrariesArea),
     spyOn(items, 'createItemsArea').mockImplementation((base) => {
       events.push('items built')
       expect(base.ports).toBeDefined()
+      // A stub bag: the test only needs `init`.
       return {
         async init() {
           events.push('items start')
           events.push('items done')
         }
-      }
+      } as items.ItemsArea
     }),
-    spyOn(usersAuth, 'createUsersAuthArea').mockImplementation(() => ({}))
+    spyOn(usersAuth, 'createUsersAuthArea').mockImplementation(() => ({}) as usersAuth.UsersAuthArea)
   )
   const { deps } = await makeApp()
   events.push('resolved')
@@ -41,6 +42,6 @@ test('buildDeps awaits every bag init in AreaServices key order before it resolv
 })
 
 test('a rejected init fails startup', async () => {
-  spies.push(spyOn(items, 'createItemsArea').mockImplementation(() => ({ init: () => Promise.reject(new Error('init failed')) })))
+  spies.push(spyOn(items, 'createItemsArea').mockImplementation(() => ({ init: () => Promise.reject(new Error('init failed')) }) as items.ItemsArea))
   await expect(makeApp()).rejects.toThrow('init failed')
 })
