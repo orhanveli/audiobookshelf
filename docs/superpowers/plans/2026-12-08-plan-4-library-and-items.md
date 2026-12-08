@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Index, Global Constraints, Review Focus and the **Area task template** (steps 1–8 every task here follows): `docs/superpowers/plans/2026-12-08-plan-4-react-frontend.md`. Shared interfaces: `2026-12-08-plan-4-foundation.md` (Task 1) and `2026-12-08-plan-4-ui-kit-and-shell.md` (Tasks 2–3). Tasks 4–7 are wave B (parallel); Task 8 is wave C (after Task 4 merges).
+Index, Global Constraints, Review Focus and the **Area task template** (steps 1–8 every task here follows): `docs/superpowers/plans/2026-12-08-plan-4-react-frontend.md`. Shared interfaces: `2026-12-08-plan-4-foundation.md` (Task 1) and `2026-12-08-plan-4-ui-kit-and-shell.md` (Tasks 2–3). Tasks 4–7 are wave B (parallel); Task 8 is wave C (after Tasks 4 and 5 merge).
 
-Below, "Legacy" lists the files to port (paths under `legacy/client/`), "Owns" the files the task creates or overwrites (paths under `client/src/`), and "Tests" the assertions step 2 of the template writes. Every component keeps its legacy name and the props of its legacy file (camelCased, `v-model` → `value`/`onChange` or `open`/`onOpenChange`).
+Below, "Legacy" lists the files to port (paths under `legacy/client/`), "Owns" the files the task creates or overwrites (paths under `client/src/`; the route files of a task's pages are its own too, for `beforeLoad` redirects and `validateSearch`), and "Tests" the assertions step 2 of the template writes. Every component keeps its legacy name and the props of its legacy file (camelCased, `v-model` → `value`/`onChange` or `open`/`onOpenChange`).
 
 ---
 
@@ -12,10 +12,11 @@ Below, "Legacy" lists the files to port (paths under `legacy/client/`), "Owns" t
 
 **Legacy:** `components/app/{LazyBookshelf,BookShelfCategorized,BookShelfRow,BookShelfToolbar}.vue`, `mixins/bookshelfCardsHelpers.js`, `components/cards/{LazyBookCard,LazySeriesCard,LazyCollectionCard,LazyPlaylistCard,AuthorCard,NarratorCard,GroupCard}.vue`, `components/widgets/{MoreMenu,ItemSlider,CoverSizeWidget}.vue`, `components/controls/{LibraryFilterSelect,LibrarySortSelect,SortSelect,FilterSelect}.vue`, `components/modals/BatchQuickMatchModel.vue`, `components/stats/PreviewIcons.vue`, pages `library/_library/{index,search,narrators,stats}.vue`, `library/_library/bookshelf/_id.vue`, `library/_library/series/_id.vue`, `cypress/tests/components/cards/*.cy.js`.
 
-**Owns:** `components/app/{LazyBookshelf,BookShelfCategorized,BookShelfRow,BookShelfToolbar}.tsx`, `components/cards/{LazyBookCard,LazySeriesCard,LazyCollectionCard,LazyPlaylistCard,AuthorCard,NarratorCard,GroupCard}.tsx`, `components/widgets/{MoreMenu,ItemSlider,CoverSizeWidget}.tsx`, `components/controls/{LibraryFilterSelect,LibrarySortSelect,SortSelect,FilterSelect}.tsx`, `components/modals/BatchQuickMatchModel.tsx` (stub), `components/stats/PreviewIcons.tsx`, `lib/bookshelf-layout.ts`, `api/bookshelf.ts`, pages `library/$library/{index,search,narrators,stats}.tsx`, `library/$library/bookshelf/$id.tsx`, `library/$library/series/$id.tsx` (and their route files' `validateSearch`), `client/scripts/parity/{routes/bookshelf.ts,large-library.ts}`.
+**Owns:** `components/app/{LazyBookshelf,BookShelfCategorized,BookShelfRow,BookShelfToolbar}.tsx` (`BookShelfToolbar` is a stub; keep its frozen props), `components/cards/{LazyBookCard,LazySeriesCard,LazyCollectionCard,LazyPlaylistCard,AuthorCard,NarratorCard,GroupCard}.tsx`, `components/widgets/{MoreMenu,ItemSlider,CoverSizeWidget}.tsx`, `components/controls/{LibraryFilterSelect,LibrarySortSelect,SortSelect,FilterSelect}.tsx` (`SortSelect`, `FilterSelect` are stubs; keep their frozen props), `components/modals/BatchQuickMatchModel.tsx` (stub), `components/stats/PreviewIcons.tsx`, `lib/bookshelf-layout.ts`, `api/bookshelf.ts`, pages `library/$library/{index,search,narrators,stats}.tsx`, `library/$library/bookshelf/$id.tsx`, `library/$library/series/$id.tsx` (and their route files' `beforeLoad`/`validateSearch`; `ensureLibrary` already runs in Task 3's `library/$library/route.tsx`), `client/scripts/parity/{routes/bookshelf.ts,large-library.ts}`.
 
 **Interfaces:**
 - Consumes: Task 1 (`qk.libraryEntities`, `qk.personalized`, `useUserSettings`, `sizeMultiplier`, `useUiStore` selection and scroll data, `bus 'play-item'`, `openGlobalModal`, `openReader`, `useSocketEvent`, `encode`), Task 2 (covers, `Tooltip`, `Icon`, `ContextMenuDropdown`), Task 3 (route tree, Appbar selection bar).
+- Produces (through Task 3's frozen stubs, wave B): `BookShelfToolbar` (Task 11's podcast pages), `FilterSelect`, `SortSelect` (Task 5's `LazyEpisodesTable`), with their legacy props.
 - Produces (Task 8 uses them): `AuthorCard({ author: Author; width?: number; height?: number; sizeMultiplier?: number; nameBelow?: boolean; onEdit?(a: Author): void })`, `ItemSlider({ title: string; items: unknown[]; type: 'book' | 'series' | 'authors' | 'narrators' | 'episode'; continueListeningShelf?: boolean; height?: number })`, `LazyBookCard`, `LazySeriesCard` with legacy props.
 - Produces: `computeShelfLayout(i: { bookshelfWidth: number; viewportHeight: number; cardWidth: number; cardHeight: number; sizeMultiplier: number; isDetailView: boolean }): { totalEntityCardWidth: number; shelfPadding: number; entitiesPerShelf: number; shelfHeight: number; shelvesPerPage: number; booksPerFetch: number; marginLeft: number }` — the legacy formulas (`totalEntityCardWidth = cardWidth + 24*m`, padding `32*m` under 640 px else `64*m`, `entitiesPerShelf = max(1, floor((w - padding) / totalEntityCardWidth))`, `shelfHeight = cardHeight + (16 + (detail ? 0 : 24))*m`, `shelvesPerPage = ceil(viewportHeight / shelfHeight) + 2`, `booksPerFetch = entitiesPerShelf * shelvesPerPage`, centred margin).
 - Produces: `buildBookshelfQuery(entity: BookshelfEntity, settings: UserSettings, opts: { seriesId?: string; isPodcast: boolean }): string` — legacy `buildSearchParams` exactly (`items`, `series`, `series-books`, `authors`, `collections`, `playlists`, `search`).
@@ -26,7 +27,7 @@ Below, "Legacy" lists the files to port (paths under `legacy/client/`), "Owns" t
 - The scroll handler keeps legacy's throttle (debounce 25 ms when scrolling faster than 5 px/ms) and the 500 ms post-scroll work; query params are mirrored to the URL with `history.replaceState` like legacy.
 
 **Tests:**
-- `bookshelf-layout.test.ts`: `computeShelfLayout` for desktop (1440×900 viewport, multiplier 1, card 120×?) and mobile widths, standard vs detail view — expected numbers computed with legacy formulas and written in the test; resize changes `booksPerFetch`.
+- `bookshelf-layout.test.ts`: `computeShelfLayout` for desktop (1440×900 viewport, multiplier 1, card 120×192: legacy `LazyBookCard` cover height = `height` prop default 192 × `sizeMultiplier`, width = 192 / `bookCoverAspectRatio` 1.6 = 120; the detail view's extra text height is measured, so the test feeds the same 120×192 to both views and checks the 24 px divider difference; plus square covers 192×192) and mobile widths, standard vs detail view — expected numbers computed with legacy formulas and written in the test; resize changes `booksPerFetch`.
 - `bookshelf-query.test.ts`: `buildBookshelfQuery` strings for each entity, `filterBy: 'all'` omitted, `collapseseries=1` only for books with `collapseSeries`, `series-books` filter `series.<encoded id>`.
 - `LazyBookshelf.test.tsx` (MSW, mocked `ResizeObserver` and element sizes): two scroll events covering page 0 → one request for page 0; scrolling to the end requests each page once with `limit=<booksPerFetch>&page=<n>&minified=1&include=rssfeed,numEpisodesIncomplete,share`; changing the sort resets and refetches page 0; socket `item_added` resets; shift-click selects the range; Back to the page restores `scrollTop` from `lastBookshelfScrollData` (Review Focus 4).
 - Every assertion in `cypress/tests/components/cards/{LazyBookCard,LazySeriesCard,AuthorCard,NarratorCard,ItemSlider}.cy.js` as a Vitest test of the same component (index's template step 2).
@@ -45,12 +46,13 @@ Below, "Legacy" lists the files to port (paths under `legacy/client/`), "Owns" t
 
 **Legacy:** `pages/item/_id/index.vue`, `components/content/LibraryItemDetails.vue`, `components/tables/{TracksTable,AudioTracksTableRow,ChaptersTable,LibraryFilesTable,LibraryFilesTableRow,EbookFilesTable,EbookFilesTableRow}.vue`, `components/tables/podcast/{LazyEpisodesTable,LazyEpisodeRow}.vue`, `components/modals/{AudioFileDataModal,ShareModal,RawCoverPreviewModal}.vue`, `components/modals/rssfeed/OpenCloseModal.vue`, `components/widgets/RssFeedMetadataBuilder.vue`.
 
-**Owns:** `pages/item/$id/index.tsx`, `components/content/LibraryItemDetails.tsx`, the tables above under `components/tables/`, `components/modals/{AudioFileDataModal,ShareModal,RawCoverPreviewModal}.tsx` (two are stubs), `components/modals/rssfeed/OpenCloseModal.tsx` (stub), `components/widgets/RssFeedMetadataBuilder.tsx`, `api/item-page.ts`, `client/scripts/parity/routes/item.ts`.
+**Owns:** `pages/item/$id/index.tsx` (and its route file), `components/content/LibraryItemDetails.tsx`, the tables above under `components/tables/` (`ChaptersTable`, `LibraryFilesTable` are stubs; keep their frozen props), `components/modals/{AudioFileDataModal,ShareModal,RawCoverPreviewModal}.tsx` (two are stubs), `components/modals/rssfeed/OpenCloseModal.tsx` (stub), `components/widgets/RssFeedMetadataBuilder.tsx`, `api/item-page.ts`, `client/scripts/parity/routes/item.ts`.
 
 **Interfaces:**
-- Consumes: Task 1 (`useLibraryItem`, `qk.item`, `bus 'play-item'`/`'playback-seek'`, `openGlobalModal('editItem' | 'share' | 'rssFeed' | 'rawCover' | 'editEpisode' | 'viewEpisode')`, `openReader`, `usePlayerStore` selectors, permissions), Task 3 stubs `BookmarksModal` (Task 9) and `EpisodeFeed` (Task 11) — imported, not implemented here.
+- Consumes: Task 1 (`useLibraryItem`, `qk.item`, `bus 'play-item'`/`'playback-seek'`, `openGlobalModal('editItem' | 'share' | 'rssFeed' | 'rawCover' | 'editEpisode' | 'viewEpisode')`, `openReader`, `usePlayerStore` selectors, permissions), Task 3 stubs `BookmarksModal` (Task 9), `EpisodeFeed`, `PodcastTypeIndicator`, `podcast/RemoveEpisode` (Task 11), `FilterSelect`, `SortSelect` (Task 4) — imported, not implemented here; Task 3's global `item_updated` handler.
+- Produces (through Task 3's frozen stubs, wave B; Task 6's Chapters and Files tabs use them): `ChaptersTable`, `LibraryFilesTable` (with its `AudioFileDataModal`), with their legacy props.
 
-**Design decisions:** `LazyEpisodesTable` rows are virtualised with TanStack Virtual (fixed row height measured like legacy), replacing `Vue.extend` row mounting; filter/sort/selection behaviour from legacy; episode ids go to `setEpisodeTableEpisodeIds`. The page's 9 socket listeners become `useSocketEvent` calls updating `qk.item(id)`.
+**Design decisions:** `LazyEpisodesTable` rows are virtualised with TanStack Virtual (fixed row height measured like legacy), replacing `Vue.extend` row mounting; filter/sort/selection behaviour from legacy; episode ids go to `setEpisodeTableEpisodeIds`. Of the page's 9 socket listeners, `item_updated` is not ported here: Task 3's global handler already writes the item into every `['items', id, …]` query, including this page's. The other 8 (`rss_feed_open`/`_closed`, `share_open`/`_closed`, `episode_download_queued`/`_started`/`_finished`/`_queue_cleared`) become `useSocketEvent` calls on the page.
 
 **Tests:**
 - Play (book, with queue built like legacy from the series) → `bus 'play-item'` with the legacy payload; play button shows "Playing"/pause when `isMediaStreaming`.
@@ -61,7 +63,7 @@ Below, "Legacy" lists the files to port (paths under `legacy/client/`), "Owns" t
 - Episodes table: filter, sort and search narrow the rows like legacy; selecting rows shows the batch bar; 500 episodes render ≤ 30 row elements.
 - RSS modal: open → `POST /api/feeds/<entityType>/<entityId>/open` with the legacy body (read `rssfeed/OpenCloseModal.vue`), close → `POST /api/feeds/:id/close`.
 - Share modal: create → `POST /api/share/mediaitem`, delete → `DELETE /api/share/mediaitem/:id`, bodies from `ShareModal.vue`; copy link uses `copyToClipboard`.
-- Socket `item_updated` for this id re-renders the title.
+- Socket `item_updated` for this id (through Task 3's global handler, no page listener) re-renders the title.
 
 **Parity routes:** book with progress, book without cover, ebook-only book, podcast item (episodes table, filter open), each table expanded, share modal, RSS modal, raw cover modal, audio file data modal; actors `root`, `user`, `guest` (permission-hidden buttons).
 
@@ -76,8 +78,8 @@ Below, "Legacy" lists the files to port (paths under `legacy/client/`), "Owns" t
 **Owns:** `components/modals/item/EditModal.tsx` (stub), `components/modals/item/tabs/*.tsx`, `components/widgets/{BookDetailsEdit,PodcastDetailsEdit,SeriesInputWidget}.tsx`, `components/modals/EditSeriesInputInnerModal.tsx`, `components/cards/BookMatchCard.tsx`, `api/item-edit.ts`, `client/scripts/parity/routes/item-edit.ts`.
 
 **Interfaces:**
-- Consumes: Task 1 (`useUiStore().modals.editItem`, `bookshelfBookIds` for prev/next, `useSearchProviders`, `qk.item`), Task 2 (`MultiSelect`, `MultiSelectQueryInput`, `TextInputWithLabel`, `CronExpressionBuilder`, `RichTextEditor`). Uses Task 1's `useLibraryItem`.
-- Produces (Task 14 uses them): `BookDetailsEdit({ libraryItem: LibraryItem; onChange?(details: BookDetailsForm): void })` with an imperative handle `{ check(): boolean; getDetails(): { updatePayload: unknown; hasChanges: boolean } }` matching the legacy `$refs` methods; `PodcastDetailsEdit` the same shape.
+- Consumes: Task 1 (`useUiStore().modals.editItem`, `bookshelfBookIds` for prev/next, `useSearchProviders`, `qk.item`), Task 2 (`MultiSelect`, `MultiSelectQueryInput`, `TextInputWithLabel`, `CronExpressionBuilder`, `RichTextEditor`), Task 3 stubs `ChaptersTable`, `LibraryFilesTable` (Task 5) for the Chapters and Files tabs. Uses Task 1's `useLibraryItem`.
+- Produces (Task 14 uses them): `BookDetailsEdit({ libraryItem: LibraryItem; onChange?(e: { libraryItemId: string; hasChanges: boolean }): void; onSubmit?(): void })` with an imperative handle `BookDetailsEditHandle { getDetails(): { updatePayload: unknown; hasChanges: boolean }; getTitleAndAuthorName(): { title: string; author: string }; mapBatchDetails(details: Partial<BookDetailsForm>, mapType?: 'overwrite' | 'append'): void }` matching the legacy `$refs` methods (`getDetails` and `mapBatchDetails` from `batch/index.vue:381,435`, `getTitleAndAuthorName` from `tabs/Details.vue:91`; legacy has no `check()`); `PodcastDetailsEdit` the same shape. The worker checks each return type against the legacy method before merge.
 
 **Tests:**
 - Tab order and visibility per media type and permission like legacy; `openGlobalModal({ kind: 'editItem', libraryItem, tab: 'match' })` opens on Match.
@@ -100,7 +102,7 @@ Below, "Legacy" lists the files to port (paths under `legacy/client/`), "Owns" t
 
 **Legacy:** `pages/audiobook/_id/{chapters,edit,manage}.vue`, `components/widgets/EncoderOptionsCard.vue`.
 
-**Owns:** `pages/audiobook/$id/{chapters,edit,manage}.tsx`, `components/widgets/EncoderOptionsCard.tsx`, `client/scripts/parity/routes/audiobook-tools.ts`.
+**Owns:** `pages/audiobook/$id/{chapters,edit,manage}.tsx` (and their route files: legacy `asyncData` redirects in `beforeLoad`, `manage` `tool` search), `components/widgets/EncoderOptionsCard.tsx`, `client/scripts/parity/routes/audiobook-tools.ts`.
 
 **Interfaces:** Consumes Task 1 (`qk.tasks`, `useTaskProgress`, `bus 'play-item'`/`'playback-seek'`), Task 2 (`TimePicker`, `Dropdown`, `Checkbox`), Task 1 (`useLibraryItem`). `@dnd-kit/sortable` replaces `vuedraggable` in `edit`. Produces nothing shared.
 
@@ -119,9 +121,9 @@ Below, "Legacy" lists the files to port (paths under `legacy/client/`), "Owns" t
 
 **Legacy:** `pages/{collection/_id,playlist/_id,author/_id}.vue`, `components/tables/{CollectionBooksTable,PlaylistItemsTable}.vue`, `components/tables/collection/BookTableRow.vue`, `components/tables/playlist/ItemTableRow.vue`, `components/modals/collections/*.vue`, `components/modals/playlists/*.vue`, `components/modals/authors/EditModal.vue`.
 
-**Owns:** `pages/{collection/$id,playlist/$id,author/$id}.tsx`, the tables and rows above, `components/modals/collections/*.tsx`, `components/modals/playlists/*.tsx`, `components/modals/authors/EditModal.tsx` (stubs among them), `api/collections.ts`, `api/playlists.ts`, `api/authors.ts`, `client/scripts/parity/routes/collections.ts`.
+**Owns:** `pages/{collection/$id,playlist/$id,author/$id}.tsx` (and their route files: legacy `asyncData` redirects in `beforeLoad`), the tables and rows above, `components/modals/collections/*.tsx`, `components/modals/playlists/*.tsx`, `components/modals/authors/EditModal.tsx` (stubs among them), `api/collections.ts`, `api/playlists.ts`, `api/authors.ts`, `client/scripts/parity/routes/collections.ts`.
 
-**Interfaces:** Consumes Task 1 (`qk.libraryCollections`, `qk.libraryPlaylists`, `useUiStore().modals.{collections,batchCollections,editCollection,playlists,editPlaylist,editAuthor}`, `selectedMediaItems`), Task 2 (`CollectionCover`, `PlaylistCover`, `AuthorImage`), Task 4 (`AuthorCard`, `ItemSlider`, `LazyBookCard`), Task 5 (`OpenCloseModal` via `openGlobalModal('rssFeed')`).
+**Interfaces:** Consumes Task 1 (`qk.libraryCollections`, `qk.libraryPlaylists`, `useUiStore().modals.{collections,batchCollections,editCollection,playlists,editPlaylist,editAuthor}`, `selectedMediaItems`), Task 2 (`CollectionCover`, `PlaylistCover`, `AuthorImage`), Task 4 (`AuthorCard`, `ItemSlider`, `LazyBookCard`), Task 5 (`OpenCloseModal` via `openGlobalModal('rssFeed')`; merged before Task 8 starts, so parity shows the real modal, not the stub).
 
 **Tests:**
 - Collection page: `GET /api/collections/:id?include=rssfeed`; drag reorder → `PATCH /api/collections/:id` with the `CollectionBooksTable.vue` body; remove book → `DELETE /api/collections/:id/book/:bookId`; "create playlist from collection" → `POST /api/playlists/collection/:id`; delete → confirm → `DELETE /api/collections/:id` → navigate to the collections shelf.
