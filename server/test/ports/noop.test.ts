@@ -1,9 +1,13 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
+import * as itemsArea from '../../src/areas/items'
+import { makeApp, useTempDir } from '../auth/helpers'
 import { PortNotReadyError } from '../../src/ports'
 import { noopPorts } from '../../src/ports/noop'
 import type { AppConfig } from '../../src/config'
 import type { SettingsService } from '../../src/services/settings'
 import { RECORDING_BACKUP_PATH, recordingPorts } from '../helpers/recording-ports'
+
+useTempDir()
 
 const settings = { serverSettings: { backupPath: '/data/backups' } } as SettingsService
 
@@ -14,6 +18,9 @@ test('no-op ports answer legacy idle values and reject awaited work with PortNot
   expect(ports.tasks.queuedEmbedMetadata()).toEqual([])
   expect(() => ports.tasks.createAndAddTask('a', { text: 't', key: 'k' }, null, true).setFinished()).not.toThrow()
   expect(ports.scan.isScanning('L1')).toBe(false)
+  await expect(ports.scan.scan({} as never, false)).resolves.toBeUndefined()
+  expect(ports.podcastDownloads.getEpisodeDownloadsInQueue('i1')).toEqual([])
+  expect(ports.podcastDownloads.currentDownload()).toBeNull()
   expect(JSON.stringify(ports.podcastDownloads.getDownloadQueueDetails('L1'))).toBe('{"queue":[]}')
   expect(ports.transcode.getStream('s')).toBeNull()
   expect(ports.mediaTools.isEncoding('i')).toBe(false)
@@ -24,7 +31,7 @@ test('no-op ports answer legacy idle values and reject awaited work with PortNot
   expect(ports.backups.backupPathEnvSet()).toBe(true)
   expect(noopPorts({} as AppConfig, settings).backups.backupPathEnvSet()).toBe(false)
   await expect(ports.transcode.closeStream('s')).resolves.toBeUndefined()
-  for (const call of [ports.scan.scanLibraryItem('i'), ports.backups.create(), ports.backups.apply('b'), ports.email.sendTest(), ports.notifications.fireTestEvent(), ports.mediaTools.ffprobe('/x')]) {
+  for (const call of [ports.scan.scanLibraryItem('i'), ports.backups.create(), ports.backups.apply('b'), ports.backups.upload({} as never), ports.email.sendTest(), ports.email.sendEBookToDevice('/b.epub', { name: 'K', email: 'k@x', availabilityOption: 'adminOrUp' }), ports.notifications.fireTestEvent(false), ports.mediaTools.ffprobe('/x')]) {
     await expect(call).rejects.toBeInstanceOf(PortNotReadyError)
   }
 })
@@ -41,4 +48,22 @@ test('recording ports record every call in order and answer like the no-op ports
     { port: 'backups', method: 'backupPath', args: [] },
     { port: 'backups', method: 'create', args: [] }
   ])
+})
+
+test('buildDeps takes the ports to use, so a test app records the calls its routes and bags make', async () => {
+  const { ports, calls } = recordingPorts()
+  const seen: unknown[] = []
+  const spy = spyOn(itemsArea, 'createItemsArea').mockImplementation((base) => {
+    seen.push(base.ports)
+    return {}
+  })
+  try {
+    const { deps } = await makeApp({ ports })
+    expect(deps.ports).toBe(ports)
+    expect(seen).toEqual([ports])
+    deps.ports.realtime.emitter('x', 1)
+    expect(calls).toEqual([{ port: 'realtime', method: 'emitter', args: ['x', 1] }])
+  } finally {
+    spy.mockRestore()
+  }
 })

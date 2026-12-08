@@ -1,6 +1,7 @@
 // The Plan 3 seam (plan index, "The Plan 3 seam"): Plan 2 handlers reach Socket.IO, the scanner, watcher, cron, task manager,
 // podcast downloads, transcoding, ffmpeg tools, backups, notifications and email only through these ports (`deps.ports`).
 // Each method is named after the legacy call it replaces. `ports/noop.ts` is the production implementation until Plan 3.
+import type { EreaderDevice, Notification } from './db/json-types'
 import type { LibraryFolderRow } from './db/schema'
 import type { UploadedFile } from './http/upload'
 import type { LibraryWithFolders } from './services/libraries'
@@ -8,6 +9,13 @@ import type { AuthedUser } from './services/tokens'
 
 export type LibraryItemExpanded = unknown // replaced by S5
 export type OpenPlaybackSession = unknown // replaced by S6
+
+/**
+ * The answer of a legacy manager that writes its own response (`EmailManager`, `BackupManager`). Success: `value`, which the
+ * handler sends as legacy does. Failure: the handler answers `res.status(status).send(message)` (`text/html`), or
+ * `res.sendStatus(status)` when there is no `message`.
+ */
+export type PortResult<T = void> = { ok: true; value: T } | { ok: false; status: number; message?: string }
 
 /** Legacy `@typedef TaskString` (`objects/Task.js:4-8`): the English text plus the client's i18n key and substitutions. */
 export type TaskString = { text: string; key: string; subs?: string[] }
@@ -35,9 +43,10 @@ export interface TaskPort {
   queuedEmbedMetadata(): unknown
 }
 
-/** Legacy `LibraryScanner` / `Scanner`. */
+/** Legacy `LibraryScanner` / `LibraryItemScanner`. */
 export interface LibraryScanPort {
-  scan(library: LibraryWithFolders, forceRescan: boolean): void
+  /** Resolves when the scan has finished (legacy `await LibraryScanner.scan(...)`, `LibraryController.js:1276`): the route answers 200 first, then awaits it and recounts the library's issues. */
+  scan(library: LibraryWithFolders, forceRescan: boolean): Promise<void>
   isScanning(libraryId: string): boolean
   scanLibraryItem(libraryItemId: string): Promise<number>
 }
@@ -60,9 +69,44 @@ export interface CronPort {
   updateBackupCronSchedule(): void
 }
 
-/** Legacy `PodcastManager` (`downloadPodcastEpisodes`, `:60`; `createPodcastsFromFeedUrls`, `:526`, whose cron manager is Plan 3's own). */
+/** Legacy `PodcastEpisodeDownload.toJSONForClient()`, keys in that order. */
+export interface EpisodeDownloadJSON {
+  id: string
+  episodeDisplayTitle: string | null
+  url: string
+  libraryItemId: string
+  libraryId: string | null
+  isFinished: boolean
+  failed: boolean
+  appendRandomId: boolean
+  startedAt: number | null
+  createdAt: number
+  finishedAt: number | null
+  podcastTitle: string | null
+  podcastExplicit: boolean
+  season: string | null
+  episode: string | null
+  episodeType: string
+  publishedAt: number | null
+  guid: string | null
+}
+
+/** Legacy `PodcastManager.getDownloadQueueDetails` (`:509`); `currentDownload` is `undefined` (dropped by JSON) when none matches. */
+export interface DownloadQueueDetails {
+  currentDownload: EpisodeDownloadJSON | undefined
+  queue: EpisodeDownloadJSON[]
+}
+
+/**
+ * Legacy `PodcastManager` (`downloadPodcastEpisodes`, `:60`; `createPodcastsFromFeedUrls`, `:526`, whose cron manager is Plan 3's own).
+ * Reads answer `toJSONForClient()` objects, the form every legacy caller sends.
+ */
 export interface PodcastDownloadPort {
-  getDownloadQueueDetails(libraryId?: string): unknown
+  getDownloadQueueDetails(libraryId?: string): DownloadQueueDetails
+  /** `getEpisodeDownloadsInQueue(libraryItemId)` (`:36`): the item's queued downloads (A2 `?include=downloads`, A6 `/podcasts/:id/downloads`). */
+  getEpisodeDownloadsInQueue(libraryItemId: string): EpisodeDownloadJSON[]
+  /** `podcastManager.currentDownload` (A2 compares its `libraryItemId`), or null when nothing is downloading. */
+  currentDownload(): EpisodeDownloadJSON | null
   downloadEpisodes(item: LibraryItemExpanded, episodes: unknown[], isAutoDownload?: boolean): void
   clearDownloadQueue(libraryItemId?: string): void
   createPodcastsFromFeedUrls(urls: string[], folder: LibraryFolderRow, autoDownloadEpisodes: boolean): void
@@ -94,29 +138,35 @@ export interface MediaToolsPort {
   metadataObject(item: LibraryItemExpanded): Promise<unknown>
 }
 
-/** Legacy `BackupManager`. */
+/** Legacy `BackupManager`. `list()` and the `value` of `create`/`upload` are `backups.map((b) => b.toJSON())`. */
 export interface BackupPort {
   list(): unknown[]
   backupPath(): string
   backupPathEnvSet(): boolean
-  create(): Promise<unknown>
+  /** `requestCreateBackup(res)`: `{ backups }` JSON, or `sendStatus(500)`. */
+  create(): Promise<PortResult<unknown[]>>
+  /** `removeBackup(backup)`: never fails (legacy logs the error). */
   remove(id: string): Promise<void>
   filePath(id: string): string | null
-  apply(id: string): Promise<void>
-  upload(file: UploadedFile): Promise<unknown>
+  /** `requestApplyBackup(apiCacheManager, backup, res)`: `sendStatus(200)`, or 500 with legacy's text. */
+  apply(id: string): Promise<PortResult>
+  /** `uploadBackup(req, res)`: `{ backups }` JSON, or 400/500 with legacy's text. */
+  upload(file: UploadedFile): Promise<PortResult<unknown[]>>
+  /** `reload()` after `PATCH /backups/path` saved the new path (the route validates and saves it, `BackupController.updatePath`). */
   updatePath(path: string): Promise<void>
 }
 
 /** Legacy `NotificationManager`. */
 export interface NotificationPort {
-  fireTestEvent(): Promise<void>
-  sendTestNotification(notification: unknown): Promise<boolean>
+  /** `triggerNotification('onTest', { version: 'v<version>' }, fail)`; `fail` is `req.query.fail === '1'` (`NotificationController.js:68`). */
+  fireTestEvent(fail: boolean): Promise<void>
+  sendTestNotification(notification: Notification): Promise<boolean>
 }
 
-/** Legacy `EmailManager`. */
+/** Legacy `EmailManager`: both answer 200 (`sendStatus`) on success, 400 with legacy's text otherwise. */
 export interface EmailPort {
-  sendTest(): Promise<void>
-  sendEBookToDevice(ebookPath: string, device: unknown): Promise<void>
+  sendTest(): Promise<PortResult>
+  sendEBookToDevice(ebookPath: string, device: EreaderDevice): Promise<PortResult>
 }
 
 export interface Plan3Ports {

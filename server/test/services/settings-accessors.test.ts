@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { makeApp, useTempDir } from '../auth/helpers'
 import type { EmailSettings, NotificationSettings } from '../../src/db/json-types'
+import { defaultEmailSettings, defaultNotificationSettings } from '../../src/services/settings'
 
 useTempDir()
 
@@ -36,9 +37,9 @@ test('getNotificationSettings reads the fixture row; saveNotificationSettings ro
   const { deps } = await makeApp()
   const fixture = await deps.settings.getNotificationSettings()
   expect(fixture).toEqual(storedValue(deps.sqlite, 'notification-settings'))
-  expect(Object.keys(fixture!)).toEqual(NOTIFICATION_SETTINGS_KEYS)
+  expect(Object.keys(fixture)).toEqual(NOTIFICATION_SETTINGS_KEYS)
 
-  const value: NotificationSettings = { ...fixture!, appriseApiUrl: 'http://apprise.lan/notify', notifications: fixture!.notifications.map((n) => ({ ...n, numTimesFired: 3 })) }
+  const value: NotificationSettings = { ...fixture, appriseApiUrl: 'http://apprise.lan/notify', notifications: fixture.notifications.map((n) => ({ ...n, numTimesFired: 3 })) }
   await deps.settings.saveNotificationSettings(reversed({ ...value, notifications: value.notifications.map(reversed) }))
   expect(await deps.settings.getNotificationSettings()).toEqual(value)
   const stored = storedValue(deps.sqlite, 'notification-settings')
@@ -46,9 +47,19 @@ test('getNotificationSettings reads the fixture row; saveNotificationSettings ro
   expect(Object.keys(stored.notifications[0])).toEqual(NOTIFICATION_KEYS)
 })
 
-test('getNotificationSettings is null when the row was never saved', async () => {
+test('without a stored row the getters answer the legacy constructor defaults, keys in toJSON order', async () => {
   const { deps } = await makeApp({ fixture: false })
-  expect(await deps.settings.getNotificationSettings()).toBeNull()
+  const email = await deps.settings.getEmailSettings()
+  expect(email).toEqual(defaultEmailSettings())
+  expect(email).toEqual({ id: 'email-settings', host: null, port: 465, secure: true, rejectUnauthorized: true, user: null, pass: null, testAddress: null, fromAddress: null, ereaderDevices: [] })
+  expect(Object.keys(email)).toEqual(EMAIL_KEYS)
+  const notifications = await deps.settings.getNotificationSettings()
+  expect(notifications).toEqual({ id: 'notification-settings', appriseType: 'api', appriseApiUrl: null, notifications: [], maxFailedAttempts: 5, maxNotificationQueue: 20, notificationDelay: 1000 })
+  expect(notifications).toEqual(defaultNotificationSettings())
+  expect(Object.keys(notifications)).toEqual(NOTIFICATION_SETTINGS_KEYS)
+  // Each call is a fresh object: a caller that mutates it does not change the defaults.
+  email.ereaderDevices.push({ name: 'x', email: 'x', availabilityOption: 'adminOrUp' })
+  expect(defaultEmailSettings().ereaderDevices).toEqual([])
 })
 
 test('the getters fill what an older row lacks, as legacy construct() does', async () => {

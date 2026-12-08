@@ -84,7 +84,7 @@ export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }
     .from(mediaProgresses)
     .where(eq(mediaProgresses.userId, user.id))
     .orderBy(asc(mediaProgresses.mediaItemId), asc(mediaProgresses.isFinished), asc(mediaProgresses.currentTime), sql`rowid`)
-  const devices = ((await serverSettings.getEmailSettings())?.ereaderDevices ?? []).map((d) => ({ ...d }))
+  const devices = (await serverSettings.getEmailSettings()).ereaderDevices
 
   const browserSettings: Json = { ...serverSettings.serverSettings }
   for (const key of HIDDEN_SETTINGS) delete browserSettings[key]

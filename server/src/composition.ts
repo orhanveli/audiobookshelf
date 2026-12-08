@@ -8,6 +8,7 @@ import { applyBaselineIfEmpty, assertSchemaVersion, stampVersion } from './db/sc
 import { openSqlite } from './db/sqlite'
 import { sweepUploadTempFiles } from './http/upload'
 import { logger } from './lib/logger'
+import type { Plan3Ports } from './ports'
 import { noopPorts } from './ports/noop'
 import { FilterDataCache } from './services/filter-data-cache'
 import { LibraryService } from './services/libraries'
@@ -16,8 +17,11 @@ import { TokenService } from './services/tokens'
 import { UserService } from './services/users'
 import { SERVER_VERSION } from './version'
 
-/** Open the DB, gate on its schema version (or create it), stamp the version, create services and area bags, run the bags' `init()`. */
-export async function buildDeps(config: AppConfig): Promise<AppDeps> {
+/**
+ * Open the DB, gate on its schema version (or create it), stamp the version, create services and area bags, run the bags' `init()`.
+ * `opts.ports` replaces the no-op Plan 3 ports (tests pass `recordingPorts().ports`).
+ */
+export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } = {}): Promise<AppDeps> {
   mkdirSync(config.metadataPath, { recursive: true })
   // Legacy Server.js logs which outbound request filter mode is active.
   if (config.ssrf.expProxySupport) logger.info('[Server] Experimental Proxy Support Enabled, SSRF Request Filter was Disabled')
@@ -39,7 +43,7 @@ export async function buildDeps(config: AppConfig): Promise<AppDeps> {
     const libraries = new LibraryService({ db })
     const tokens = new TokenService({ config, db, settings, users })
     await tokens.init()
-    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, tokens, ports: noopPorts(config, settings), filterData: new FilterDataCache({ db }) }
+    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, tokens, ports: opts.ports ?? noopPorts(config, settings), filterData: new FilterDataCache({ db }) }
     // Same object as `base`, so a bag that keeps `base` reads `areas` at request time (never while the bags are built).
     const deps: AppDeps = Object.assign(base, { areas: createAreas(base) })
     await initAreas(deps.areas)

@@ -143,4 +143,29 @@ describe('FilterDataCache (legacy Database.libraryFilterData)', () => {
     await c.resetLibraryIssuesFilterData('unknown')
     expect(c.get('unknown')).toBeUndefined()
   })
+
+  test('author and series lookups read the loaded entry (exact name), else the DB (any library by id, name case-insensitive in the library)', async () => {
+    const { cache: c, deps } = await cache()
+    const author = deps.sqlite.query<{ id: string; name: string; libraryId: string }, []>('SELECT id, name, libraryId FROM authors LIMIT 1').get()!
+    const series = deps.sqlite.query<{ id: string; name: string; libraryId: string }, []>('SELECT id, name, libraryId FROM series LIMIT 1').get()!
+    // Not loaded: legacy's model queries.
+    expect(await c.checkAuthorExists('any-library', author.id)).toBe(true)
+    expect(await c.checkAuthorExists(author.libraryId, 'no-such-id')).toBe(false)
+    expect(await c.checkSeriesExists('any-library', series.id)).toBe(true)
+    expect(await c.checkSeriesExists(series.libraryId, 'no-such-id')).toBe(false)
+    expect(await c.getAuthorIdByName(author.libraryId, author.name.toUpperCase())).toBe(author.id)
+    expect(await c.getAuthorIdByName('other-library', author.name)).toBeNull()
+    expect(await c.getSeriesIdByName(series.libraryId, series.name.toUpperCase())).toBe(series.id)
+    expect(await c.getSeriesIdByName(series.libraryId, 'no such series')).toBeNull()
+    // Loaded: only the cached lists count, names match exactly.
+    c.set('L1', entry())
+    expect(await c.checkAuthorExists('L1', 'au1')).toBe(true)
+    expect(await c.checkAuthorExists('L1', author.id)).toBe(false)
+    expect(await c.checkSeriesExists('L1', 'se1')).toBe(true)
+    expect(await c.checkSeriesExists('L1', series.id)).toBe(false)
+    expect(await c.getAuthorIdByName('L1', 'Ann')).toBe('au1')
+    expect(await c.getAuthorIdByName('L1', 'ann')).toBeNull()
+    expect(await c.getSeriesIdByName('L1', 'Saga')).toBe('se1')
+    expect(await c.getSeriesIdByName('L1', 'saga')).toBeNull()
+  })
 })

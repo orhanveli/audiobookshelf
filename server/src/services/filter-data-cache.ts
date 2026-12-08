@@ -1,6 +1,6 @@
-import { and, eq, or } from 'drizzle-orm'
+import { and, eq, or, sql } from 'drizzle-orm'
 import type { Db } from '../db'
-import { libraryItems } from '../db/schema'
+import { authors, libraryItems, series } from '../db/schema'
 
 /** One library's filter menu data, as legacy `libraryFilters.getFilterData` (`utils/queries/libraryFilters.js:451+`) caches it, keys in that order. */
 export interface LibraryFilterData {
@@ -23,7 +23,8 @@ export interface LibraryFilterData {
 
 /**
  * Legacy `Database.libraryFilterData` and its mutators (`Database.js:23, 476-588, 653-668`), same names and semantics: the
- * tag and genre mutators touch every loaded library, the others one; a library that is not loaded is left alone.
+ * tag and genre mutators touch every loaded library, the others one; a library that is not loaded is left alone. The lookups
+ * (`Database.js:598-647`) read the loaded entry, else the DB as legacy's models do.
  */
 export class FilterDataCache {
   private readonly db: Db
@@ -120,6 +121,44 @@ export class FilterDataCache {
   addLanguageToFilterData(libraryId: string, language: string | null | undefined): void {
     const d = this.data.get(libraryId)
     if (d && language && !d.languages.includes(language)) d.languages.push(language)
+  }
+
+  /** Legacy `checkAuthorExists`: the loaded entry's authors, else any author with that id (`Author.checkExistsById`, not scoped to the library). */
+  async checkAuthorExists(libraryId: string, authorId: string): Promise<boolean> {
+    const d = this.data.get(libraryId)
+    if (!d) return (await this.db.$count(authors, eq(authors.id, authorId))) > 0
+    return d.authors.some((au) => au.id === authorId)
+  }
+
+  /** Legacy `checkSeriesExists`: as `checkAuthorExists`, for series. */
+  async checkSeriesExists(libraryId: string, seriesId: string): Promise<boolean> {
+    const d = this.data.get(libraryId)
+    if (!d) return (await this.db.$count(series, eq(series.id, seriesId))) > 0
+    return d.series.some((se) => se.id === seriesId)
+  }
+
+  /** Legacy `getAuthorIdByName`: exact name in the loaded entry, else the DB's `lower(name)` match in the library (`Author.getByNameAndLibrary`). */
+  async getAuthorIdByName(libraryId: string, authorName: string): Promise<string | null> {
+    const d = this.data.get(libraryId)
+    if (d) return d.authors.find((au) => au.name === authorName)?.id || null
+    const [row] = await this.db
+      .select({ id: authors.id })
+      .from(authors)
+      .where(and(sql`lower(${authors.name}) = ${authorName.toLowerCase()}`, eq(authors.libraryId, libraryId)))
+      .limit(1)
+    return row?.id || null
+  }
+
+  /** Legacy `getSeriesIdByName`: as `getAuthorIdByName`, for series (`Series.getByNameAndLibrary`). */
+  async getSeriesIdByName(libraryId: string, seriesName: string): Promise<string | null> {
+    const d = this.data.get(libraryId)
+    if (d) return d.series.find((se) => se.name === seriesName)?.id || null
+    const [row] = await this.db
+      .select({ id: series.id })
+      .from(series)
+      .where(and(sql`lower(${series.name}) = ${seriesName.toLowerCase()}`, eq(series.libraryId, libraryId)))
+      .limit(1)
+    return row?.id || null
   }
 
   /** Recount the library's missing or invalid items; nothing when the library is not loaded. */

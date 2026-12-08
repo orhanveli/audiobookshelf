@@ -26,7 +26,8 @@ export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports
       queuedEmbedMetadata: () => []
     },
     scan: {
-      scan: nothing,
+      // Nothing runs, so the scan is over at once.
+      scan: () => Promise.resolve(),
       isScanning: () => false,
       scanLibraryItem: notReady('scan', 'scanLibraryItem')
     },
@@ -47,6 +48,8 @@ export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports
     podcastDownloads: {
       // Legacy `{ currentDownload: undefined, queue: [] }`: `currentDownload` is dropped by JSON.
       getDownloadQueueDetails: () => ({ currentDownload: undefined, queue: [] }),
+      getEpisodeDownloadsInQueue: () => [],
+      currentDownload: () => null,
       downloadEpisodes: nothing,
       clearDownloadQueue: nothing,
       createPodcastsFromFeedUrls: nothing

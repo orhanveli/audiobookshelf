@@ -73,6 +73,31 @@ export interface ServerSettings {
 
 type Stored = Record<string, any>
 
+/** Legacy `new EmailSettings()` (`objects/settings/EmailSettings.js` constructor): what `Database.emailSettings` is when no row was saved. A fresh object per call. */
+export const defaultEmailSettings = (): EmailSettings => ({
+  id: 'email-settings',
+  host: null,
+  port: 465,
+  secure: true,
+  rejectUnauthorized: true,
+  user: null,
+  pass: null,
+  testAddress: null,
+  fromAddress: null,
+  ereaderDevices: []
+})
+
+/** Legacy `new NotificationSettings()` (`objects/settings/NotificationSettings.js` constructor). A fresh object per call. */
+export const defaultNotificationSettings = (): NotificationSettings => ({
+  id: 'notification-settings',
+  appriseType: 'api',
+  appriseApiUrl: null,
+  notifications: [],
+  maxFailedAttempts: 5,
+  maxNotificationQueue: 20,
+  notificationDelay: 1000
+})
+
 const isOpenIDValid = (s: ServerSettings): boolean => !!(s.authOpenIDIssuerURL && s.authOpenIDAuthorizationURL && s.authOpenIDTokenURL && s.authOpenIDUserInfoURL && s.authOpenIDJwksURL && s.authOpenIDClientID && s.authOpenIDClientSecret && s.authOpenIDTokenSigningAlgorithm)
 
 /** Legacy `new ServerSettings()` with no stored row. */
@@ -218,10 +243,10 @@ export class SettingsService {
     this.config = config
   }
 
-  /** The `email-settings` row read like legacy `new EmailSettings(row)` (`construct()`), or null when it was never saved. */
-  async getEmailSettings(): Promise<EmailSettings | null> {
+  /** Legacy `Database.emailSettings`: the `email-settings` row read like `new EmailSettings(row)` (`construct()`), the constructor defaults when there is none (`Setting.getOldSettings`). */
+  async getEmailSettings(): Promise<EmailSettings> {
     const s = (await this.readRow('email-settings')) as Stored | null
-    if (!s) return null
+    if (!s) return defaultEmailSettings()
     return {
       id: 'email-settings',
       host: s.host,
@@ -243,10 +268,10 @@ export class SettingsService {
     this.writeRow('email-settings', { id, host, port, secure, rejectUnauthorized, user, pass, testAddress, fromAddress, ereaderDevices: ereaderDevices.map((d) => ({ ...d })) })
   }
 
-  /** The `notification-settings` row read like legacy `new NotificationSettings(row)` (and `new Notification(n)` per entry), or null when it was never saved. */
-  async getNotificationSettings(): Promise<NotificationSettings | null> {
+  /** Legacy `Database.notificationSettings`: the row read like `new NotificationSettings(row)` (and `new Notification(n)` per entry), the constructor defaults when there is none. */
+  async getNotificationSettings(): Promise<NotificationSettings> {
     const s = (await this.readRow('notification-settings')) as Stored | null
-    if (!s) return null
+    if (!s) return defaultNotificationSettings()
     return {
       id: 'notification-settings',
       appriseType: s.appriseType,

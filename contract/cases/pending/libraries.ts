@@ -1,5 +1,5 @@
-// NOT registered in cases/index.ts: each needs behaviour that is Plan 2 scope or a recorded deviation (server/PORTING.md).
-// Register a case when its route exists / the deviation is closed.
+// Never loaded (`cases/pending/` is not discovered): each needs behaviour that is Plan 2 scope or a recorded deviation (server/porting/libraries.md).
+// Move a case into a file under `contract/cases/` when its route exists / the deviation is closed.
 import { Database } from 'bun:sqlite'
 import path from 'node:path'
 import type { ContractCase } from '../../src/types'
@@ -16,7 +16,7 @@ export const librariesPending: ContractCase[] = [
   { name: 'libraries: OPTIONS one as user', method: 'OPTIONS', path: `/api/libraries/${books}`, as: 'user' },
   // Legacy's `router.get(/^\/libraries/, apiCacheManager.middleware)` is a route: OPTIONS is 200 `Allow: GET,HEAD` on any path starting with /libraries.
   { name: 'libraries: OPTIONS unknown sub-path as user', method: 'OPTIONS', path: `/api/libraries/${books}/nope`, as: 'user' },
-  // Express routes ignore path case (no `caseSensitive`); Hono's do not. See the deviations table (R22).
+  // Express routes ignore path case (no `caseSensitive`); Hono's do not. See server/porting/libraries.md (R22).
   { name: 'libraries: list, mixed-case path', method: 'GET', path: '/api/Libraries', as: 'user' },
   // Plan 2's libraries worker: stats come from libraryItemsBookFilters / libraryItemsPodcastFilters.
   { name: 'libraries: list include=stats', method: 'GET', path: '/api/libraries?include=stats', as: 'user' },
