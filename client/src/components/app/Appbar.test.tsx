@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { qk } from '@/api/keys'
 import { queryClient } from '@/api/query-client'
 import { routerBasePath } from '@/config'
@@ -22,6 +22,10 @@ function confirmPrompt(confirmed = true, checkbox?: boolean) {
   act(() => options?.callback(confirmed, checkbox))
   return options
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 beforeEach(() => {
   useAppHandlers()
@@ -55,6 +59,7 @@ describe('batch bar', () => {
   })
 
   test('delete, re-scan and quick embed post the batch endpoints after confirming', async () => {
+    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {})
     signIn(makeUser('root'))
     select('li1', 'li2')
     const calls: string[] = []
@@ -91,6 +96,8 @@ describe('batch bar', () => {
     await user.click(await screen.findByText('Quick Embed Metadata'))
     confirmPrompt()
     await waitFor(() => expect(calls).toContain('embed'))
+    expect(consoleLog).toHaveBeenCalledWith('Batch Re-Scan started')
+    expect(consoleLog).toHaveBeenCalledWith('Audio metadata embed started')
   })
 
   test('collections and quick match open their global modals; edit opens /batch', async () => {
@@ -128,7 +135,6 @@ describe('casting', () => {
     expect(container.querySelector('google-cast-launcher')).not.toBeNull()
     expect(window.location.protocol).toBe('http:')
     expect(screen.getByText('cast')).toBeInTheDocument()
-    vi.unstubAllEnvs()
   })
 })
 

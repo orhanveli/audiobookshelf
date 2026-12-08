@@ -11,6 +11,8 @@ export interface FilterSelectProps {
   items: FilterSelectItem[]
   /** Legacy `@change` (fired after the value changes, also when it resets to `all`). */
   onCommit?: (value: string) => void
+  /** Legacy `class` at the call site; applied to the component's own root element. */
+  className?: string
 }
 
 /** Stub of legacy `components/controls/FilterSelect.vue`; Task 4 overwrites it and keeps these props. */

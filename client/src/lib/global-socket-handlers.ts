@@ -188,12 +188,26 @@ export function useGlobalSocketHandlers(): void {
 
   const isMyPlaylistHere = (playlist: Playlist) => playlist.userId === session.getState().user?.id && currentLibraryId() === playlist.libraryId
   const setNumUserPlaylists = (libraryId: string, next: (n: number) => number) => queryClient.setQueryData<LibraryWithFilterData>(qk.library(libraryId), (old) => (old ? { ...old, numUserPlaylists: next(old.numUserPlaylists) } : old))
+  // Legacy `libraries.userPlaylists` stood in for the list when nothing loaded it: an always-present array, emptied when the
+  // library changed. The Query list stays unloaded (a partial list would look complete), so the ids seen are kept here.
+  const seenPlaylists = useRef<{ libraryId: string | null; ids: Set<string> }>({ libraryId: null, ids: new Set() })
+  const seenPlaylistIds = (libraryId: string) => {
+    if (seenPlaylists.current.libraryId !== libraryId) seenPlaylists.current = { libraryId, ids: new Set() }
+    return seenPlaylists.current.ids
+  }
   const playlistChanged = (playlist: Playlist) => {
     if (!isMyPlaylistHere(playlist)) return
     const key = qk.libraryPlaylists(playlist.libraryId)
-    const known = queryClient.getQueryData<Playlist[]>(key)?.some((p) => p.id === playlist.id)
-    queryClient.setQueryData<Playlist[]>(key, (old) => upsert(old, playlist))
-    // Legacy counted a playlist missing from its (possibly never loaded) list as new.
+    const cached = queryClient.getQueryData<Playlist[]>(key)
+    let known: boolean
+    if (cached) {
+      known = cached.some((p) => p.id === playlist.id)
+      queryClient.setQueryData<Playlist[]>(key, upsert(cached, playlist))
+    } else {
+      const ids = seenPlaylistIds(playlist.libraryId)
+      known = ids.has(playlist.id)
+      ids.add(playlist.id)
+    }
     if (!known) setNumUserPlaylists(playlist.libraryId, (n) => n + 1)
   }
   useSocketEvent('playlist_added', playlistChanged)
@@ -201,10 +215,20 @@ export function useGlobalSocketHandlers(): void {
   useSocketEvent('playlist_removed', (playlist) => {
     if (!isMyPlaylistHere(playlist)) return
     if (new RegExp(`^/playlist/${playlist.id}(/|$)`).test(pathname())) void router.navigate({ to: `/library/${playlist.libraryId}/bookshelf/playlists`, replace: true })
-    const remaining = queryClient.getQueryData<Playlist[]>(qk.libraryPlaylists(playlist.libraryId))?.filter((p) => p.id !== playlist.id)
-    queryClient.setQueryData<Playlist[]>(qk.libraryPlaylists(playlist.libraryId), remaining)
-    // Legacy set the count to the length of its list, which is empty when the playlists page was never opened (ledger).
-    setNumUserPlaylists(playlist.libraryId, () => remaining?.length ?? 0)
+    const key = qk.libraryPlaylists(playlist.libraryId)
+    const cached = queryClient.getQueryData<Playlist[]>(key)
+    let remaining: number
+    if (cached) {
+      const next = cached.filter((p) => p.id !== playlist.id)
+      queryClient.setQueryData<Playlist[]>(key, next)
+      remaining = next.length
+    } else {
+      const ids = seenPlaylistIds(playlist.libraryId)
+      ids.delete(playlist.id)
+      remaining = ids.size
+    }
+    // Legacy set the count to the length of its list, not the server's count (ledger).
+    setNumUserPlaylists(playlist.libraryId, () => remaining)
   })
 
   useSocketEvent('ereader-devices-updated', (data) => {

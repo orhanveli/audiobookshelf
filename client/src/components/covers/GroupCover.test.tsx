@@ -8,6 +8,7 @@ const book = (id: string) => ({ id, updatedAt: 1, media: { coverPath: `/c/${id}.
 describe('GroupCover', () => {
   it('probes the covers once per set of covers, not on every parent render', async () => {
     const created = vi.fn()
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const RealImage = globalThis.Image
     globalThis.Image = class extends RealImage {
       constructor() {
@@ -25,6 +26,8 @@ describe('GroupCover', () => {
       expect(created).toHaveBeenCalledTimes(2)
       rerender(<GroupCover {...props} bookItems={[book('a'), book('c')]} />)
       await vi.waitFor(() => expect(created).toHaveBeenCalledTimes(4))
+      // Legacy logs each failed cover probe.
+      await vi.waitFor(() => expect(consoleError).toHaveBeenCalledTimes(4))
     } finally {
       globalThis.Image = RealImage
     }

@@ -33,9 +33,9 @@ export function createAppRouter(basepath: string, history?: RouterHistory) {
     context: { queryClient },
     parseSearch,
     stringifySearch,
-    // Legacy `layouts/error.vue` (Nuxt's 404 page and uncaught page errors).
-    defaultNotFoundComponent: () => <ErrorScreen statusCode={404} message="This page could not be found" />,
-    defaultErrorComponent: ({ error }) => <ErrorScreen statusCode={500} message={error instanceof Error ? error.message : String(error)} />
+    // Legacy `layouts/error.vue` (Nuxt's 404 page). Uncaught page errors: the root route's `errorComponent` only, so they
+    // bubble past `_authed` and replace the whole layout, as Nuxt's error layout did.
+    defaultNotFoundComponent: () => <ErrorScreen statusCode={404} message="This page could not be found" />
   })
 }
 

@@ -5,6 +5,8 @@ export interface LibraryFilesTableProps {
   /** Start expanded. */
   expanded?: boolean
   inModal?: boolean
+  /** Legacy `class` at the call site; applied to the component's own root element. */
+  className?: string
 }
 
 /** Stub of legacy `components/tables/LibraryFilesTable.vue`; Task 5 overwrites it and keeps these props. */

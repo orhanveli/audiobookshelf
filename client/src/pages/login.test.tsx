@@ -55,7 +55,15 @@ describe('stored token', () => {
     // Legacy's router treated `redirect` as an app path; an absolute or protocol-relative URL must not leave the app.
     ['ignores an absolute URL redirect', 'root', '?redirect=https%3A%2F%2Fevil.example%2Fx', '/library/lib1'],
     ['ignores a protocol-relative redirect', 'root', '?redirect=%2F%2Fevil.example%2Fx', '/library/lib1'],
-    ['ignores a backslash redirect', 'root', '?redirect=%2F%5Cevil.example%2Fx', '/library/lib1']
+    ['ignores a backslash redirect', 'root', '?redirect=%2F%5Cevil.example%2Fx', '/library/lib1'],
+    ['ignores a double-backslash redirect', 'root', '?redirect=%2F%5C%5Cevil.example%2Fx', '/library/lib1'],
+    ['ignores a javascript: redirect', 'root', '?redirect=javascript%3Aalert(1)', '/library/lib1'],
+    ['ignores a redirect with a leading space', 'root', '?redirect=%20https%3A%2F%2Fevil.example%2Fx', '/library/lib1'],
+    ['ignores a redirect with a leading tab', 'root', '?redirect=%09%2F%2Fevil.example%2Fx', '/library/lib1'],
+    ['ignores a redirect with a leading newline', 'root', '?redirect=%0A%2F%2Fevil.example%2Fx', '/library/lib1'],
+    // The URL parser drops tabs and newlines, so these would read as `//evil.example`.
+    ['ignores a slash-tab-slash redirect', 'root', '?redirect=%2F%09%2Fevil.example%2Fx', '/library/lib1'],
+    ['ignores a slash-newline-slash redirect', 'root', '?redirect=%2F%0A%2Fevil.example%2Fx', '/library/lib1']
   ])('%s', async (_name, type, search, expected) => {
     localStorage.setItem('token', 'tok')
     server.use(http.post(routerBasePath + '/api/authorize', () => HttpResponse.json(authResponse(makeUser(type as 'root' | 'user')))))

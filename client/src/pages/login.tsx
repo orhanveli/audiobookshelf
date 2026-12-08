@@ -25,8 +25,11 @@ function removeQueryParam(key: string): void {
   window.history.replaceState({ ...window.history.state, path: url.href }, '', url.href)
 }
 
-/** An in-app path only: `navigate({ href })` would leave the app for `https://…`, `//host` or `/\host` (legacy's router never did). */
-const isAppPath = (p: string) => p.startsWith('/') && !p.startsWith('//') && !p.startsWith('/\\')
+/**
+ * An in-app path only: `navigate({ href })` would leave the app for `https://…`, `//host` or `/\host` (legacy's router never
+ * did). Tabs and newlines are refused too: the URL parser drops them, so `/<tab>/host` would read as `//host`.
+ */
+const isAppPath = (p: string) => /^\/(?![/\\])/.test(p) && !/[\t\n\r]/.test(p)
 
 const errorData = (error: unknown) => (error instanceof ApiError ? error.data || 'Unknown Error' : 'Unknown Error')
 

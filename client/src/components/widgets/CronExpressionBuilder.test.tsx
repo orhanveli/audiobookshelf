@@ -109,6 +109,7 @@ describe('CronExpressionBuilder', () => {
         return body.expression === '0 0 1 * *' ? new HttpResponse(null, { status: 200 }) : new HttpResponse('Invalid cron', { status: 400 })
       })
     )
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const onChange = vi.fn()
     const { user } = renderWithProviders(<Harness initial="0 0 1 * *" onChange={onChange} />, { session })
     const input = await screen.findByDisplayValue('0 0 1 * *')
@@ -120,6 +121,7 @@ describe('CronExpressionBuilder', () => {
     await waitFor(() => expect(screen.getByText('Invalid cron')).toBeInTheDocument())
     expect(posted).toEqual([{ expression: '0 0 2 * *' }])
     expect(onChange).not.toHaveBeenCalled()
+    expect(consoleError).toHaveBeenCalledWith('Invalid cron', expect.anything())
 
     await user.clear(input)
     await user.type(input, 'nope')

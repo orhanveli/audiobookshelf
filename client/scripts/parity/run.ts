@@ -42,15 +42,46 @@ if (!selected.length) {
 const outDir = fileURLToPath(new URL(`../../.parity/${area}/`, import.meta.url))
 mkdirSync(outDir, { recursive: true })
 
+/** Requests started and not yet finished or failed (WebSockets are not requests, so the socket does not count). */
+function trackRequests(page: Page): { count: number } {
+  const inFlight = { count: 0 }
+  page.on('request', () => inFlight.count++)
+  page.on('requestfinished', () => inFlight.count--)
+  page.on('requestfailed', () => inFlight.count--)
+  return inFlight
+}
+
+/**
+ * No request in flight for 500 ms (10 s at most). `waitForLoadState('networkidle')` resolves at once once the page has
+ * reached it, so it would miss what a `prepare` step fetches.
+ */
+async function waitForQuietNetwork(page: Page, inFlight: { count: number }): Promise<void> {
+  const until = Date.now() + 10_000
+  let quietSince = Date.now()
+  while (Date.now() < until) {
+    if (inFlight.count > 0) quietSince = Date.now()
+    else if (Date.now() - quietSince >= 500) return
+    await page.waitForTimeout(50)
+  }
+}
+
 async function capture(browser: Browser, app: App, origin: string, apiOrigin: string, basePath: string, route: ParityRoute, viewport: ViewportName): Promise<Buffer> {
   const context = await browser.newContext({ viewport: VIEWPORTS[viewport], deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC' })
   const page: Page = await context.newPage()
+  const inFlight = trackRequests(page)
   try {
     await openAs(page, origin, apiOrigin, basePath, route.actor, route.path)
-    await page.waitForLoadState('networkidle').catch(() => {})
+    const settle = async () => {
+      await waitForQuietNetwork(page, inFlight)
+      await page.evaluate(() => document.fonts.ready)
+    }
+    await settle()
     await page.addStyleTag({ content: STABILIZE_CSS })
-    await page.evaluate(() => document.fonts.ready)
-    if (route.prepare) await route.prepare(page, app)
+    // A prepare step (open a menu, type a search) may fetch data or load fonts: settle again after it.
+    if (route.prepare) {
+      await route.prepare(page, app)
+      await settle()
+    }
     await page.waitForTimeout(300)
     return await page.screenshot()
   } finally {

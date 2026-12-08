@@ -1,7 +1,11 @@
 import type { Series } from '@/api/types/misc'
 
 export interface BookShelfToolbarProps {
-  /** Bookshelf page id (`''`, `series`, `collections`, `playlists`, `authors`); legacy passed `id || ''`. */
+  /**
+   * Legacy call sites: the bookshelf passes its `id || ''` (`''`, `series`, `collections`, `playlists`, `authors`); the other
+   * pages pass `narrators`, `search`, `library-stats`, `podcast-search` or `recent-episodes`; the series page and the
+   * library home pass none.
+   */
   page?: string
   isHome?: boolean
   selectedSeries?: Series | null

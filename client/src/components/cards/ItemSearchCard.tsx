@@ -9,7 +9,7 @@ export function ItemSearchCard({ libraryItem }: { libraryItem: LibraryItem }) {
   const strings = useStrings()
   const bookCoverAspectRatio = useBookCoverAspectRatio()
   const coverWidth = bookCoverAspectRatio === 1 ? 50 * 1.2 : 50
-  const metadata = libraryItem.media?.metadata ?? {}
+  const metadata = libraryItem.media.metadata
   const authorName = (libraryItem.mediaType === 'podcast' ? libraryItem.media.metadata.author : libraryItem.media.metadata.authorName) || 'Unknown'
   const subtitle = 'subtitle' in metadata ? metadata.subtitle : ''
   return (

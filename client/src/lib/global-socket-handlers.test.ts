@@ -51,6 +51,8 @@ test('library_removed of the current library moves to the next accessible one', 
   const { socket, router } = await mountApp()
   socket.trigger('library_removed', lib1)
   await waitFor(() => expect(router.state.location.pathname).toBe('/library/lib2/narrators'))
+  // The new route's ensureLibrary must finish before the test ends (clearing the cache would cancel it).
+  await waitFor(() => expect(router.state.status).toBe('idle'))
   expect(useLibraryStore.getState().currentLibraryId).toBe('lib2')
   expect(queryClient.getQueryData<Library[]>(qk.libraries())?.map((l) => l.id)).toEqual(['lib2'])
 })
@@ -74,6 +76,7 @@ test('item_removed while on that item page goes to the current library', async (
   const { socket, router } = await mountApp('/item/li1')
   socket.trigger('item_removed', item('li1', 'x'))
   await waitFor(() => expect(router.state.location.pathname).toBe('/library/lib1'))
+  await waitFor(() => expect(router.state.status).toBe('idle'))
 })
 
 test('user_updated for another user is ignored; for the current user it replaces the user', async () => {
@@ -128,13 +131,31 @@ test('custom_metadata_provider_added invalidates the search providers', async ()
 
 test('after refreshAccessToken() a connected but unauthenticated socket sends auth again (Review Focus 1)', async () => {
   const { socket } = await mountApp()
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
   socket.trigger('auth_failed', { message: 'expired' })
+  expect(consoleError).toHaveBeenCalledWith('[SOCKET] auth failed', 'expired')
   socket.emit.mockClear()
-  vi.spyOn(console, 'error').mockImplementation(() => {})
   server.use(http.post(routerBasePath + '/auth/refresh', () => HttpResponse.json({ user: { accessToken: 'fresh' } })))
 
   await refreshAccessToken()
 
   await waitFor(() => expect(socket.emit).toHaveBeenCalledWith('auth', 'fresh'))
   expect(socket.emit).toHaveBeenCalledTimes(1)
+})
+
+test('playlist counts follow legacy when the playlist list was never loaded', async () => {
+  const { socket } = await mountApp()
+  queryClient.setQueryData<LibraryWithFilterData>(qk.library('lib1'), (old) => (old ? { ...old, numUserPlaylists: 0 } : old))
+  const userId = useSession.getState().user!.id
+  const playlist = (id: string) => ({ id, libraryId: 'lib1', userId, name: id, description: null, coverPath: null, items: [], lastUpdate: 0, createdAt: 0 })
+  const count = () => queryClient.getQueryData<LibraryWithFilterData>(qk.library('lib1'))?.numUserPlaylists
+
+  socket.trigger('playlist_added', playlist('pl1'))
+  socket.trigger('playlist_added', playlist('pl2'))
+  expect(count()).toBe(2)
+  socket.trigger('playlist_updated', playlist('pl1'))
+  expect(count()).toBe(2)
+  socket.trigger('playlist_removed', playlist('pl2'))
+  expect(count()).toBe(1)
+  expect(queryClient.getQueryData(qk.libraryPlaylists('lib1'))).toBeUndefined()
 })

@@ -1,8 +1,8 @@
-// The vendored marked UMD build (legacy `static/libs/marked`) sets `globalThis.marked` when imported as a module.
-declare module '@/vendor/marked/index.js' {}
+import type { VendoredMarked } from '@/vendor/marked/index.js'
 
+// Set by the vendored marked UMD build when Vite dev serves it as an ES module (see vendor/marked/index.d.ts).
 declare global {
-  var marked: { parse: (markdown: string, options?: { gfm?: boolean; breaks?: boolean }) => string }
+  var marked: VendoredMarked | undefined
 }
 
 export {}

@@ -77,7 +77,9 @@ describe('SocketProvider', () => {
     expect(screen.getByText('connected=true authenticated=true')).toBeInTheDocument()
     expect(usePresence.getState().usersOnline).toEqual(usersOnline)
 
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     socket.trigger('auth_failed', { message: 'Invalid token' })
+    expect(consoleError).toHaveBeenCalledWith('[SOCKET] auth failed', 'Invalid token')
     expect(screen.getByText('connected=true authenticated=false')).toBeInTheDocument()
   })
 

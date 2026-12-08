@@ -1,5 +1,5 @@
 import { Outlet, useLocation, useRouter } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useLibraries } from '@/api/libraries'
 import { useTasks } from '@/api/tasks'
 import { useGlobalSocketHandlers } from '@/lib/global-socket-handlers'
@@ -71,7 +71,11 @@ function Layout() {
     document.documentElement.lang = currentLang
   }, [currentLang])
 
+  // Legacy `mounted`: once per layout mount (StrictMode runs mount effects twice; the toasts must not double).
+  const mounted = useRef(false)
   useEffect(() => {
+    if (mounted.current) return
+    mounted.current = true
     checkForUpdate()
       .then((hasUpdate) => {
         const versionData = queryClient.getQueryData<VersionData>(versionDataKey)

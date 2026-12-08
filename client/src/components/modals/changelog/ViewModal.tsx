@@ -1,4 +1,4 @@
-import '@/vendor/marked/index.js'
+import * as vendoredMarked from '@/vendor/marked/index.js'
 import { Fragment } from 'react'
 import { formatDate } from '@/lib/format'
 import type { VersionData } from '@/lib/version-check'
@@ -6,11 +6,14 @@ import { useSession } from '@/stores/session'
 import { Modal } from '../Modal'
 import './ViewModal.css'
 
+// See vendor/marked/index.d.ts: CommonJS export in the production build and tests, global in Vite dev.
+const marked = vendoredMarked.marked ?? globalThis.marked
+
 /** Legacy `modals/changelog/ViewModal.vue`. The changelog HTML is GitHub release notes of the upstream repo, as legacy rendered them. */
 export function ViewModal({ open, onOpenChange, versionData }: { open: boolean; onOpenChange: (open: boolean) => void; versionData: VersionData | null | undefined }) {
   const dateFormat = useSession((s) => s.serverSettings?.dateFormat)
   const releasesToShow = versionData?.releasesToShow || []
-  const getChangelog = (changelog: string) => globalThis.marked.parse(changelog || 'No Changelog Available', { gfm: true, breaks: true })
+  const getChangelog = (changelog: string) => marked!.parse(changelog || 'No Changelog Available', { gfm: true, breaks: true })
 
   return (
     <Modal
