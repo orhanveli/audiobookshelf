@@ -2,10 +2,11 @@ import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardE
 import { useLibrary } from '@/api/libraries'
 import type { FilterDataEntity } from '@/api/types/library'
 import { cn } from '@/lib/cn'
+import { stopAndPrevent } from '@/lib/dom'
 import { useStrings } from '@/lib/i18n'
 import { useMenuKeyboardNavigation } from '@/lib/use-menu-keyboard-navigation'
 import { useLibraryStore } from '@/stores/library'
-import { splitPasted } from './MultiSelect'
+import { clickChipWrapper, setChipInputWidth, splitPasted } from './MultiSelect'
 import { Popover, PopoverAnchor, PopoverContent } from './shadcn/popover'
 import './inputs.css'
 
@@ -31,11 +32,6 @@ export interface MultiSelectQueryInputProps {
   onNewItem?: (item: QueryItem) => void
   onRemovedItem?: (id: string) => void
   className?: string
-}
-
-const preventDefault = (e: MouseEvent) => {
-  e.stopPropagation()
-  e.preventDefault()
 }
 
 /** Legacy `ui/MultiSelectQueryInput.vue`: chips of `{ id, name }` searched in the current library's filter data. */
@@ -65,15 +61,7 @@ export function MultiSelectQueryInput({ value, onChange, filterKey, label, disab
     setCurrentSearch(null)
     nav.setSelectedIndex(null)
   }
-  const setInputWidth = (width?: string) => {
-    if (width) {
-      if (inputRef.current) inputRef.current.style.width = width
-      return
-    }
-    setTimeout(() => {
-      if (inputRef.current) inputRef.current.style.width = inputRef.current.value.length * 7 + 24 + 'px'
-    }, 50)
-  }
+  const setInputWidth = (width?: string) => setChipInputWidth(inputRef, width)
 
   const clickedOption = (e: { stopPropagation(): void; preventDefault(): void } | null, item: FilterDataEntity) => {
     e?.stopPropagation()
@@ -152,12 +140,7 @@ export function MultiSelectQueryInput({ value, onChange, filterKey, label, disab
     }, 50)
   }
 
-  const clickWrapper = (e: MouseEvent) => {
-    preventDefault(e)
-    if (disabled) return
-    if (showMenu) inputRef.current?.blur()
-    else inputRef.current?.focus()
-  }
+  const clickWrapper = (e: MouseEvent) => clickChipWrapper(e, inputRef, disabled, showMenu)
 
   const removeItem = (id: string) => {
     onChange(selected.filter((i) => i.id !== id))
@@ -180,9 +163,9 @@ export function MultiSelectQueryInput({ value, onChange, filterKey, label, disab
         >
           <Popover open={showMenu}>
             <PopoverAnchor asChild>
-              <div role="list" style={{ minHeight: '36px' }} className={cn('flex-wrap relative w-full shadow-xs flex items-center border border-gray-600 rounded-sm px-2 py-0.5', disabled ? 'bg-black-300' : 'bg-primary', !readonly && 'cursor-text')} onClick={clickWrapper} onMouseUp={preventDefault} onMouseDown={(e) => e.preventDefault()}>
+              <div style={{ minHeight: '36px' }} className={cn('flex-wrap relative w-full shadow-xs flex items-center border border-gray-600 rounded-sm px-2 py-0.5', disabled ? 'bg-black-300' : 'bg-primary', !readonly && 'cursor-text')} onClick={clickWrapper} onMouseUp={stopAndPrevent} onMouseDown={(e) => e.preventDefault()}>
                 {selected.map((item) => (
-                  <div key={item.id} role="listitem" className="rounded-full px-2 py-0.5 m-0.5 text-xs bg-bg flex flex-nowrap whitespace-nowrap items-center justify-center relative min-w-12">
+                  <div key={item.id} data-chip="" className="rounded-full px-2 py-0.5 m-0.5 text-xs bg-bg flex flex-nowrap whitespace-nowrap items-center justify-center relative min-w-12">
                     {!disabled && (
                       <div className={cn('w-full h-full rounded-full absolute top-0 left-0 opacity-0 hover:opacity-100 px-1 bg-bg/75 flex items-center justify-end cursor-pointer', inputFocused && 'opacity-100')}>
                         {showEdit && (
@@ -258,7 +241,7 @@ export function MultiSelectQueryInput({ value, onChange, filterKey, label, disab
             <PopoverContent asChild onOpenAutoFocus={(e) => e.preventDefault()} onCloseAutoFocus={(e) => e.preventDefault()}>
               <ul ref={menuRef} className="z-60 w-(--radix-popover-trigger-width) bg-bg border border-black-200 shadow-lg max-h-56 rounded-md py-1 text-base ring-1 ring-black/5 overflow-auto focus:outline-hidden sm:text-sm" role="listbox" aria-labelledby="listbox-label">
                 {items.map((item) => (
-                  <li key={item.id} className={cn('text-gray-50 select-none relative py-2 pr-9 cursor-pointer hover:bg-black-400', nav.isItemSelected(item) && 'text-yellow-300')} role="option" aria-selected={getIsSelected(item.id)} onClick={(e) => clickedOption(e, item)} onMouseUp={preventDefault} onMouseDown={(e) => e.preventDefault()}>
+                  <li key={item.id} className={cn('text-gray-50 select-none relative py-2 pr-9 cursor-pointer hover:bg-black-400', nav.isItemSelected(item) && 'text-yellow-300')} role="option" aria-selected={getIsSelected(item.id)} onClick={(e) => clickedOption(e, item)} onMouseUp={stopAndPrevent} onMouseDown={(e) => e.preventDefault()}>
                     <div className="flex items-center">
                       <span className="font-normal ml-3 block truncate">{item.name}</span>
                     </div>

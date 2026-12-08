@@ -8,7 +8,8 @@ import { toastIconPaths } from './toast-icons'
 
 export type ToastType = 'success' | 'error' | 'info' | 'warning' | 'default'
 
-const Toaster = (props: ToasterProps) => <Sonner theme="dark" position="top-right" expand visibleToasts={20} gap={16} duration={5000} offset={{ top: 4, right: 20, bottom: 20, left: 20 }} mobileOffset={0} swipeDirections={[]} className="abs-toaster" {...props} />
+/** Default offsets: vue-toastification's container sits 1em from the edge with 4px padding (20px at 16px fonts). */
+const Toaster = (props: ToasterProps) => <Sonner theme="dark" position="top-right" expand visibleToasts={20} gap={16} duration={5000} offset={{ top: 'calc(1em + 4px)', right: 20, bottom: 20, left: 20 }} mobileOffset={0} swipeDirections={[]} className="abs-toaster" {...props} />
 
 interface ToastViewProps {
   type: ToastType

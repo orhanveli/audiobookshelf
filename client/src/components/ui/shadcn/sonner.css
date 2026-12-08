@@ -91,7 +91,10 @@
   }
 }
 
-/* Legacy app.css: top-right toasts start below the app bar / toolbar (body classes set by the layouts). */
+/*
+  Legacy app.css: top-right toasts start below the app bar / toolbar (body classes set by the layouts). Legacy set the
+  container's padding-top; from 600px up the container also sits at top: 1em (vue-toastification), below it at top: 0.
+*/
 .app-bar-and-toolbar .abs-toaster[data-y-position='top'] {
   top: 104px;
 }
@@ -100,4 +103,15 @@
 }
 .no-bars .abs-toaster[data-y-position='top'] {
   top: 8px;
+}
+@media only screen and (min-width: 600px) {
+  .app-bar-and-toolbar .abs-toaster[data-y-position='top'] {
+    top: calc(1em + 104px);
+  }
+  .app-bar .abs-toaster[data-y-position='top'] {
+    top: calc(1em + 64px);
+  }
+  .no-bars .abs-toaster[data-y-position='top'] {
+    top: calc(1em + 8px);
+  }
 }

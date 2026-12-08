@@ -1,7 +1,7 @@
 /*
   Port of legacy assets/transitions.css. Vue `<transition name>` enter/leave classes become keyframes on the
   `data-state` attribute Radix sets (open/closed; Radix waits for the closing animation before unmounting).
-  Use: `transition-menu`, `transition-menux`, `transition-slide`, `list-complete-item`.
+  Use: `transition-menu`, `transition-menux`, `transition-slide` on Radix content; `list-complete-item` on list rows.
 */
 
 /* menu: translateY(-15px) + fade, in 0.2s / out 0.1s */
@@ -70,28 +70,13 @@
   animation: transition-slide-out 0.2s cubic-bezier(0, 1, 0.5, 1);
 }
 
-/* list-complete: items move over 0.8s; entering/leaving items fade and slide 30px */
+/*
+  list-complete: the 0.8s transition legacy put on list rows. Vue's <transition-group> also faded entering and leaving
+  rows 30px and animated moves; React has no transition group and unmounts a removed row at once, so only the base
+  transition is ported. The task that needs enter/leave adds it with the component that drives it.
+*/
 .list-complete-item {
   transition: all 0.8s ease;
-}
-@keyframes transition-list-complete-in {
-  from {
-    opacity: 0;
-    transform: translateY(30px);
-  }
-}
-@keyframes transition-list-complete-out {
-  to {
-    opacity: 0;
-    transform: translateY(30px);
-  }
-}
-.list-complete-item[data-state='open'] {
-  animation: transition-list-complete-in 0.8s ease;
-}
-.list-complete-item[data-state='closed'] {
-  position: absolute;
-  animation: transition-list-complete-out 0.8s ease;
 }
 
 /* Legacy modals scaled their content from 0 to 1 when shown (modals/Modal.vue, prompt/Dialog.vue, prompt/Confirm.vue). */

@@ -1,5 +1,6 @@
 import { useRef, useState, type MouseEvent } from 'react'
 import { cn } from '@/lib/cn'
+import { stopAndPrevent } from '@/lib/dom'
 import { useStrings } from '@/lib/i18n'
 import { Popover, PopoverAnchor, PopoverContent } from './shadcn/popover'
 
@@ -11,11 +12,6 @@ export interface MultiSelectDropdownProps<T extends string | number> {
   className?: string
 }
 
-const preventDefault = (e: MouseEvent) => {
-  e.stopPropagation()
-  e.preventDefault()
-}
-
 /** Legacy `ui/MultiSelectDropdown.vue`: chips of the selected values; a click toggles a checklist menu. */
 export function MultiSelectDropdown<T extends string | number>({ value, onChange, items, label, className }: MultiSelectDropdownProps<T>) {
   const strings = useStrings()
@@ -25,7 +21,7 @@ export function MultiSelectDropdown<T extends string | number>({ value, onChange
   const selectedItems = selected.map((v) => items.find((i) => i.value === v) || { text: String(v), value: v })
 
   const clickedOption = (e: MouseEvent, item: { value: T }) => {
-    preventDefault(e)
+    stopAndPrevent(e)
     onChange(selected.includes(item.value) ? selected.filter((s) => s !== item.value) : selected.concat([item.value]))
   }
 
@@ -40,10 +36,10 @@ export function MultiSelectDropdown<T extends string | number>({ value, onChange
               style={{ minHeight: '40px' }}
               className="flex-wrap relative w-full shadow-xs flex items-center bg-primary border border-gray-600 rounded-md px-2 py-1 cursor-pointer"
               onClick={(e) => {
-                preventDefault(e)
+                stopAndPrevent(e)
                 setShowMenu(!showMenu)
               }}
-              onMouseUp={preventDefault}
+              onMouseUp={stopAndPrevent}
               onMouseDown={(e) => e.preventDefault()}
             >
               {selectedItems.map((item) => (
@@ -75,7 +71,7 @@ export function MultiSelectDropdown<T extends string | number>({ value, onChange
           >
             <ul className="transition-menu z-60 w-(--radix-popover-trigger-width) bg-primary border border-black-200 shadow-lg max-h-56 rounded-md py-1 text-base ring-1 ring-black/5 overflow-auto focus:outline-hidden sm:text-sm" role="listbox" aria-labelledby="listbox-label">
               {items.map((item) => (
-                <li key={item.value} className="text-gray-50 select-none relative py-2 pr-9 cursor-pointer hover:bg-black-400" role="option" aria-selected={selected.includes(item.value)} onClick={(e) => clickedOption(e, item)} onMouseUp={preventDefault} onMouseDown={(e) => e.preventDefault()}>
+                <li key={item.value} className="text-gray-50 select-none relative py-2 pr-9 cursor-pointer hover:bg-black-400" role="option" aria-selected={selected.includes(item.value)} onClick={(e) => clickedOption(e, item)} onMouseUp={stopAndPrevent} onMouseDown={(e) => e.preventDefault()}>
                   <p className="font-normal ml-3 block truncate">{item.text}</p>
                   {selected.includes(item.value) && (
                     <div className="text-yellow-400 absolute inset-y-0 right-0 my-auto w-5 h-5 mr-3 overflow-hidden">

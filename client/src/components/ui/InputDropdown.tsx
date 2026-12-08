@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
+import { stopAndPrevent } from '@/lib/dom'
 import { useMenuKeyboardNavigation } from '@/lib/use-menu-keyboard-navigation'
 
 export interface InputDropdownProps {
@@ -55,11 +56,6 @@ export function InputDropdown({ value, onChange, onNewItem, disabled, label, ite
     }, 50)
   }
 
-  const preventDefault = (e: MouseEvent) => {
-    e.stopPropagation()
-    e.preventDefault()
-  }
-
   return (
     <div className={cn('w-full', className)}>
       {label && <label className={cn('px-1 text-sm font-semibold', disabled && 'text-gray-400')}>{label}</label>}
@@ -78,7 +74,7 @@ export function InputDropdown({ value, onChange, onNewItem, disabled, label, ite
         {isFocused && itemsToShow.length > 0 && (
           <ul ref={menuRef} className="absolute z-50 mt-0 w-full bg-bg border border-black-200 shadow-lg max-h-56 rounded-sm py-1 text-base ring-1 ring-black/5 overflow-auto focus:outline-hidden sm:text-sm" role="listbox" aria-labelledby="listbox-label">
             {itemsToShow.map((item) => (
-              <li key={item} className={cn('text-gray-50 select-none relative py-2 pr-3 cursor-pointer hover:bg-black-400', nav.isItemSelected(item) && 'text-yellow-300')} role="option" aria-selected={input === item} onClick={(e) => clickedOption(e, item)} onMouseUp={preventDefault} onMouseDown={(e) => e.preventDefault()}>
+              <li key={item} className={cn('text-gray-50 select-none relative py-2 pr-3 cursor-pointer hover:bg-black-400', nav.isItemSelected(item) && 'text-yellow-300')} role="option" aria-selected={input === item} onClick={(e) => clickedOption(e, item)} onMouseUp={stopAndPrevent} onMouseDown={(e) => e.preventDefault()}>
                 <div className="flex items-center">
                   <span className="font-normal ml-3 block truncate">{item}</span>
                 </div>

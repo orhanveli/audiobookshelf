@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { bus } from '@/lib/bus'
 import { useUiStore } from '@/stores/ui'
+import { Dropdown } from '../ui/Dropdown'
 import { Modal } from './Modal'
 
 type Props = Partial<Parameters<typeof Modal>[0]>
@@ -38,34 +39,69 @@ describe('Modal', () => {
     expect(useUiStore.getState().modalStack).toEqual([])
   })
 
-  it('closes on the modal-hotkey Escape', () => {
-    renderWithProviders(<Harness />)
+  it('closes on Escape', async () => {
+    const { user } = renderWithProviders(<Harness />)
     expect(screen.getByText('modal body')).toBeInTheDocument()
-    act(() => bus.emit('modal-hotkey', 'Escape'))
+    await user.keyboard('{Escape}')
     expect(screen.queryByText('modal body')).not.toBeInTheDocument()
   })
 
-  it('closes on Escape even when persistent (legacy Modal.hotkey ignores persistent)', () => {
+  it('closes on Escape even when persistent (legacy Modal.hotkey ignores persistent)', async () => {
     const onChange = vi.fn()
-    renderWithProviders(<Harness persistent onChange={onChange} />)
-    act(() => bus.emit('modal-hotkey', 'Escape'))
+    const { user } = renderWithProviders(<Harness persistent onChange={onChange} />)
+    await user.keyboard('{Escape}')
     expect(onChange).toHaveBeenCalledWith(false)
   })
 
-  it('ignores the hotkey while another modal is on top of the stack (legacy innerModalOpen)', () => {
+  it('ignores Escape while another modal is on top of the stack (legacy innerModalOpen)', async () => {
     const onChange = vi.fn()
-    renderWithProviders(<Harness onChange={onChange} />)
+    const { user } = renderWithProviders(<Harness onChange={onChange} />)
     act(() => useUiStore.getState().pushModal('inner'))
-    act(() => bus.emit('modal-hotkey', 'Escape'))
+    await user.keyboard('{Escape}')
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('ignores Escape from Radix and other hotkeys', () => {
+  it('ignores Escape while typing in a field (legacy checkActiveElementIsInput) and the modal-hotkey bus', async () => {
     const onChange = vi.fn()
-    renderWithProviders(<Harness onChange={onChange} />)
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    const { user } = renderWithProviders(
+      <Modal name="m" open onOpenChange={onChange}>
+        <input aria-label="Field" />
+      </Modal>
+    )
+    await user.click(screen.getByLabelText('Field'))
+    await user.keyboard('{Escape}')
+    act(() => bus.emit('modal-hotkey', 'Escape'))
     act(() => bus.emit('modal-hotkey', 'ArrowRight'))
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('Escape with a menu open closes only the menu; a second Escape closes the modal', async () => {
+    const onChange = vi.fn()
+    const { user } = renderWithProviders(
+      <Modal name="m" open onOpenChange={onChange}>
+        <Dropdown label="Pick" value="one" items={['one', 'two']} onChange={() => {}} />
+      </Modal>
+    )
+    await user.click(screen.getByRole('button', { name: 'Pick: one' }))
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(onChange).not.toHaveBeenCalled()
+    await user.keyboard('{Escape}')
+    expect(onChange).toHaveBeenCalledWith(false)
+  })
+
+  it('an inner modal takes the Escape; the outer one stays open', async () => {
+    const outer = vi.fn()
+    const inner = vi.fn()
+    const { user } = renderWithProviders(
+      <Modal name="outer" open onOpenChange={outer}>
+        <Modal name="inner" open onOpenChange={inner} />
+      </Modal>
+    )
+    await user.keyboard('{Escape}')
+    expect(inner).toHaveBeenCalledWith(false)
+    expect(outer).not.toHaveBeenCalled()
   })
 
   it('closes on a backdrop click', () => {

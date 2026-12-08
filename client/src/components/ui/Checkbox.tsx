@@ -25,7 +25,20 @@ export function Checkbox({ value, onChange, label, small, medium, checkboxBg = '
   const labelClassname = labelClass || (small ? 'text-xs md:text-sm pl-1' : medium ? 'text-base md:text-lg pl-2' : 'pl-2')
   return (
     <label className={cn('flex justify-start items-center', !disabled && 'cursor-pointer', className)}>
-      <CheckboxRoot checked={value} onCheckedChange={(v) => onChange(v === true)} disabled={disabled} aria-label={ariaLabel || undefined} partial={partial} className={`bg-${checkboxBg} border-${borderColor} ${size} ${!disabled ? 'cursor-pointer' : ''}`} checkClassName={`text-${checkColor} ${svgSize}`} />
+      <CheckboxRoot
+        checked={partial ? 'indeterminate' : value}
+        // Legacy toggleCheckbox: always the opposite of `value` (from partial too).
+        onCheckedChange={() => onChange(!value)}
+        // Legacy toggled on Enter as well (enterKeydown); Radix toggles only on Space.
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !disabled) onChange(!value)
+        }}
+        disabled={disabled}
+        aria-label={ariaLabel || undefined}
+        partial={partial}
+        className={`bg-${checkboxBg} border-${borderColor} ${size} ${!disabled ? 'cursor-pointer' : ''}`}
+        checkClassName={`text-${checkColor} ${svgSize}`}
+      />
       {label && <div className={cn('select-none', labelClassname, disabled ? 'text-gray-400' : 'text-gray-100')}>{label}</div>}
     </label>
   )

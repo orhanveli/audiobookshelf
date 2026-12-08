@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { qk } from '@/api/keys'
@@ -13,10 +13,7 @@ function Harness() {
   return <MultiSelectQueryInput label="Authors" filterKey="authors" value={value} onChange={setValue} />
 }
 
-const chips = () =>
-  within(screen.getByRole('list'))
-    .queryAllByRole('listitem')
-    .map((li) => li.textContent?.replace(/edit|close/g, '').trim())
+const chips = () => Array.from(document.querySelectorAll('[data-chip]')).map((li) => li.textContent?.replace(/edit|close/g, '').trim())
 
 describe('MultiSelectQueryInput', () => {
   it('searches the current library authors and adds a match or a new item', async () => {

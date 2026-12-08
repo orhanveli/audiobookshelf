@@ -14,6 +14,7 @@ export function Dialog({ open, onOpenChange, title, items, selected, onAction }:
   return (
     <Modal
       name="dialog"
+      title={title}
       open={open}
       onOpenChange={onOpenChange}
       width={300}

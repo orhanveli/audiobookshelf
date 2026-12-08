@@ -19,10 +19,7 @@ function Harness({ initial = [], items = [], onChange }: { initial?: string[]; i
   )
 }
 
-const chips = () =>
-  within(screen.getByRole('list'))
-    .queryAllByRole('listitem')
-    .map((li) => li.textContent?.replace(/edit|close/g, '').trim())
+const chips = () => Array.from(document.querySelectorAll('[data-chip]')).map((li) => li.textContent?.replace(/edit|close/g, '').trim())
 
 describe('MultiSelect', () => {
   it('typing a value and Enter adds a chip', async () => {
@@ -67,7 +64,8 @@ describe('MultiSelect', () => {
 
   it("a chip's close button removes it", async () => {
     const { user } = renderWithProviders(<Harness initial={['a', 'b']} />)
-    const chip = (await screen.findAllByRole('listitem'))[0]
+    await waitFor(() => expect(chips()).toEqual(['a', 'b']))
+    const chip = document.querySelector<HTMLElement>('[data-chip]')!
     await user.click(within(chip).getByRole('button', { name: 'Remove' }))
     expect(chips()).toEqual(['b'])
   })

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { LibraryItem } from '@/api/types/library-item'
 import { getLibraryItemCoverSrc } from '@/lib/covers'
 import { useStrings } from '@/lib/i18n'
@@ -37,9 +37,14 @@ export function GroupCover({ id, name, bookItems = [], width, height, bookCoverA
   const [covers, setCovers] = useState<CoverData[] | null>(null)
   const sizeMultiplier = bookCoverAspectRatio === 1 ? width / (120 * 1.6 * 2) : width / 240
 
+  // Keyed on the covers, not the array: parents rebuild `bookItems` on every render, and each run re-probes every image.
+  const coversKey = bookItems.map((b) => b.id + ':' + b.updatedAt + ':' + (b.media?.coverPath ?? '')).join('|')
+  const bookItemsRef = useRef(bookItems)
+  bookItemsRef.current = bookItems
+
   useEffect(() => {
     let cancelled = false
-    const validCovers = bookItems
+    const validCovers = bookItemsRef.current
       .map((bookItem) => ({ id: bookItem.id, coverUrl: getLibraryItemCoverSrc(bookItem, '') }))
       .filter((b) => b.coverUrl !== '')
       .slice(0, 10)
@@ -47,7 +52,7 @@ export function GroupCover({ id, name, bookItems = [], width, height, bookCoverA
     return () => {
       cancelled = true
     }
-  }, [bookItems, bookCoverAspectRatio, width])
+  }, [coversKey, bookCoverAspectRatio])
 
   const count = covers?.length ?? 0
   const coverWidth = count > 1 ? height / bookCoverAspectRatio : width
