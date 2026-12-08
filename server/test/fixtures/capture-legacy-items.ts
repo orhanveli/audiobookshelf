@@ -10,14 +10,13 @@
 // (`GET /api/items/:id?expanded=1`), `item-<slug>.plain.json` (`GET /api/items/:id`) and `item-<slug>.minified.json`
 // (the item's entry in `GET /api/libraries/:id/items?minified=1`); plus the authors, the series and the
 // `metadata.json` legacy wrote for `Book Solo`; and `listening-sessions-user.json` (`GET /api/me/listening-sessions` as `user`,
-// who holds the fixture's closed playback sessions).
-import { Database } from 'bun:sqlite'
+// who holds the fixture's closed playback sessions), and `series-filter-items.json` (`GET /api/libraries/:id/items?filter=series.<id>&minified=1`
+// per series, keyed by series id: the per-item `media.metadata.series` legacy adds for that filter).
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { loginActors } from '../../../contract/src/run'
 import { startServers } from '../../../contract/src/servers'
 import { FIXTURE_BUILD_ROOTS } from '../../../contract/fixtures/roots'
-import { FIXTURE_DB } from '../auth/helpers'
 
 const OUT = import.meta.dir
 const SLUGS: Record<string, string> = { 'Book Solo': 'book-solo', 'Fixture Podcast': 'podcast', 'Ebook Only': 'ebook-only', 'Book 1': 'book-1' }
@@ -51,26 +50,19 @@ try {
   }
   const authors: unknown[] = []
   const series: unknown[] = []
+  const seriesFilterItems: Record<string, unknown> = {}
   for (const lib of libraries) {
     for (const a of JSON.parse(await get(`/api/libraries/${lib.id}/authors`)).authors ?? []) authors.push(JSON.parse(await get(`/api/authors/${a.id}`)))
     // filterdata lists every series; `/series` would hide single-book ones (library setting hideSingleBookSeries).
-    for (const s of JSON.parse(await get(`/api/libraries/${lib.id}/filterdata`)).series ?? []) series.push(JSON.parse(await get(`/api/series/${s.id}`)))
+    for (const s of JSON.parse(await get(`/api/libraries/${lib.id}/filterdata`)).series ?? []) {
+      series.push(JSON.parse(await get(`/api/series/${s.id}`)))
+      // Legacy decodes the filter value with `Buffer.from(decodeURIComponent(v), 'base64')`.
+      seriesFilterItems[s.id] = JSON.parse(await get(`/api/libraries/${lib.id}/items?minified=1&filter=series.${encodeURIComponent(btoa(s.id))}`))
+    }
   }
   write('authors.json', JSON.stringify(authors))
   write('series.json', JSON.stringify(series))
-  // Legacy deletes sessions of 3 seconds or less at startup (`Database.cleanDatabase`), which are all of the fixture's:
-  // copy the fixture's rows back into the running server's database before reading them.
-  const fixture = new Database(FIXTURE_DB, { readonly: true })
-  const live = new Database(join(legacy.configDir, 'absdatabase.sqlite'))
-  try {
-    for (const row of fixture.query<Record<string, string | number | null>, []>('SELECT * FROM playbackSessions').all()) {
-      const cols = Object.keys(row)
-      live.query(`INSERT INTO playbackSessions (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...Object.values(row))
-    }
-  } finally {
-    fixture.close()
-    live.close()
-  }
+  write('series-filter-items.json', JSON.stringify(seriesFilterItems))
   write('listening-sessions-user.json', await get('/api/me/listening-sessions', tokens.user))
 } finally {
   await stop()

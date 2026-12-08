@@ -4,7 +4,7 @@ import type { AppEnv } from '../../src/app'
 import { requireLibraryItem } from '../../src/http/library-item'
 import type { LibraryItemExpanded } from '../../src/services/library-items'
 import { logPrefix, logs, makeApp, useTempDir } from '../auth/helpers'
-import { fixtureItemIds, fixtureUser } from '../helpers/fixture-items'
+import { fixtureItemIds, fixtureJson, fixtureUser } from '../helpers/fixture-items'
 
 useTempDir()
 
@@ -88,6 +88,7 @@ describe('requireLibraryItem (legacy LibraryItemController.middleware)', () => {
     const { request, ids } = await setup()
     expect(await statusAndText(request('GET', 'root', `/items/${ids.book1}/file/123`))).toEqual([404, 'Not Found'])
     expect(logs.error).toHaveBeenCalledWith(logPrefix('ERROR'), '[LibraryItemController] Library file "123" does not exist for library item')
-    expect(await (await request('GET', 'root', `/items/${ids.book1}/file/263962886`)).json()).toEqual({ id: ids.book1, file: '263962886' })
+    const ino = fixtureJson('item-book-1.json').libraryFiles[0].ino as string
+    expect(await (await request('GET', 'root', `/items/${ids.book1}/file/${ino}`)).json()).toEqual({ id: ids.book1, file: ino })
   })
 })

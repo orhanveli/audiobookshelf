@@ -18,7 +18,7 @@ describe('mediaProgressToOldJSON (legacy MediaProgress.getOldMediaProgress)', ()
     expect(json).toEqual({
       id: episode.id,
       userId: episode.userId,
-      libraryItemId: (episode.extraData as { libraryItemId: string }).libraryItemId,
+      libraryItemId: episode.extraData!.libraryItemId!,
       episodeId: episode.mediaItemId,
       mediaItemId: episode.mediaItemId,
       mediaItemType: 'podcastEpisode',

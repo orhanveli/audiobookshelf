@@ -65,7 +65,7 @@ function deviceInfoJson(fields: Record<string, unknown> | null): DeviceInfoJson 
 
 /** Legacy `Device.getOldDevice`. */
 function oldDevice(device: DeviceRow): Record<string, unknown> {
-  const extra = device.extraData as Record<string, string | undefined>
+  const extra = device.extraData! // legacy reads it unguarded
   const android = device.clientName === 'Abs Android'
   return {
     id: device.id,
@@ -93,7 +93,6 @@ const oldId = (id: string | null, ...prefixes: string[]) => (id && prefixes.some
 /** Legacy `PlaybackSession.getOldPlaybackSession` (`models/PlaybackSession.js`) through the `objects/PlaybackSession` constructor. */
 export function playbackSessionFromRow(row: PlaybackSessionWithDevice): OpenPlaybackSession {
   const isPodcastEpisode = row.mediaItemType === 'podcastEpisode'
-  const extra = row.extraData as { libraryItemId?: string } | null
   const startedAt = row.createdAt.valueOf()
   const updatedAt = row.updatedAt.valueOf() || startedAt
   let { date, dayOfWeek } = row
@@ -107,7 +106,7 @@ export function playbackSessionFromRow(row: PlaybackSessionWithDevice): OpenPlay
     id: row.id,
     userId: row.userId,
     libraryId: oldId(row.libraryId || null, 'lib_'),
-    libraryItemId: oldId(extra?.libraryItemId || null, 'li_', 'local_'),
+    libraryItemId: oldId(row.extraData?.libraryItemId || null, 'li_', 'local_'),
     bookId: (isPodcastEpisode ? null : row.mediaItemId) || null,
     episodeId: oldId(isPodcastEpisode ? row.mediaItemId : null, 'ep_', 'local_'),
     mediaType: isPodcastEpisode ? 'podcast' : 'book',

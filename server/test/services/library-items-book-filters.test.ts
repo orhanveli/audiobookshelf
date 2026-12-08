@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { authors, bookAuthors, bookSeries, libraryItems, series } from '../../src/db/schema'
 import { getFilteredLibraryItems, getForAuthor, getLibraryItemsForSeries } from '../../src/services/queries/library-items-book-filters'
 import { makeApp, useTempDir } from '../auth/helpers'
-import { fixtureItemIds, fixtureUser } from '../helpers/fixture-items'
+import { fixtureItemIds, fixtureJson, fixtureUser } from '../helpers/fixture-items'
 
 useTempDir()
 
@@ -34,9 +34,9 @@ const linkSeries = (deps: Awaited<ReturnType<typeof makeApp>>['deps'], id: strin
   deps.db.insert(bookSeries).values({ id, sequence, createdAt: new Date(), bookId, seriesId })
 
 describe('getLibraryItemsForSeries (legacy libraryItemsBookFilters.getLibraryItemsForSeries)', () => {
-  test('Series A as user: Book 1, expanded as getExpandedById loads it', async () => {
+  test('Series A as user: Book 1, expanded as getExpandedById loads it, plus the filtered series with its sequence', async () => {
     const { deps, item, ids, seriesA, user } = await setup()
-    expect(await getLibraryItemsForSeries(deps.db, seriesA, await user('user'))).toEqual([await item(ids.book1)])
+    expect(await getLibraryItemsForSeries(deps.db, seriesA, await user('user'))).toEqual([{ ...(await item(ids.book1)), series: { id: seriesA.id, name: 'Series A', sequence: '1' } }])
   })
 
   test('as tagged: nothing (Book 1 carries the blocked tag)', async () => {
@@ -90,6 +90,52 @@ describe('getForAuthor (legacy LibraryItem.getForAuthor)', () => {
 })
 
 describe('getFilteredLibraryItems (legacy libraryItemsBookFilters.getFilteredLibraryItems, series and authors groups)', () => {
+  test("series group: each item's `series` equals legacy's media.metadata.series for GET /items?filter=series.<id>", async () => {
+    const { deps, user } = await setup()
+    const legacy = fixtureJson<Record<string, { results: Array<{ id: string; media: { metadata: { series: unknown } } }> }>>('series-filter-items.json')
+    const rows = await deps.db.select().from(series)
+    expect(rows.map((r) => r.id).sort()).toEqual(Object.keys(legacy).sort())
+    for (const s of rows) {
+      const { libraryItems: items } = await getFilteredLibraryItems(deps.db, s.libraryId!, await user('root'), 'series', s.id, null, false, false, [], null, null)
+      expect(items.map((i) => i.id)).toEqual(legacy[s.id]!.results.map((r) => r.id))
+      for (const [n, i] of items.entries()) {
+        expect(Object.keys(i.series!)).toEqual(['id', 'name', 'sequence'])
+        expect(i.series).toEqual(legacy[s.id]!.results[n]!.media.metadata.series as never)
+      }
+    }
+  })
+
+  test('series group: an empty sequence is null (legacy `|| null`); the authors group sets no series', async () => {
+    const { deps, seriesA, authorTwo, user } = await setup()
+    await deps.db.update(bookSeries).set({ sequence: '' }).where(eq(bookSeries.seriesId, seriesA.id))
+    const u = await user('user')
+    expect((await getLibraryItemsForSeries(deps.db, seriesA, u))[0]!.series).toEqual({ id: seriesA.id, name: 'Series A', sequence: null })
+    expect('series' in (await getForAuthor(deps.db, authorTwo, u))[0]!).toBe(false)
+  })
+
+  test('a book linked twice to the series is one item, counted once (legacy distinct)', async () => {
+    const { deps, seriesA, ids, user, titleOf } = await setup()
+    // Fresh installs have UNIQUE (bookId, seriesId); databases from before v2.15.0 can hold duplicate links.
+    deps.sqlite.run('CREATE TABLE bs_copy AS SELECT * FROM bookSeries')
+    deps.sqlite.run('DROP TABLE bookSeries')
+    deps.sqlite.run('ALTER TABLE bs_copy RENAME TO bookSeries')
+    const book1 = (await deps.libraryItems.getExpandedById(ids.book1))!
+    await linkSeries(deps, 'bs-dup', book1.mediaId!, seriesA.id, '1')
+    const result = await getFilteredLibraryItems(deps.db, seriesA.libraryId!, await user('user'), 'series', seriesA.id, null, false, false, [], null, null)
+    expect([titleOf(result.libraryItems), result.count]).toEqual([['Book 1'], 1])
+  })
+
+  test('groups, values and options S6 does not port fail loudly instead of answering wrong', async () => {
+    const { deps, seriesA, user } = await setup()
+    const u = await user('user')
+    const run = (group: string, value: string, sortBy: string | null = null, collapse = false, include: string[] = []) => getFilteredLibraryItems(deps.db, seriesA.libraryId!, u, group, value, sortBy, false, collapse, include, null, null)
+    await expect(run('series', 'no-series')).rejects.toThrow('not ported yet')
+    await expect(run('genres', 'x')).rejects.toThrow('not ported yet')
+    await expect(run('series', seriesA.id, 'media.metadata.title')).rejects.toThrow('not ported yet')
+    await expect(run('authors', 'x', null, true)).rejects.toThrow('not ported yet')
+    await expect(run('series', seriesA.id, null, false, ['rssfeed'])).rejects.toThrow('not ported yet')
+  })
+
   test('count is the total; limit and offset page the items', async () => {
     const { deps, authorTwo, ids, user, titleOf } = await setup()
     for (const [id, bookOf] of [['ba-ebook', ids.ebook], ['ba-book1', ids.book1]] as const) {

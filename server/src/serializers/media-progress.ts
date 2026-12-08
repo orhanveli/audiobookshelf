@@ -4,16 +4,15 @@ export type MediaProgressRow = typeof mediaProgresses.$inferSelect
 
 /** Legacy `MediaProgress.getOldMediaProgress`. */
 export function mediaProgressToOldJSON(mp: MediaProgressRow) {
-  const extra = mp.extraData as { libraryItemId?: string; progress?: number } | null
   return {
     id: mp.id,
     userId: mp.userId,
-    libraryItemId: extra?.libraryItemId || null,
+    libraryItemId: mp.extraData?.libraryItemId || null,
     episodeId: mp.mediaItemType === 'podcastEpisode' ? mp.mediaItemId : null,
     mediaItemId: mp.mediaItemId,
     mediaItemType: mp.mediaItemType,
     duration: mp.duration,
-    progress: extra?.progress || 0,
+    progress: mp.extraData?.progress || 0,
     currentTime: mp.currentTime,
     isFinished: !!mp.isFinished,
     hideFromContinueListening: !!mp.hideFromContinueListening,
