@@ -79,5 +79,10 @@ jobs:
         working-directory: server
         run: bun test
 
+      # The comparator and the runner are the parity suite's own foundation: a regression there makes the suite pass vacuously.
+      - name: Contract harness tests
+        working-directory: contract
+        run: bun test
+
       - name: Contract suite (legacy vs rewrite)
         run: bun contract/src/run.ts

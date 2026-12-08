@@ -3,7 +3,8 @@
 set -euo pipefail
 gate="$(cd "$(dirname "$0")" && pwd)/check-no-macos.sh"
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
-mkdir -p "$t/server/src/db" "$t/contract/src"
+mkdir -p "$t/server/src/db" "$t/server/scripts" "$t/contract/src" "$t/contract/cases" "$t/contract/fixtures"
+echo ok > "$t/server/drizzle.config.ts"; echo ok > "$t/contract/fixtures/build.ts"
 
 expect() { # expect <exit code> <label>
   local want=$1 label=$2 got=0
@@ -18,12 +19,18 @@ echo 'Database.setCustomSQLite (p)' > "$t/server/src/x.ts";        expect 1 "set
 echo 'x?.setCustomSQLite?.(p)' > "$t/server/src/x.ts";             expect 1 "optional-call setCustomSQLite elsewhere"
 echo '/opt/Homebrew/lib' > "$t/server/src/x.ts";                   expect 1 "Homebrew path"
 rm "$t/server/src/x.ts"
+# Scope the gate must cover as well (they are not shipped, but they are code): scripts, config, cases, fixture builders.
+for f in server/scripts/x.ts server/drizzle.config.ts contract/cases/x.ts contract/fixtures/build.ts; do
+  echo '/opt/Homebrew/lib' > "$t/$f";                                 expect 1 "Homebrew path in $f"
+  echo ok > "$t/$f"
+done
 rm -r "$t/contract/src";                                           expect 2 "missing contract/src"
 mkdir "$t/contract/src"
+rm "$t/server/drizzle.config.ts";                                  expect 2 "missing server/drizzle.config.ts"
+echo ok > "$t/server/drizzle.config.ts"
 mv "$t/server/src" "$t/server/src.off";                            expect 2 "missing server/src"
 mv "$t/server/src.off" "$t/server/src"
 # chmod 000 does not stop root from reading, so skip that case when running as root
 if [ "$(id -u)" -ne 0 ]; then
   echo ok > "$t/server/src/x.ts"; chmod 000 "$t/server/src/x.ts";  expect 2 "unreadable file"
-  chmod 644 "$t/server/src/x.ts"
 fi
