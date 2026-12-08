@@ -22,11 +22,14 @@ export function getTitlePrefixAtEnd(title: string | null | undefined, prefixes: 
   return prefix ? `${sort}, ${prefix}` : title
 }
 
-let prefixSource: () => string[] = () => []
+let prefixSource: (() => string[]) | undefined
 
 /** Where serializers read `serverSettings.sortingPrefixes` from (set once at startup, like `logger.useLevel`). */
 export function useSortingPrefixes(source: () => string[]): void {
   prefixSource = source
 }
 
-export const sortingPrefixes = (): string[] => prefixSource()
+export function sortingPrefixes(): string[] {
+  if (!prefixSource) throw new Error('sorting prefixes are not registered: call useSortingPrefixes at startup (composition.ts)')
+  return prefixSource()
+}

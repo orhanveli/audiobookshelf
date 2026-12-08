@@ -13,12 +13,13 @@ const TEXT_TYPES = ['txt', 'nfo']
 const METADATA_TYPES = ['opf', 'abs', 'xml', 'json']
 
 /** Legacy `FileMetadata.format`: the extension without its dot, lowercase. */
-const formatOf = (metadata: Pick<FileMetadataJson, 'ext'>): string => (metadata.ext ? metadata.ext.slice(1).toLowerCase() : '')
+const formatOf = (metadata: Pick<FileMetadataJson, 'ext'> | null | undefined): string => (metadata?.ext ? metadata.ext.slice(1).toLowerCase() : '')
 
 /** Legacy `FileMetadata.toJSON`. */
 export function fileMetadataToJSON(metadata: FileMetadataJson | null | undefined): FileMetadataJson {
-  const m = metadata ?? ({} as Partial<FileMetadataJson>)
-  return { filename: m.filename!, ext: m.ext!, path: m.path!, relPath: m.relPath!, size: m.size!, mtimeMs: m.mtimeMs!, ctimeMs: m.ctimeMs!, birthtimeMs: m.birthtimeMs! }
+  // `new FileMetadata(null)` leaves every key null, which survives in JSON.
+  if (!metadata) return { filename: null, ext: null, path: null, relPath: null, size: null, mtimeMs: null, ctimeMs: null, birthtimeMs: null } as unknown as FileMetadataJson
+  return { filename: metadata.filename, ext: metadata.ext, path: metadata.path, relPath: metadata.relPath, size: metadata.size, mtimeMs: metadata.mtimeMs, ctimeMs: metadata.ctimeMs, birthtimeMs: metadata.birthtimeMs }
 }
 
 export type LibraryFileType = 'image' | 'audio' | 'ebook' | 'text' | 'metadata' | 'unknown'
@@ -60,7 +61,7 @@ export function audioFileToJSON(file: AudioFileObject & { cdNumFromFilename?: nu
   return {
     index: file.index,
     ino: file.ino,
-    metadata: fileMetadataToJSON(file.metadata),
+    metadata: fileMetadataToJSON(file.metadata || ({} as FileMetadataJson)), // legacy `new FileMetadata(data.metadata || {})`
     addedAt: file.addedAt,
     updatedAt: file.updatedAt,
     trackNumFromMeta: file.trackNumFromMeta,

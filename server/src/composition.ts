@@ -8,6 +8,7 @@ import { applyBaselineIfEmpty, assertSchemaVersion, stampVersion } from './db/sc
 import { openSqlite } from './db/sqlite'
 import { sweepUploadTempFiles } from './http/upload'
 import { logger } from './lib/logger'
+import { useSortingPrefixes } from './lib/sorting'
 import type { Plan3Ports } from './ports'
 import { noopPorts } from './ports/noop'
 import { FilterDataCache } from './services/filter-data-cache'
@@ -40,6 +41,8 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
     await settings.load()
     // From here on the stored `logLevel` decides what is logged, read on every call.
     logger.useLevel(() => settings.serverSettings.logLevel)
+    // Serializers read the title sorting prefixes like legacy reads `global.ServerSettings.sortingPrefixes`.
+    useSortingPrefixes(() => settings.serverSettings.sortingPrefixes)
     const users = new UserService({ db })
     const libraries = new LibraryService({ db })
     const libraryItems = new LibraryItemService({ db, config, settings })

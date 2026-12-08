@@ -119,6 +119,28 @@ describe('LibraryItemService.findAllExpandedWhere (legacy LibraryItem.findAllExp
     expect((await deps.libraryItems.findAllExpandedWhere({ ids: many })).map((i) => i.id).sort()).toEqual([ids().book1, ids().podcast].sort())
   })
 
+  test('the same id twice (or in two chunks) returns the item once', async () => {
+    const { deps } = await makeApp()
+    const many = [ids().book1, ...Array.from({ length: 600 }, (_, i) => `unknown-${i}`), ids().book1]
+    expect((await deps.libraryItems.findAllExpandedWhere({ ids: many })).map((i) => i.id)).toEqual([ids().book1])
+  })
+
+  test('without author links the series link time decides, and equal keys fall back to table order', async () => {
+    const { deps } = await makeApp()
+    const all = [ids().solo, ids().book1, ids().ebook, ids().podcast]
+    const solo = (await deps.libraryItems.getExpandedById(ids().solo))!
+    const book1 = (await deps.libraryItems.getExpandedById(ids().book1))!
+    deps.sqlite.run('DELETE FROM bookAuthors')
+    const byRowid = deps.sqlite.query<{ id: string }, []>(`SELECT id FROM libraryItems WHERE id IN (${all.map((i) => `'${i}'`).join(',')}) ORDER BY rowid`).all().map((r) => r.id)
+    // book1 keeps its series link (dated last); solo gets an older one. Items without any link keep table order, first.
+    await deps.db.insert(series).values({ id: 's2', name: 'S2', createdAt: at(0), updatedAt: at(0), libraryId: solo.libraryId })
+    await deps.db.insert(bookSeries).values({ id: 'bs-s2', sequence: '1', createdAt: BEFORE, bookId: solo.mediaId, seriesId: 's2' })
+    await deps.db.update(bookSeries).set({ createdAt: AFTER }).where(eq(bookSeries.bookId, book1.mediaId!))
+    const order = (await deps.libraryItems.findAllExpandedWhere({ ids: all })).map((i) => i.id)
+    expect(order.slice(0, 2)).toEqual(byRowid.filter((i) => i === ids().ebook || i === ids().podcast))
+    expect(order.slice(2)).toEqual([ids().solo, ids().book1])
+  })
+
   test('item order is legacy\'s: the ORDER BY of the joined author links decides, items without authors first', async () => {
     const { deps } = await makeApp()
     const all = [ids().solo, ids().book1, ids().ebook, ids().podcast]
@@ -172,7 +194,7 @@ describe('LibraryItemService.saveMetadataFile (legacy LibraryItem.saveMetadataFi
     expect(json.authors).toEqual(['Author One'])
   })
 
-  test('storeMetadataWithItem: written into the item folder, added to libraryFiles, item size and mtime saved; a second save updates the same entry', async () => {
+  test('storeMetadataWithItem: written into the item folder, added to the item\'s libraryFiles but not saved (legacy), size and mtime saved; a second save with nothing changed leaves the row alone', async () => {
     const { deps } = await makeApp()
     deps.settings.serverSettings.storeMetadataWithItem = true
     const folder = join(deps.config.metadataPath, 'media', 'Book')
@@ -180,17 +202,23 @@ describe('LibraryItemService.saveMetadataFile (legacy LibraryItem.saveMetadataFi
     writeFileSync(join(folder, 'a.txt'), 'abc')
     await deps.db.update(libraryItems).set({ path: folder, isFile: false, libraryFiles: [] }).where(eq(libraryItems.id, ids().solo))
     const item = (await deps.libraryItems.getExpandedById(ids().solo))!
+    const before = { updatedAt: item.updatedAt }
     expect(await deps.libraryItems.saveMetadataFile(item)).toBe(true)
     const file = join(folder, 'metadata.json')
     expect(existsSync(file)).toBe(true)
     expect(item.libraryFiles).toHaveLength(1)
     expect(item.libraryFiles![0]!.metadata).toMatchObject({ filename: 'metadata.json', ext: '.json', path: file, relPath: 'metadata.json' })
+    // Legacy quirk (porting/items.md): `libraryFiles` is changed in place and never saved, only mtime, ctime and size are.
     const saved = (await deps.libraryItems.getExpandedById(ids().solo))!
-    expect(saved.libraryFiles).toEqual(item.libraryFiles)
+    expect(saved.libraryFiles).toEqual([])
     expect(saved.size).toBe(readFileSync(file).length)
+    expect(saved.updatedAt.valueOf()).toBeGreaterThan(before.updatedAt.valueOf())
     expect(existsSync(join(deps.config.metadataPath, 'items', ids().solo, 'metadata.json'))).toBe(false)
-    await deps.libraryItems.saveMetadataFile(saved)
-    expect(saved.libraryFiles).toHaveLength(1)
+    // The entry exists only on the in-memory item, so a second save on it refreshes the same entry; nothing changed on disk: no UPDATE, `updatedAt` stays.
+    await deps.libraryItems.saveMetadataFile(item)
+    expect(item.libraryFiles).toHaveLength(1)
+    const again = (await deps.libraryItems.getExpandedById(ids().solo))!
+    expect(again.updatedAt.valueOf()).toBe(saved.updatedAt.valueOf())
   })
 
   test('storeMetadataWithItem for a single-file item still writes under the metadata path (legacy: !isFile only)', async () => {

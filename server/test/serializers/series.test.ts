@@ -1,11 +1,10 @@
-import { beforeEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { makeApp, useTempDir } from '../auth/helpers'
-import { asJson, fixtureJson, withPrefixes } from '../helpers/fixture-items'
+import { asJson, fixtureJson } from '../helpers/fixture-items'
 import { series } from '../../src/db/schema'
 import { seriesToJSONMinimal, seriesToOldJSON } from '../../src/serializers/series'
 
 useTempDir()
-beforeEach(() => withPrefixes(['the', 'a']))
 
 // Key lists copied from legacy models/Series.js. Legacy has no `toOldJSONExpanded` for Series (S5 brief names `seriesToOldJSONExpanded`; see the task report).
 const SERIES_KEYS = ['id', 'name', 'nameIgnorePrefix', 'description', 'addedAt', 'updatedAt', 'libraryId']
@@ -25,6 +24,7 @@ describe('seriesToOldJSON (legacy Series.toOldJSON)', () => {
 
   test('nameIgnorePrefix moves the sorting prefix to the end', async () => {
     const { deps } = await makeApp()
+    deps.settings.serverSettings.sortingPrefixes = ['the', 'a']
     const row = (await deps.db.select().from(series))[0]!
     expect(seriesToOldJSON({ ...row, name: 'The Saga' }).nameIgnorePrefix).toBe('Saga, The')
     expect(seriesToOldJSON({ ...row, name: 'Saga' }).nameIgnorePrefix).toBe('Saga')

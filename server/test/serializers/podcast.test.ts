@@ -1,11 +1,10 @@
-import { beforeEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { useTempDir } from '../auth/helpers'
-import { asJson, loadFixtureItem, withPrefixes } from '../helpers/fixture-items'
+import { asJson, loadFixtureItem } from '../helpers/fixture-items'
 import type { PodcastExpanded } from '../../src/services/library-items'
 import { podcastEpisodeToOldJSON, podcastEpisodeToOldJSONExpanded, podcastToOldJSON, podcastToOldJSONExpanded, podcastToOldJSONMinified } from '../../src/serializers/podcast'
 
 useTempDir()
-beforeEach(() => withPrefixes(['the', 'a']))
 
 const podcastOf = async () => {
   const loaded = await loadFixtureItem('podcast')
@@ -89,7 +88,8 @@ describe('podcastToOldJSONMinified / Expanded', () => {
   })
 
   test('minified: title prefix goes to the end', async () => {
-    const { podcast } = await podcastOf()
+    const { podcast, deps } = await podcastOf()
+    deps.settings.serverSettings.sortingPrefixes = ['the', 'a']
     expect(podcastToOldJSONMinified({ ...podcast, title: 'The Show' }).metadata.titleIgnorePrefix).toBe('Show, The')
   })
 

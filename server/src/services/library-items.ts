@@ -22,7 +22,6 @@ import {
   type SeriesRow
 } from '../db/schema'
 import { logger } from '../lib/logger'
-import { useSortingPrefixes } from '../lib/sorting'
 import { fileMetadataToJSON, getLibraryFileType } from '../serializers/files'
 import type { SettingsService } from './settings'
 
@@ -54,8 +53,6 @@ export class LibraryItemService {
     this.db = db
     this.config = config
     this.settings = settings
-    // Serializers read `serverSettings.sortingPrefixes` like legacy reads `global.ServerSettings`.
-    useSortingPrefixes(() => this.settings.serverSettings.sortingPrefixes)
   }
 
   /**
@@ -81,7 +78,7 @@ export class LibraryItemService {
    */
   async findAllExpandedWhere(where: { ids?: string[]; libraryId?: string }): Promise<LibraryItemExpanded[]> {
     const rows: Array<{ item: LibraryItemRow; rowid: number }> = []
-    for (const ids of where.ids ? chunks(where.ids) : [undefined]) {
+    for (const ids of where.ids ? chunks([...new Set(where.ids)]) : [undefined]) {
       const conditions = [ids && inArray(libraryItems.id, ids), where.libraryId !== undefined && eq(libraryItems.libraryId, where.libraryId)].filter((c) => !!c)
       rows.push(...(await this.db.select({ item: libraryItems, rowid: rowidOf(libraryItems) }).from(libraryItems).where(and(...conditions))))
     }
@@ -154,11 +151,21 @@ export class LibraryItemService {
     }
     const dirStat = await statWithIno(item.path!)
     if (!dirStat) return
-    item.mtime = new Date(dirStat.mtimeMs)
-    item.ctime = new Date(dirStat.ctimeMs)
-    item.size = libraryFiles.reduce((total: number, lf: LibraryFileObject) => total + (!isNaN(lf.metadata.size) ? Number(lf.metadata.size) : 0), 0)
+    const next = {
+      mtime: new Date(dirStat.mtimeMs),
+      ctime: new Date(dirStat.ctimeMs),
+      size: libraryFiles.reduce((total: number, lf: LibraryFileObject) => total + (!isNaN(lf.metadata.size) ? Number(lf.metadata.size) : 0), 0)
+    }
+    // Legacy's `this.save()` persists only the fields Sequelize sees as changed: `libraryFiles` was mutated in place (no `changed('libraryFiles', true)`),
+    // so it is not saved, and `updatedAt` moves only when mtime, ctime or size changed (porting/items.md).
+    const changes: Partial<typeof next> = {}
+    if (item.mtime?.valueOf() !== next.mtime.valueOf()) changes.mtime = next.mtime
+    if (item.ctime?.valueOf() !== next.ctime.valueOf()) changes.ctime = next.ctime
+    if (item.size !== next.size) changes.size = next.size
+    Object.assign(item, next)
+    if (!Object.keys(changes).length) return
     item.updatedAt = new Date()
-    await this.db.update(libraryItems).set({ libraryFiles, mtime: item.mtime, ctime: item.ctime, size: item.size, updatedAt: item.updatedAt }).where(eq(libraryItems.id, item.id))
+    await this.db.update(libraryItems).set({ ...changes, updatedAt: item.updatedAt }).where(eq(libraryItems.id, item.id))
   }
 
   /** The book (authors, series) or podcast (episodes) of each item; an item without its media row is absent from the result. */

@@ -1,11 +1,10 @@
-import { beforeEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { useTempDir } from '../auth/helpers'
-import { asJson, loadFixtureItem, withPrefixes } from '../helpers/fixture-items'
+import { asJson, loadFixtureItem } from '../helpers/fixture-items'
 import type { BookExpanded } from '../../src/services/library-items'
 import { bookToOldJSON, bookToOldJSONExpanded, bookToOldJSONMinified } from '../../src/serializers/book'
 
 useTempDir()
-beforeEach(() => withPrefixes(['the', 'a']))
 
 const bookOf = async (slug: Parameters<typeof loadFixtureItem>[0]) => {
   const loaded = await loadFixtureItem(slug)
@@ -73,7 +72,8 @@ describe('bookToOldJSONMinified (legacy Book.toOldJSONMinified)', () => {
   })
 
   test('derived values: numTracks skips excluded files, size adds the ebook, "Last, First" authors, series with sequence, title prefix moved to the end', async () => {
-    const { book } = await bookOf('book-1')
+    const { book, deps } = await bookOf('book-1')
+    deps.settings.serverSettings.sortingPrefixes = ['the', 'a']
     const af = (over: object) => ({ ...(book.audioFiles as any[])[0], ...over })
     const synthetic: BookExpanded = {
       ...book,
@@ -90,6 +90,17 @@ describe('bookToOldJSONMinified (legacy Book.toOldJSONMinified)', () => {
     const json = bookToOldJSONMinified(synthetic)
     expect(json).toMatchObject({ numTracks: 1, numAudioFiles: 2, ebookFormat: 'epub', size: (book.audioFiles as any[])[0].metadata.size * 2 + 1000 })
     expect(json.metadata).toMatchObject({ titleIgnorePrefix: 'Hobbit, The', authorName: 'Jon Smith, Jane Q Doe', authorNameLF: 'Smith, Jon, Doe, Jane Q', narratorName: 'A, B', seriesName: 'Saga #2, Other' })
+  })
+})
+
+describe('title sorting prefixes come from the server settings', () => {
+  test('a non-default list applies and the default one stops applying', async () => {
+    const { book, deps } = await bookOf('book-1')
+    deps.settings.serverSettings.sortingPrefixes = ['les']
+    expect(bookToOldJSONMinified({ ...book, title: 'Les Misérables' }).metadata.titleIgnorePrefix).toBe('Misérables, Les')
+    expect(bookToOldJSONMinified({ ...book, title: 'The Hobbit' }).metadata.titleIgnorePrefix).toBe('The Hobbit')
+    deps.settings.serverSettings.sortingPrefixes = []
+    expect(bookToOldJSONMinified({ ...book, title: 'Les Misérables' }).metadata.titleIgnorePrefix).toBe('Les Misérables')
   })
 })
 

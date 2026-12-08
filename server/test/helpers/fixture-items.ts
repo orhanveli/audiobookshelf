@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeApp } from '../auth/helpers'
-import { useSortingPrefixes } from '../../src/lib/sorting'
 
 /** A response legacy produced for the contract fixture, captured by `test/fixtures/capture-legacy-items.ts` (never edit by hand). */
 export const fixtureJson = <T = any>(name: string): T => JSON.parse(readFileSync(join(import.meta.dir, '../fixtures', name), 'utf8'))
@@ -20,6 +19,3 @@ export async function loadFixtureItem(slug: FixtureSlug) {
   if (!item) throw new Error(`fixture item ${slug} not found`)
   return { deps, item, expanded: expandedJson, plain: fixtureJson(`item-${slug}.plain.json`), minified: fixtureJson(`item-${slug}.minified.json`) }
 }
-
-/** Run a test body with the sorting prefixes serializers read (legacy `global.ServerSettings.sortingPrefixes`). */
-export const withPrefixes = (prefixes: string[]) => useSortingPrefixes(() => prefixes)

@@ -36,6 +36,15 @@ describe('LibraryFile.toJSON (legacy objects/files/LibraryFile.js)', () => {
   })
 })
 
+describe('FileMetadata.toJSON with no metadata', () => {
+  test('LibraryFile and EBookFile keep the eight keys as null (legacy `new FileMetadata(null)`), AudioFile leaves them undefined (`data.metadata || {}`)', () => {
+    const nulls = Object.fromEntries(FILE_METADATA_KEYS.map((k) => [k, null]))
+    expect(asJson(libraryFileToJSON({ ino: '1', metadata: null, addedAt: 1, updatedAt: 1 } as any).metadata)).toEqual(nulls)
+    expect(asJson(ebookFileToJSON({ ino: '1', metadata: null, ebookFormat: 'epub', addedAt: 1, updatedAt: 1 } as any).metadata)).toEqual(nulls)
+    expect(asJson(audioFileToJSON({ index: 1, ino: '1', metadata: null } as any).metadata)).toEqual({})
+  })
+})
+
 describe('AudioFile.toJSON (legacy objects/files/AudioFile.js)', () => {
   test('key order and values: re-serialising a stored audio file gives the stored JSON back', async () => {
     const { item } = await loadFixtureItem('book-solo')

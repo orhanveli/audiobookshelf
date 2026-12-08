@@ -83,7 +83,7 @@ Notes that apply to every task here:
 - Modify: `routes/api/libraries.ts`, `library-items-book-filters.ts`, `library-items-podcast-filters.ts`
 
 **Interfaces:**
-- Consumes: S5 `seriesToOldJSONExpanded`, `authorToOldJSONExpanded`; S6 `getLibraryItemsForSeries`; S7 `FeedCore.findFeedForEntityId`.
+- Consumes: S5 `seriesToOldJSON`, `authorToOldJSONExpanded`; S6 `getLibraryItemsForSeries`; S7 `FeedCore.findFeedForEntityId`.
 - Produces: `getPersonalizedShelves(library, user, limit: number): Promise<unknown[]>` (legacy `libraryItemModel.getPersonalizedShelves`: shelf ids, order and labels exactly; `continue-listening`, `continue-reading`, `continue-series`, `recently-added`, `recent-series`, `discover` (random: compare only shape, see step 1), `listen-again`, `read-again`, `newest-authors`, `newest-episodes`, `episodes-recently-added`), `getFilteredSeries`, `getRecentEpisodes`.
 
 - [ ] **Step 1: Contract cases**: `/personalized` per library × actor (`user` has progress, bookmarks and a finished episode from S2; `tagged`); `discover` is random in legacy: the case uses `allow` on the `discover` shelf's `entities` with reason "ORDER BY RANDOM()" and a unit test pins its size and membership; `/series` with `sort`, `desc`, `filter`, `limit/page`, `include=rssfeed`; `/series/:seriesId` (own library, other library → 404, `tagged` with no accessible books → 404); `/authors` as admin (shows 0-book authors) vs user; `/narrators`; `/recent-episodes` on the podcast library and on the book library (404).

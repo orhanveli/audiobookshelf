@@ -1,8 +1,10 @@
 // Captures the legacy responses that test/serializers/*.test.ts and test/services/library-items.test.ts compare against.
 // Never edit the JSON files by hand; regenerate them (needs `cd legacy && npm ci && npm run build:server` first):
 //
-//   FFMPEG_PATH=$PWD/ffmpeg FFPROBE_PATH=$PWD/ffprobe NUSQLITE3_PATH=$PWD/libnusqlite3.dylib \
-//   SQLITE_CUSTOM_LIB_PATH=/opt/homebrew/opt/sqlite/lib/libsqlite3.dylib bun server/test/fixtures/capture-legacy-items.ts
+//   FFMPEG_PATH=/abs/ffmpeg FFPROBE_PATH=/abs/ffprobe NUSQLITE3_PATH=/abs/libnusqlite3.<so|dylib> \
+//   bun server/test/fixtures/capture-legacy-items.ts
+//
+// On macOS also set SQLITE_CUSTOM_LIB_PATH to a Homebrew libsqlite3 (the system SQLite cannot load extensions); not needed on Linux.
 //
 // It starts the legacy server on a copy of the contract fixture and writes, per item slug: `item-<slug>.json`
 // (`GET /api/items/:id?expanded=1`), `item-<slug>.plain.json` (`GET /api/items/:id`) and `item-<slug>.minified.json`

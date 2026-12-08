@@ -1,10 +1,9 @@
-import { beforeEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { useTempDir } from '../auth/helpers'
-import { asJson, FIXTURE_SLUGS, loadFixtureItem, withPrefixes } from '../helpers/fixture-items'
+import { asJson, FIXTURE_SLUGS, loadFixtureItem } from '../helpers/fixture-items'
 import { libraryItemToOldJSON, libraryItemToOldJSONExpanded, libraryItemToOldJSONMinified } from '../../src/serializers/library-item'
 
 useTempDir()
-beforeEach(() => withPrefixes(['the', 'a']))
 
 // Key lists copied from legacy models/LibraryItem.js (toOldJSON, toOldJSONMinified, toOldJSONExpanded).
 const PLAIN_KEYS = ['id', 'ino', 'oldLibraryItemId', 'libraryId', 'folderId', 'path', 'relPath', 'isFile', 'mtimeMs', 'ctimeMs', 'birthtimeMs', 'addedAt', 'updatedAt', 'lastScan', 'scanVersion', 'isMissing', 'isInvalid', 'mediaType', 'media', 'libraryFiles']
