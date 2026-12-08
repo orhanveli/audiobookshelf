@@ -1,6 +1,4 @@
 import { setDefaultOptions, type Locale } from 'date-fns'
-// shortcut: bundles every date-fns locale like legacy did; switch to per-locale dynamic imports if bundle size matters.
-import * as dateFnsLocales from 'date-fns/locale'
 import { create } from 'zustand'
 import enUs from '../strings/en-us.json'
 
@@ -45,6 +43,42 @@ export const languageCodeMap: Record<string, { label: string; dateFnsLocale: str
   'vi-vn': { label: 'Tiếng Việt', dateFnsLocale: 'vi' },
   'zh-cn': { label: '简体中文 (Simplified Chinese)', dateFnsLocale: 'zhCN' },
   'zh-tw': { label: '正體中文 (Traditional Chinese)', dateFnsLocale: 'zhTW' }
+}
+
+/** Per-language date-fns locale chunks (legacy bundled all of them). Keyed by `languageCodeMap[code].dateFnsLocale`. */
+const dateFnsLocaleLoaders: Record<string, () => Promise<Locale>> = {
+  ar: () => import('date-fns/locale/ar').then((m) => m.ar),
+  be: () => import('date-fns/locale/be').then((m) => m.be),
+  bg: () => import('date-fns/locale/bg').then((m) => m.bg),
+  bn: () => import('date-fns/locale/bn').then((m) => m.bn),
+  ca: () => import('date-fns/locale/ca').then((m) => m.ca),
+  cs: () => import('date-fns/locale/cs').then((m) => m.cs),
+  da: () => import('date-fns/locale/da').then((m) => m.da),
+  de: () => import('date-fns/locale/de').then((m) => m.de),
+  enUS: () => import('date-fns/locale/en-US').then((m) => m.enUS),
+  es: () => import('date-fns/locale/es').then((m) => m.es),
+  et: () => import('date-fns/locale/et').then((m) => m.et),
+  fi: () => import('date-fns/locale/fi').then((m) => m.fi),
+  fr: () => import('date-fns/locale/fr').then((m) => m.fr),
+  he: () => import('date-fns/locale/he').then((m) => m.he),
+  hr: () => import('date-fns/locale/hr').then((m) => m.hr),
+  it: () => import('date-fns/locale/it').then((m) => m.it),
+  ja: () => import('date-fns/locale/ja').then((m) => m.ja),
+  lt: () => import('date-fns/locale/lt').then((m) => m.lt),
+  hu: () => import('date-fns/locale/hu').then((m) => m.hu),
+  ko: () => import('date-fns/locale/ko').then((m) => m.ko),
+  nl: () => import('date-fns/locale/nl').then((m) => m.nl),
+  pl: () => import('date-fns/locale/pl').then((m) => m.pl),
+  ptBR: () => import('date-fns/locale/pt-BR').then((m) => m.ptBR),
+  ru: () => import('date-fns/locale/ru').then((m) => m.ru),
+  sk: () => import('date-fns/locale/sk').then((m) => m.sk),
+  sl: () => import('date-fns/locale/sl').then((m) => m.sl),
+  sv: () => import('date-fns/locale/sv').then((m) => m.sv),
+  tr: () => import('date-fns/locale/tr').then((m) => m.tr),
+  uk: () => import('date-fns/locale/uk').then((m) => m.uk),
+  vi: () => import('date-fns/locale/vi').then((m) => m.vi),
+  zhCN: () => import('date-fns/locale/zh-CN').then((m) => m.zhCN),
+  zhTW: () => import('date-fns/locale/zh-TW').then((m) => m.zhTW)
 }
 
 export const languageCodeOptions = Object.keys(languageCodeMap).map((code) => ({ text: languageCodeMap[code].label, value: code }))
@@ -165,7 +199,7 @@ export async function setLanguageCode(code: string): Promise<boolean> {
   translations[code] = strings
   localStorage.setItem('lang', code)
   // Legacy names `no`, which date-fns lacks (it has `nb`): Norwegian keeps the previous date locale, as in legacy (ledger row).
-  const locale = (dateFnsLocales as Record<string, Locale>)[languageCodeMap[code].dateFnsLocale]
+  const locale = await dateFnsLocaleLoaders[languageCodeMap[code].dateFnsLocale]?.()
   if (locale) setDefaultOptions({ locale })
   document.documentElement.lang = code
   useLanguage.setState({ current: code, strings: mergeStrings(enUs as Strings, strings) })
