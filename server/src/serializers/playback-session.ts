@@ -64,7 +64,7 @@ function deviceInfoJson(fields: Record<string, unknown> | null): DeviceInfoJson 
 }
 
 /** Legacy `Device.getOldDevice`. */
-function oldDevice(device: DeviceRow): Record<string, unknown> {
+export function oldDevice(device: DeviceRow): Record<string, unknown> {
   const extra = device.extraData! // legacy reads it unguarded
   const android = device.clientName === 'Abs Android'
   return {
