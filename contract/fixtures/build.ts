@@ -243,8 +243,6 @@ async function buildViaLegacy(base: string, authorImageUrl: string): Promise<{ c
 
   const user = await login(base, 'user')
   await api(base, 'POST', '/api/playlists', { token: user, body: { libraryId: bookLib, name: 'Fixture Playlist', items: [{ libraryItemId: book1.id }, { libraryItemId: solo.id }] } })
-  await api(base, 'PATCH', `/api/me/progress/${book1.id}`, { token: user, body: { duration: book1.media.duration, currentTime: 2, isFinished: false } })
-  await api(base, 'PATCH', `/api/me/progress/${podItem.id}/${episodes[0].id}`, { token: user, body: { duration: episodes[0].duration, currentTime: episodes[0].duration, isFinished: true } })
 
   await api(base, 'POST', '/api/share/mediaitem', { token: root, body: { slug: 'fixture-share', mediaItemType: 'book', mediaItemId: book1.media.id, expiresAt: 0, isDownloadable: true } })
   await api(base, 'POST', `/api/feeds/item/${book1.id}/open`, { token: root, body: { serverAddress: 'http://localhost:3333', slug: 'fixture-feed', metadataDetails: { preventIndexing: true } } })
@@ -264,24 +262,45 @@ async function buildViaLegacy(base: string, authorImageUrl: string): Promise<{ c
   // Sessions: one device id everywhere. startSession closes the device's open session, and we close each anyway.
   const deviceInfo = { deviceId: FIXTURE_DEVICE_ID, clientName: 'contract', manufacturer: 'contract', model: 'fixture' }
   const playBody = { deviceInfo, mediaPlayer: 'contract', supportedMimeTypes: ['audio/mp4', 'audio/mpeg'] }
-  const soloSession = await api(base, 'POST', `/api/items/${solo.id}/play`, { token: user, body: playBody })
-  await api(base, 'POST', `/api/session/${soloSession.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 1 } })
-  await api(base, 'POST', `/api/session/${soloSession.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 2 } })
-  await api(base, 'POST', `/api/session/${soloSession.id}/close`, { token: user, body: { timeListened: 1, currentTime: 3 } })
-  const epSession = await api(base, 'POST', `/api/items/${podItem.id}/play/${episodes[0].id}`, { token: user, body: playBody })
-  await api(base, 'POST', `/api/session/${epSession.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 1 } })
-  await api(base, 'POST', `/api/session/${epSession.id}/close`, { token: user, body: { timeListened: 1, currentTime: 2 } })
   const now = Date.now()
-  await api(base, 'POST', '/api/session/local', {
-    token: user,
-    body: {
-      id: 'play_local_contract_1', libraryItemId: book1.id, mediaType: 'book', currentTime: 4, timeListening: 2, startTime: 2, duration: book1.media.duration,
-      startedAt: now - 5000, updatedAt: now, date: '2026-01-01', dayOfWeek: 'Thursday', displayTitle: 'Book 1', displayAuthor: 'Author One', deviceInfo
-    }
-  })
+  // Legacy's login payload lists `mediaProgress` without an ORDER BY, and the planner picks rowid or index order from ANALYZE stats.
+  // Creating the `user` progress rows in ascending media item id makes both orders equal, so the fixture is deterministic (P2-R4).
+  const progressSteps: [string, () => Promise<void>][] = [
+    [
+      solo.media.id,
+      async () => {
+        const session = await api(base, 'POST', `/api/items/${solo.id}/play`, { token: user, body: playBody })
+        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 1 } })
+        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 2 } })
+        await api(base, 'POST', `/api/session/${session.id}/close`, { token: user, body: { timeListened: 1, currentTime: 3 } })
+      }
+    ],
+    [
+      episodes[0].id,
+      async () => {
+        const session = await api(base, 'POST', `/api/items/${podItem.id}/play/${episodes[0].id}`, { token: user, body: playBody })
+        await api(base, 'POST', `/api/session/${session.id}/sync`, { token: user, body: { timeListened: 1, currentTime: 1 } })
+        await api(base, 'POST', `/api/session/${session.id}/close`, { token: user, body: { timeListened: 1, currentTime: 2 } })
+        // The sessions moved the progress; set the finished state the fixture documents.
+        await api(base, 'PATCH', `/api/me/progress/${podItem.id}/${episodes[0].id}`, { token: user, body: { duration: episodes[0].duration, currentTime: episodes[0].duration, isFinished: true } })
+      }
+    ],
+    [
+      book1.media.id,
+      async () => {
+        await api(base, 'POST', '/api/session/local', {
+          token: user,
+          body: {
+            id: 'play_local_contract_1', libraryItemId: book1.id, mediaType: 'book', currentTime: 4, timeListening: 2, startTime: 2, duration: book1.media.duration,
+            startedAt: now - 5000, updatedAt: now, date: '2026-01-01', dayOfWeek: 'Thursday', displayTitle: 'Book 1', displayAuthor: 'Author One', deviceInfo
+          }
+        })
+      }
+    ]
+  ]
+  for (const [, step] of progressSteps.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) await step()
 
-  // Sessions moved the episode progress; set the finished state the fixture documents, then the bookmarks and the hidden progress.
-  await api(base, 'PATCH', `/api/me/progress/${podItem.id}/${episodes[0].id}`, { token: user, body: { duration: episodes[0].duration, currentTime: episodes[0].duration, isFinished: true } })
+  // Bookmarks and the hidden progress.
   await api(base, 'POST', `/api/me/item/${solo.id}/bookmark`, { token: user, body: { time: 1, title: 'Bookmark One' } })
   await api(base, 'POST', `/api/me/item/${solo.id}/bookmark`, { token: user, body: { time: 2, title: 'Bookmark Two' } })
   const book1Progress = await api(base, 'GET', `/api/me/progress/${book1.id}`, { token: user })
@@ -388,5 +407,8 @@ const rows = Object.fromEntries(['playbackSessions', 'devices', 'customMetadataP
 const settingKeys = Bun.spawnSync(['sqlite3', join(DATA, 'config/absdatabase.sqlite'), 'select key from settings order by key']).stdout.toString().trim().split('\n')
 console.log(`rows: ${JSON.stringify(rows)}; settings: ${settingKeys.join(', ')}`)
 if (counts.users !== 6 || counts.libraries !== 2 || (counts.items ?? 0) < 4) throw new Error('unexpected fixture counts')
+const progressOrder = (order: string) =>
+  Bun.spawnSync(['sqlite3', join(DATA, 'config/absdatabase.sqlite'), `select p.mediaItemId from mediaProgresses p join users u on u.id = p.userId where u.username = 'user' order by ${order}`]).stdout.toString()
+if (progressOrder('p.rowid') !== progressOrder('p.mediaItemId')) throw new Error("fixture user's mediaProgress rowid order must equal mediaItemId order (P2-R4)")
 if ((rows.playbackSessions ?? 0) < 3 || rows.devices !== 1 || rows.customMetadataProviders !== 1 || rows.collections !== 2 || rows.playlists !== 2) throw new Error(`unexpected fixture rows: ${JSON.stringify(rows)}`)
 for (const key of ['server-settings', 'notification-settings', 'email-settings']) if (!settingKeys.includes(key)) throw new Error(`settings row ${key} missing`)

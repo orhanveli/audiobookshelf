@@ -14,6 +14,12 @@ Output (committed): `fixtures/media/` (tiny generated media), `fixtures/data/{co
 
 Users and passwords are in `fixtures/users.ts` (`root`, `admin`, `user`, `restricted` = book library only, `guest`, `tagged` = tag `adult` hidden, no explicit content). The API key (`contract-key`, owned by `admin`) is in `fixtures/api-key.json`; its token is only shown at creation, so the builder rewrites the file each run.
 
+### Fixture notes
+- `user` has `accessExplicitContent: true`: `Book Solo` is explicit and `user`'s sessions and bookmarks are on it. `restricted` and `guest` therefore do not see `Book Solo`.
+- The second collection is created with `Book Solo` and the book is removed again, because legacy refuses a collection without books.
+- The e-reader device `Kindle` uses `availabilityOption: 'adminOrUp'` (legacy coerces any value outside `adminOrUp|userOrUp|guestOrUp|specificUsers` to it).
+- `user`'s progress rows are created in ascending media item id, and the builder fails if rowid order differs from `mediaItemId` order. Legacy lists `mediaProgress` without an ORDER BY and the order depends on `ANALYZE` stats; the new server orders by `mediaItemId` on purpose (PORTING M2).
+
 ### Test-only secrets
 The fixture DB keeps the `tokenSecret` legacy generated. It must: the saved API key and legacy-issued tokens only verify with it. All passwords, the secret and the API key are test-only. Never reuse them.
 
