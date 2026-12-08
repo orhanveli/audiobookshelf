@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import type { Db } from '../../db'
 import type { DeviceExtraData } from '../../db/json-types'
 import { devices } from '../../db/schema'
@@ -122,14 +122,16 @@ function deviceRowFromOld(d: DeviceInfoFields) {
 }
 
 /**
- * Legacy `PlaybackSessionManager.getDeviceInfo(req, clientDeviceInfo)`: the stored device with that `deviceId` (updated when the
- * request differs), or a new device row. Returns the `DeviceInfo` (all keys) the session keeps.
+ * Legacy `PlaybackSessionManager.getDeviceInfo(req, clientDeviceInfo)`: the caller's stored device with that `deviceId` (updated
+ * when the request differs), or a new device row. Returns the `DeviceInfo` (all keys) the session keeps.
  */
 export async function getDeviceInfo(db: Db, client: ClientInfo, clientDeviceInfo: Record<string, unknown> | undefined, userId: string | null): Promise<DeviceInfoFields> {
   const deviceInfo = setData(client.ip, client.userAgent, clientDeviceInfo, userId)
 
   if (clientDeviceInfo?.deviceId) {
-    const [row] = await db.select().from(devices).where(eq(devices.deviceId, clientDeviceInfo.deviceId as string)).limit(1)
+    // Scoped to the caller (P2-R22): legacy finds any user's device and `update` re-owns it (deviations row).
+    const owner = userId === null ? isNull(devices.userId) : eq(devices.userId, userId)
+    const [row] = await db.select().from(devices).where(and(eq(devices.deviceId, clientDeviceInfo.deviceId as string), owner)).limit(1)
     if (row) {
       const existing = constructDeviceInfo(oldDevice(row))
       if (updateDeviceInfo(existing, deviceInfo)) {

@@ -54,6 +54,8 @@ export const cases: ContractCase[] = [
   { name: 'play: get unknown open session (404)', method: 'GET', path: `/api/session/${unknown}`, as: 'user' },
   { name: 'play: track of unknown session (404)', method: 'GET', path: `/public/session/${unknown}/track/1`, as: 'anon' },
   { name: 'play: track index not a number (400)', method: 'GET', path: `/public/session/${unknown}/track/abc`, as: 'anon' },
+  { name: 'play: sync unknown session (404)', method: 'POST', path: `/api/session/${unknown}/sync`, as: 'user', body: { currentTime: 1, timeListened: 1 } },
+  { name: 'play: close unknown session (404)', method: 'POST', path: `/api/session/${unknown}/close`, as: 'user', body: { currentTime: 1, timeListened: 1 } },
 
   // One server pair: start, read, stream, sync, close.
   {
@@ -71,6 +73,8 @@ export const cases: ContractCase[] = [
   { name: 'play: get open session as owner', method: 'GET', path: '/api/session/{{var:sid}}', as: 'user', mutates: true, pairGroup: 'play', allow: sessionAllow },
   { name: 'play: get open session as admin', method: 'GET', path: '/api/session/{{var:sid}}', as: 'admin', mutates: true, pairGroup: 'play', allow: sessionAllow },
   { name: 'play: get open session of another user (403)', method: 'GET', path: '/api/session/{{var:sid}}', as: 'restricted', mutates: true, pairGroup: 'play' },
+  { name: 'play: get open session as tagged (403)', method: 'GET', path: '/api/session/{{var:sid}}', as: 'tagged', mutates: true, pairGroup: 'play' },
+  { name: 'play: get open session as guest (403)', method: 'GET', path: '/api/session/{{var:sid}}', as: 'guest', mutates: true, pairGroup: 'play' },
   track('sid', { name: 'play: public track 1 as anon' }),
   track('sid', { name: 'play: public track 1, Range bytes=0-99', headers: { range: 'bytes=0-99' } }),
   track('sid', { name: 'play: public track 1, Range bytes=100-', headers: { range: 'bytes=100-' } }),
@@ -91,6 +95,7 @@ export const cases: ContractCase[] = [
     allow: [...sessionRowAllow(3), ...soloProgressAllow]
   },
   { name: 'play: sync as another user (403)', method: 'POST', path: '/api/session/{{var:sid}}/sync', as: 'restricted', body: { currentTime: 1, timeListened: 1 }, mutates: true, pairGroup: 'play' },
+  { name: 'play: close as another user (403)', method: 'POST', path: '/api/session/{{var:sid}}/close', as: 'restricted', body: { currentTime: 1, timeListened: 1 }, mutates: true, pairGroup: 'play' },
   {
     name: 'play: close with a body (sync, then close)',
     method: 'POST',
@@ -150,5 +155,16 @@ export const cases: ContractCase[] = [
     dbTables: ['playbackSessions'],
     allow: [...sessionAllow, ...sessionRowAllow(3)]
   },
-  { name: 'play: session closed by the new start (404)', method: 'GET', path: '/api/session/{{var:sid3}}', as: 'user', mutates: true, pairGroup: 'play' }
+  { name: 'play: session closed by the new start (404)', method: 'GET', path: '/api/session/{{var:sid3}}', as: 'user', mutates: true, pairGroup: 'play' },
+  {
+    // Book Solo is explicit (hidden from guest); Book 1 is not. No deviceId: a new device whose deviceId is its own id.
+    name: 'play: start as guest',
+    method: 'POST',
+    path: `/api/items/${book1}/play`,
+    as: 'guest',
+    body: { deviceInfo: { clientName: 'contract', clientVersion: '2.39.0' }, mediaPlayer: 'html5', supportedMimeTypes },
+    mutates: true,
+    pairGroup: 'play',
+    allow: [...sessionAllow, '/deviceInfo/id', '/deviceInfo/deviceId' /* the new device's uuid per server */]
+  }
 ]

@@ -221,6 +221,11 @@ export class PlaybackSessionService {
 
   /** Legacy `startSession`. */
   async startSession(user: AuthedUser, deviceInfo: DeviceInfoFields, item: LibraryItemExpanded, episodeId: string | null, options: Record<string, unknown>): Promise<OpenPlaybackSession> {
+    // Read before the open-session filter: legacy has no await from the filter to the push on direct play, so two concurrent
+    // starts on one device leave one open session (closing with no sync data never touches progress).
+    const mediaItemId = episodeId || item.media.id
+    const userProgress = await findMediaProgress(this.deps.db, user.id, mediaItemId)
+
     // Close any sessions already open for user and device
     const userSessions = this.sessions.filter((s) => s.userId === user.id && s.deviceInfo?.id === deviceInfo.id)
     for (const session of userSessions) {
@@ -231,8 +236,6 @@ export class PlaybackSessionService {
     const shouldDirectPlay = options.forceDirectPlay || (!options.forceTranscode && canDirectPlay(item, options.supportedMimeTypes, episodeId))
     const mediaPlayer = (options.mediaPlayer as string) || 'unknown'
 
-    const mediaItemId = episodeId || item.media.id
-    const userProgress = await findMediaProgress(this.deps.db, user.id, mediaItemId)
     let userStartTime = 0
     if (userProgress) {
       if (userProgress.isFinished) {

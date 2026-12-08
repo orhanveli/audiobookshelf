@@ -75,6 +75,36 @@ describe('PlaybackSessionService (legacy PlaybackSessionManager)', () => {
     expect(await sessionRows()).toHaveLength(before)
   })
 
+  test('two concurrent starts on one device leave one open session (legacy: no await between the filter and the push)', async () => {
+    const { deps } = await setup()
+    const service = deps.areas.playback.playbackSessions
+    const user = (await deps.users.getById(userId))!
+    const item = (await deps.libraryItems.getExpandedById(solo))!
+    const deviceInfo = await service.getDeviceInfo({ ip: null, userAgent: undefined }, play.deviceInfo, userId)
+    await Promise.all([service.startSession(user, deviceInfo, item, null, play), service.startSession(user, deviceInfo, item, null, play)])
+    expect(deps.areas.playback.playbackSessions.sessions.filter((s) => s.userId === userId)).toHaveLength(1)
+  })
+
+  test('track of a session whose owner was deleted: 404 (legacy hangs, P2-R22)', async () => {
+    const { app, deps, start } = await setup()
+    const { id } = await start()
+    deps.sqlite.run('PRAGMA foreign_keys = OFF')
+    deps.sqlite.run('DELETE FROM users WHERE id = ?', [userId])
+    const res = await app.request(`${BASE}/public/session/${id}/track/1`)
+    expect(res.status).toBe(404)
+  })
+
+  test("a deviceId owned by another user is not re-owned: the caller gets its own device row (P2-R22)", async () => {
+    const { app, deps } = await setup()
+    const before = (await deps.db.select().from(devices).where(eq(devices.id, fixtureDevice.id)))[0]!
+    const token = ((await (await login(app, 'admin', { 'x-return-tokens': 'true' })).json()) as { user: { accessToken: string } }).user.accessToken
+    const session = (await (await post(app, `/api/items/${solo}/play`, play, { authorization: `Bearer ${token}` })).json()) as { deviceInfo: { id: string; deviceId: string } }
+    expect(session.deviceInfo.id).not.toBe(fixtureDevice.id)
+    expect(session.deviceInfo.deviceId).toBe(fixtureDevice.deviceId)
+    expect((await deps.db.select().from(devices).where(eq(devices.id, fixtureDevice.id)))[0]).toEqual(before)
+    expect(await deps.db.select().from(devices)).toHaveLength(2)
+  })
+
   test('closeStaleOpenSessions drops sessions not updated for 36 hours', async () => {
     const { deps, start } = await setup()
     const service = deps.areas.playback.playbackSessions

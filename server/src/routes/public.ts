@@ -51,7 +51,12 @@ export function publicRoutes(deps: AppDeps): Hono<AppEnv> {
     }
 
     const user = await deps.users.getById(playbackSession.userId)
-    logger.debug(`[SessionController] Serving audio track ${audioTrack.index} for session "${id}" belonging to user "${user?.username}"`)
+    if (!user) {
+      // Legacy reads `user.username` unguarded and the request hangs; answer 404 instead (P2-R22, deviations row).
+      logger.error(`[SessionController] Unable to find user "${playbackSession.userId}" for playback session "${id}"`)
+      return sendStatus(c, 404)
+    }
+    logger.debug(`[SessionController] Serving audio track ${audioTrack.index} for session "${id}" belonging to user "${user.username}"`)
 
     // Express does not set the correct mimetype for m4b files so use our defined mimetypes if available
     return xAccelResponse(c, filePath) ?? (await sendFile(c, filePath, { contentType: getAudioMimeTypeFromExtname(extname(filePath)) ?? undefined }))
