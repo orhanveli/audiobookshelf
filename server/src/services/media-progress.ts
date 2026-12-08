@@ -16,11 +16,11 @@ export type ProgressResult = { mediaProgress: MediaProgressRow } | { error: stri
 const isNullOrNaN = (n: unknown) => n === null || Number.isNaN(Number(n))
 
 /**
- * The columns Sequelize's `set(payload)` writes on an existing row: the model's attributes minus the primary key and the
- * timestamps (Sequelize skips a defined primary key and read-only attributes).
+ * The columns a payload may write on an existing row (P2-R20). Legacy's `set(payload)` writes any attribute the body names
+ * (`userId`, `mediaItemId`, `extraData`, ...): a mass assignment, fixed here (deviations row in `porting/playback.md`).
  */
-const SETTABLE = ['mediaItemId', 'mediaItemType', 'duration', 'currentTime', 'isFinished', 'hideFromContinueListening', 'ebookLocation', 'ebookProgress', 'finishedAt', 'extraData', 'podcastId', 'userId'] as const
-type Settable = (typeof SETTABLE)[number]
+const SETTABLE = ['duration', 'currentTime', 'isFinished', 'hideFromContinueListening', 'ebookLocation', 'ebookProgress', 'finishedAt'] as const
+type Column = (typeof SETTABLE)[number] | 'extraData'
 
 /** Legacy `user.getMediaProgress(mediaItemId)`: the user's progress row for a book or episode id. */
 export async function findMediaProgress(db: Db, userId: string, mediaItemId: string): Promise<MediaProgressRow | null> {
@@ -38,9 +38,9 @@ const toDate = (value: unknown): Date => (value instanceof Date ? value : new Da
 async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPayload: Record<string, unknown>): Promise<MediaProgressRow> {
   const payload = { ...progressPayload }
   const mp: Record<string, any> = { ...current } // Sequelize instance: any payload value may land in an attribute
-  const changed = new Set<Settable>()
+  const changed = new Set<Column>()
   // Sequelize marks an attribute changed when the new value is not `===` the old one.
-  const set = (key: Settable, value: unknown) => {
+  const set = (key: Column, value: unknown) => {
     if (mp[key] !== value) changed.add(key)
     mp[key] = value
   }
@@ -210,7 +210,7 @@ export async function createUpdateMediaProgress(db: Db, user: UserRow, progressP
     ebookLocation: (p.ebookLocation as string) || null,
     ebookProgress: isNullOrNaN(p.ebookProgress) ? 0 : Number(p.ebookProgress),
     finishedAt: isFinished ? (p.finishedAt ? toDate(p.finishedAt) : now) : null,
-    createdAt: p.createdAt ? toDate(p.createdAt) : now,
+    createdAt: now, // legacy takes `createdAt` from the body (P2-R20: ignored)
     updatedAt: now,
     // `libraryItemId` undefined (an episode payload without it) is dropped by JSON, as in legacy.
     extraData: { libraryItemId: p.libraryItemId as string, progress: isFinished ? 1 : isNullOrNaN(p.progress) ? 0 : Number(p.progress) }
