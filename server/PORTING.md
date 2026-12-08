@@ -1,5 +1,16 @@
 # Porting notes
 
+## Conventions (read first)
+
+Every Plan 2 area copies these; the worked example is the libraries area and `routes/auth.ts`.
+
+- **Dependencies.** Routers are `xRoutes(deps: AppDeps)` factories (`authRoutes`, `libraryRoutes`, `systemRoutes`, `apiRouter`) that close over `deps`. Middleware reads `c.get('deps')`. Services take one object, `new XService({ db, config, ... })`, are listed in `AppDeps` and built in `composition.ts`. Services and serializers never import from `app.ts` or the HTTP layer; row types (`UserRow`, `LibraryRow`, ...) come from `db/schema`.
+- **Transactions.** One idiom: `db.transaction((tx) => { ... }, { behavior: 'immediate' })` (R10, R27). The callback is synchronous and uses `tx`, not `db`. No raw `sqlite.transaction(...)`; a test fails if one appears in `src/`.
+- **Logging.** `import { logger } from '../lib/logger'`; `trace/debug/info/warn/error/fatal`, legacy's `[timestamp] LEVEL:` line. The level is `serverSettings.logLevel`, read on every call. Never `console.*` in `src/` (outside `lib/logger.ts`). String arguments have control characters replaced, so interpolate client text freely; pass an `Error` as its own argument to keep its stack. Console only for now: the daily log files and the admin socket stream come with the Logger/DailyLogManager port in Plan 2 (R25), without changes at the call sites.
+- **Errors.** Never let a handler throw on purpose: answer with legacy's status and body. If one throws anyway, `app.onError` logs it and answers the finalhandler 500 page (see the deviations table).
+- **Streamed and file responses.** The ETag middleware buffers every body that has no `ETag` header. Set `c.set('skipEtag', true)` for anything big or streamed, or set your own `ETag` like Express's `send` does (R26).
+- **JSON columns.** Typed in `db/json-types.ts` (`UserPermissions`, `UserBookmark`, `UserExtraData`, `LibrarySettings`, `SettingsValue`). Give a column its legacy shape when the first route reads it; no `as` casts at the use site. `settings.value` depends on its key: add a typed accessor to `SettingsService` (see `getEmailSettings`).
+
 ## Recipe: porting one API area
 
 Legacy (`legacy/`) is the oracle. Port behaviour, never invent it; where this file and legacy disagree, legacy wins.
@@ -8,15 +19,16 @@ Worked example: libraries read endpoints (`routes/api/libraries.ts`, `serializer
 1. **Read legacy first.** The controller (`legacy/server/controllers/<Area>Controller.js`), the routes in `routers/ApiRouter.js` (note their order), the models' `toOldJSON`, and `User.js` permission checks.
 2. **Contract cases first.** Add `contract/cases/<area>.ts`, register it in `contract/cases/index.ts`. Name every case `<area>: …`, because `--case` filters by substring of the name. One case per actor (`root admin user restricted guest apikey anon`) on every read, plus the error paths: 400 / 401 / 403 / 404, bad query values, an id the actor may not see. Take fixture ids from the fixture DB (see `cases/libraries.ts`), never hard-code. Cases for routes that are not ported yet go in `contract/cases/pending/<area>.ts`, unregistered. When your area's routes exist, register its pending file. To run a pending case before that, import it into `cases/index.ts` locally and do not commit the import.
 3. **Serializer with legacy key order.** `Object.keys` order is compared by the harness. Copy the key list from legacy `toOldJSON` into a unit test (`test/serializers/<model>.test.ts`) and see it fail before writing the serializer. Dates are epoch ms (`.valueOf()`), `|| null` where legacy has it.
-4. **Service + route.** Queries live in `services/<area>.ts` (Drizzle, no SQL in routes); add the service to `AppDeps` and `buildDeps`. Routes go in `routes/api/<area>.ts` and are mounted in `routes/api/index.ts` in legacy's `ApiRouter` registration order: that order decides the `Allow` header of an automatic `OPTIONS`. Do not re-add auth: `createApp` runs `authMiddleware` on `<base>/api/*` before routing.
+4. **Service + route.** Queries live in `services/<area>.ts` (Drizzle, no SQL in routes); the service takes one deps object and is added to `AppDeps` and `buildDeps`. The router is a `<area>Routes(deps)` factory. Routes go in `routes/api/<area>.ts` and are mounted in `routes/api/index.ts` in legacy's `ApiRouter` registration order: that order decides the `Allow` header of an automatic `OPTIONS`. Do not re-add auth: `createApp` runs `authMiddleware` on `<base>/api/*` before routing.
 5. **Write the response exactly as Express does.**
    - JSON: `json(c, body)` (`http/json.ts`). `res.sendStatus(n)`: `sendStatus`. `res.status(n).send('text')`: `c.body(text, n, { 'content-type': 'text/html; charset=utf-8' })`. Passport-style bare status: `endStatus`.
-   - The ETag, parity headers, CORS, base path and Express 404 page come from middleware; don't set them in a handler.
+   - The ETag, parity headers, CORS, base path and Express 404 page come from middleware; don't set them in a handler. Streamed or file responses set `skipEtag` (Conventions).
+   - Never let a handler throw on purpose; use legacy's status and body.
    - Permission checks run in legacy's order (library 403 before lookup 404): `canAccessLibrary` / `requireLibraryAccess` in `http/permissions.ts`.
-6. **Writes.** Every write transaction uses bun:sqlite `.immediate()`, as legacy's Sequelize transactions are IMMEDIATE (R10). Dates written as Sequelize strings, booleans as 0/1 (`db/types.ts`). No schema changes.
+6. **Writes.** Every write transaction is `db.transaction(fn, { behavior: 'immediate' })`, as legacy's Sequelize transactions are IMMEDIATE (R10). That is the only idiom (R27): drizzle runs it as `sqlite.transaction(fn).immediate()` underneath, so it also covers a read-then-write in one lock. A raw `sqlite.transaction` is a test failure. Dates written as Sequelize strings, booleans as 0/1 (`db/types.ts`). No schema changes.
 7. **Run the parity suite.** `bun contract/src/run.ts --case <area>`, then the full `bun contract/src/run.ts` and `cd server && bun test`. Local macOS needs `FFMPEG_PATH`, `FFPROBE_PATH`, `NUSQLITE3_PATH` and `SQLITE_CUSTOM_LIB_PATH` in the environment (never in committed code).
 8. **Every `allow` entry gets a comment with its reason.** Allowed: values that cannot match (random ids, tokens, `serverVersion`). Not allowed: hiding a real behaviour difference. If you cannot match legacy in your scope, leave the case failing in `pending/`, add a row to the deviations table below, and say so in your report.
-9. **No new behaviour.** No extra validation, fields, status codes or logging beyond what legacy does. A bug in legacy is ported as is and noted here.
+9. **No new behaviour.** No extra validation, fields, status codes or log lines beyond what legacy does (logging goes through `logger`). A bug in legacy is ported as is and noted here.
 
 Gotchas that cost time before:
 - An unknown `/api/*` path is 401 for anonymous and 404 for signed-in requests (auth runs before routing).
@@ -24,10 +36,26 @@ Gotchas that cost time before:
 - Legacy middleware registered as `router.get(regex, …)` (ApiCacheManager on `/^\/libraries/`) is a route, so it adds `GET,HEAD` to the `Allow` of every path it matches and makes OPTIONS answer 200 there. Read `ApiRouter.js` top to bottom for such lines.
 - Express routes ignore path case (`/api/Libraries` works in legacy); Hono's do not. Deviation below; don't port it per route.
 - `connect.sid` is the only cookie the harness ignores; anything else that differs is a diff.
+- The ETag middleware (`http/etag.ts`) reads the whole body into memory to hash it. A streamed or file response must set `skipEtag` or its own `ETag` (R26); legacy's `res.pipe` downloads, zips and HLS segments carry no ETag at all.
+- A case that needs a setting or an env var (`ALLOW_CORS`, local auth off, `allowedOrigins`) uses the case fields `env` / `setup` (contract/README.md); it gets its own server pair.
 
 ## Deliberate deviations
 
 Each entry: what legacy does, what this server does, why. Anything not listed here is meant to match legacy exactly; a contract diff that is not covered here is a bug.
+
+### Server / config (Tasks 2–7, I2)
+
+| Area | Legacy | Here | Why |
+| --- | --- | --- | --- |
+| Handler that throws (I2) | A synchronous throw reaches finalhandler: the 500 HTML page (CSP `default-src 'none'`, `nosniff`, no ETag). Most handlers are async, and an async rejection reaches `unhandledRejection`, which exits the process with code 1 (`Server.js:248-251`). | Both answer the finalhandler 500 page (`Internal Server Error`, the error is logged with `logger.error`, never sent) and the process keeps running. A rejection that no handler awaits still ends in `unhandledRejection` and exit 1, as in legacy. | A crash per failing request is not wanted. Handlers must not throw on purpose (Conventions). |
+| Signals and shutdown | Handles SIGINT only: the first stops the server and exits 0, a second exits at once. No timeout. | SIGINT and SIGTERM (what `docker stop` sends). `stop()` is cut off after 10 s, and a failed or timed-out stop exits 1 (`shutdown.ts`). | A stuck keep-alive connection must not hang a container stop. |
+| Invalid `PORT` | Passed to `listen` as is. | `ConfigError`: `PORT: invalid port "<value>"`, exit 1. Empty or unset is 3333. | Fail at startup with a readable message. |
+| CLI flags `--port --config --metadata --host --source` (R7) | `index.js` reads them (they win over the env). | Not ported: environment only. | The Docker image and every documented setup use env vars. Restore in `config.ts` if a client needs them. |
+| SQLite pragma values (R11) | `SQLITE_MMAP_SIZE`, `SQLITE_CACHE_SIZE`, `SQLITE_TEMP_STORE` are interpolated into `PRAGMA ... = <value>` unchecked. | Only `-?[A-Za-z0-9_]+` is accepted; anything else is logged (`[Database] Failed to set SQLite pragma`) and skipped, like a failing pragma in legacy. | A stray `;` in an env var must not run a second statement. |
+| Database older than 2.35.0 or without `migrationsMeta` rows (R11, spec §5.3) | A database older than 2.35.0: `MigrationManager` runs the migrations that bring it up to date. A `migrationsMeta` table without both rows counts as broken (`MigrationManager.js:209-224`). | Both are refused at startup with a `SchemaVersionError` that names the legacy image to run first. A database newer than this server is refused too. | The rewrite ports no migrations; it starts from the 2.35.0 schema. |
+| CORS path with dot segments | Express `req.path` is the raw pathname. | `/api/items/<id>/./cover` is normalised by Bun before CORS sees it, so it matches the cover pattern here and not in legacy (`http/cors.ts`). | Same resource and allow-list, so it grants nothing new. |
+| Path on the 404 page | `Cannot GET <raw request path>`. | The WHATWG-normalised pathname (dot segments, a few encodings; `http/not-found.ts`). | Only unusual paths differ. Revisit if a contract case needs the raw form. |
+| Logging sinks (I3, R25) | `Logger` also writes daily files under `metadata/logs` and streams to admin sockets. | Console only, through `lib/logger.ts`. | They come with the Logger/DailyLogManager port in Plan 2; call sites stay as they are. |
 
 ### Auth (Task 8)
 
@@ -47,7 +75,7 @@ Each entry: what legacy does, what this server does, why. Anything not listed he
 | Rate limiter | `express-rate-limit`, in memory, one global bucket. | Same, per process. | Parity. Several server processes each get their own bucket. |
 | Unknown-user timing | No bcrypt for an unknown or inactive user, so timing reveals which usernames exist. | Same. | Parity. Hardening (verify against a dummy hash) is an owner decision. |
 | Session `ipAddress` | Dual-stack peers appear as `::ffff:127.0.0.1`. | Bun's peer address (`127.0.0.1`). | Metadata only, not compared. |
-| `mediaProgress` order in the login payload | Legacy join order. | Database order. | Not observable in the fixture (no progress rows); revisit when Task 9+ cases cover it. |
+| `mediaProgress` order in the login payload (M2) | `include: mediaProgress` is a LEFT JOIN with no ORDER BY. SQLite plans it through `media_progresses_user_item_finished_time` (userId, mediaItemId, isFinished, currentTime), so rows come back by `mediaItemId`, not insertion order. Checked with legacy's Sequelize on SQLite 3.44.2 against a fixture copy that has a row whose rowid and `mediaItemId` orders differ. Legacy also keeps the loaded user in `userCache` and appends rows to it later, so after a progress update the order is update order until restart. | Same order, spelled out: `ORDER BY mediaItemId, isFinished, currentTime, rowid`. No user cache. | The fixture's `user` has two progress rows whose rowid and `mediaItemId` orders agree, so the contract suite cannot tell the orders apart; `test/auth/media-progress-order.test.ts` inserts a third row to pin it. The cache effect belongs to the progress endpoints (Plan 2): revisit there. |
 
 ### Libraries (Task 9)
 
