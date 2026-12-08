@@ -95,7 +95,9 @@ Every area task has Files, Interfaces, Tests and Parity routes, and runs these s
 - **What the Bun server must do (Plan 5; the Plan 2 index leaves client serving out on purpose):** under `${ROUTER_BASE_PATH}/`, after the API, `/hls`, `/public`, `/feed`, auth, `/init`, `/status`, `/ping`, `/healthcheck` routes: serve files from `client/dist` with Plan 2's static/Range helper (conditional GET, no extra cache headers: legacy sends `express.static` defaults), then answer every other `GET`/`HEAD` that accepts `text/html` with `client/dist/index.html`. Unprefixed URLs keep legacy's rewrite. `client/dist/libarchive/wasm-gen/libarchive.wasm` stays where the server-side libarchive port expects it. Record the SPA fallback (any unknown page now gets the app instead of Express's 404 page) as a deviation row in `server/PORTING.md`.
 - **Plan 5:** the Docker client stage runs `bun install --frozen-lockfile` and `ROUTER_BASE_PATH=$ROUTER_BASE_PATH bun --bun run --cwd client build` (no Node in the Bun image; Task 1 proves the build works under `bun --bun`). At cutover: delete `legacy/client` with the rest of `legacy/`; `.github/workflows/i18n-integration.yml` and `component-tests.yml` point at `legacy/client` and must move to `client/src/strings` and Vitest or be removed; the owner runs the Chromecast check (spec §5.4).
 
-## Open questions for the owner
+## Owner decisions (were open questions)
+
+Answered by the owner on 2026-12-08: keep the advplyr update URL, Vite 8's default browser target, trix 2 (the plan defaults).
 
 1. **Update check source.** Legacy checks `https://api.github.com/repos/advplyr/audiobookshelf/releases` and compares with its own version. With this fork at 2.39.0, users would see upstream releases as updates. Plan default: keep legacy's URL (parity); say if it should point at `orhanveli/audiobookshelf` instead.
 2. **Oldest browser.** Spec default is Vite 8's default target (current evergreen, current iOS Safari). Name a device if an older one must keep working.

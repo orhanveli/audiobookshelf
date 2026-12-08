@@ -49,12 +49,12 @@ Every legacy route is in exactly one area file. Routes in no area: the `client/d
 - **Mobile OIDC login** (`audiobookshelf://oauth` redirect, client-supplied `state`, PKCE `S256`) and the web callback's open-redirect checks (`//evil`, `/\evil`, other origin, path outside the base path). Pinned in A3 unit tests against a stub identity provider and in contract cases for every 400/302.
 - **Outbound URL that resolves to a private, loopback or link-local address**, including one reached through a redirect or a DNS name that resolves to several addresses: refused exactly where legacy refuses it (cover/author image downloads, podcast feeds, episode URLs), honouring the three SSRF env vars. Pinned in S3 (unit tests with a stub resolver) and A6/A2 (contract cases using `SSRF_REQUEST_FILTER_WHITELIST` for the stub server).
 
-## Open questions for the owner
+## Owner decisions (were open questions)
 
-The plan proceeds on the default in brackets; a different answer changes only the named task.
+Answered by the owner on 2026-12-08: both take the default in brackets.
 
-1. **SSRF guard on admin-set URLs.** Legacy guards cover/author image downloads, podcast feeds and episode downloads, but not the custom metadata provider URL (`providers/CustomProviderAdapter.js:57`), the Apprise URL (`managers/NotificationManager.js:224`, Plan 3) or OIDC discovery (`auth/OidcAuthStrategy.js:467`). All three are set by an admin. [Keep legacy: unguarded, with a reference comment at each call site.] Guarding them would refuse self-hosted providers and Apprise on the LAN unless listed in `SSRF_REQUEST_FILTER_WHITELIST`. Affects A3.5, A7.1, Plan 3.
-2. **Security bugs found in legacy during the port.** [Fix, record a deviation row, pin the fixed behaviour with a contract case, and list it in the area report so the owner sees each one.] The alternative is to port them as is and fix after cutover.
+1. **SSRF guard on admin-set URLs.** Legacy guards cover/author image downloads, podcast feeds and episode downloads, but not the custom metadata provider URL (`providers/CustomProviderAdapter.js:57`), the Apprise URL (`managers/NotificationManager.js:224`, Plan 3) or OIDC discovery (`auth/OidcAuthStrategy.js:467`). All three are set by an admin. [Keep legacy: unguarded, with a reference comment at each call site.] **Owner: keep legacy.** Guarding them would refuse self-hosted providers and Apprise on the LAN unless listed in `SSRF_REQUEST_FILTER_WHITELIST`. Affects A3.5, A7.1, Plan 3.
+2. **Security bugs found in legacy during the port.** [Fix, record a deviation row, pin the fixed behaviour with a contract case, and list it in the area report so the owner sees each one.] **Owner: fix them.** The alternative is to port them as is and fix after cutover.
 
 ---
 
