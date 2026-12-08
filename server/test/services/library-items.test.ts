@@ -221,6 +221,29 @@ describe('LibraryItemService.saveMetadataFile (legacy LibraryItem.saveMetadataFi
     expect(again.updatedAt.valueOf()).toBe(saved.updatedAt.valueOf())
   })
 
+  test('only the stat column that changed is written, with updatedAt', async () => {
+    const { deps } = await makeApp()
+    deps.settings.serverSettings.storeMetadataWithItem = true
+    const folder = join(deps.config.metadataPath, 'media', 'Book')
+    mkdirSync(folder, { recursive: true })
+    await deps.db.update(libraryItems).set({ path: folder, isFile: false, libraryFiles: [] }).where(eq(libraryItems.id, ids().solo))
+    // First save creates metadata.json, so the row now holds the folder's real mtime, ctime and size.
+    await deps.libraryItems.saveMetadataFile((await deps.libraryItems.getExpandedById(ids().solo))!)
+    deps.sqlite.run('UPDATE libraryItems SET size = 1 WHERE id = ?', [ids().solo])
+    // `UPDATE OF <column>` triggers fire only for columns in the SET list.
+    deps.sqlite.run('CREATE TABLE written (col TEXT)')
+    for (const col of ['mtime', 'ctime', 'size', 'updatedAt', 'libraryFiles']) deps.sqlite.run(`CREATE TRIGGER t_${col} AFTER UPDATE OF ${col} ON libraryItems BEGIN INSERT INTO written VALUES ('${col}'); END`)
+    const row = () => deps.sqlite.query<{ mtime: string; ctime: string; updatedAt: string; size: number }, [string]>('SELECT mtime, ctime, updatedAt, size FROM libraryItems WHERE id = ?').get(ids().solo)!
+    const before = row()
+    // Overwriting the same file leaves the folder's mtime and ctime alone; only the size column is stale.
+    expect(await deps.libraryItems.saveMetadataFile((await deps.libraryItems.getExpandedById(ids().solo))!)).toBe(true)
+    expect(deps.sqlite.query<{ col: string }, []>('SELECT col FROM written ORDER BY col').all().map((r) => r.col)).toEqual(['size', 'updatedAt'])
+    const after = row()
+    expect(after.size).toBe(readFileSync(join(folder, 'metadata.json')).length)
+    expect([after.mtime, after.ctime]).toEqual([before.mtime, before.ctime])
+    expect(after.updatedAt).not.toBe(before.updatedAt)
+  })
+
   test('storeMetadataWithItem for a single-file item still writes under the metadata path (legacy: !isFile only)', async () => {
     const { deps } = await makeApp()
     deps.settings.serverSettings.storeMetadataWithItem = true
