@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { and, eq, or, type SQL } from 'drizzle-orm'
+import { and, eq, ne, or, type SQL } from 'drizzle-orm'
 import { compactVerify, errors, SignJWT } from 'jose'
 import type { AppConfig } from '../config'
+import { logger } from '../lib/logger'
 import type { Db } from '../db'
 import { apiKeys, sessions, type UserRow } from '../db/schema'
 import type { SettingsService } from './settings'
@@ -204,6 +205,50 @@ export class TokenService {
     )
     if (!nextRefreshToken) return { error: 'Invalid refresh token' }
     return { accessToken, refreshToken: nextRefreshToken, user }
+  }
+
+  /**
+   * Legacy `invalidateJwtSessionsForUser` (`TokenManager.js:467-506`, after a password or username change). When the acting user
+   * is `user` and `refreshToken` is one of its sessions (current or previous token), that session is rotated without a grace
+   * token and every other session of the user is deleted; the route sets the new refresh cookie. Otherwise every session of the
+   * user is deleted and the result is null. `client` is unused: legacy's rotation records no client details.
+   */
+  async invalidateJwtSessionsForUser(user: UserRow, currentUserId: string, refreshToken: string | undefined, _client: ClientInfo): Promise<Tokens | null> {
+    const { db, config } = this.deps
+    if (currentUserId === user.id && refreshToken) {
+      const session = db
+        .select()
+        .from(sessions)
+        .where(and(eq(sessions.userId, user.id), or(eq(sessions.refreshToken, refreshToken), eq(sessions.lastRefreshToken, refreshToken))))
+        .limit(1)
+        .get()
+      if (session) {
+        const accessToken = await this.generateTempAccessToken(user)
+        const newRefreshToken = await this.generateRefreshToken(user)
+        const now = Date.now()
+        const nextRefreshToken = db.transaction(
+          (tx) => {
+            // Legacy `rotateTokensForSession(..., gracePeriod = false)`: only if the row still holds the token read above.
+            const updated = tx
+              .update(sessions)
+              .set({ refreshToken: newRefreshToken, expiresAt: new Date(now + config.refreshTokenExpiry * 1000), lastRefreshToken: null, lastRefreshTokenExpiresAt: null, updatedAt: new Date(now) })
+              .where(and(eq(sessions.id, session.id), eq(sessions.refreshToken, session.refreshToken!)))
+              .returning({ id: sessions.id })
+              .all()
+            const token = updated.length > 0 ? newRefreshToken : tx.select({ refreshToken: sessions.refreshToken }).from(sessions).where(eq(sessions.id, session.id)).get()?.refreshToken
+            tx.delete(sessions).where(and(ne(sessions.id, session.id), eq(sessions.userId, user.id))).run()
+            return token ?? null
+          },
+          { behavior: 'immediate' }
+        )
+        // A concurrent logout deleted the row: legacy would throw reading it; every other session is gone already.
+        if (nextRefreshToken) return { accessToken, refreshToken: nextRefreshToken }
+      } else {
+        logger.error('[TokenManager] No session found to rotate tokens')
+      }
+    }
+    this.destroySessionsWhere(eq(sessions.userId, user.id))
+    return null
   }
 
   async invalidateUserSessions(userId: string): Promise<void> {

@@ -1,6 +1,9 @@
 import type { BaseDeps } from '../deps'
 import type { AreaBag } from '.'
 import { MeService } from '../services/users-auth/me'
+import { AccountService } from '../services/users-auth/account'
+import { BookmarkService } from '../services/users-auth/bookmarks'
+import { ProgressService } from '../services/users-auth/progress'
 import { ListeningService, type ListeningStats } from '../services/users-auth/listening'
 import { UserStatsQueries } from '../services/queries/user-stats'
 import type { OpenPlaybackSession } from '../serializers/playback-session'
@@ -9,6 +12,9 @@ import type { OpenPlaybackSession } from '../serializers/playback-session'
 export interface UsersAuthArea extends AreaBag {
   me: MeService
   listening: ListeningService
+  progress: ProgressService
+  bookmarks: BookmarkService
+  account: AccountService
   /** Legacy `ApiRouter.getUserListeningSessionsHelper`: the user's playback sessions, newest update first. */
   getUserListeningSessions(userId: string): Promise<OpenPlaybackSession[]>
   /** Legacy `ApiRouter.getUserListeningStatsHelpers`. */
@@ -22,6 +28,9 @@ export function createUsersAuthArea(base: BaseDeps): UsersAuthArea {
   const userStats = new UserStatsQueries({ db: base.db })
   return {
     me: new MeService({ db: base.db, libraryItems: base.libraryItems }),
+    progress: new ProgressService({ db: base.db }),
+    bookmarks: new BookmarkService({ db: base.db }),
+    account: new AccountService({ db: base.db, settings: base.settings }),
     listening,
     getUserListeningSessions: (userId) => listening.getUserListeningSessions(userId),
     getUserListeningStats: (userId) => listening.getUserListeningStats(userId),
