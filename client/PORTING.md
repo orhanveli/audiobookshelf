@@ -83,7 +83,27 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 9
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `MediaPlayerContainer` `streamProgress`, `streamClosed`, `streamError`; `PlayerUi.setChunksReady`; the track bar's chunk rendering | Compared against a non-existent `currentStreamId`, so never ran; `setChunksReady` only called from `streamProgress` | Dropped: dead | Index "Known dead". `stream_error`'s toast stays in `lib/global-socket-handlers.ts` (Task 3) |
+| `MediaPlayerContainer.sessionOpen`, `PlayerHandler.prepareOpenSession` | "temporarily unused": nothing calls `sessionOpen` | Dropped: dead | No caller |
+| `MediaPlayerContainer` `mediaSessionPreviousTrack` / `mediaSessionNextTrack` | Never registered (previous / next track are mapped to the jumps); `nextChapter()` did not exist on `PlayerUi` | Dropped: dead. `PlayerUiHandle.nextChapter` is `goToNext` (next chapter, else next queue item) for Task 14 | Brief names the handle method |
+| `PlayerUi.increasePlaybackRate` / `decreasePlaybackRate` | Precedence `a + b \|\| 0.1` (the `0.1` only applies when the sum is 0) | Ported as is | Legacy bug a user can see |
+| `CastPlayer.play()` / `pause()` | Both call `playOrPause()`, so `play` while playing pauses | Ported as is | Legacy bug a user can see |
+| `chromecast.js` `SESSION_RESUMED` | Emits `cast-session-active` without `setCasting(true)`, so a resumed session does not switch to the cast player | Ported as is | Legacy behaviour |
+| `MediaPlayerContainer.lastChapterId` | Never reset, so a new end-of-chapter timer can fire on the first chapter change it sees | Ported as is | Legacy behaviour |
+| `MediaPlayerContainer` end-of-chapter sleep timer (`legacy/client/components/app/MediaPlayerContainer.vue:246`) | `if (this.lastChapterId)` is a truthy test and chapter ids start at 0, so a timer set during the first chapter does not stop at its end, only at the next boundary | Fixed: `lastChapterId !== null`, so it stops at the end of chapter 0 (pinned by `MediaPlayerContainer.test.tsx`) | P4-R14: user-visible legacy bug |
+| `PlaybackSpeedControl` click outside | `clickOutside` closes the menu even when it is closed and emits `change` whenever the rate differs from the one at mount or the last open, which is never updated on close: a rate changed with Shift+↑/↓ is saved to the user settings on the next click anywhere, and the settings `PATCH` repeats on every later click until the menu is reopened | Outside clicks still close and save a changed rate (ported). Fixed: the rate is saved once (first outside click or close); later clicks send nothing until it changes again (pinned by `PlaybackSpeedControl.test.tsx`) | P4-R14 (follow legacy), P4-R15 (no repeated request) |
+| `PlayerUi` `user-settings` listener | A saved rate that differs goes to the parent; the shown rate is not updated | Ported as is | Legacy behaviour |
+| `PlayerHandler.prepare` | A failed `POST /play` went on with `undefined` and threw a TypeError in the console | Stops after logging the error | Console-only exception |
+| `LocalAudioPlayer.play` | `audio.play()` rejection (autoplay blocked, aborted load) was unhandled | Caught and logged | Console-only exception |
+| `CastPlayer.destroy` | Left its `MEDIA_INFO_CHANGED` listener on the shared controller, so every replaced cast player kept sending state changes to the handler | Removes the listener | Leak; each switch local → cast → local added one more |
+| `PlayerHandler.sendCloseSession` | `$axios.$post(url, null)`: no body | `api.post(url, undefined)`: no body (`null` would send the JSON text `null`, which body-parser's strict mode rejects) | Same request on the wire |
+| `PlayerUi.checkUpdateChapterTrack` / `setUseChapterTrack` | Assigned to the `useChapterTrack` computed (Vue warning, no effect) | `useChapterTrack` is derived from the setting and the chapters; `checkUpdateChapterTrack` is a no-op | Same result |
+| `PlayerTrackBar` widths and chapter ticks | Pixels from the measured track width (re-measured on resize) | Percentages of the track | Same rendering without measuring |
+| `VolumeControl` wheel | Non-standard `mousewheel` with `wheelDeltaY > 0` = up (no event in Firefox) | Standard `wheel` with `deltaY < 0` = up | Same gesture where legacy worked |
+| `AudioTrack.fullContentUrl` | Dev builds used `process.env.serverUrl` | Always `window.location.origin + base` | Dev goes through the Vite proxy (same origin) |
+| Cast SDK loading | `login.vue` `setUser` when `serverSettings.chromecastEnabled` | `MediaPlayerContainer` (mounted after login) once per signed-in user, when `chromecastEnabled`; the script is added once | `stores/session` is frozen and notes the move here |
+| Media URLs | `/public/session/<id>/track/<n>` and `/hls/…` | Same; no token in any media or cast URL | No credential-in-URL exception |
 
 ### Task 10
 
