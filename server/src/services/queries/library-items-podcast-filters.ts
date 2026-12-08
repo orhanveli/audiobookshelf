@@ -1,12 +1,12 @@
 // Legacy `utils/queries/libraryItemsPodcastFilters.js` (`getFilteredLibraryItems`; the episode query is A1.3's).
-import { and, eq, gte, inArray, or, sql, type SQL } from 'drizzle-orm'
+import { and, countDistinct, eq, gte, inArray, or, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { feeds, libraryItems, mediaProgresses, podcastEpisodes, podcasts, type UserRow } from '../../db/schema'
 import { libraryItemToOldJSONExpanded } from '../../serializers/library-item'
 import { podcastEpisodeToOldJSONExpanded } from '../../serializers/podcast'
 import { loadMedia } from '../library-items'
 import { userPermissionPodcastWhere } from '../permission-filters'
-import { assembleItems, chunks, loadFirstFeeds, type FilteredLibraryItem, type TextSearch } from './library-item-filters'
+import { NO_LIMIT, assembleItems, chunks, loadFirstFeeds, type FilteredLibraryItem, type TextSearch } from './library-item-filters'
 import type { FilterSettings } from './library-items-book-filters'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -75,15 +75,17 @@ export async function getFilteredPodcastLibraryItems(
 ): Promise<{ libraryItems: FilteredLibraryItem[]; count: number }> {
   const group = podcastGroup(filterGroup, filterValue)
   const itemJoin = and(eq(podcasts.id, libraryItems.mediaId), eq(libraryItems.libraryId, libraryId), eq(libraryItems.mediaType, 'podcast'), ...group.itemWhere)
-  const rows = await db
+  const where = and(...group.where, userPermissionPodcastWhere(user))
+  // One row per item: the page is cut in SQL like legacy's `findAll`, the total is a separate count.
+  const paged = db
     .select({ id: libraryItems.id })
     .from(podcasts)
     .innerJoin(libraryItems, itemJoin)
-    .where(and(...group.where, userPermissionPodcastWhere(user)))
+    .where(where)
     .orderBy(...podcastOrder(sortBy, sortDesc, settings))
-  const ids = [...new Set(rows.map((r) => r.id))]
-  const start = offset ?? 0
-  const page = ids.slice(start, limit ? start + limit : undefined)
+    .$dynamic()
+  const page = (await (limit || offset ? paged.limit(limit || NO_LIMIT).offset(offset ?? 0) : paged)).map((r) => r.id)
+  const [counted] = await db.select({ n: countDistinct(libraryItems.id) }).from(podcasts).innerJoin(libraryItems, itemJoin).where(where)
 
   const feedsByItem = filterGroup === 'feed-open' || include.includes('rssfeed') ? await loadFirstFeeds(db, page) : new Map()
   const items = await assembleItems(db, page, (item) => (feedsByItem.has(item.id) ? { rssFeed: feedsByItem.get(item.id)! } : {}))
@@ -100,7 +102,7 @@ export async function getFilteredPodcastLibraryItems(
     }
     for (const item of items) item.numEpisodesIncomplete = ((item.media as { numEpisodes: number | null }).numEpisodes ?? 0) - (finished.get(item.mediaId!) ?? 0)
   }
-  return { libraryItems: items, count: ids.length }
+  return { libraryItems: items, count: counted?.n ?? 0 }
 }
 
 /** Legacy `getPodcastLibraryStats`. */

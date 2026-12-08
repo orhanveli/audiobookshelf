@@ -1,6 +1,6 @@
 // Legacy `utils/queries/libraryItemsBookFilters.js`. S6 ported the `series` (by id) and `authors` filter groups with no sort or
 // `addedAt`; A1.1 adds every other group, every sort, `collapseseries` and the `rssfeed` / `feed-open` includes, keeping S6's signature.
-import { and, eq, gt, gte, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm'
+import { and, countDistinct, eq, gt, gte, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { authors, bookAuthors, books, bookSeries, feeds, libraryItems, mediaItemShares, mediaProgresses, series, type AuthorRow, type SeriesRow, type UserRow } from '../../db/schema'
 import { libraryItemToOldJSON, libraryItemToOldJSONExpanded } from '../../serializers/library-item'
@@ -8,7 +8,7 @@ import { seriesToOldJSON } from '../../serializers/series'
 import { type LibraryItemExpanded } from '../library-items'
 import { userPermissionBookWhere } from '../permission-filters'
 import { searchAuthors } from './author-filters'
-import { assembleItems, loadFirstFeeds, type TextSearch, type CollapsedSeries, type FilteredLibraryItem, type ItemSeriesSequence } from './library-item-filters'
+import { NO_LIMIT, assembleItems, loadFirstFeeds, type TextSearch, type CollapsedSeries, type FilteredLibraryItem, type ItemSeriesSequence } from './library-item-filters'
 
 export type { CollapsedSeries, FilteredLibraryItem, ItemSeriesSequence }
 
@@ -243,7 +243,7 @@ export async function getFilteredLibraryItems(
   isHomePage = false,
   settings: FilterSettings = { sortingIgnorePrefix: false }
 ): Promise<{ libraryItems: FilteredLibraryItem[]; count: number }> {
-  // TODO (legacy): handle collapse sub-series.
+  // Legacy never collapses within a series page (its own sub-series TODO); `handleCollapseSubseries` in services/libraries/items.ts covers the rest.
   if (filterGroup === 'series' && collapseseries) collapseseries = false
   if (filterGroup !== 'series' && sortBy === 'sequence') sortBy = 'media.metadata.title'
   const includeRSSFeed = include.includes('rssfeed')
@@ -266,6 +266,7 @@ export async function getFilteredLibraryItems(
   const order = bookOrder(sortBy, sortDesc, collapseseries, settings, !bySeries)
 
   let rows: Array<{ id: string; series?: ItemSeriesSequence }>
+  let pagedInSql: { count: number } | null = null
   if (bySeries) {
     // Legacy's secondary sort by sequence (any sort but `sequence`).
     if (sortBy !== 'sequence') order.push(sql`CAST(${bookSeries.sequence} AS FLOAT) ASC NULLS LAST`)
@@ -291,27 +292,32 @@ export async function getFilteredLibraryItems(
     rows = await (needsProgress ? base.leftJoin(mediaProgresses, progressJoin) : base).where(and(...where)).orderBy(...order)
   } else {
     const displayTitle = collapse && sql<string>`${displayTitleSql(collapse, settings)}`.as('display_title')
+    // One row per item here, so the page is cut in SQL like legacy's `findAll` and the total is a separate count.
     const base = db
       // `display_title` is selected only so the ORDER BY can name it, as legacy's attribute.
       .select({ id: libraryItems.id, ...(displayTitle && { displayTitle }) })
       .from(books)
       .innerJoin(libraryItems, itemJoin)
       .$dynamic()
-    rows = await (needsProgress ? base.leftJoin(mediaProgresses, progressJoin) : base).where(and(...where)).orderBy(...order)
+    const paged = (needsProgress ? base.leftJoin(mediaProgresses, progressJoin) : base).where(and(...where)).orderBy(...order)
+    rows = await (limit || offset ? paged.limit(limit || NO_LIMIT).offset(offset ?? 0) : paged)
+    const countBase = db.select({ n: countDistinct(libraryItems.id) }).from(books).innerJoin(libraryItems, itemJoin).$dynamic()
+    const [counted] = await (needsProgress ? countBase.leftJoin(mediaProgresses, progressJoin) : countBase).where(and(...where))
+    pagedInSql = { count: counted?.n ?? 0 }
   }
 
-  // First row per item, in order.
+  // First row per item, in order. Paged already when SQL did it.
   const ids = [...new Set(rows.map((r) => r.id))]
   const seriesOf = new Map(rows.flatMap((r) => (r.series ? [[r.id, r.series] as const] : [])))
   const start = offset ?? 0
-  const page = ids.slice(start, limit ? start + limit : undefined)
+  const page = pagedInSql ? ids : ids.slice(start, limit ? start + limit : undefined)
   const feedsByItem = filterGroup === 'feed-open' || includeRSSFeed ? await loadFirstFeeds(db, page) : new Map()
   const items = await assembleItems(db, page, (item) => ({
     ...(seriesOf.has(item.id) ? { series: seriesOf.get(item.id)! } : {}),
     ...(feedsByItem.has(item.id) ? { rssFeed: feedsByItem.get(item.id)! } : {})
   }))
   if (collapse) for (const item of items) setCollapsedSeries(item, collapse)
-  return { libraryItems: items, count: ids.length }
+  return { libraryItems: items, count: pagedInSql ? pagedInSql.count : ids.length }
 }
 
 /** Legacy's `display_title`: the name of the series a collapsed book stands for, else the item's own title. */

@@ -27,7 +27,7 @@ async function orderByOf(deps: Awaited<ReturnType<typeof makeApp>>['deps'], fn: 
   const spy = spyOn(deps.sqlite, 'prepare')
   try {
     await fn()
-    return spy.mock.calls.map((c) => String(c[0])).filter((s) => / from "(books|podcasts)" inner join/.test(s)).map((s) => s.slice(s.indexOf(' order by ')))
+    return spy.mock.calls.map((c) => String(c[0])).filter((s) => / from "(books|podcasts)" inner join/.test(s) && s.includes(' order by ')).map((s) => s.slice(s.indexOf(' order by ')))
   } finally {
     spy.mockRestore()
   }
@@ -80,6 +80,34 @@ describe('LibraryItemListService.getByFilterAndSort: books', () => {
     expect(titles(await list.getByFilterAndSort(bookLibrary, root, { ...sorted, limit: 2, offset: 0 }))).toEqual(['Book 1', 'Book Solo'])
     const page2 = await list.getByFilterAndSort(bookLibrary, root, { ...sorted, limit: 2, offset: 2 })
     expect([titles(page2), page2.count]).toEqual([['Ebook Only'], 3])
+  })
+
+  test('a page request cuts the page in SQL (LIMIT/OFFSET) and counts separately; the page equals the unpaged slice', async () => {
+    const { deps, list, bookLibrary, user } = await setup()
+    const root = await user('root')
+    const sorted = opts({ sortBy: 'media.metadata.title' })
+    const all = await list.getByFilterAndSort(bookLibrary, root, sorted)
+    const spy = spyOn(deps.sqlite, 'prepare')
+    let page: Awaited<ReturnType<typeof list.getByFilterAndSort>>
+    let statements: string[]
+    try {
+      page = await list.getByFilterAndSort(bookLibrary, root, { ...sorted, limit: 1, offset: 1 })
+      statements = spy.mock.calls.map((c) => String(c[0]))
+    } finally {
+      spy.mockRestore()
+    }
+    expect(statements.some((s) => / from "books" inner join/.test(s) && / limit \? offset \?/.test(s))).toBe(true)
+    expect(statements.some((s) => /count\(distinct/.test(s))).toBe(true)
+    expect(page.libraryItems).toEqual(all.libraryItems.slice(1, 2))
+    expect(page.count).toBe(all.count)
+  })
+
+  test('limit 0 (or none) returns everything, with and without an offset (legacy `limit || null`)', async () => {
+    const { list, bookLibrary, user } = await setup()
+    const root = await user('root')
+    expect((await list.getByFilterAndSort(bookLibrary, root, opts({ limit: 0 }))).libraryItems).toHaveLength(3)
+    const rest = await list.getByFilterAndSort(bookLibrary, root, opts({ limit: 0, offset: 1, sortBy: 'media.metadata.title' }))
+    expect([rest.libraryItems.length, rest.count]).toEqual([2, 3])
   })
 
   test('sorts: title (NOCASE), addedAt, size, duration, publishedYear and progress, ascending and descending', async () => {
@@ -330,6 +358,23 @@ describe('LibraryItemListService.getByFilterAndSort: podcasts', () => {
     expect(result.count).toBe(1)
     const item = result.libraryItems[0] as { media: { numEpisodes: number; size: number }; size: number }
     expect([item.media.numEpisodes, item.media.size, item.size]).toEqual([2, 12940, 12940])
+  })
+
+  test('a page request cuts the page in SQL and counts separately', async () => {
+    const { deps, list, podcastLibrary, user } = await setup()
+    const root = await user('root')
+    const spy = spyOn(deps.sqlite, 'prepare')
+    let page: Awaited<ReturnType<typeof list.getByFilterAndSort>>
+    let statements: string[]
+    try {
+      page = await list.getByFilterAndSort(podcastLibrary, root, opts({ limit: 5, offset: 0 }))
+      statements = spy.mock.calls.map((c) => String(c[0]))
+    } finally {
+      spy.mockRestore()
+    }
+    expect(statements.some((s) => / from "podcasts" inner join/.test(s) && / limit \?$/.test(s))).toBe(true)
+    expect(statements.some((s) => /count\(distinct/.test(s))).toBe(true)
+    expect([page.libraryItems.length, page.count]).toEqual([1, 1])
   })
 
   test('include=numepisodesincomplete counts the user’s finished episodes; omitted at 0', async () => {

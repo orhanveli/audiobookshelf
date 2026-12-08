@@ -103,3 +103,6 @@ export async function getLargestItems(db: Db, libraryId: string, limit: number):
   const media = await loadMedia(db, rows)
   return rows.map((item) => ({ id: item.id, title: media.get(item.id)?.media.title ?? null, size: item.size }))
 }
+
+/** Legacy (Sequelize) pairs an offset without a limit with this huge LIMIT; SQLite has no bare OFFSET, and Drizzle drops a negative limit. */
+export const NO_LIMIT = Number.MAX_SAFE_INTEGER
