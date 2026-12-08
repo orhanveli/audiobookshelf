@@ -5,7 +5,7 @@ useTempDir()
 
 // Legacy loads the user with `include: mediaProgress` (a LEFT JOIN). SQLite plans it through
 // media_progresses_user_item_finished_time (userId, mediaItemId, isFinished, currentTime), so the rows come back ordered by
-// mediaItemId, not by rowid. Checked against legacy's Sequelize 3.44.2 on a copy of the fixture DB (see PORTING.md).
+// mediaItemId, not by rowid. Checked against legacy's Sequelize 3.44.2 on a copy of the fixture DB (see porting/users-auth.md, M2).
 describe('login payload: user.mediaProgress order', () => {
   test('follows the index order (mediaItemId), not insertion order', async () => {
     const { app, deps } = await makeApp()

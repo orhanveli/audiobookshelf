@@ -8,7 +8,7 @@ import { libraryToOldJSON } from '../../serializers/library'
 
 /**
  * Ported from legacy `LibraryController` (`findAll`, `findOne`) and ApiRouter. Writes, `include=stats` and
- * `include=filterdata` and the `/libraries/:id/*` sub-resources are Plan 2 (see PORTING.md).
+ * `include=filterdata` and the `/libraries/:id/*` sub-resources are Plan 2 (see porting/libraries.md).
  */
 export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
   return new Hono<AppEnv>()
