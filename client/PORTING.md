@@ -85,8 +85,18 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 
 ### Task 12
 
-| Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| Where                                | Legacy                                                               | Here                                                                                            | Why                                                                                 |
+| ------------------------------------ | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `LibraryItem` match all              | `catch (error)` branch read an undefined `err` and threw             | Reads `error`                                                                                   | Bug fix: the failure toast now shows                                                |
+| `LibraryItem` menu                   | `force-rescan` handled but no menu item                              | Not ported                                                                                      | Dead code in legacy                                                                 |
+| `ApiKeyModal`, `AccountModal`        | Both reuse the element id `user-enabled-toggle`                      | Kept                                                                                            | Never open together; harmless                                                       |
+| Name, username, email, expiry inputs | `v-model.trim`                                                       | Trimmed when the form is submitted                                                              | Same payload; the input shows what was typed                                        |
+| User page                            | Shows `user.token` as "Legacy API Token" with an HTML warning string | Kept; the i18n string goes through `dangerouslySetInnerHTML` like `v-html` (no user data in it) | Parity                                                                              |
+| Config pages                         | `asyncData` redirects non-admins to `/`                              | Same `beforeLoad` on each route                                                                 | Unreachable: the parent `/config` route already sends non-admins to `/config/stats` |
+| Settings help icons                  | `ui-tooltip aria-hidden`                                             | Tooltip without `aria-hidden`                                                                   | Tooltip has no such prop; the row's `role=article` label is kept                    |
+| User detail routes                   | Failed `GET /api/users/:id` left the page empty                      | Route loader redirects to `/config/users`                                                       | Better failure behaviour; no data shown either way                                  |
+| Library order list                   | `vuedraggable`                                                       | dnd-kit (`SortableRows`), `draggable.css` bits ported under `tables/library/`                   | P4-R6                                                                               |
+| API key secret                       | Shown once in `ApiKeyCreatedModal`, no visible label                 | Same; screen-reader-only label                                                                  | Not stored in the list cache, never logged or put in a URL                          |
 
 ### Task 13
 
