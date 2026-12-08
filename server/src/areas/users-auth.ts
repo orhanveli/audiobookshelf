@@ -1,9 +1,30 @@
 import type { BaseDeps } from '../deps'
 import type { AreaBag } from '.'
+import { MeService } from '../services/users-auth/me'
+import { ListeningService, type ListeningStats } from '../services/users-auth/listening'
+import { UserStatsQueries } from '../services/queries/user-stats'
+import type { OpenPlaybackSession } from '../serializers/playback-session'
 
 /** A3 users and auth (me, users, API keys, OIDC, auth settings): the services built for this area, reached as `deps.areas.<area>` (owned by the area's worker). */
-export interface UsersAuthArea extends AreaBag {}
+export interface UsersAuthArea extends AreaBag {
+  me: MeService
+  listening: ListeningService
+  /** Legacy `ApiRouter.getUserListeningSessionsHelper`: the user's playback sessions, newest update first. */
+  getUserListeningSessions(userId: string): Promise<OpenPlaybackSession[]>
+  /** Legacy `ApiRouter.getUserListeningStatsHelpers`. */
+  getUserListeningStats(userId: string): Promise<ListeningStats>
+  /** Legacy `utils/queries/userStats.getStatsForYear`. */
+  getStatsForYear(userId: string, year: number): ReturnType<UserStatsQueries['getStatsForYear']>
+}
 
-export function createUsersAuthArea(_base: BaseDeps): UsersAuthArea {
-  return {}
+export function createUsersAuthArea(base: BaseDeps): UsersAuthArea {
+  const listening = new ListeningService({ db: base.db })
+  const userStats = new UserStatsQueries({ db: base.db })
+  return {
+    me: new MeService({ db: base.db, libraryItems: base.libraryItems }),
+    listening,
+    getUserListeningSessions: (userId) => listening.getUserListeningSessions(userId),
+    getUserListeningStats: (userId) => listening.getUserListeningStats(userId),
+    getStatsForYear: (userId, year) => userStats.getStatsForYear(userId, year)
+  }
 }

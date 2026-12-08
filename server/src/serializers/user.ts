@@ -54,19 +54,26 @@ function canUseDevice(device: EreaderDevice, user: UserRow): boolean {
 }
 
 /**
+ * The user's progress rows, as legacy's `req.user.mediaProgresses`. Legacy's `include: mediaProgress` has no ORDER BY: its order is
+ * planner-dependent (rowid after ANALYZE on unselective data, index order otherwise). We fix index order on purpose:
+ * media_progresses_user_item_finished_time (userId, mediaItemId, isFinished, currentTime), then rowid (porting/users-auth.md, M2).
+ */
+export function loadUserMediaProgress({ db }: Pick<AppDeps, 'db'>, userId: string): Promise<MediaProgressRow[]> {
+  return db
+    .select()
+    .from(mediaProgresses)
+    .where(eq(mediaProgresses.userId, userId))
+    .orderBy(asc(mediaProgresses.mediaItemId), asc(mediaProgresses.isFinished), asc(mediaProgresses.currentTime), sql`rowid`)
+}
+
+/**
  * Legacy `Auth.getUserLoginResponsePayload`: what /login and /auth/refresh send. The caller then adds
  * `user.refreshToken` and `user.accessToken` (in the order legacy does, which differs between the two routes).
  */
 export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }, deps: AppDeps): Promise<{ user: Json; userDefaultLibraryId: string | null; serverSettings: Json; ereaderDevices: EreaderDevice[]; Source: string }> {
   const { db, config, settings: serverSettings } = deps
   const libraryIds = (await db.select({ id: libraries.id }).from(libraries).orderBy(asc(libraries.displayOrder))).map((l) => l.id)
-  // Legacy's `include: mediaProgress` has no ORDER BY: its order is planner-dependent (rowid after ANALYZE on unselective data,
-  // index order otherwise). We fix index order on purpose: media_progresses_user_item_finished_time (userId, mediaItemId, isFinished, currentTime), then rowid.
-  const progress = await db
-    .select()
-    .from(mediaProgresses)
-    .where(eq(mediaProgresses.userId, user.id))
-    .orderBy(asc(mediaProgresses.mediaItemId), asc(mediaProgresses.isFinished), asc(mediaProgresses.currentTime), sql`rowid`)
+  const progress = await loadUserMediaProgress(deps, user.id)
   const devices = (await serverSettings.getEmailSettings()).ereaderDevices
 
   const browserSettings: Json = { ...serverSettings.serverSettings }
