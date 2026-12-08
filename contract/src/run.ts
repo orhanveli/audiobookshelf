@@ -64,14 +64,13 @@ export async function startStubIfNeeded(selected: ContractCase[], dir?: string):
 }
 
 export async function capture(server: ServerHandle, tokens: Tokens, c: ContractRequest, stubOrigin?: string): Promise<Captured> {
+  // An actor without a login (S2 adds `tagged` to the fixture) must never go out as anonymous; checked before any placeholder fill.
+  if (c.as !== 'anon' && !tokens[c.as]) throw new Error(`no fixture credentials for actor "${c.as}"`)
   const { path: casePath, headers: caseHeaders, body: caseBody } = fillTokens(tokens, c, stubOrigin)
   // Header names are case-insensitive: lower-case the case's, then add ours only where the case didn't set one (the case wins).
   const headers: Record<string, string> = Object.fromEntries(Object.entries(caseHeaders).map(([k, v]) => [k.toLowerCase(), v]))
   if (c.as !== 'anon') {
-    const token = tokens[c.as]
-    // An actor without a login (S2 adds `tagged` to the fixture) must never go out as anonymous.
-    if (!token) throw new Error(`no fixture credentials for actor "${c.as}"`)
-    headers['authorization'] ??= `Bearer ${token}`
+    headers['authorization'] ??= `Bearer ${tokens[c.as]}`
   }
   if (caseBody !== undefined) headers['content-type'] ??= 'application/json'
   const res = await fetch(`${server.baseUrl}${casePath}`, {
@@ -116,6 +115,7 @@ export function runGroups(selected: ContractCase[]): RunGroup[] {
   const isolated = (c: ContractCase) => c.mutates || !!c.setup?.length || !!c.env
   const shared = selected.filter((c) => !isolated(c))
   const groups: RunGroup[] = shared.length ? [{ cases: shared, actors: actorsOf(shared), area: 'ro' }] : []
+  for (const c of selected) if (c.files?.length && !c.mutates) throw new Error(`case "${c.name}": \`files\` is compared only after a mutating case; add \`mutates: true\``)
   const named = new Map<string, RunGroup>()
   for (const c of selected.filter(isolated)) {
     const group = c.pairGroup === undefined ? undefined : named.get(c.pairGroup)

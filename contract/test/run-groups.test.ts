@@ -34,6 +34,13 @@ describe('pairGroup', () => {
   })
 })
 
+describe('files', () => {
+  test('files without mutates is an error, not a vacuous pass', () => {
+    expect(() => runGroups([kase({ name: 'f', env: { ALLOW_CORS: '1' }, files: ['<MEDIA>/a'] })])).toThrow('`files` is compared only after a mutating case')
+    expect(runGroups([kase({ name: 'f', mutates: true, files: ['<MEDIA>/a'] })])).toHaveLength(1)
+  })
+})
+
 describe('--shard', () => {
   const many = Array.from({ length: 40 }, (_, i) => kase({ name: `case ${i}`, mutates: true }))
   const groups = runGroups(many)

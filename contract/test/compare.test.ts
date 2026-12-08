@@ -277,3 +277,18 @@ describe('normalizeCaptured and Content-Length', () => {
     expect(normalizeCaptured(res('', { headers: { 'content-type': JSON_CT, 'content-length': '16' } }), roots).headers['content-length']).toBe('16')
   })
 })
+
+describe('review fixes', () => {
+  test('a headerMasks name that is not compared by value is an error', () => {
+    for (const name of ['set-cookie', 'etag', 'ratelimit-reset', 'x-nope']) {
+      expect(() => compareResponses(res('{}'), res('{}'), kase({ headerMasks: { [name]: 'a' } }))).toThrow(`headerMasks "${name}" is not a header compared by value`)
+    }
+    expect(() => compareResponses(res('{}'), res('{}'), kase({ headerMasks: { 'Access-Control-Allow-Origin': 'a' } }))).not.toThrow()
+  })
+
+  test('one text predicate: application/rss+xml gets <ORIGIN>/<MEDIA> substitution and bodyMasks', () => {
+    const roots = { 'http://127.0.0.1:41234': '<ORIGIN>' }
+    const out = normalizeCaptured({ status: 200, headers: { 'content-type': 'application/rss+xml' }, body: enc('<link>http://127.0.0.1:41234/feed</link>') }, roots)
+    expect(new TextDecoder().decode(out.body)).toBe('<link><ORIGIN>/feed</link>')
+  })
+})

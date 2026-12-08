@@ -21,7 +21,8 @@ const dec = new TextDecoder()
 const MASKED = '<MASKED>'
 const mask = (text: string, sources: string[]) => sources.reduce((t, src) => t.replace(new RegExp(src, 'g'), MASKED), text)
 // Text bodies a `bodyMasks` entry may touch: JSON is compared parsed, binary is never masked.
-const isMaskableText = (c: Captured) => !isJson(c) && /^text\/|xml/i.test(c.headers['content-type'] ?? '')
+const isTextType = (type: string | undefined) => /^(application\/json|text\/)|xml/i.test(type ?? '')
+const isMaskableText = (c: Captured) => !isJson(c) && isTextType(c.headers['content-type'])
 
 /**
  * Cookies legacy sets that the rewrite deliberately does not (name -> reason). Dropped from both sides before comparing;
@@ -116,6 +117,10 @@ export function compareResponses(a: Captured, b: Captured, c: ContractCase): Dif
   if (a.status !== b.status) diffs.push({ kind: 'status', legacy: a.status, next: b.status })
 
   const corsHeaders = [...new Set([...Object.keys(a.headers), ...Object.keys(b.headers)].filter((h) => h.startsWith(CORS_PREFIX)))].sort()
+  // A mask on a header that is not compared by value (set-cookie, etag, the seconds headers) would silently do nothing.
+  for (const name of Object.keys(c.headerMasks ?? {})) {
+    if (!EXACT_HEADERS.includes(name.toLowerCase()) && !name.toLowerCase().startsWith(CORS_PREFIX)) throw new Error(`case "${c.name}": headerMasks "${name}" is not a header compared by value`)
+  }
   const masks = Object.fromEntries(Object.entries(c.headerMasks ?? {}).map(([name, src]) => [name.toLowerCase(), [src]]))
   const header = (side: Captured, h: string) => (side.headers[h] === undefined || !masks[h] ? side.headers[h] : mask(side.headers[h], masks[h]))
   for (const h of [...EXACT_HEADERS, ...corsHeaders]) {
@@ -168,8 +173,7 @@ export function replaceRoots(text: string, roots: Record<string, string>): strin
 
 /** Normalize a capture before compareResponses: bodies (JSON/text only, on raw text) and header values. */
 export function normalizeCaptured(c: Captured, roots: Record<string, string>): Captured {
-  const type = (c.headers['content-type'] ?? '').toLowerCase()
-  const textual = type.startsWith('application/json') || type.startsWith('text/')
+  const textual = isTextType(c.headers['content-type'])
   const body = textual ? new TextEncoder().encode(replaceRoots(dec.decode(c.body), roots)) : c.body
   const headers = Object.fromEntries(Object.entries(c.headers).map(([k, v]) => [k, replaceRoots(v, roots)]))
   // A placeholder is shorter or longer than the path it replaces, so a Content-Length that matched the raw body follows the normalized one

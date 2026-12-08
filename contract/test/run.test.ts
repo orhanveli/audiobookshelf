@@ -83,6 +83,12 @@ describe('actors without fixture credentials', () => {
   })
 })
 
+describe('credential check order', () => {
+  test('an actor without a token reports the missing credentials even when the case uses {{accessToken}}', async () => {
+    await expect(capture(handle, {}, kase({ as: 'tagged', path: '/p?t={{accessToken}}' }))).rejects.toThrow('no fixture credentials for actor "tagged"')
+  })
+})
+
 describe('{{stubOrigin}}', () => {
   test('is filled in path, headers and body, and is an error when no stub runs', async () => {
     const r = JSON.parse(new TextDecoder().decode((await capture(handle, {}, kase({ as: 'anon', method: 'POST', path: '/p?u={{stubOrigin}}/f', headers: { 'x-a': '{{stubOrigin}}' }, body: { u: '{{stubOrigin}}/b' } }), 'http://127.0.0.1:9')).body))
