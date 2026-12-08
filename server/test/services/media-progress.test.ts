@@ -1,0 +1,85 @@
+import { describe, expect, test } from 'bun:test'
+import { eq } from 'drizzle-orm'
+import { mediaProgresses, users } from '../../src/db/schema'
+import { createUpdateMediaProgress, findMediaProgress } from '../../src/services/media-progress'
+import { makeApp, useTempDir } from '../auth/helpers'
+
+useTempDir()
+
+async function setup() {
+  const { deps } = await makeApp()
+  const user = async (name: string) => (await deps.db.select().from(users).where(eq(users.username, name)))[0]!
+  const item = (title: string) => deps.sqlite.query<{ id: string; mediaId: string }, [string]>('SELECT li.id, li.mediaId FROM libraryItems li LEFT JOIN books b ON b.id = li.mediaId LEFT JOIN podcasts p ON p.id = li.mediaId WHERE coalesce(b.title, p.title) = ?').get(title)!
+  const episode = (title: string) => deps.sqlite.query<{ id: string }, [string]>('SELECT id FROM podcastEpisodes WHERE title = ?').get(title)!.id
+  return { deps, user, item, episode }
+}
+
+describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPayload)', () => {
+  test('creates a book progress row in legacy shape', async () => {
+    const { deps, user, item } = await setup()
+    const admin = await user('admin')
+    const book1 = item('Book 1')
+    const res = await createUpdateMediaProgress(deps.db, admin, { libraryItemId: book1.id, duration: 6, currentTime: 2, progress: 0.25 })
+    if (!('mediaProgress' in res)) throw new Error('expected a progress')
+    const row = (await findMediaProgress(deps.db, admin.id, book1.mediaId))!
+    expect(row).toEqual(res.mediaProgress)
+    expect(row).toMatchObject({ mediaItemId: book1.mediaId, mediaItemType: 'book', podcastId: null, duration: 6, currentTime: 2, isFinished: false, hideFromContinueListening: false, ebookLocation: null, ebookProgress: 0, finishedAt: null, extraData: { libraryItemId: book1.id, progress: 0.25 } })
+  })
+
+  test('an episode progress keeps the podcast id; a finished payload gets finishedAt and progress 1', async () => {
+    const { deps, user, item, episode } = await setup()
+    const admin = await user('admin')
+    const ep2 = episode('Episode Two')
+    const res = await createUpdateMediaProgress(deps.db, admin, { libraryItemId: item('Fixture Podcast').id, episodeId: ep2, isFinished: true, progress: 0.1 })
+    if (!('mediaProgress' in res)) throw new Error('expected a progress')
+    expect(res.mediaProgress).toMatchObject({ mediaItemId: ep2, mediaItemType: 'podcastEpisode', isFinished: true, extraData: { progress: 1 } })
+    expect(res.mediaProgress.podcastId).toBeString()
+    expect(res.mediaProgress.finishedAt).toBeInstanceOf(Date)
+  })
+
+  test('updates the existing row; changing currentTime of a finished item below the threshold un-finishes it', async () => {
+    const { deps, user, item } = await setup()
+    const u = await user('user')
+    const solo = item('Book Solo') // user's progress: finished, currentTime 3, duration 4
+    const res = await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo.id, duration: 4, currentTime: 1, progress: 0.25, markAsFinishedTimeRemaining: 1 })
+    if (!('mediaProgress' in res)) throw new Error('expected a progress')
+    expect(res.mediaProgress).toMatchObject({ currentTime: 1, isFinished: false, finishedAt: null, extraData: { progress: 0.25 } })
+  })
+
+  test('isFinished false on a finished item resets currentTime and progress', async () => {
+    const { deps, user, item } = await setup()
+    const u = await user('user')
+    const res = await createUpdateMediaProgress(deps.db, u, { libraryItemId: item('Book Solo').id, isFinished: false, currentTime: 3, markAsFinishedTimeRemaining: 1 })
+    if (!('mediaProgress' in res)) throw new Error('expected a progress')
+    expect(res.mediaProgress).toMatchObject({ currentTime: 0, isFinished: false, finishedAt: null, extraData: { progress: 0 } })
+  })
+
+  test('a payload that changes nothing leaves updatedAt alone (Sequelize save skips)', async () => {
+    const { deps, user, item } = await setup()
+    const u = await user('user')
+    const solo = item('Book Solo')
+    const before = (await findMediaProgress(deps.db, u.id, solo.mediaId))!
+    const res = await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo.id, currentTime: before.currentTime, duration: before.duration })
+    if (!('mediaProgress' in res)) throw new Error('expected a progress')
+    expect(res.mediaProgress.updatedAt).toEqual(before.updatedAt)
+  })
+
+  test('lastUpdate overrides updatedAt (local sync)', async () => {
+    const { deps, user, item } = await setup()
+    const u = await user('user')
+    const res = await createUpdateMediaProgress(deps.db, u, { libraryItemId: item('Book 1').id, currentTime: 1, lastUpdate: 1_700_000_000_000, markAsFinishedTimeRemaining: 0 })
+    if (!('mediaProgress' in res)) throw new Error('expected a progress')
+    expect(res.mediaProgress.updatedAt.valueOf()).toBe(1_700_000_000_000)
+  })
+
+  test('legacy errors: unknown item 404, not a book 400, hidden item 403, unknown episode 404, episode of another item 400', async () => {
+    const { deps, user, item, episode } = await setup()
+    const admin = await user('admin')
+    expect(await createUpdateMediaProgress(deps.db, admin, { libraryItemId: crypto.randomUUID() })).toEqual({ error: 'Library item not found', statusCode: 404 })
+    expect(await createUpdateMediaProgress(deps.db, admin, { libraryItemId: item('Fixture Podcast').id })).toEqual({ error: 'Library item is not a book', statusCode: 400 })
+    expect(await createUpdateMediaProgress(deps.db, await user('tagged'), { libraryItemId: item('Book 1').id })).toEqual({ error: 'User does not have access to this library item', statusCode: 403 })
+    expect(await createUpdateMediaProgress(deps.db, admin, { episodeId: crypto.randomUUID() })).toEqual({ error: 'Episode not found', statusCode: 404 })
+    expect(await createUpdateMediaProgress(deps.db, admin, { libraryItemId: item('Book 1').id, episodeId: episode('Episode One') })).toEqual({ error: 'Episode does not belong to library item', statusCode: 400 })
+    expect(await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.userId, admin.id))).toEqual([])
+  })
+})
