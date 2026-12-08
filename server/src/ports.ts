@@ -4,12 +4,12 @@
 import type { EreaderDevice, Notification } from './db/json-types'
 import type { LibraryFolderRow } from './db/schema'
 import type { UploadedFile } from './http/upload'
+import type { OpenPlaybackSession } from './serializers/playback-session'
 import type { LibraryItemExpanded } from './services/library-items'
 import type { LibraryWithFolders } from './services/libraries'
 import type { AuthedUser } from './services/tokens'
 
-export type { LibraryItemExpanded }
-export type OpenPlaybackSession = unknown // replaced by S6
+export type { LibraryItemExpanded, OpenPlaybackSession }
 
 /**
  * The answer of a legacy manager that writes its own response (`EmailManager`, `BackupManager`). Success: `value`, which the

@@ -9,21 +9,24 @@
 // It starts the legacy server on a copy of the contract fixture and writes, per item slug: `item-<slug>.json`
 // (`GET /api/items/:id?expanded=1`), `item-<slug>.plain.json` (`GET /api/items/:id`) and `item-<slug>.minified.json`
 // (the item's entry in `GET /api/libraries/:id/items?minified=1`); plus the authors, the series and the
-// `metadata.json` legacy wrote for `Book Solo`.
+// `metadata.json` legacy wrote for `Book Solo`; and `listening-sessions-user.json` (`GET /api/me/listening-sessions` as `user`,
+// who holds the fixture's closed playback sessions).
+import { Database } from 'bun:sqlite'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { loginActors } from '../../../contract/src/run'
 import { startServers } from '../../../contract/src/servers'
 import { FIXTURE_BUILD_ROOTS } from '../../../contract/fixtures/roots'
+import { FIXTURE_DB } from '../auth/helpers'
 
 const OUT = import.meta.dir
 const SLUGS: Record<string, string> = { 'Book Solo': 'book-solo', 'Fixture Podcast': 'podcast', 'Ebook Only': 'ebook-only', 'Book 1': 'book-1' }
 
 const { legacy, stop } = await startServers({ only: 'legacy', area: 'capture' })
 try {
-  const tokens = await loginActors(legacy, new Set(['root']))
-  const get = async (path: string) => {
-    const res = await fetch(`${legacy.baseUrl}${path}`, { headers: { authorization: `Bearer ${tokens.root}` } })
+  const tokens = await loginActors(legacy, new Set(['root', 'user']))
+  const get = async (path: string, token = tokens.root) => {
+    const res = await fetch(`${legacy.baseUrl}${path}`, { headers: { authorization: `Bearer ${token}` } })
     if (res.status !== 200) throw new Error(`${path}: ${res.status}`)
     return res.text()
   }
@@ -55,6 +58,20 @@ try {
   }
   write('authors.json', JSON.stringify(authors))
   write('series.json', JSON.stringify(series))
+  // Legacy deletes sessions of 3 seconds or less at startup (`Database.cleanDatabase`), which are all of the fixture's:
+  // copy the fixture's rows back into the running server's database before reading them.
+  const fixture = new Database(FIXTURE_DB, { readonly: true })
+  const live = new Database(join(legacy.configDir, 'absdatabase.sqlite'))
+  try {
+    for (const row of fixture.query<Record<string, string | number | null>, []>('SELECT * FROM playbackSessions').all()) {
+      const cols = Object.keys(row)
+      live.query(`INSERT INTO playbackSessions (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...Object.values(row))
+    }
+  } finally {
+    fixture.close()
+    live.close()
+  }
+  write('listening-sessions-user.json', await get('/api/me/listening-sessions', tokens.user))
 } finally {
   await stop()
 }

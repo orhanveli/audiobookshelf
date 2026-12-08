@@ -37,7 +37,7 @@ const CHUNK = 500
 const chunks = <T>(list: T[]): T[][] => Array.from({ length: Math.ceil(list.length / CHUNK) }, (_, i) => list.slice(i * CHUNK, (i + 1) * CHUNK))
 const rowidOf = (table: object) => sql<number>`${table}.rowid`
 
-interface LoadedMedia {
+export interface LoadedMedia {
   media: BookExpanded | PodcastExpanded
   /** `bookAuthors.createdAt` of the first author link, `-Infinity` without one (SQLite sorts NULL first). */
   firstAuthorLink: number
@@ -66,7 +66,7 @@ export class LibraryItemService {
       logger.error(`[LibraryItem] Library item not found with id "${libraryItemId}"`)
       return null
     }
-    const loaded = (await this.loadMedia([item])).get(item.id)
+    const loaded = (await loadMedia(this.db, [item])).get(item.id)
     return loaded ? { ...item, media: loaded.media } : null
   }
 
@@ -83,7 +83,7 @@ export class LibraryItemService {
       rows.push(...(await this.db.select({ item: libraryItems, rowid: rowidOf(libraryItems) }).from(libraryItems).where(and(...conditions))))
     }
     rows.sort((a, b) => a.rowid - b.rowid)
-    const loaded = await this.loadMedia(rows.map((r) => r.item))
+    const loaded = await loadMedia(this.db, rows.map((r) => r.item))
     return rows
       .flatMap(({ item }, order) => {
         const l = loaded.get(item.id)
@@ -167,45 +167,48 @@ export class LibraryItemService {
     item.updatedAt = new Date()
     await this.db.update(libraryItems).set({ ...changes, updatedAt: item.updatedAt }).where(eq(libraryItems.id, item.id))
   }
+}
 
-  /** The book (authors, series) or podcast (episodes) of each item; an item without its media row is absent from the result. */
-  private async loadMedia(items: LibraryItemRow[]): Promise<Map<string, LoadedMedia>> {
-    const bookItems = items.filter((i) => i.mediaType === 'book' && i.mediaId)
-    const podcastItems = items.filter((i) => i.mediaType === 'podcast' && i.mediaId)
-    const result = new Map<string, LoadedMedia>()
+/**
+ * The book (authors, series) or podcast (episodes) of each item; an item without its media row is absent from the result.
+ * Also the media half of the filtered item queries (`services/queries/`), which select the item rows themselves.
+ */
+export async function loadMedia(db: Db, items: LibraryItemRow[]): Promise<Map<string, LoadedMedia>> {
+  const bookItems = items.filter((i) => i.mediaType === 'book' && i.mediaId)
+  const podcastItems = items.filter((i) => i.mediaType === 'podcast' && i.mediaId)
+  const result = new Map<string, LoadedMedia>()
 
-    const bookIds = bookItems.map((i) => i.mediaId!)
-    const bookRows = new Map<string, BookRow>()
-    const authorLinks = new Map<string, Array<{ author: AuthorRow; linkedAt: number }>>()
-    const seriesLinks = new Map<string, Array<{ series: SeriesRow & { bookSeries: BookSeriesRow }; linkedAt: number }>>()
-    for (const ids of chunks(bookIds)) {
-      for (const row of await this.db.select().from(books).where(inArray(books.id, ids))) bookRows.set(row.id, row)
-      // ORDER BY bookAuthors.createdAt / bookSeries.createdAt as legacy; equal link times fall back to link insertion order.
-      const aLinks = await this.db.select({ bookId: bookAuthors.bookId, author: authors, linkedAt: bookAuthors.createdAt }).from(bookAuthors).innerJoin(authors, eq(bookAuthors.authorId, authors.id)).where(inArray(bookAuthors.bookId, ids)).orderBy(bookAuthors.createdAt, rowidOf(bookAuthors))
-      for (const { bookId, author, linkedAt } of aLinks) push(authorLinks, bookId!, { author, linkedAt: linkedAt.valueOf() })
-      const sLinks = await this.db.select({ bookId: bookSeries.bookId, series, bookSeries, linkedAt: bookSeries.createdAt }).from(bookSeries).innerJoin(series, eq(bookSeries.seriesId, series.id)).where(inArray(bookSeries.bookId, ids)).orderBy(bookSeries.createdAt, rowidOf(bookSeries))
-      for (const { bookId, series: s, bookSeries: link, linkedAt } of sLinks) push(seriesLinks, bookId!, { series: { ...s, bookSeries: link }, linkedAt: linkedAt.valueOf() })
-    }
-    for (const item of bookItems) {
-      const book = bookRows.get(item.mediaId!)
-      if (!book) continue
-      const a = authorLinks.get(book.id) ?? []
-      const s = seriesLinks.get(book.id) ?? []
-      result.set(item.id, { media: { ...book, authors: a.map((l) => l.author), series: s.map((l) => l.series) }, firstAuthorLink: a[0]?.linkedAt ?? -Infinity, firstSeriesLink: s[0]?.linkedAt ?? -Infinity })
-    }
-
-    const podcastRows = new Map<string, PodcastRow>()
-    const episodes = new Map<string, PodcastEpisodeRow[]>()
-    for (const ids of chunks(podcastItems.map((i) => i.mediaId!))) {
-      for (const row of await this.db.select().from(podcasts).where(inArray(podcasts.id, ids))) podcastRows.set(row.id, row)
-      for (const episode of await this.db.select().from(podcastEpisodes).where(inArray(podcastEpisodes.podcastId, ids)).orderBy(rowidOf(podcastEpisodes))) push(episodes, episode.podcastId!, episode)
-    }
-    for (const item of podcastItems) {
-      const podcast = podcastRows.get(item.mediaId!)
-      if (podcast) result.set(item.id, { media: { ...podcast, podcastEpisodes: episodes.get(podcast.id) ?? [] }, firstAuthorLink: -Infinity, firstSeriesLink: -Infinity })
-    }
-    return result
+  const bookIds = bookItems.map((i) => i.mediaId!)
+  const bookRows = new Map<string, BookRow>()
+  const authorLinks = new Map<string, Array<{ author: AuthorRow; linkedAt: number }>>()
+  const seriesLinks = new Map<string, Array<{ series: SeriesRow & { bookSeries: BookSeriesRow }; linkedAt: number }>>()
+  for (const ids of chunks(bookIds)) {
+    for (const row of await db.select().from(books).where(inArray(books.id, ids))) bookRows.set(row.id, row)
+    // ORDER BY bookAuthors.createdAt / bookSeries.createdAt as legacy; equal link times fall back to link insertion order.
+    const aLinks = await db.select({ bookId: bookAuthors.bookId, author: authors, linkedAt: bookAuthors.createdAt }).from(bookAuthors).innerJoin(authors, eq(bookAuthors.authorId, authors.id)).where(inArray(bookAuthors.bookId, ids)).orderBy(bookAuthors.createdAt, rowidOf(bookAuthors))
+    for (const { bookId, author, linkedAt } of aLinks) push(authorLinks, bookId!, { author, linkedAt: linkedAt.valueOf() })
+    const sLinks = await db.select({ bookId: bookSeries.bookId, series, bookSeries, linkedAt: bookSeries.createdAt }).from(bookSeries).innerJoin(series, eq(bookSeries.seriesId, series.id)).where(inArray(bookSeries.bookId, ids)).orderBy(bookSeries.createdAt, rowidOf(bookSeries))
+    for (const { bookId, series: s, bookSeries: link, linkedAt } of sLinks) push(seriesLinks, bookId!, { series: { ...s, bookSeries: link }, linkedAt: linkedAt.valueOf() })
   }
+  for (const item of bookItems) {
+    const book = bookRows.get(item.mediaId!)
+    if (!book) continue
+    const a = authorLinks.get(book.id) ?? []
+    const s = seriesLinks.get(book.id) ?? []
+    result.set(item.id, { media: { ...book, authors: a.map((l) => l.author), series: s.map((l) => l.series) }, firstAuthorLink: a[0]?.linkedAt ?? -Infinity, firstSeriesLink: s[0]?.linkedAt ?? -Infinity })
+  }
+
+  const podcastRows = new Map<string, PodcastRow>()
+  const episodes = new Map<string, PodcastEpisodeRow[]>()
+  for (const ids of chunks(podcastItems.map((i) => i.mediaId!))) {
+    for (const row of await db.select().from(podcasts).where(inArray(podcasts.id, ids))) podcastRows.set(row.id, row)
+    for (const episode of await db.select().from(podcastEpisodes).where(inArray(podcastEpisodes.podcastId, ids)).orderBy(rowidOf(podcastEpisodes))) push(episodes, episode.podcastId!, episode)
+  }
+  for (const item of podcastItems) {
+    const podcast = podcastRows.get(item.mediaId!)
+    if (podcast) result.set(item.id, { media: { ...podcast, podcastEpisodes: episodes.get(podcast.id) ?? [] }, firstAuthorLink: -Infinity, firstSeriesLink: -Infinity })
+  }
+  return result
 }
 
 function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {

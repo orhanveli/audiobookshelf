@@ -1,0 +1,190 @@
+{
+  "total": 3,
+  "numPages": 1,
+  "page": 0,
+  "itemsPerPage": 10,
+  "sessions": [
+    {
+      "id": "d5088395-6bf6-497a-867d-31fd1ce8f947",
+      "userId": "691d13e7-21ba-4470-b3b6-1ae20c1d8bba",
+      "libraryId": "eae156b5-dab6-4b72-a8c2-c35d20af97bb",
+      "libraryItemId": "cf99fe12-d4fd-438e-a054-1c337ee7e74c",
+      "bookId": "fb8c8f30-fa4b-4f95-b1c9-82cf71098a4e",
+      "episodeId": null,
+      "mediaType": "book",
+      "mediaMetadata": {
+        "title": "Book Solo",
+        "subtitle": null,
+        "authors": [
+          {
+            "id": "9805c6dd-5aa6-4f6d-8db7-8f4f238c5fdc",
+            "name": "Author Two"
+          }
+        ],
+        "narrators": [
+          "Narrator One"
+        ],
+        "series": [],
+        "genres": [
+          "Fiction",
+          "Mystery"
+        ],
+        "publishedYear": "2020",
+        "publishedDate": null,
+        "publisher": "Fixture Press",
+        "description": null,
+        "isbn": null,
+        "asin": null,
+        "language": "English",
+        "explicit": true,
+        "abridged": false
+      },
+      "chapters": [],
+      "displayTitle": "Book Solo",
+      "displayAuthor": "Author Two",
+      "coverPath": "/private/tmp/abs-contract-media/books/Author Two/Book Solo/cover.jpg",
+      "duration": 4,
+      "playMethod": 0,
+      "mediaPlayer": "contract",
+      "deviceInfo": {
+        "id": "6faada70-6856-4205-af5f-8bbc17d68278",
+        "userId": "691d13e7-21ba-4470-b3b6-1ae20c1d8bba",
+        "deviceId": "contract-device",
+        "ipAddress": "127.0.0.1",
+        "clientVersion": "2.38.0",
+        "manufacturer": "contract",
+        "model": "fixture",
+        "sdkVersion": "",
+        "clientName": "contract",
+        "deviceName": "contract fixture"
+      },
+      "serverVersion": "2.38.0",
+      "date": "2026-12-08",
+      "dayOfWeek": "Tuesday",
+      "timeListening": 3,
+      "startTime": 0,
+      "currentTime": 3,
+      "startedAt": 1796747351086,
+      "updatedAt": 1796747351096
+    },
+    {
+      "id": "5ff4346b-14a8-4b30-9898-75f9739a8124",
+      "userId": "691d13e7-21ba-4470-b3b6-1ae20c1d8bba",
+      "libraryId": "9b2d6374-e4f2-485b-93d5-7aad856efd61",
+      "libraryItemId": "1eb78d57-bdd8-4f48-b64b-4f6028bf93df",
+      "bookId": null,
+      "episodeId": "34cb546c-486b-49f6-8c2f-a12902c93734",
+      "mediaType": "podcast",
+      "mediaMetadata": {
+        "title": "Fixture Podcast",
+        "author": "Fixture Podcast",
+        "description": null,
+        "releaseDate": null,
+        "genres": [],
+        "feedUrl": null,
+        "imageUrl": null,
+        "itunesPageUrl": null,
+        "itunesId": null,
+        "itunesArtistId": null,
+        "explicit": false,
+        "language": null,
+        "type": "episodic"
+      },
+      "chapters": [],
+      "displayTitle": "Episode One",
+      "displayAuthor": "Fixture Podcast",
+      "coverPath": null,
+      "duration": 2.063673,
+      "playMethod": 0,
+      "mediaPlayer": "contract",
+      "deviceInfo": {
+        "id": "6faada70-6856-4205-af5f-8bbc17d68278",
+        "userId": "691d13e7-21ba-4470-b3b6-1ae20c1d8bba",
+        "deviceId": "contract-device",
+        "ipAddress": "127.0.0.1",
+        "clientVersion": "2.38.0",
+        "manufacturer": "contract",
+        "model": "fixture",
+        "sdkVersion": "",
+        "clientName": "contract",
+        "deviceName": "contract fixture"
+      },
+      "serverVersion": "2.38.0",
+      "date": "2026-12-08",
+      "dayOfWeek": "Tuesday",
+      "timeListening": 2,
+      "startTime": 0,
+      "currentTime": 2,
+      "startedAt": 1796747351059,
+      "updatedAt": 1796747351067
+    },
+    {
+      "id": "fcd9e1e8-90ea-4f2e-b77b-1bf8138438e0",
+      "userId": "691d13e7-21ba-4470-b3b6-1ae20c1d8bba",
+      "libraryId": "eae156b5-dab6-4b72-a8c2-c35d20af97bb",
+      "libraryItemId": "39bc407d-8532-4660-9742-f6499d9d31c0",
+      "bookId": "8fc0b95f-52a2-4bc4-ba75-bdeab0e8ab2c",
+      "episodeId": null,
+      "mediaType": "book",
+      "mediaMetadata": {
+        "title": "Book 1",
+        "subtitle": null,
+        "authors": [
+          {
+            "id": "bab437bd-83a9-4c2e-a458-2caec56af163",
+            "name": "Author One"
+          }
+        ],
+        "narrators": [
+          "Narrator Two"
+        ],
+        "series": [
+          {
+            "id": "2e4478c5-d41b-4362-9b8a-8ca32f7281a4",
+            "name": "Series A",
+            "sequence": "1"
+          }
+        ],
+        "genres": [
+          "Fiction"
+        ],
+        "publishedYear": null,
+        "publishedDate": null,
+        "publisher": null,
+        "description": null,
+        "isbn": null,
+        "asin": null,
+        "language": null,
+        "explicit": false,
+        "abridged": false
+      },
+      "chapters": [],
+      "displayTitle": "Book 1",
+      "displayAuthor": "Author One",
+      "coverPath": null,
+      "duration": 6.112654,
+      "playMethod": null,
+      "mediaPlayer": null,
+      "deviceInfo": {
+        "id": "6faada70-6856-4205-af5f-8bbc17d68278",
+        "userId": "691d13e7-21ba-4470-b3b6-1ae20c1d8bba",
+        "deviceId": "contract-device",
+        "ipAddress": "127.0.0.1",
+        "clientVersion": "2.38.0",
+        "manufacturer": "contract",
+        "model": "fixture",
+        "sdkVersion": "",
+        "clientName": "contract",
+        "deviceName": "contract fixture"
+      },
+      "serverVersion": "2.38.0",
+      "date": "2026-01-01",
+      "dayOfWeek": "Thursday",
+      "timeListening": 2,
+      "startTime": 2,
+      "currentTime": 4,
+      "startedAt": 1796747346051,
+      "updatedAt": 1796747351051
+    }
+  ]
+}
