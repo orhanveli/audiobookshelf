@@ -66,8 +66,8 @@ export class ItemReadService {
 
   /**
    * `LibraryItemController.js:740-755`. `libraryItemIds` is legacy's `req.body.libraryItemIds || []`: anything without a length
-   * is a 403, a string is one id (Sequelize `id = ?`), an array is `id IN (...)`.
-   * shortcut: non-string array entries are dropped (item ids are UUID text, they cannot match); revisit if ids ever stop being text.
+   * is a 403, a string is one id (Sequelize `id = ?`), an array is `id IN (...)`. Non-string array entries and a non-array
+   * object with a length match nothing (legacy: Sequelize throws and the process exits; deviation row in porting/items.md).
    */
   async batchGet(user: UserRow, libraryItemIds: unknown): Promise<BatchGetResult> {
     const raw = (libraryItemIds || []) as { length?: number }

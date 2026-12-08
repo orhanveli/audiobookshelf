@@ -75,7 +75,7 @@ describe('GET /items/:id (legacy LibraryItemController.findOne)', () => {
     expect('episodeDownloadsQueued' in (await (await get('root', `/items/${ids.book1}?expanded=1&include=downloads`)).json())).toBe(false)
   })
 
-  test('an array `include` answers the 500 page (legacy never answers)', async () => {
+  test('an array `include` answers the 500 page (legacy exits the process)', async () => {
     const { get, ids } = await setup()
     const res = await get('user', `/items/${ids.book1}?include=a&include=b`)
     expect(res.status).toBe(500)
@@ -104,5 +104,16 @@ describe('POST /items/batch/get (legacy LibraryItemController.batchGet)', () => 
     }
     const res = await batch('tagged', { libraryItemIds: [ids.ebook, ids.book1] })
     expect([res.status, await res.text()]).toEqual([403, 'Forbidden'])
+  })
+
+  // Deviation (porting/items.md): legacy hands these to Sequelize, which throws, and its unhandledRejection handler exits the process.
+  test('a non-array object with a length, and non-string entries, match nothing instead of crashing the server', async () => {
+    const { batch, ids } = await setup()
+    for (const body of [{ libraryItemIds: { length: 1 } }, { libraryItemIds: [{}, [ids.ebook], 1] }]) {
+      const res = await batch('user', body)
+      expect([res.status, await res.json()]).toEqual([200, { libraryItems: [] }])
+    }
+    const res = await (await batch('user', { libraryItemIds: [{}, ids.ebook] })).json()
+    expect(res.libraryItems.map((i: { id: string }) => i.id)).toEqual([ids.ebook])
   })
 })

@@ -35,7 +35,8 @@ export const cases: ContractCase[] = [
   { name: 'items: get Book 1 expanded[]=1 as user (array == 1)', method: 'GET', path: `/api/items/${items['Book 1']}?expanded[]=1&include=rssfeed`, as: 'user' },
   { name: 'items: get podcast expanded with progress for episode one as user', method: 'GET', path: `/api/items/${items.podcast}?expanded=1&include=progress&episode=${episodeOne}`, as: 'user' },
   { name: 'items: get podcast expanded with progress for episode two as user (null)', method: 'GET', path: `/api/items/${items.podcast}?expanded=1&include=progress&episode=${episodeTwo}`, as: 'user' },
-  { name: 'items: get podcast expanded with downloads as root', method: 'GET', path: `/api/items/${items.podcast}?expanded=1&include=downloads`, as: 'root' },
+  // The legacy fixture never has a queued or running download, so this pins the empty queue only; test/items/read.test.ts covers both branches.
+  { name: 'items: get podcast expanded with downloads as root (empty queue)', method: 'GET', path: `/api/items/${items.podcast}?expanded=1&include=downloads`, as: 'root' },
   { name: 'items: get unknown as user (404)', method: 'GET', path: `/api/items/${unknown}`, as: 'user' },
   { name: 'items: get unknown as anon (401)', method: 'GET', path: `/api/items/${unknown}`, as: 'anon' },
 
@@ -43,9 +44,14 @@ export const cases: ContractCase[] = [
   { name: 'items: batch get all as root', method: 'POST', path: '/api/items/batch/get', as: 'root', body: { libraryItemIds: Object.values(items) } },
   { name: 'items: batch get all as tagged (403, Book 1 hidden)', method: 'POST', path: '/api/items/batch/get', as: 'tagged', body: { libraryItemIds: Object.values(items) } },
   { name: 'items: batch get visible as tagged', method: 'POST', path: '/api/items/batch/get', as: 'tagged', body: { libraryItemIds: [items['Ebook Only']] } },
+  ...(['guest', 'apikey', 'restricted'] as const).map(
+    (as): ContractCase => ({ name: `items: batch get visible as ${as}`, method: 'POST', path: '/api/items/batch/get', as, body: { libraryItemIds: [items['Ebook Only']] } })
+  ),
   { name: 'items: batch get podcast as restricted (403)', method: 'POST', path: '/api/items/batch/get', as: 'restricted', body: { libraryItemIds: [items['Ebook Only'], items.podcast] } },
   { name: 'items: batch get unknown and duplicate ids as user', method: 'POST', path: '/api/items/batch/get', as: 'user', body: { libraryItemIds: [unknown, items['Ebook Only'], items['Ebook Only']] } },
   { name: 'items: batch get one id as a string as user', method: 'POST', path: '/api/items/batch/get', as: 'user', body: { libraryItemIds: items['Ebook Only'] } },
+  { name: 'items: batch get number entries as user (match nothing)', method: 'POST', path: '/api/items/batch/get', as: 'user', body: { libraryItemIds: [1] } },
+  { name: 'items: batch get a number as user (403, no length)', method: 'POST', path: '/api/items/batch/get', as: 'user', body: { libraryItemIds: 5 } },
   { name: 'items: batch get empty libraryItemIds as user (403, legacy quirk)', method: 'POST', path: '/api/items/batch/get', as: 'user', body: { libraryItemIds: [] } },
   { name: 'items: batch get without libraryItemIds as user (403)', method: 'POST', path: '/api/items/batch/get', as: 'user', body: {} },
   { name: 'items: batch get without a body as user (403)', method: 'POST', path: '/api/items/batch/get', as: 'user' },

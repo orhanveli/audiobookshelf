@@ -68,7 +68,7 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       .get('/items/:id', requireLibraryItem, async (c) => {
         const { expanded, include, episode } = qsQuery(c)
-        // Legacy calls `.split` on an array or object `include` and the rejected promise never answers (porting/items.md).
+        // Legacy calls `.split` on an array or object `include` and the rejection exits the process (porting/items.md).
         if (include && typeof include !== 'string') return errorPage(c, 500, 'Internal Server Error')
         const query = { expanded, include: typeof include === 'string' ? include : undefined, episode }
         return json(c, await deps.areas.items.read.findOne(c.get('user')!, c.get('libraryItem')!, query))
