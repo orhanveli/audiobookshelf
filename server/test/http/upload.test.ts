@@ -1,0 +1,174 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Hono } from 'hono'
+import type { AppEnv } from '../../src/app'
+import { receiveUpload, removeUploadTempFiles, requireUploadPermission, sweepUploadTempFiles } from '../../src/http/upload'
+
+let dir: string
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'abs-upload-'))
+})
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+const BOUNDARY = '----abs-test-boundary'
+const text = (s: string) => new TextEncoder().encode(s)
+const part = (name: string, value: string) => text(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`)
+const filePart = (name: string, filename: string, type: string) => text(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="${name}"; filename="${filename}"\r\nContent-Type: ${type}\r\n\r\n`)
+const fileBlock = (name: string, filename: string, content: string) => [filePart(name, filename, 'text/plain'), text(`${content}\r\n`)]
+const end = text(`--${BOUNDARY}--\r\n`)
+
+/** A multipart body that exists only one chunk at a time. */
+function multipart(parts: Uint8Array[], fileMegabytes = 0): ReadableStream<Uint8Array> {
+  const chunk = new Uint8Array(1024 * 1024).fill(0x61)
+  const queue = [...parts]
+  let sent = 0
+  return new ReadableStream({
+    pull(controller) {
+      if (queue.length) return controller.enqueue(queue.shift()!)
+      if (sent < fileMegabytes) {
+        sent++
+        return controller.enqueue(chunk)
+      }
+      if (fileMegabytes) controller.enqueue(text('\r\n'))
+      controller.enqueue(end)
+      controller.close()
+    }
+  })
+}
+
+function post(handler: (c: import('hono').Context<AppEnv>) => Promise<Response> | Response, body: ReadableStream<Uint8Array>, user?: object) {
+  const app = new Hono<AppEnv>()
+  app.use(async (c, next) => {
+    if (user) c.set('user', user as never)
+    await next()
+  })
+  app.post('/up', requireUploadPermission, handler)
+  return app.request('/up', { method: 'POST', body, headers: { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` }, duplex: 'half' } as RequestInit)
+}
+const uploader = { username: 'u', isActive: true, permissions: { upload: true } }
+
+describe('receiveUpload', () => {
+  test('a 300 MB file streams to tmpDir with the right size and RSS stays flat', async () => {
+    const tmpDir = join(dir, 'big')
+    let result: Awaited<ReturnType<typeof receiveUpload>> | undefined
+    Bun.gc(true)
+    const before = process.memoryUsage.rss()
+    let peak = before
+    const timer = setInterval(() => (peak = Math.max(peak, process.memoryUsage.rss())), 20)
+    const res = await post(
+      async (c) => {
+        result = await receiveUpload(c, { tmpDir })
+        return c.text('ok')
+      },
+      multipart([part('title', 'Ünï Ж 日本 – Title'), filePart('0', 'Book Ünï.m4b', 'audio/mp4')], 300),
+      uploader
+    )
+    clearInterval(timer)
+    expect(res.status).toBe(200)
+    const file = result!.files['0']![0]!
+    expect(file.size).toBe(300 * 1024 * 1024)
+    expect(statSync(file.tempFilePath).size).toBe(300 * 1024 * 1024)
+    expect([file.name, file.mimetype]).toEqual(['Book Ünï.m4b', 'audio/mp4'])
+    expect(file.tempFilePath).toMatch(/\/tmp-\d+-\d+$/)
+    expect(result!.fields.title).toBe('Ünï Ж 日本 – Title')
+    expect(peak - before).toBeLessThan(100 * 1024 * 1024)
+    await file.mv(join(dir, 'moved.m4b'))
+    expect([existsSync(file.tempFilePath), statSync(join(dir, 'moved.m4b')).size]).toEqual([false, 300 * 1024 * 1024])
+  }, 60_000)
+
+  test('fields, several files under one name, an empty file input is dropped, unsafe names are ignored', async () => {
+    const tmpDir = join(dir, 'multi')
+    let result: Awaited<ReturnType<typeof receiveUpload>> | undefined
+    const res = await post(
+      async (c) => {
+        result = await receiveUpload(c, { tmpDir })
+        return c.text('ok')
+      },
+      multipart([
+        part('a', '1'), part('__proto__', 'x'),
+        ...fileBlock('f', 'one.txt', 'first'),
+        ...fileBlock('__proto__', 'evil.txt', 'x'), ...fileBlock('constructor', 'evil2.txt', 'y'), ...fileBlock('prototype', 'evil3.txt', 'z'),
+        ...fileBlock('f', 'two.txt', 'second'),
+        filePart('empty', '', 'application/octet-stream'), text('\r\n'),
+        part('b', '2')
+      ]),
+      uploader
+    )
+    expect(res.status).toBe(200)
+    expect(result!.fields).toEqual({ a: '1', b: '2' })
+    expect(Object.keys(result!.files)).toEqual(['f'])
+    expect(result!.files.f!.map((f) => [f.name, f.size, readFileSync(f.tempFilePath, 'utf8')])).toEqual([['one.txt', 5, 'first'], ['two.txt', 6, 'second']])
+    expect(readdirSync(tmpDir)).toHaveLength(2) // the empty one was removed, the unsafe names never got a file
+    await removeUploadTempFiles(result!.files)
+    expect(readdirSync(tmpDir)).toHaveLength(0)
+  })
+
+  test('mv across an existing destination replaces it; the parent folder is not created (legacy)', async () => {
+    const tmpDir = join(dir, 'mv')
+    let result: Awaited<ReturnType<typeof receiveUpload>> | undefined
+    await post(async (c) => ((result = await receiveUpload(c, { tmpDir })), c.text('ok')), multipart(fileBlock('f', 'a.txt', 'new')), uploader)
+    writeFileSync(join(dir, 'dest.txt'), 'old')
+    await result!.files.f![0]!.mv(join(dir, 'dest.txt'))
+    expect(readFileSync(join(dir, 'dest.txt'), 'utf8')).toBe('new')
+    await post(async (c) => ((result = await receiveUpload(c, { tmpDir })), c.text('ok')), multipart(fileBlock('f', 'a.txt', 'x')), uploader)
+    await expect(result!.files.f![0]!.mv(join(dir, 'no', 'such', 'dir', 'a.txt'))).rejects.toThrow()
+  })
+
+  test('a truncated body rejects and leaves no temp file', async () => {
+    const tmpDir = join(dir, 'broken')
+    let error: unknown
+    const broken = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(filePart('f', 'x.bin', 'application/octet-stream'))
+        controller.enqueue(text('partial'))
+        controller.close()
+      }
+    })
+    await post(async (c) => (await receiveUpload(c, { tmpDir }).catch((e) => (error = e)), c.text('done')), broken, uploader)
+    expect(error).toBeInstanceOf(Error)
+    expect(readdirSync(tmpDir)).toHaveLength(0)
+  })
+})
+
+describe('requireUploadPermission', () => {
+  const warn = () => spyOn(console, 'warn').mockImplementation(() => {})
+  test.each([
+    ['no upload permission', { username: 'guest', isActive: true, permissions: { upload: false } }],
+    ['inactive', { username: 'gone', isActive: false, permissions: { upload: true } }],
+    ['no user', undefined]
+  ])('%s is 403 and the body is not read', async (_name, user) => {
+    const spy = warn()
+    let pulled = false
+    const body = new ReadableStream<Uint8Array>({ pull: (controller) => ((pulled = true), controller.close()) }, { highWaterMark: 0 })
+    let ran = false
+    const res = await post(() => ((ran = true), new Response('no')), body, user)
+    spy.mockRestore()
+    expect([res.status, await res.text(), ran]).toEqual([403, 'Forbidden', false])
+    expect(pulled).toBe(false)
+  })
+  test('logs who was refused', async () => {
+    const spy = warn()
+    await post(() => new Response('no'), multipart([]), { username: 'guest', isActive: true, permissions: {} })
+    expect(spy.mock.calls.at(-1)![1]).toBe('User "guest" attempted to upload without permission')
+    spy.mockRestore()
+  })
+})
+
+describe('sweepUploadTempFiles', () => {
+  test('removes tmp-* files only, and tolerates a missing folder', async () => {
+    const tmpDir = join(dir, 'sweep')
+    await receiveUpload({ req: { raw: new Request('http://x/', { method: 'POST' }) }, env: undefined } as never, { tmpDir }) // creates nothing: no body
+    expect(existsSync(tmpDir)).toBe(false)
+    await sweepUploadTempFiles(tmpDir) // missing: no error
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(join(tmpDir, 'tmp-folder'), { recursive: true })
+    for (const name of ['tmp-1-100', 'tmp-2-200', 'comic-extract.cbz', 'other']) writeFileSync(join(tmpDir, name), 'x')
+    const info = spyOn(console, 'info').mockImplementation(() => {})
+    await sweepUploadTempFiles(tmpDir)
+    expect(info.mock.calls.at(-1)![1]).toBe(`[FileUpload] Removed 2 leftover upload temp file(s) from "${tmpDir}"`)
+    info.mockRestore()
+    expect(readdirSync(tmpDir).sort()).toEqual(['comic-extract.cbz', 'other', 'tmp-folder'])
+  })
+})

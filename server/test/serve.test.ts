@@ -24,6 +24,42 @@ describe('startServer', () => {
     }
   })
 
+  // Bun's default maxRequestBodySize is 128 MB, legacy has no limit: a multi-GB audiobook upload must get through.
+  test('a 200 MB request body is accepted (Bun default limit is 128 MB), read as a stream', async () => {
+    const server = startServer(async (request) => {
+      let bytes = 0
+      for await (const chunk of request.body!) bytes += chunk.length
+      return new Response(String(bytes))
+    }, loadConfig({ PORT: '0', HOST: '127.0.0.1' }))
+    try {
+      const chunk = new Uint8Array(1024 * 1024)
+      let sent = 0
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent++ < 200) controller.enqueue(chunk)
+          else controller.close()
+        }
+      })
+      const res = await fetch(`http://127.0.0.1:${server.port}/`, { method: 'POST', body, duplex: 'half' } as RequestInit)
+      expect([res.status, await res.text()]).toEqual([200, String(200 * 1024 * 1024)])
+    } finally {
+      await server.stop(true)
+    }
+  })
+
+  test('the idle timeout is not lifted before the handler runs, not even for multipart requests', async () => {
+    const calls: unknown[] = []
+    const server = startServer(() => new Response('ok'), loadConfig({ PORT: '0', HOST: '127.0.0.1' }))
+    const timeout = server.timeout.bind(server)
+    server.timeout = (request: Request, seconds: number) => (calls.push([request.url, seconds]), timeout(request, seconds))
+    try {
+      await fetch(`http://127.0.0.1:${server.port}/`, { method: 'POST', body: new FormData() })
+      expect(calls).toEqual([])
+    } finally {
+      await server.stop(true)
+    }
+  })
+
   test('HOST=unix/<path> listens on that unix socket, world read/writable like legacy (chmod 666)', async () => {
     const socket = join(dir, 'abs.sock')
     const server = startServer(fetchHandler, loadConfig({ HOST: `unix/${socket}` }))
