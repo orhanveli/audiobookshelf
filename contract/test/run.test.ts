@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { capture, compareFiles, runSetup, runGroups } from '../src/run'
+import { capture, compareFiles, runSetup, runGroups, saveCaptures, type Tokens } from '../src/run'
 import type { ServerHandle } from '../src/servers'
 import type { ContractCase } from '../src/types'
 
@@ -191,5 +191,28 @@ describe('compareFiles (`files` after a mutating case)', () => {
     const [a, b] = [side('legacy', {}), side('next', {})]
     expect(() => compareFiles(a, b, c(['/etc/passwd']))).toThrow('must start with <MEDIA>/ or <METADATA>/')
     expect(() => compareFiles(a, b, c(['<MEDIA>/../metadata/m.json']))).toThrow('leaves MEDIA')
+  })
+})
+
+describe('capture (values from a response for later cases)', () => {
+  const res = (body: unknown) => ({ status: 200, headers: {}, body: new TextEncoder().encode(JSON.stringify(body)) })
+
+  test('stores each pointer\'s value as var:<name> in this server\'s tokens; {{var:<name>}} fills path, headers and body', async () => {
+    const tokens: Tokens = { root: 'runner-token' }
+    saveCaptures(tokens, kase({ capture: { sid: '/id', track: '/audioTracks/0/index' } }), res({ id: 'abc', audioTracks: [{ index: 1 }] }))
+    expect(tokens).toEqual({ root: 'runner-token', 'var:sid': 'abc', 'var:track': '1' })
+    const r = JSON.parse(new TextDecoder().decode((await capture(handle, tokens, kase({ method: 'POST', path: '/s/{{var:sid}}/t/{{var:track}}', headers: { 'x-a': '{{var:sid}}' }, body: { id: '{{var:sid}}' } }))).body))
+    expect(r.url).toEndWith('/s/abc/t/1')
+    expect(Object.fromEntries(r.headers)['x-a']).toBe('abc')
+    expect(JSON.parse(r.body)).toEqual({ id: 'abc' })
+  })
+
+  test('a pointer the response does not have, or a body that is not JSON, is a broken case', () => {
+    expect(() => saveCaptures({}, kase({ capture: { sid: '/nope' } }), res({ id: 'abc' }))).toThrow('case "t": capture sid: /nope not in the response')
+    expect(() => saveCaptures({}, kase({ capture: { sid: '/id' } }), { status: 200, headers: {}, body: new TextEncoder().encode('OK') })).toThrow('case "t": capture needs a JSON body')
+  })
+
+  test('an unknown {{var:<name>}} is a broken case', async () => {
+    await expect(capture(handle, { root: 'runner-token' }, kase({ path: '/s/{{var:sid}}' }))).rejects.toThrow('case "t": no captured var:sid')
   })
 })

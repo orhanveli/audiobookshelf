@@ -8,8 +8,8 @@ import { rootPlaceholders, startServers, type ServerHandle } from './servers'
 import { startStubServer, type StubServer } from '../stubs/index'
 import type { Actor, Captured, ContractCase, ContractRequest, Diff } from './types'
 
-/** Per actor: its access token, and under `refresh:<actor>` the refresh token login returned. */
-export type Tokens = Partial<Record<Actor | `refresh:${Actor}`, string>>
+/** Per actor: its access token, under `refresh:<actor>` the refresh token login returned, under `var:<name>` a value a case's `capture` saved. */
+export type Tokens = Partial<Record<Actor | `refresh:${Actor}` | `var:${string}`, string>>
 
 const apiKeyToken = (): string => JSON.parse(readFileSync(path.resolve(import.meta.dir, '../fixtures/api-key.json'), 'utf8')).token
 
@@ -34,10 +34,18 @@ export async function loginActors(server: ServerHandle, only?: Set<Actor>): Prom
   return tokens
 }
 
-/** Fill `{{accessToken}}` / `{{refreshToken}}` with this server's tokens for the request's actor, and `{{stubOrigin}}` with the stub's origin. */
+/**
+ * Fill `{{accessToken}}` / `{{refreshToken}}` with this server's tokens for the request's actor, `{{stubOrigin}}` with the stub's
+ * origin, and `{{var:<name>}}` with the value an earlier case's `capture` saved on this server.
+ */
 function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stubOrigin?: string) {
   const fill = (text: string): string =>
-    text.replace(/\{\{(accessToken|refreshToken|stubOrigin)\}\}/g, (_m, kind: 'accessToken' | 'refreshToken' | 'stubOrigin') => {
+    text.replace(/\{\{(accessToken|refreshToken|stubOrigin|var:\w+)\}\}/g, (_m, kind: 'accessToken' | 'refreshToken' | 'stubOrigin' | `var:${string}`) => {
+      if (kind.startsWith('var:')) {
+        const value = tokens[kind as `var:${string}`]
+        if (value === undefined) throw new Error(`case "${c.name}": no captured ${kind}`)
+        return value
+      }
       if (kind === 'stubOrigin') {
         if (!stubOrigin) throw new Error(`case "${c.name}": {{stubOrigin}} but no stub server is running`)
         return stubOrigin
@@ -87,6 +95,23 @@ export async function capture(server: ServerHandle, tokens: Tokens, c: ContractR
   if (cookies.length) out['set-cookie'] = cookies.join('\n')
   // R14: each server's own config/metadata roots become <CONFIG>/<METADATA> before comparing.
   return normalizeCaptured({ status: res.status, headers: out, body: new Uint8Array(await res.arrayBuffer()) }, rootPlaceholders(server))
+}
+
+/** A case's `capture`: save each pointer's value from this server's JSON response as `var:<name>`, for `{{var:<name>}}` in later cases. */
+export function saveCaptures(tokens: Tokens, c: ContractCase, res: Captured): void {
+  if (!c.capture) return
+  let body: unknown
+  try {
+    body = JSON.parse(new TextDecoder().decode(res.body))
+  } catch {
+    throw new Error(`case "${c.name}": capture needs a JSON body`)
+  }
+  for (const [name, pointer] of Object.entries(c.capture)) {
+    let value: unknown = body
+    for (const part of pointer.split('/').slice(1).map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'))) value = (value as Record<string, unknown> | null)?.[part]
+    if (value === undefined || value === null || typeof value === 'object') throw new Error(`case "${c.name}": capture ${name}: ${pointer} not in the response`)
+    tokens[`var:${name}`] = String(value)
+  }
 }
 
 /** A case's `setup`: send its requests to this server in order. A failing request is a broken case, so it throws. */
@@ -187,6 +212,8 @@ async function runCase(legacy: ServerHandle, next: ServerHandle, lt: Tokens, nt:
   for (let i = 1; i < (c.repeat ?? 1); i++) await Promise.all([capture(legacy, lt, c, stubOrigin), capture(next, nt, c, stubOrigin)])
   const [a, b] = [await capture(legacy, lt, c, stubOrigin), await capture(next, nt, c, stubOrigin)]
   const diffs = compareResponses(a, b, c)
+  saveCaptures(lt, c, a)
+  saveCaptures(nt, c, b)
   if (c.mutates && c.dbTables?.length) {
     const d = diffParsed(readTables(legacy, c.dbTables), readTables(next, c.dbTables), c.allow ?? [])
     if (d) diffs.push({ kind: 'db', ...d })

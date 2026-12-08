@@ -39,6 +39,12 @@ export interface ContractCase extends ContractRequest {
    * The author asserts they compose (later cases see the state earlier ones left). Members must have the same `env`.
    */
   pairGroup?: string
+  /**
+   * Name -> JSON pointer into this case's response body. Each server's value is saved and fills `{{var:<name>}}` in the `path`,
+   * `headers` and `body` of later cases on the same server pair (a `pairGroup`, or the shared read-only pair), for ids a
+   * server makes up (a playback session id). A missing value fails the run.
+   */
+  capture?: Record<string, string>
   /** Paths under `<MEDIA>/` or `<METADATA>/` compared after a mutating case: existence on both servers, then bytes. */
   files?: string[]
   /**
