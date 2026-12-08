@@ -12,7 +12,7 @@ db.close()
 const unknown = '00000000-0000-4000-8000-000000000000'
 const actors: Actor[] = ['root', 'admin', 'user', 'restricted', 'guest', 'apikey', 'anon']
 
-export const libraryCases: ContractCase[] = [
+export const cases: ContractCase[] = [
   ...actors.map((as): ContractCase => ({ name: `libraries: list as ${as}`, method: 'GET', path: '/api/libraries', as })),
   { name: 'libraries: get accessible as user', method: 'GET', path: `/api/libraries/${books}`, as: 'user' },
   { name: 'libraries: get accessible as restricted', method: 'GET', path: `/api/libraries/${books}`, as: 'restricted' },
