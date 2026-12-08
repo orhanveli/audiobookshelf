@@ -1,6 +1,5 @@
 import { Hono } from 'hono'
-import type { AppConfig } from './config'
-import type { Db } from './db'
+import type { AppDeps } from './deps'
 import { authMiddleware } from './auth/middleware'
 import { bodyParser } from './http/body'
 import { withBasePath } from './http/base-path'
@@ -13,21 +12,8 @@ import { logger } from './lib/logger'
 import { authRoutes } from './routes/auth'
 import { apiRouter } from './routes/api'
 import { systemRoutes } from './routes/system'
-import type { LibraryService, LibraryWithFolders } from './services/libraries'
-import type { SettingsService } from './services/settings'
-import type { AuthedUser, TokenService } from './services/tokens'
-import type { UserService } from './services/users'
-import type { Database } from 'bun:sqlite'
-
-export interface AppDeps {
-  config: AppConfig
-  db: Db
-  sqlite: Database
-  settings: SettingsService
-  users: UserService
-  libraries: LibraryService
-  tokens: TokenService
-}
+import type { LibraryWithFolders } from './services/libraries'
+import type { AuthedUser } from './services/tokens'
 
 export type AppEnv = {
   /** `server` is Bun's, passed by `index.ts` as `app.fetch(request, { server })`; only used to read the peer address. */

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { createApp } from '../../src/app'
 import { loadConfig } from '../../src/config'
 import { buildDeps } from '../../src/composition'
-import type { AppDeps } from '../../src/app'
+import type { AppDeps } from '../../src/deps'
 import baselineSql from '../../src/db/baseline.sql' with { type: 'text' }
 
 const FIXTURE_DB = join(import.meta.dir, '../../../contract/fixtures/data/config/absdatabase.sqlite')

@@ -1,16 +1,8 @@
 import type { MiddlewareHandler } from 'hono'
 import type { AppEnv } from '../app'
-import type { UserRow } from '../db/schema'
+import { canAccessLibrary } from '../auth/library-access'
 import { logger } from '../lib/logger'
 import { sendStatus } from './send-status'
-
-/** Legacy `User.checkCanAccessLibrary`. */
-export function canAccessLibrary(user: UserRow, libraryId: string): boolean {
-  const perms = user.permissions
-  if (perms?.accessAllLibraries) return true
-  if (!perms?.librariesAccessible) return false
-  return perms.librariesAccessible.includes(libraryId)
-}
 
 /**
  * Legacy `LibraryController.middleware` for `/libraries/:id/*`. The order is observable: an inaccessible library is 403

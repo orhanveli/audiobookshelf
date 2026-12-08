@@ -1,8 +1,8 @@
 import { asc, eq, sql } from 'drizzle-orm'
-import type { AppDeps } from '../app'
+import type { AppDeps } from '../deps'
 import type { EreaderDevice } from '../db/json-types'
 import { libraries, mediaProgresses, type UserRow } from '../db/schema'
-import { canAccessLibrary } from '../http/permissions'
+import { canAccessLibrary } from '../auth/library-access'
 
 type Row<T> = T extends { $inferSelect: infer R } ? R : never
 type Json = Record<string, any>

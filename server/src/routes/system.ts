@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
-import type { AppDeps, AppEnv } from '../app'
+import type { AppEnv } from '../app'
+import type { AppDeps } from '../deps'
 import { json } from '../http/json'
 import { sendStatus } from '../http/send-status'
 import { sanitize } from '../lib/sanitize'

@@ -1,7 +1,9 @@
 import { Hono } from 'hono'
-import type { AppDeps, AppEnv } from '../../app'
+import type { AppEnv } from '../../app'
+import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
-import { canAccessLibrary, requireLibraryAccess } from '../../http/permissions'
+import { canAccessLibrary } from '../../auth/library-access'
+import { requireLibraryAccess } from '../../http/permissions'
 import { libraryToOldJSON } from '../../serializers/library'
 
 /**

@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono'
-import type { AppDeps, AppEnv } from '../app'
+import type { AppEnv } from '../app'
+import type { AppDeps } from '../deps'
 import { getClientIp } from '../auth/client-ip'
 import { createAuthRateLimiter } from '../auth/rate-limit'
 import { hashPassword, verifyPassword } from '../auth/password'

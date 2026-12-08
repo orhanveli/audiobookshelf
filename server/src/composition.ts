@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import type { AppDeps } from './app'
+import type { AppDeps } from './deps'
 import type { AppConfig } from './config'
 import { createDb } from './db'
 import { applyBaselineIfEmpty, assertSchemaVersion, stampVersion } from './db/schema-version'
