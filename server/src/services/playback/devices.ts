@@ -6,7 +6,7 @@ import { stripAllTags } from '../../lib/sanitize'
 import { oldDevice, type DeviceInfoJson } from '../../serializers/playback-session'
 import { SERVER_VERSION } from '../../version'
 import type { ClientInfo } from '../tokens'
-import UAParser from './ua-parser.cjs'
+import UAParser from '../../lib/ua-parser.cjs'
 
 // Legacy `objects/DeviceInfo.js` and the `Device` model's old-object helpers (`models/Device.js`).
 
