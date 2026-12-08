@@ -125,6 +125,24 @@ describe('getFilteredLibraryItems (legacy libraryItemsBookFilters.getFilteredLib
     expect([titleOf(result.libraryItems), result.count]).toEqual([['Book 1'], 1])
   })
 
+  test('a book linked twice to the author is one item, counted once (legacy distinct)', async () => {
+    const { deps, authorTwo, ids, user, titleOf } = await setup()
+    // Same as bookSeries: drop the UNIQUE (bookId, authorId) a fresh install has, so a duplicate link can exist.
+    // `legacy_alter_table`: newer SQLite re-checks the `authors` triggers that name bookAuthors during the rename and fails.
+    deps.sqlite.run('PRAGMA legacy_alter_table = ON')
+    deps.sqlite.run('CREATE TABLE ba_copy AS SELECT * FROM bookAuthors')
+    deps.sqlite.run('DROP TABLE bookAuthors')
+    deps.sqlite.run('ALTER TABLE ba_copy RENAME TO bookAuthors')
+    deps.sqlite.run('PRAGMA legacy_alter_table = OFF')
+    const solo = (await deps.libraryItems.getExpandedById(ids.solo))!
+    await deps.db.insert(bookAuthors).values({ id: 'ba-dup', createdAt: new Date(), bookId: solo.mediaId!, authorId: authorTwo.id })
+    expect((await deps.db.select().from(bookAuthors).where(eq(bookAuthors.authorId, authorTwo.id))).length).toBe(2)
+    const u = await user('user')
+    expect(titleOf(await getForAuthor(deps.db, authorTwo, u))).toEqual(['Book Solo'])
+    const result = await getFilteredLibraryItems(deps.db, authorTwo.libraryId!, u, 'authors', authorTwo.id, 'addedAt', true, false, [], null, null)
+    expect([titleOf(result.libraryItems), result.count]).toEqual([['Book Solo'], 1])
+  })
+
   test('groups, values and options S6 does not port fail loudly instead of answering wrong', async () => {
     const { deps, seriesA, user } = await setup()
     const u = await user('user')
