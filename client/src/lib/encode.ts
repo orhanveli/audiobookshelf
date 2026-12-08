@@ -10,6 +10,8 @@ export function encode(text: string): string {
 export function decode(text: string): string {
   // Legacy's Buffer polyfill dropped non-base64 characters and never threw; atob throws, so strip them and re-pad.
   const base64 = decodeURIComponent(text).replace(/[^A-Za-z0-9+/]/g, '')
-  const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='))
+  // A lone trailing character (length % 4 === 1) carries no full byte; Buffer ignored it, atob throws.
+  const whole = base64.length % 4 === 1 ? base64.slice(0, -1) : base64
+  const binary = atob(whole.padEnd(Math.ceil(whole.length / 4) * 4, '='))
   return new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)))
 }

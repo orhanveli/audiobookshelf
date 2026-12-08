@@ -193,12 +193,14 @@ let latestRequest = 0
  * or when a newer call superseded this one (the last call wins, not the last import to resolve).
  */
 export async function setLanguageCode(code: string): Promise<boolean> {
-  if (!code || useLanguage.getState().current === code) return false
+  if (!code) return false
   if (!languageCodeMap[code]) {
     console.warn(`Invalid lang code ${code}`)
     return false
   }
+  // Bumped before the "unchanged" check so a call for the current language still supersedes a slower in-flight one.
   const request = ++latestRequest
+  if (useLanguage.getState().current === code) return false
   const strings = translations[code] || (await loadTranslationStrings(code))
   if (!strings) {
     console.warn(`Invalid lang code ${code}`)

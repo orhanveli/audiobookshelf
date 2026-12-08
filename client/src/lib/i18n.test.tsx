@@ -73,6 +73,16 @@ describe('setLanguageCode', () => {
     expect(localStorage.getItem('lang')).toBe('fr')
   })
 
+  test('a call for the current language supersedes a slower in-flight switch', async () => {
+    const fr = await dateFnsLocaleLoaders.fr()
+    vi.spyOn(dateFnsLocaleLoaders, 'de').mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(fr), 50)))
+    const slow = setLanguageCode('de')
+    await expect(setLanguageCode('en-us')).resolves.toBe(false)
+    await expect(slow).resolves.toBe(false)
+    expect(useLanguage.getState().current).toBe('en-us')
+    expect(localStorage.getItem('lang')).toBeNull()
+  })
+
   test('an unknown code changes nothing', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await expect(setLanguageCode('xx')).resolves.toBe(false)
