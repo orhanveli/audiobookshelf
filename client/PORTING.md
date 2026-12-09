@@ -152,12 +152,15 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 
 ### Task 13
 
-| Where                 | Legacy                                                                                | Here                                                 | Why                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Backup download       | `$downloadFile` link to `/api/backups/:id/download?token=<access token>`              | Same link with `?token=` (`backupDownloadUrl`)       | Credential-in-URL exception: a plain link download cannot send the `Authorization` header |
-| Backup restore        | `location.replace('/config/backups?backup=1')` without the base path (server rewrite) | `location.replace(<base>/config/backups?backup=1)`   | Base path rule (no unprefixed URLs)                                                       |
-| Genres and tags pages | Two near-identical files                                                              | One `ManageValues` component with the kind as a prop | Same markup and calls; the only differences are the strings and the endpoint              |
-| RSS feeds close       | Sets undefined `processing` and `show`                                                | Not ported                                           | Dead assignments with no visible effect                                                   |
+| Where                           | Legacy                                                                                | Here                                                 | Why                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Backup download                 | `$downloadFile` link to `/api/backups/:id/download?token=<access token>`              | Same link with `?token=` (`backupDownloadUrl`)       | Credential-in-URL exception: a plain link download cannot send the `Authorization` header |
+| Backup restore                  | `location.replace('/config/backups?backup=1')` without the base path (server rewrite) | `location.replace(<base>/config/backups?backup=1)`   | Base path rule (no unprefixed URLs)                                                       |
+| Genres and tags pages           | Two near-identical files                                                              | One `ManageValues` component with the kind as a prop | Same markup and calls; the only differences are the strings and the endpoint              |
+| RSS feeds close                 | Sets undefined `processing` and `show`                                                | Not ported                                           | Dead assignments with no visible effect                                                   |
+| Notification modal              | `console.log` of the create/update payload                                            | Not logged                                           | Payload holds Apprise URLs, which can carry service tokens                                |
+| Notification test failure toast | `` `Failed: ${errorMsg}` \|\| fallback ``: the fallback never shows                   | Same text, `Failed: <server text>`                   | Visible legacy behaviour ported as is                                                     |
+| Notification card               | `rapidFireTestEvents` (button commented out) and `deleting` flag never read           | Not ported                                           | Dead code                                                                                 |
 
 ### Task 14
 
