@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AppEnv } from '../../app'
-import { canDelete, canUpdate } from '../../auth/item-access'
+import { canDelete, canUpdate, checkCanAccessLibraryItem } from '../../auth/item-access'
 import { canAccessLibrary } from '../../auth/library-access'
 import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
@@ -11,6 +11,11 @@ import { qsQuery } from '../../http/query'
 import { sendStatus } from '../../http/send-status'
 import { logger } from '../../lib/logger'
 import { stripAllTags } from '../../lib/sanitize'
+import type { PlaylistRow } from '../../db/schema'
+import { libraryItemToOldJSONExpanded, libraryItemToOldJSONMinified } from '../../serializers/library-item'
+import { podcastEpisodeToOldJSONExpanded } from '../../serializers/podcast'
+import { playlistJsonForUser, type PlaylistEntry } from '../../services/collections-feeds/playlists'
+import { isPodcastMedia } from '../../services/library-items'
 import type { CollectionRow } from '../../services/collections-feeds/collections'
 
 const text = (c: Context, body: string, status: ContentfulStatusCode) => c.body(body, status, { 'content-type': 'text/html; charset=utf-8' })
@@ -33,13 +38,62 @@ function bookIdsOf(body: Record<string, unknown>): string[] | null {
   return Array.isArray(books) ? books.filter((b): b is string => !!b && typeof b == 'string') : null
 }
 
+type PlaylistItemInput = { libraryItemId: string; episodeId?: string }
+
+/**
+ * Legacy `create`'s item checks, run as written on the raw body (hence `any`): a TypeError here (a non-array `items`, a null entry)
+ * is where legacy's handler throws; the caller turns it into the 500 page. A string is legacy's 400 message.
+ */
+function checkCreateItems(raw: any): string | { items: PlaylistItemInput[]; isPodcast: boolean; libraryItemIds: string[] } {
+  const items = raw || []
+  const isPodcast: boolean = items.some((i: any) => i.episodeId)
+  const libraryItemIds = new Set<string>()
+  for (const item of items) {
+    if (!item.libraryItemId || typeof item.libraryItemId !== 'string') return 'Invalid playlist item'
+    if (isPodcast && (!item.episodeId || typeof item.episodeId !== 'string')) return 'Invalid playlist item episodeId'
+    else if (!isPodcast && item.episodeId) return 'Invalid playlist item episodeId'
+    libraryItemIds.add(item.libraryItemId)
+  }
+  return { items, isPodcast, libraryItemIds: [...libraryItemIds] }
+}
+
+/** Legacy `update`'s items check, as written (a null entry throws: the caller answers the 500 page). */
+const badUpdateItems = (items: any): boolean =>
+  !!items && (!Array.isArray(items) || items.some((i: any) => !i.libraryItemId || typeof i.libraryItemId !== 'string' || (i.episodeId && typeof i.episodeId !== 'string')))
+
+/** Legacy `addBatch` / `removeBatch` body check. */
+const badBatchItems = (items: any): boolean =>
+  !items?.length || !Array.isArray(items) || items.some((i: any) => !i?.libraryItemId || typeof i.libraryItemId !== 'string' || (i.episodeId && typeof i.episodeId !== 'string'))
+
 /**
  * Ported from legacy `CollectionController` and `LibraryController.getCollectionsForLibrary`. A5 also adds playlists and feeds here.
  * Pre-mounted in `routes/api/index.ts` (S4).
  */
 export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
   const collections = deps.areas.collectionsFeeds.collections
+  const playlists = deps.areas.collectionsFeeds.playlists
   const emit = (userId: string, event: string, data: unknown) => deps.ports.realtime.clientEmitter(userId, event, data)
+
+  /** Legacy `PlaylistController.middleware`: 404, then 403 for anyone but the owner, then 404 for an inaccessible library. */
+  async function playlistMiddleware(c: Context<AppEnv>): Promise<PlaylistRow | Response> {
+    const user = c.get('user')!
+    const id = c.req.param('id')!
+    const playlist = await playlists.findById(id)
+    if (!playlist) return text(c, 'Playlist not found', 404)
+    if (playlist.userId !== user.id) {
+      logger.warn(`[PlaylistController] Playlist ${id} requested by user ${user.id} that is not the owner`)
+      return sendStatus(c, 403)
+    }
+    if (!canAccessLibrary(user, playlist.libraryId!)) {
+      logger.warn(`[PlaylistController] User "${user.username}" attempted to access playlist ${playlist.id} in inaccessible library ${playlist.libraryId}`)
+      return text(c, 'Playlist not found', 404)
+    }
+    return playlist
+  }
+  const withPlaylist = (handler: (c: Context<AppEnv>, playlist: PlaylistRow) => Promise<Response>) => async (c: Context<AppEnv>) => {
+    const result = await playlistMiddleware(c)
+    return result instanceof Response ? result : handler(c, result)
+  }
 
   /** Legacy `CollectionController.middleware`: the collection (404 also for an inaccessible library), then the permission for the method. */
   async function middleware(c: Context<AppEnv>): Promise<{ collection: CollectionRow | null } | Response> {
@@ -94,6 +148,17 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
         list = list.slice(startIndex, startIndex + limit)
       }
       payload.results = list
+      return json(c, payload)
+    })
+    .get('/libraries/:id/playlists', requireLibraryAccess, async (c) => {
+      let playlistsForUser = await playlists.getOldPlaylistsForUserAndLibrary(c.get('user')!, c.get('library')!.id)
+      const query = qsQuery(c)
+      const payload = { results: [] as unknown[], total: playlistsForUser.length, limit: paging(query.limit), page: paging(query.page) }
+      if (payload.limit) {
+        const startIndex = payload.page * payload.limit
+        playlistsForUser = playlistsForUser.slice(startIndex, startIndex + payload.limit)
+      }
+      payload.results = playlistsForUser
       return json(c, payload)
     })
     .post('/collections', async (c) => {
@@ -317,4 +382,298 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
         return json(c, jsonExpanded)
       })
     )
+    .post('/playlists', async (c) => {
+      const user = c.get('user')!
+      const reqBody = c.get('body') || {}
+
+      const nameCleaned = stripAllTags(reqBody.name)
+      if (!nameCleaned || !reqBody.libraryId) return text(c, 'Invalid playlist data', 400)
+      if (reqBody.description && typeof reqBody.description !== 'string') return text(c, 'Invalid playlist description', 400)
+      if (!canAccessLibrary(user, reqBody.libraryId as string)) {
+        logger.warn(`[PlaylistController] User "${user.username}" attempted to create playlist in inaccessible library ${reqBody.libraryId}`)
+        return sendStatus(c, 403)
+      }
+      let checked: ReturnType<typeof checkCreateItems>
+      try {
+        checked = checkCreateItems(reqBody.items)
+      } catch {
+        return crash(c)
+      }
+      if (typeof checked === 'string') return text(c, checked, 400)
+      const { items, isPodcast, libraryItemIds } = checked
+
+      // A non-string libraryId matches no item here (porting/collections-feeds.md).
+      const libraryId = reqBody.libraryId as string
+      const libraryItems = typeof libraryId === 'string' ? await playlists.findItems(libraryItemIds, { libraryId, mediaType: isPodcast ? 'podcast' : 'book' }) : []
+      if (libraryItems.length !== libraryItemIds.length) return text(c, 'Invalid playlist data. Invalid items', 400)
+      if (isPodcast) {
+        const podcastEpisodeIds = items.map((i) => i.episodeId!)
+        if ((await playlists.countEpisodes(podcastEpisodeIds)) !== podcastEpisodeIds.length) return text(c, 'Invalid playlist data. Invalid podcast episodes', 400)
+      }
+
+      try {
+        const newPlaylist = playlists.create({
+          libraryId,
+          userId: user.id,
+          name: nameCleaned,
+          description: (reqBody.description as string) || null,
+          entries: items.map((item): PlaylistEntry => ({ mediaItemId: item.episodeId || libraryItems.find((li) => li.id === item.libraryItemId)!.mediaId!, mediaItemType: item.episodeId ? 'podcastEpisode' : 'book' }))
+        })
+        const jsonExpanded = playlistJsonForUser(await playlists.getExpanded(newPlaylist), user)
+        emit(newPlaylist.userId!, 'playlist_added', jsonExpanded)
+        return json(c, jsonExpanded)
+      } catch (error) {
+        logger.error('[PlaylistController] create:', error)
+        return text(c, 'Failed to create playlist', 500)
+      }
+    })
+    .get('/playlists', async (c) => {
+      const user = c.get('user')!
+      const playlistsForUser = await playlists.getOldPlaylistsForUserAndLibrary(user)
+      return json(c, { playlists: playlistsForUser.filter((p) => canAccessLibrary(user, p.libraryId!)) })
+    })
+    .get(
+      '/playlists/:id',
+      withPlaylist(async (c, playlist) => json(c, playlistJsonForUser(await playlists.getExpanded(playlist), c.get('user')!)))
+    )
+    .patch(
+      '/playlists/:id',
+      withPlaylist(async (c, playlist) => {
+        const user = c.get('user')!
+        const reqBody = c.get('body') || {}
+        if (reqBody.libraryId || reqBody.userId) return text(c, 'Invalid playlist data. Cannot update libraryId or userId', 400)
+        if (reqBody.name && typeof reqBody.name !== 'string') return text(c, 'Invalid playlist name', 400)
+        if (reqBody.description && typeof reqBody.description !== 'string') return text(c, 'Invalid playlist description', 400)
+        let badItems: boolean
+        try {
+          badItems = badUpdateItems(reqBody.items)
+        } catch {
+          return crash(c)
+        }
+        if (badItems) return text(c, 'Invalid playlist items', 400)
+
+        const playlistUpdatePayload: { name?: string; description?: string } = {}
+        const nameCleaned = stripAllTags(reqBody.name)
+        if (nameCleaned) playlistUpdatePayload.name = nameCleaned
+        if (reqBody.description) playlistUpdatePayload.description = reqBody.description as string
+
+        // Update name and description: Sequelize saves only the keys whose value changed.
+        let wasUpdated = false
+        const changed = Object.fromEntries(Object.entries(playlistUpdatePayload).filter(([key, value]) => value !== playlist[key as keyof typeof playlistUpdatePayload]))
+        if (Object.keys(changed).length) {
+          playlist = await playlists.update(playlist, changed)
+          logger.debug(`[PlaylistController] Updated playlist ${playlist.id} keys [${Object.keys(changed).join(',')}]`)
+          wasUpdated = true
+        }
+
+        // If array of items is set then update order of playlist media items
+        const items = reqBody.items as PlaylistItemInput[] | undefined
+        if (items?.length) {
+          const libraryItemIds = [...new Set(items.map((i) => i.libraryItemId))]
+          const libraryItems = await playlists.findItems(libraryItemIds)
+          if (libraryItems.length !== libraryItemIds.length) return text(c, 'Invalid playlist items. Items not found', 400)
+          const existingPlaylistMediaItems = await playlists.getEntries(playlist.id)
+          if (existingPlaylistMediaItems.length !== items.length) return text(c, 'Invalid playlist items. Length mismatch', 400)
+
+          const newMediaItemIdOrder = items.map((item) => item.episodeId || libraryItems.find((li) => li.id === item.libraryItemId)!.mediaId)
+          const indexOf = (mediaItemId: string | null) => newMediaItemIdOrder.findIndex((i) => i === mediaItemId)
+          existingPlaylistMediaItems.sort((a, b) => indexOf(a.mediaItemId) - indexOf(b.mediaItemId))
+          const changes = existingPlaylistMediaItems.flatMap((pmi, index) => (pmi.order !== index + 1 ? [{ id: pmi.id, order: index + 1 }] : []))
+          if (changes.length) {
+            playlists.writeEntries(changes)
+            wasUpdated = true
+          }
+        }
+
+        const jsonExpanded = playlistJsonForUser(await playlists.getExpanded(playlist), user)
+        if (wasUpdated) emit(playlist.userId!, 'playlist_updated', jsonExpanded)
+        return json(c, jsonExpanded)
+      })
+    )
+    .delete(
+      '/playlists/:id',
+      withPlaylist(async (c, playlist) => {
+        const jsonExpanded = playlistJsonForUser(await playlists.getExpanded(playlist), c.get('user')!)
+        await playlists.delete(playlist.id)
+        emit(jsonExpanded.userId!, 'playlist_removed', jsonExpanded)
+        return sendStatus(c, 200)
+      })
+    )
+    .post(
+      '/playlists/:id/item',
+      withPlaylist(async (c, playlist) => {
+        const user = c.get('user')!
+        const itemToAdd = c.get('body') || {}
+        if (!itemToAdd.libraryItemId) return text(c, 'Request body has no libraryItemId', 400)
+
+        // A non-string id finds nothing here (porting/collections-feeds.md).
+        const libraryItem = typeof itemToAdd.libraryItemId === 'string' ? await deps.libraryItems.getExpandedById(itemToAdd.libraryItemId) : null
+        if (!libraryItem) return text(c, 'Library item not found', 400)
+        if (libraryItem.libraryId !== playlist.libraryId) return text(c, 'Library item in different library', 400)
+        const episodeId = itemToAdd.episodeId as string | undefined
+        const media = libraryItem.media
+        if ((episodeId && !isPodcastMedia(media)) || (isPodcastMedia(media) && !episodeId)) return text(c, 'Invalid item to add for this library type', 400)
+        const episode = episodeId && isPodcastMedia(media) ? media.podcastEpisodes.find((pe) => pe.id === episodeId) : undefined
+        if (episodeId && !episode) return text(c, 'Episode not found in library item', 400)
+
+        const expanded = await playlists.getExpanded(playlist)
+        // Legacy `checkHasMediaItem`: by episode id, else by the book entries' item (an episode entry has no `libraryItem` there and throws).
+        for (const pmi of expanded.playlistMediaItems) {
+          if (episodeId ? pmi.mediaItemId === episodeId : pmi.mediaItemType === 'book' && pmi.libraryItem.id === itemToAdd.libraryItemId) return text(c, 'Item already in playlist', 400)
+          if (!episodeId && pmi.mediaItemType !== 'book') return crash(c)
+        }
+
+        const jsonExpanded = playlistJsonForUser(expanded, user)
+        playlists.addEntries(playlist.id, [{ mediaItemId: episodeId || media.id, mediaItemType: episodeId ? 'podcastEpisode' : 'book', order: expanded.playlistMediaItems.length + 1 }])
+
+        // Add the new item to the old json expanded to prevent having to fully reload the playlist media items
+        if (checkCanAccessLibraryItem(user, libraryItem)) {
+          jsonExpanded.items.push(
+            episode
+              ? { episodeId: episode.id, episode: podcastEpisodeToOldJSONExpanded(episode, libraryItem.id), libraryItemId: libraryItem.id, libraryItem: libraryItemToOldJSONMinified(libraryItem) }
+              : { libraryItemId: libraryItem.id, libraryItem: libraryItemToOldJSONExpanded(libraryItem) }
+          )
+        }
+        emit(jsonExpanded.userId!, 'playlist_updated', jsonExpanded)
+        return json(c, jsonExpanded)
+      })
+    )
+    .delete(
+      '/playlists/:id/item/:libraryItemId/:episodeId?',
+      withPlaylist(async (c, playlist) => {
+        const user = c.get('user')!
+        const expanded = await playlists.getExpanded(playlist)
+        const episodeId = c.req.param('episodeId')
+        const libraryItemId = c.req.param('libraryItemId')
+        const entries = expanded.playlistMediaItems
+        const playlistMediaItem = episodeId ? entries.find((pmi) => pmi.mediaItemId === episodeId) : entries.find((pmi) => pmi.mediaItemType === 'book' && pmi.libraryItem.id === libraryItemId)
+        if (!playlistMediaItem) return text(c, 'Media item not found in playlist', 404)
+
+        const remaining = entries.filter((pmi) => pmi.id !== playlistMediaItem.id)
+        playlists.writeEntries(
+          remaining.flatMap((pmi, index) => (pmi.order !== index + 1 ? [{ id: pmi.id, order: index + 1 }] : [])),
+          [playlistMediaItem.id]
+        )
+
+        const jsonExpanded = playlistJsonForUser({ ...expanded, playlistMediaItems: remaining }, user)
+        // Playlist is removed when there are no items (counted before the user filter, like legacy's unfiltered JSON)
+        if (!remaining.length) {
+          logger.info(`[PlaylistController] Playlist "${jsonExpanded.name}" has no more items - removing it`)
+          await playlists.delete(playlist.id)
+          emit(jsonExpanded.userId!, 'playlist_removed', jsonExpanded)
+        } else {
+          emit(jsonExpanded.userId!, 'playlist_updated', jsonExpanded)
+        }
+        return json(c, jsonExpanded)
+      })
+    )
+    .post(
+      '/playlists/:id/batch/add',
+      withPlaylist(async (c, playlist) => {
+        const user = c.get('user')!
+        const body = c.get('body')
+        if (badBatchItems(body.items)) return text(c, 'Invalid request body items', 400)
+        const items = body.items as PlaylistItemInput[]
+
+        // Find all library items
+        const libraryItemIds = new Set(items.map((i) => i.libraryItemId).filter((i) => i))
+        const libraryItems = await deps.libraryItems.findAllExpandedWhere({ ids: [...libraryItemIds], libraryId: playlist.libraryId! })
+        if (libraryItems.length !== libraryItemIds.size) return text(c, 'Invalid request body items', 400)
+
+        const expanded = await playlists.getExpanded(playlist)
+        const jsonExpanded = playlistJsonForUser(expanded, user)
+        const mediaItemsToAdd: Array<PlaylistEntry & { order: number }> = []
+        let order = expanded.playlistMediaItems.length + 1
+        for (const item of items) {
+          const libraryItem = libraryItems.find((li) => li.id === item.libraryItemId)!
+          const mediaItemId = item.episodeId || libraryItem.media.id
+          // Already exists in playlist
+          if (expanded.playlistMediaItems.some((pmi) => pmi.mediaItemId === mediaItemId)) continue
+          mediaItemsToAdd.push({ mediaItemId, mediaItemType: item.episodeId ? 'podcastEpisode' : 'book', order: order++ })
+
+          const visible = checkCanAccessLibraryItem(user, libraryItem)
+          if (item.episodeId) {
+            // Legacy reads `media.podcastEpisodes.find(...).toOldJSONExpanded`: a book, or an episode not of this item, throws before anything is written.
+            const episode = isPodcastMedia(libraryItem.media) ? libraryItem.media.podcastEpisodes.find((ep) => ep.id === item.episodeId) : undefined
+            if (!episode) return crash(c)
+            if (visible) jsonExpanded.items.push({ episodeId: item.episodeId, episode: podcastEpisodeToOldJSONExpanded(episode, libraryItem.id), libraryItemId: libraryItem.id, libraryItem: libraryItemToOldJSONMinified(libraryItem) })
+          } else if (visible) {
+            jsonExpanded.items.push({ libraryItemId: libraryItem.id, libraryItem: libraryItemToOldJSONExpanded(libraryItem) })
+          }
+        }
+
+        if (mediaItemsToAdd.length) {
+          playlists.addEntries(playlist.id, mediaItemsToAdd)
+          emit(playlist.userId!, 'playlist_updated', jsonExpanded)
+        }
+        return json(c, jsonExpanded)
+      })
+    )
+    .post(
+      '/playlists/:id/batch/remove',
+      withPlaylist(async (c, playlist) => {
+        const user = c.get('user')!
+        const body = c.get('body')
+        if (badBatchItems(body.items)) return text(c, 'Invalid request body items', 400)
+
+        const expanded = await playlists.getExpanded(playlist)
+        let entries = expanded.playlistMediaItems
+        const removed: string[] = []
+        for (const item of body.items as PlaylistItemInput[]) {
+          const playlistMediaItem = item.episodeId ? entries.find((pmi) => pmi.mediaItemId === item.episodeId) : entries.find((pmi) => pmi.mediaItemType === 'book' && pmi.libraryItem.id === item.libraryItemId)
+          if (!playlistMediaItem) {
+            logger.warn(`[PlaylistController] Playlist item not found in playlist ${playlist.id}`, item)
+            continue
+          }
+          removed.push(playlistMediaItem.id)
+          entries = entries.filter((pmi) => pmi.id !== playlistMediaItem.id)
+        }
+        if (removed.length) playlists.writeEntries([], removed)
+
+        const jsonExpanded = playlistJsonForUser({ ...expanded, playlistMediaItems: entries }, user)
+        if (removed.length) {
+          // Playlist is removed when there are no items
+          if (!entries.length) {
+            logger.info(`[PlaylistController] Playlist "${playlist.name}" has no more items - removing it`)
+            await playlists.delete(playlist.id)
+            emit(jsonExpanded.userId!, 'playlist_removed', jsonExpanded)
+          } else {
+            emit(jsonExpanded.userId!, 'playlist_updated', jsonExpanded)
+          }
+        }
+        return json(c, jsonExpanded)
+      })
+    )
+    // Legacy registers this after `/playlists/:id/item`, which therefore wins for a collection id of "item".
+    .post('/playlists/collection/:collectionId', async (c) => {
+      const user = c.get('user')!
+      const collection = await collections.findById(c.req.param('collectionId'))
+      if (!collection) return text(c, 'Collection not found', 404)
+      if (!canAccessLibrary(user, collection.libraryId!)) {
+        logger.warn(`[PlaylistController] User "${user.username}" attempted to create playlist from collection ${collection.id} in inaccessible library ${collection.libraryId}`)
+        return text(c, 'Collection not found', 404)
+      }
+      // Expand collection to get library items
+      const collectionExpanded = await collections.getOldJsonExpanded(collection, user)
+      // This can happen if the user has no access to all items in collection
+      if (!collectionExpanded) return text(c, 'Collection not found', 404)
+      // Playlists cannot be empty
+      if (!collectionExpanded.books.length) return text(c, 'Collection has no books', 400)
+
+      try {
+        const playlist = playlists.create({
+          userId: user.id,
+          libraryId: collection.libraryId!,
+          name: collection.name!,
+          description: collection.description || null,
+          entries: collectionExpanded.books.map((libraryItem): PlaylistEntry => ({ mediaItemId: libraryItem.media.id, mediaItemType: 'book' }))
+        })
+        const jsonExpanded = playlistJsonForUser(await playlists.getExpanded(playlist), user)
+        emit(playlist.userId!, 'playlist_added', jsonExpanded)
+        return json(c, jsonExpanded)
+      } catch (error) {
+        logger.error('[PlaylistController] createFromCollection:', error)
+        return text(c, 'Failed to create playlist', 500)
+      }
+    })
 }
