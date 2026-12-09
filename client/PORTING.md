@@ -46,7 +46,25 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 4
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `components/modals/BatchQuickMatchModel.tsx` providers | Reads an undefined `isPodcast`, so the book providers are always listed | Kept | Legacy bug kept |
+| `components/cards/LazyPlaylistCard.tsx` placard | Placard width is `Math.min(200, width)` with `width` unset: `NaN`, so Vue dropped the style | Kept: no width on the placard | Legacy bug kept (look parity) |
+| `components/cards/LazySeriesCard.tsx` `labelFontSize` | Reads the `width` prop (unset on the bookshelf), so always 0.9 there | Kept | Legacy bug kept (look parity) |
+| `components/cards/GroupCard.tsx` | Passes `type` to `GroupCover`, which never reads it | Not passed | Dead prop |
+| `components/app/LazyBookshelf.tsx` square covers | `user-settings` compares the cover size setting to the card's pixel width, so square covers rebuild on any settings change | Kept | Legacy behaviour kept |
+| `components/app/LazyBookshelf.tsx` `currFirstEntityIndex` / `currLastEntityIndex` | Not reset by `resetEntities`: after a reset while scrolled down, cards in view stay skeletons until a scroll changes the visible range | Kept | Legacy bug kept |
+| `components/app/LazyBookshelf.tsx` shift-click ranges | The range covers every card created since the last reset or rebuild (`entityComponentRefs`: scrolled-away cards keep their ref), not cards never scrolled into view ("Invalid entity index") | Same: `created` index set, cleared by `resetEntities` and `rebuild` | Legacy behaviour kept |
+| `components/app/LazyBookshelf.tsx` shift-click over an unloaded index | Reads `thisEntity.collapsedSeries` of an unloaded index and throws, which ends the range loop (and skips the selection-mode update) | Skips that index and goes on | A thrown TypeError is not behaviour to keep |
+| `components/app/BookShelfCategorized.tsx` shift-click ranges | Home: indexes `shelves[shelfIndex]` with the index among the supported shelves (they differ when a `tags` shelf comes first). Search shelves have no `shelfStartIndex` | Kept | Legacy bugs kept |
+| `components/app/LazyBookshelf.tsx` `share_open` / `share_closed` | Updates a card created since the last reset or rebuild (it keeps the share when it scrolls back); an entity whose card was never created keeps the old share | Same (`created` index set) | Legacy behaviour kept |
+| `components/widgets/CoverSizeWidget.tsx` | An unknown stored size gives index -1: no number shown until the next step | Kept | Legacy bug kept |
+| `components/controls/LibraryFilterSelect.tsx` `aria-haspopup` | `menu` on the items without a sublist, `''` on those with one (inverted) | Same values (`''` rendered as an empty attribute) | Legacy bug kept (DOM parity) |
+| `pages/library/$library/series/$id.tsx` `series_updated` | Replaces the series with the socket payload, which has no `progress` or `rssFeed` | Kept | Legacy bug kept |
+| Appbar and toolbar `bookshelf-total-entities` listeners; `LazyBookshelf` `updated()` width check | Event bus total; a window-width check after every re-render | Replaced: the toolbar reads the total from `useBookshelfTotal` (`api/bookshelf.ts`); the `resize` listener rebuilds | The bus is gone; one resize path |
+| `ItemSlider` / `BookShelfRow` selection bus listeners (`ItemSlider.vue:197-198`, `BookShelfRow.vue:177-178`) | Live listeners that pushed selection mode and selected state into each card | Replaced: cards read the selection from `stores/ui` | Store-driven selection; same visible result |
+| `components/app/BookShelfToolbar.tsx` OPML export (`/api/libraries/<id>/opml?token=…`) | Plain-link download with the access token in the URL | Same as legacy | Credential-in-URL exception (P4-R18): a plain link cannot send a header; the legacy server reads `?token` there |
+| `routes/_authed/library/$library/stats.tsx` non-admin redirect | `asyncData` redirects a non-admin to `/` without fetching the library or switching to it | `beforeLoad` runs after the library layout's `ensureLibrary`, which fetches the library and makes it current first; an unknown library goes to `/oops` before the non-admin redirect | Route order in the shared layout (frozen) |
+| `components/app/BookShelfToolbar.tsx` "Remove All N Books" (issues) | Shown when the filter setting and `$route.query.filter` are both `issues`; `$route` ignores the bookshelf's raw `replaceState`, so choosing Issues in the filter select shows the button only after a router navigation to `?filter=issues` | The router follows `replaceState` (`@tanstack/history`), so the button shows as soon as Issues is chosen | The router cannot ignore the bookshelf's URL update; the button acts on the shown filter either way |
 
 ### Task 5
 
@@ -155,3 +173,4 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | --------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | OIDC callback (`/login?accessToken=…`)                                | Access token | The legacy server's OIDC redirect puts it there                                           | Stored, then removed from the address bar and history (`history.replaceState`) before anything else runs (Task 3) |
 | Batch download (`/api/libraries/<id>/download?token=…&ids=…`, Appbar) | Access token | A plain link/iframe download cannot send a header; the legacy server reads `?token` there | Same as legacy; at most 40 items so the URL stays under 2000 characters (Task 3)                                  |
+| OPML export (`/api/libraries/<id>/opml?token=…`, BookShelfToolbar)    | Access token | A plain link download cannot send a header; the legacy server reads `?token` there        | Same as legacy; shown only to users with download permission (Task 4 row)                                         |
