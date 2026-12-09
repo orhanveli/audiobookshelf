@@ -137,3 +137,39 @@ export interface OpenIdConfig {
   jwks_uri?: string
   id_token_signing_alg_values_supported?: unknown
 }
+
+/** `GET /api/me/listening-stats`, the fields the stats page reads. */
+export interface MyListeningStats {
+  totalTime: number
+  days: Record<string, number>
+  recentSessions?: { id: string; mediaMetadata?: { title?: string } | null; updatedAt: number; timeListening: number }[]
+}
+
+/** `GET /api/me/stats/year/:year`. */
+export interface YearStats {
+  numBooksFinished: number
+  numBooksListened: number
+  totalListeningTime: number
+  totalListeningSessions: number
+  finishedBooksWithCovers: string[]
+  booksWithCovers: string[]
+  topAuthors: { name: string; time: number }[]
+  topGenres: { genre: string; time: number }[]
+  mostListenedNarrator: { name: string; time: number } | null
+  mostListenedMonth: { month: number; time: number } | null
+}
+
+/** `GET /api/stats/year/:year` (admin). */
+export interface ServerYearStats {
+  numBooksAdded: number
+  numAuthorsAdded: number
+  numListeningSessions: number
+  totalBooksSize: number
+  totalBooksAddedSize: number
+  totalBooksDuration: number
+  totalBooksAddedDuration: number
+  booksAddedWithCovers: string[]
+  topAuthors: { name: string }[]
+  topNarrators: { name: string }[]
+  topGenres: { genre: string }[]
+}
