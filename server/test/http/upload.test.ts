@@ -78,7 +78,7 @@ describe('receiveUpload', () => {
     expect([existsSync(file.tempFilePath), statSync(join(dir, 'moved.m4b')).size]).toEqual([false, 300 * 1024 * 1024])
   }, 60_000)
 
-  test('fields, several files under one name, an empty file input is dropped, unsafe names are ignored', async () => {
+  test('fields, several files under one name, an empty file input is dropped, Object.prototype names are ignored (prototype is not one)', async () => {
     const tmpDir = join(dir, 'multi')
     let result: Awaited<ReturnType<typeof receiveUpload>> | undefined
     const res = await post(
@@ -98,11 +98,22 @@ describe('receiveUpload', () => {
     )
     expect(res.status).toBe(200)
     expect(result!.fields).toEqual({ a: '1', b: '2' })
-    expect(Object.keys(result!.files)).toEqual(['f'])
+    expect(Object.keys(result!.files)).toEqual(['f', 'prototype'])
     expect(result!.files.f!.map((f) => [f.name, f.size, readFileSync(f.tempFilePath, 'utf8')])).toEqual([['one.txt', 5, 'first'], ['two.txt', 6, 'second']])
-    expect(readdirSync(tmpDir)).toHaveLength(2) // the empty one was removed, the unsafe names never got a file
+    expect(readdirSync(tmpDir)).toHaveLength(3) // the empty one was removed, __proto__ and constructor never got a file
     await removeUploadTempFiles(result!.files)
     expect(readdirSync(tmpDir)).toHaveLength(0)
+  })
+
+  test('every Object.prototype name is dropped, as express-fileupload isSafeFromPollution (P2-R28)', async () => {
+    let result: Awaited<ReturnType<typeof receiveUpload>> | undefined
+    await post(
+      async (c) => ((result = await receiveUpload(c, { tmpDir: join(dir, 'proto') })), c.text('ok')),
+      multipart([part('toString', 'x'), part('hasOwnProperty', 'y'), part('keep', '1'), ...fileBlock('valueOf', 'evil.txt', 'z')]),
+      uploader
+    )
+    expect(result!.fields).toEqual({ keep: '1' })
+    expect(Object.keys(result!.files)).toEqual([])
   })
 
   test("a repeated field becomes an array (express-fileupload's buildFields); an empty first value is replaced", async () => {
