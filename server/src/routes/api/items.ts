@@ -10,10 +10,16 @@ import { json } from '../../http/json'
 import { requireLibraryItem } from '../../http/library-item'
 import { errorPage } from '../../http/not-found'
 import { qsQuery } from '../../http/query'
-import { sendFile, xAccelResponse, type SendFileError } from '../../http/send-file'
+import { pipeFile, sendFile, xAccelResponse, type SendFileError } from '../../http/send-file'
 import { sendStatus } from '../../http/send-status'
 import { receiveUpload, removeUploadTempFiles, requireUploadPermission } from '../../http/upload'
 import { zipResponse } from '../../http/zip'
+import { existsSync } from 'node:fs'
+import { authors } from '../../db/schema'
+import { eq } from 'drizzle-orm'
+import type { CacheOptions, CacheResult } from '../../services/cache-manager'
+import type { CoverResponse } from '../../services/items/covers'
+import { isUUID } from '../../lib/legacy-utils'
 import { logger } from '../../lib/logger'
 import { getAudioMimeTypeFromExtname } from '../../lib/mime'
 import { bookIncludedAudioFiles } from '../../serializers/book'
@@ -63,6 +69,17 @@ function uploadResponse(c: Context<AppEnv>, result: UploadResult): Response {
   }
 }
 
+/** `getCover` / `getImage` options: `format || (reqSupportsWebp ? 'webp' : 'jpeg')`, `clampPositiveInt(x ? parseInt(x) : null, 4096)`. */
+function imageOptions(c: Context<AppEnv>, query: Record<string, unknown>): CacheOptions {
+  const accept = c.req.header('accept')
+  const clamp = (value: unknown) => {
+    const n = value ? parseInt(String(value)) : null
+    return n == null || !Number.isFinite(n) || n <= 0 ? null : Math.min(Math.floor(n), 4096)
+  }
+  // a repeated `format` is an array, which the format check refuses (400)
+  return { format: (query.format || (accept && (accept.includes('image/webp') || accept === '*/*') ? 'webp' : 'jpeg')) as string, height: clamp(query.height), width: clamp(query.width) }
+}
+
 const isAdminOrUp = (user: UserRow) => user.type === 'root' || user.type === 'admin'
 
 /** Express `req.query.hard == 1`: JavaScript's loose equality on the query value. */
@@ -70,6 +87,18 @@ const looseEqualsOne = (value: unknown) => value !== undefined && Number(String(
 
 /** Legacy `ScanResult` (`utils/constants.js`) by value: `Object.keys(ScanResult).find((key) => ScanResult[key] == result)`. */
 const SCAN_RESULT_NAMES = ['NOTHING', 'ADDED', 'UPDATED', 'REMOVED', 'UPTODATE']
+
+function coverResponse(c: Context<AppEnv>, result: CoverResponse): Response {
+  if (result.kind === 'json') return json(c, result.body)
+  if (result.kind === 'status') return sendStatus(c, result.status)
+  return c.body(result.message, result.status, HTML)
+}
+
+/** `CacheManager.handleCoverCache` / `handleAuthorCache`: a status, or the file piped (X-Accel for covers only). */
+function cacheResponse(c: Context<AppEnv>, result: CacheResult, xAccel: boolean): Response {
+  if ('status' in result) return sendStatus(c, result.status)
+  return (xAccel ? xAccelResponse(c, result.path) : null) ?? pipeFile(c, result.path, result.contentType)
+}
 
 function updateResponse(c: Context<AppEnv>, result: UpdateResult): Response {
   switch (result.kind) {
@@ -79,9 +108,6 @@ function updateResponse(c: Context<AppEnv>, result: UpdateResult): Response {
       return sendStatus(c, result.status as ContentfulStatusCode)
     case 'html':
       return c.body(result.message, result.status, HTML)
-    case 'notPorted':
-      logger.error('[LibraryItemController] Cover download for PATCH /items/:id/media with a url is not ported yet (A2.4)')
-      return errorPage(c, 500, 'Internal Server Error')
     case 'crash':
       // Legacy throws inside the async handler and its unhandledRejection handler exits the process (porting/items.md)
       return errorPage(c, 500, 'Internal Server Error')
@@ -183,6 +209,40 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         return res
       })
       .patch('/items/:id/media', requireLibraryItem, async (c) => updateResponse(c, await deps.areas.items.update.updateMedia(c.get('user')!, c.get('libraryItem')!, c.get('body'))))
+      // LibraryItemController.getCover: public (authMiddleware), no item lookup
+      .get('/items/:id/cover', async (c) => {
+        const query = qsQuery(c)
+        if (query.ts) c.header('Cache-Control', 'private, max-age=86400')
+        const libraryItemId = c.req.param('id')
+        if (!isUUID(libraryItemId)) return sendStatus(c, 400)
+        if (query.raw) {
+          const coverPath = await deps.libraryItems.getCoverPath(libraryItemId)
+          if (!coverPath || !existsSync(coverPath)) return sendStatus(c, 404)
+          return xAccelResponse(c, coverPath) ?? sendFile(c, coverPath)
+        }
+        return cacheResponse(c, await deps.areas.items.cache.handleCoverCache(libraryItemId, imageOptions(c, query)), true)
+      })
+      .post('/items/:id/cover', requireLibraryItem, requireUploadPermission, async (c) => {
+        let upload: Awaited<ReturnType<typeof receiveUpload>> | null = null
+        if (isMultipartWithBody(c)) {
+          try {
+            upload = await receiveUpload(c, { tmpDir: join(deps.config.metadataPath, 'tmp') })
+          } catch {
+            return errorPage(c, 500, 'Internal Server Error')
+          }
+        }
+        try {
+          const covers = upload?.files.cover ?? []
+          // express-fileupload gives an array for a repeated field; legacy then reads `.name` of the array and throws (porting/items.md)
+          if (covers.length > 1) return errorPage(c, 500, 'Internal Server Error')
+          const body = upload ? upload.fields : c.get('body')
+          return coverResponse(c, (await deps.areas.items.covers.uploadCoverRequest(c.get('user')!, c.get('libraryItem')!, body, covers[0], true))!)
+        } finally {
+          if (upload) await removeUploadTempFiles(upload.files)
+        }
+      })
+      .patch('/items/:id/cover', requireLibraryItem, async (c) => coverResponse(c, await deps.areas.items.covers.updateCover(c.get('libraryItem')!, c.get('body'))))
+      .delete('/items/:id/cover', requireLibraryItem, async (c) => coverResponse(c, await deps.areas.items.covers.removeCover(c.get('libraryItem')!)))
       .patch('/items/:id/tracks', requireLibraryItem, async (c) => updateResponse(c, await deps.areas.items.update.updateTracks(c.get('libraryItem')!, c.get('body'))))
       .post('/items/:id/scan', requireLibraryItem, async (c) => {
         const user = c.get('user')!
@@ -308,6 +368,36 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
           // Legacy's parser deletes the temp files the handler did not move when the response closes, a thrown handler included.
           await removeUploadTempFiles(upload.files)
         }
+      })
+      // AuthorController.getImage: public (authMiddleware), no author lookup before the options
+      .get('/authors/:id/image', async (c) => {
+        const query = qsQuery(c)
+        const authorId = c.req.param('id')
+        if (!isUUID(authorId)) return sendStatus(c, 400)
+        if (query.raw) {
+          const author = (await deps.db.select({ name: authors.name, imagePath: authors.imagePath }).from(authors).where(eq(authors.id, authorId)).limit(1))[0]
+          if (!author) {
+            logger.warn(`[AuthorController] Author "${authorId}" not found`)
+            return sendStatus(c, 404)
+          }
+          if (!author.imagePath || !existsSync(author.imagePath)) {
+            logger.warn(`[AuthorController] Author "${author.name}" has invalid imagePath: ${author.imagePath}`)
+            return sendStatus(c, 404)
+          }
+          return sendFile(c, author.imagePath)
+        }
+        return cacheResponse(c, await deps.areas.items.cache.handleAuthorCache(authorId, imageOptions(c, query)), false)
+      })
+      // CacheController: admin and up
+      .post('/cache/purge', async (c) => {
+        if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)
+        await deps.areas.items.cache.purgeAll()
+        return sendStatus(c, 200)
+      })
+      .post('/cache/items/purge', async (c) => {
+        if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)
+        await deps.areas.items.cache.purgeItems()
+        return sendStatus(c, 200)
       })
   )
 }

@@ -1,5 +1,5 @@
 import { and, count, eq, sql } from 'drizzle-orm'
-import { canUpdate, canUpload, checkCanAccessLibraryItem } from '../../auth/item-access'
+import { canUpdate, checkCanAccessLibraryItem } from '../../auth/item-access'
 import type { Db } from '../../db'
 import type { AudioFileObject, ChapterObject, EBookFileObject, LibraryFileObject } from '../../db/json-types'
 import { authors, bookAuthors, books, bookSeries, libraryItems, podcasts, series, type AuthorRow, type UserRow } from '../../db/schema'
@@ -15,6 +15,7 @@ import { fileMetadataToJSON, getLibraryFileType } from '../../serializers/files'
 import { libraryItemToOldJSON } from '../../serializers/library-item'
 import type { FilterDataCache } from '../filter-data-cache'
 import { isPodcastMedia, type BookExpanded, type LibraryItemExpanded, type LibraryItemService, type PodcastExpanded } from '../library-items'
+import type { CoverService } from './covers'
 import type { ItemDeleteService } from './delete'
 
 export interface ItemUpdateDeps {
@@ -22,11 +23,12 @@ export interface ItemUpdateDeps {
   libraryItems: LibraryItemService
   filterData: FilterDataCache
   deleter: ItemDeleteService
+  covers: Pick<CoverService, 'uploadCoverRequest'>
   ports: Pick<Plan3Ports, 'realtime' | 'cron'>
 }
 
-/** How the route answers: JSON, `sendStatus`, `text/html`, or the 500 page (`crash`: legacy throws; `notPorted`: the cover download, A2.4). */
-export type UpdateResult = { kind: 'json'; body: unknown } | { kind: 'status'; status: number } | { kind: 'html'; status: 400; message: string } | { kind: 'crash' | 'notPorted' }
+/** How the route answers: JSON, `sendStatus`, `text/html`, or the 500 page (`crash`: legacy throws). */
+export type UpdateResult = { kind: 'json'; body: unknown } | { kind: 'status'; status: number } | { kind: 'html'; status: 400 | 500; message: string } | { kind: 'crash' }
 
 type Payload = Record<string, any>
 type SeriesExpanded = BookExpanded['series'][number]
@@ -71,12 +73,9 @@ export class ItemUpdateService {
   async updateMedia(user: UserRow, item: LibraryItemExpanded, body: unknown): Promise<UpdateResult> {
     const payload: Payload = isObject(body) ? body : {}
     if (payload.url) {
-      // `uploadCover(req, res, false)`: its permission check is here; the download itself is ported with the cover routes (A2.4)
-      if (!canUpload(user)) {
-        logger.warn(`User "${user.username}" attempted to upload a cover without permission`)
-        return { kind: 'status', status: 403 }
-      }
-      return { kind: 'notPorted' }
+      // `uploadCover(req, res, false)`: an answer ends the request, a success saves the cover and the update goes on
+      const answer = await this.deps.covers.uploadCoverRequest(user, item, payload, undefined, false)
+      if (answer) return answer
     }
 
     let isPodcastAutoDownloadUpdated = false

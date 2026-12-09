@@ -16,6 +16,9 @@ db.close()
 const unknown = '00000000-0000-4000-8000-000000000000'
 const ZERO = '00000000-0000-0000-0000-000000000000'
 const XACCEL = { USE_X_ACCEL: '/protected' }
+// The media and metadata roots differ per server and follow the prefix with no separator, where the harness's path-boundary root
+// rewrite does not apply; the prefix and the path below the root are still compared.
+const xaccelMask = { 'x-accel-redirect': '(?<=^/protected)/.+?/(media|metadata)(?=/(books|cache)/)' }
 const webp = { accept: 'image/webp' }
 const jpeg = { accept: 'image/jpeg' }
 const cover = (id: string, query = '') => `/api/items/${id}/cover${query}`
@@ -63,9 +66,9 @@ export const cases: ContractCase[] = [
   { name: 'authors: image writes the cache, anon', method: 'GET', path: image(authorOne, '?width=120'), as: 'anon', headers: jpeg, mutates: true, pairGroup: 'covers-cache', files: [`<METADATA>/cache/images/${authorOne}_120.jpeg`] },
   { name: 'authors: image from the cache, anon', method: 'GET', path: image(authorOne, '?width=120'), as: 'anon', headers: jpeg, mutates: true, pairGroup: 'covers-cache' },
   // USE_X_ACCEL: 204 + X-Accel-Redirect for the cover (cached or fresh, and raw); the author image always streams
-  { name: 'covers: GET with X-Accel, anon', method: 'GET', path: cover(solo), as: 'anon', headers: jpeg, env: XACCEL, pairGroup: 'covers-xaccel' },
-  { name: 'covers: GET with X-Accel from the cache, anon', method: 'GET', path: cover(solo), as: 'anon', headers: jpeg, env: XACCEL, pairGroup: 'covers-xaccel' },
-  { name: 'covers: GET raw with X-Accel, anon', method: 'GET', path: cover(solo, '?raw=1'), as: 'anon', env: XACCEL, pairGroup: 'covers-xaccel' },
+  { name: 'covers: GET with X-Accel, anon', method: 'GET', path: cover(solo), as: 'anon', headers: jpeg, env: XACCEL, pairGroup: 'covers-xaccel', headerMasks: xaccelMask },
+  { name: 'covers: GET with X-Accel from the cache, anon', method: 'GET', path: cover(solo), as: 'anon', headers: jpeg, env: XACCEL, pairGroup: 'covers-xaccel', headerMasks: xaccelMask },
+  { name: 'covers: GET raw with X-Accel, anon', method: 'GET', path: cover(solo, '?raw=1'), as: 'anon', env: XACCEL, pairGroup: 'covers-xaccel', headerMasks: xaccelMask },
   { name: 'authors: image with X-Accel, anon', method: 'GET', path: image(authorOne), as: 'anon', headers: jpeg, env: XACCEL, pairGroup: 'covers-xaccel' },
 
   // POST /items/:id/cover: multipart upload or a url (canUpdate in the middleware, then canUpload)

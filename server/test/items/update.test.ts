@@ -92,10 +92,12 @@ describe('item writes (legacy LibraryItemController)', () => {
     expect((await send('admin', 'POST', `/items/${ids.solo}/chapters`, { chapters: [null] })).status).toBe(500)
   })
 
-  test('a cover url needs upload permission (403); the download itself waits for A2.4 (500 page)', async () => {
+  test('a cover url needs upload permission (403); a failed download answers its error (400)', async () => {
     const { send, ids, deps } = await setup()
     const admin = (await deps.db.select().from(users).where(eq(users.username, 'admin')))[0]!
-    expect((await send('admin', 'PATCH', `/items/${ids.solo}/media`, { url: 'http://127.0.0.1/x.jpg' })).status).toBe(500)
+    // loopback without the SSRF whitelist: the download is refused
+    const res = await send('admin', 'PATCH', `/items/${ids.solo}/media`, { url: 'http://127.0.0.1/x.jpg' })
+    expect([res.status, await res.text()]).toEqual([400, 'Failed to download image from url'])
     await deps.db
       .update(users)
       .set({ permissions: { ...admin.permissions!, upload: false } })
