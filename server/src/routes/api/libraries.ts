@@ -9,10 +9,7 @@ import { qsQuery } from '../../http/query'
 import { libraryToOldJSON } from '../../serializers/library'
 import { decode } from '../../services/queries/library-filters'
 
-/**
- * Ported from legacy `LibraryController` (`findAll`, `findOne`, `getLibraryItems`) and ApiRouter. Writes, `include=stats` and
- * `include=filterdata` and the other `/libraries/:id/*` sub-resources are Plan 2 (see porting/libraries.md).
- */
+// Legacy's `requireLibraryAccess` writes the coerced `limit`/`page` back into `req.query`: absent or not a number is 0.
 const number = (raw: unknown) => (raw === undefined ? 0 : !isNaN(raw as number) ? Number(raw) : 0)
 const includeList = (raw: unknown): string[] =>
   String(raw || '')
@@ -20,6 +17,10 @@ const includeList = (raw: unknown): string[] =>
     .map((v) => v.trim().toLowerCase())
     .filter((v) => !!v)
 
+/**
+ * Ported from legacy `LibraryController` (`findAll`, `findOne`, `getLibraryItems`, filter data, stats, search, personalized, series,
+ * authors, narrators, recent episodes) and ApiRouter. Library writes and the sub-resources of later subtasks are still to port (see porting/libraries.md).
+ */
 export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
   return new Hono<AppEnv>()
     .get('/libraries', async (c) => {
@@ -53,14 +54,14 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
       if (!q || typeof q !== 'string') return c.body('Invalid request. Query param "q" must be a string', 400, { 'content-type': 'text/html; charset=utf-8' })
       // Legacy's middleware already coerced `limit`; a zero (or none) falls back to 12.
       const raw = qsQuery(c).limit
-      const limit = (raw === undefined ? 0 : !isNaN(raw as number) ? Number(raw) : 0) || 12
+      const limit = number(raw) || 12
       return json(c, await deps.areas.libraries.stats.search(c.get('library')!, c.get('user')!, q.trim(), limit))
     })
     .get('/libraries/:id/stats', requireLibraryAccess, async (c) => json(c, await deps.areas.libraries.stats.getStats(c.get('library')!, c.get('user')!)))
     .get('/libraries/:id/personalized', requireLibraryAccess, async (c) => {
       const query = qsQuery(c)
       // Legacy's middleware wrote the coerced number back; `limit || 10`.
-      const limit = (query.limit === undefined ? 0 : !isNaN(query.limit as number) ? Number(query.limit) : 0) || 10
+      const limit = number(query.limit) || 10
       return json(c, await deps.areas.libraries.personalized.getPersonalizedShelves(c.get('library')!, c.get('user')!, includeList(query.include), limit))
     })
     .get('/libraries/:id/series', requireLibraryAccess, async (c) => {
@@ -103,12 +104,7 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
       const library = c.get('library')!
       const user = c.get('user')!
       const query = qsQuery(c)
-      const include = String(query.include || '')
-        .split(',')
-        .map((v) => v.trim().toLowerCase())
-        .filter((v) => !!v)
-      // Legacy's `requireLibraryAccess` writes the coerced number back into `req.query`; here the handler coerces again.
-      const number = (raw: unknown) => (raw === undefined ? 0 : !isNaN(raw as number) ? Number(raw) : 0)
+      const include = includeList(query.include)
       const limit = number(query.limit)
       const page = number(query.page)
       const filterBy = query.filter as string | undefined

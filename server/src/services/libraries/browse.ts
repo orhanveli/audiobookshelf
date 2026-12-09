@@ -78,7 +78,7 @@ export class LibraryBrowseService {
 
   /**
    * Legacy `getNarrators`: every narrator of the library's books with the number of books, in natural order. Only books the user may see
-   * count (legacy lists them all: P2-R21, a blocked book's narrator is not shown).
+   * count (legacy lists them all: P2-R25, a blocked book's narrator is not shown).
    */
   async getNarrators(library: LibraryWithFolders, user: UserRow) {
     const rows = await this.db

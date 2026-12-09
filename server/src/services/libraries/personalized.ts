@@ -71,8 +71,7 @@ export class PersonalizedService {
       const { libraryItems, count } = await getFilteredPodcastLibraryItems(db, library.id, user, 'recent', null, 'addedAt', true, include, limit, 0, settings)
       return { items: libraryItems.map((li) => this.minified(li, { size: true, numEpisodesIncomplete: true })), count }
     }
-    const pushRecentlyAdded = async () => {
-      const recent = await recentlyAdded()
+    const pushRecentlyAdded = (recent: { items: Json[]; count: number }) => {
       if (recent.items.length) shelves.push({ id: 'recently-added', label: 'Recently Added', labelStringKey: 'LabelRecentlyAdded', type: library.mediaType, entities: recent.items, total: recent.count })
     }
     const CONTINUE = { audio: ['continue-listening', 'Continue Listening', 'LabelContinueListening'], ebook: ['continue-reading', 'Continue Reading', 'LabelContinueReading'] } as const
@@ -99,7 +98,7 @@ export class PersonalizedService {
         })
         shelves.push({ id: 'continue-series', label: 'Continue Series', labelStringKey: 'LabelContinueSeries', type: 'book', entities, total: continueSeries.count })
       }
-      if (recent.items.length) shelves.push({ id: 'recently-added', label: 'Recently Added', labelStringKey: 'LabelRecentlyAdded', type: library.mediaType, entities: recent.items, total: recent.count })
+      pushRecentlyAdded(recent)
       if (mostRecentSeries.series.length) shelves.push({ id: 'recent-series', label: 'Recent Series', labelStringKey: 'LabelRecentSeries', type: 'series', entities: mostRecentSeries.series, total: mostRecentSeries.count })
       if (discover.libraryItems.length) shelves.push({ id: 'discover', label: 'Discover', labelStringKey: 'LabelDiscover', type: library.mediaType, entities: discover.libraryItems.map((li) => this.minified(li)), total: discover.count })
       if (finished.items.length) audioOrEbook(finished.items, AGAIN, finished.count, 'book')
@@ -107,7 +106,7 @@ export class PersonalizedService {
     } else if (isPodcast) {
       const newest = await getFilteredPodcastEpisodes(db, library.id, user, 'recent', null, 'createdAt', true, limit, 0)
       if (newest.libraryItems.length) shelves.push({ id: 'newest-episodes', label: 'Newest Episodes', labelStringKey: 'LabelNewestEpisodes', type: 'episode', entities: newest.libraryItems.map((li) => this.minified(li)), total: newest.count })
-      await pushRecentlyAdded()
+      pushRecentlyAdded(await recentlyAdded())
       const finished = await progressShelf('finished', false)
       if (finished.items.length) audioOrEbook(finished.items, AGAIN, finished.count, 'episode')
     }

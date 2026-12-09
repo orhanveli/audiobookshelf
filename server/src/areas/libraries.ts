@@ -20,9 +20,9 @@ export interface LibrariesArea extends AreaBag {
 export function createLibrariesArea(base: BaseDeps): LibrariesArea {
   return {
     items: new LibraryItemListService({ db: base.db, settings: base.settings, shares: base.shares }),
-    // Legacy's `Database.supportsUnaccent`: the nunicode extension is loaded.
     personalized: new PersonalizedService({ db: base.db, settings: base.settings, shares: base.shares }),
     browse: new LibraryBrowseService({ db: base.db, settings: base.settings, feeds: base.feeds }),
+    // `supportsUnaccent` is legacy's `Database.supportsUnaccent`: the nunicode extension is loaded.
     stats: new LibraryStatsService({ db: base.db, filterData: base.filterData, supportsUnaccent: !!base.config.nusqlite3Path })
   }
 }
