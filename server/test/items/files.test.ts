@@ -159,7 +159,7 @@ describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
   afterEach(() => consoleDebug.mockRestore())
 
   test.each(['a:b:c?.mp3', 'con.mp3', '...', 'tail. . ', 'tab\there  two', 'Ünïcödé.m4b', 'x'.repeat(300) + '.mp3', '😀'.repeat(140) + '.flac', 'line\nbreak', 5, null])('sanitizeFilename(%p) as legacy', async (name) => {
-    const { sanitizeFilename } = await import('../../src/services/items/upload')
+    const { sanitizeFilename } = await import('../../src/lib/upload-path')
     expect(sanitizeFilename(name)).toBe(legacyFileUtils.sanitizeFilename(name))
   })
 

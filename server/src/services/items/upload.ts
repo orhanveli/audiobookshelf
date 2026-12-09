@@ -1,12 +1,31 @@
 import { eq, inArray } from 'drizzle-orm'
 import { STATUS_CODES } from 'node:http'
-import { lstat, mkdir, open, readdir, rm, rmdir, unlink } from 'node:fs/promises'
-import { basename, dirname, extname, join, posix, relative } from 'node:path'
+import { lstat } from 'node:fs/promises'
+import { join } from 'node:path'
 import { checkCanAccessLibraryItem, canDelete, canUpdate, canUpload } from '../../auth/item-access'
 import { canAccessLibrary } from '../../auth/library-access'
 import type { Db } from '../../db'
 import { libraryItems, type UserRow } from '../../db/schema'
 import { logger } from '../../lib/logger'
+import {
+  createUploadDirectory,
+  errorCode,
+  isStrictSubPath,
+  notWritableUploadError,
+  parentLibraryItemPaths,
+  PLAIN_TEXT_UPLOAD_ERRORS,
+  reserveUploadFile,
+  rollbackFailedUpload,
+  sanitizeFilename,
+  UPLOAD_DUPLICATE_FILENAME_MESSAGE,
+  UPLOAD_ERROR_CODE,
+  UPLOAD_FORBIDDEN_MESSAGE,
+  UPLOAD_INVALID_FILENAME_MESSAGE,
+  UPLOAD_INVALID_PATH_MESSAGE,
+  UPLOAD_LIBRARY_ITEM_EXISTS_PREFIX,
+  UPLOAD_PATH_EXISTS_MESSAGE,
+  UploadError
+} from '../../lib/upload-path'
 import type { LibraryItemService } from '../library-items'
 import type { LibraryService } from '../libraries'
 
@@ -22,100 +41,6 @@ export type UploadResult =
   | { kind: 'html'; status: 400 | 404; message: string } // res.status(n).send(text)
   | { kind: 'text'; status: number; message: string } // res.type('text/plain'), res.status(n).send(text)
   | { kind: 'json'; status: number; body: Record<string, unknown> }
-
-// Legacy `utils/uploadPath.js`.
-const UPLOAD_ERROR_CODE = { pathExists: 'UPLOAD_PATH_EXISTS', libraryItemExists: 'UPLOAD_LIBRARY_ITEM_EXISTS', duplicateFileName: 'UPLOAD_DUPLICATE_FILENAME', folderNotWritable: 'UPLOAD_FOLDER_NOT_WRITABLE' }
-const UPLOAD_PATH_EXISTS_MESSAGE = 'File already exists'
-const UPLOAD_LIBRARY_ITEM_EXISTS_PREFIX = 'Library item exists: '
-const UPLOAD_DUPLICATE_FILENAME_MESSAGE = 'Duplicate file name in upload'
-const UPLOAD_FOLDER_NOT_WRITABLE_MESSAGE = 'Cannot write to this library folder'
-const UPLOAD_INVALID_PATH_MESSAGE = 'Invalid upload path'
-const UPLOAD_INVALID_FILENAME_MESSAGE = 'Invalid file name'
-const UPLOAD_FORBIDDEN_MESSAGE = 'Forbidden'
-const PLAIN_TEXT_UPLOAD_ERRORS = [UPLOAD_INVALID_PATH_MESSAGE, UPLOAD_INVALID_FILENAME_MESSAGE]
-const NOT_WRITABLE_CODES = ['EACCES', 'EPERM', 'EROFS']
-
-/** Legacy `UploadError`: a code makes the response JSON `{ code, error, ...details }`, else the plain message. */
-export class UploadError extends Error {
-  readonly body: Record<string, unknown> | null
-  constructor(
-    readonly statusCode: number,
-    message: string,
-    code: string | null = null,
-    details: Record<string, unknown> = {}
-  ) {
-    super(message)
-    this.name = 'UploadError'
-    this.body = code ? { code, error: message, ...details } : null
-  }
-}
-
-const errorCode = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code
-
-/** Legacy `notWritableUploadError`: permission errors from mkdir or move, null for anything else. */
-function notWritableUploadError(error: unknown): UploadError | null {
-  const code = errorCode(error)
-  if (!code || !NOT_WRITABLE_CODES.includes(code)) return null
-  return new UploadError(403, UPLOAD_FOLDER_NOT_WRITABLE_MESSAGE, UPLOAD_ERROR_CODE.folderNotWritable)
-}
-
-/** Legacy `fileUtils.checkSubPath` on POSIX (Linux is the only deploy target; legacy's Windows branch is not ported). */
-function checkSubPath(parentPath: string, childPath: string, allowSame: boolean): boolean {
-  if (parentPath === childPath) return allowSame
-  const relativePath = posix.relative(parentPath, childPath)
-  if (relativePath === '') return allowSame
-  return relativePath !== '..' && !relativePath.startsWith('../') && !posix.isAbsolute(relativePath)
-}
-export const isSameOrSubPath = (parentPath: string, childPath: string) => checkSubPath(parentPath, childPath, true)
-export const isStrictSubPath = (parentPath: string, childPath: string) => checkSubPath(parentPath, childPath, false)
-
-const MAX_FILENAME_BYTES = 255
-
-/** Legacy `fileUtils.sanitizeFilename`: false for a non-string. */
-export function sanitizeFilename(filename: unknown, colonReplacement = ' - '): string | false {
-  if (typeof filename !== 'string') return false
-  filename = filename.normalize('NFC')
-  const original = filename as string
-  let sanitized = original
-    .replace(':', colonReplacement) // first colon only, as legacy
-    .replace(/[\/\?<>\\:\*\|"]/g, '')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\x00-\x1f\x80-\x9f]/g, '')
-    .replace(/^\.+$/, '')
-    .replace(/[\n\r]/g, '')
-    .replace(/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i, '')
-    .replace(/[\. ]+$/, '')
-    .replace(/\s+/g, ' ')
-
-  const ext = extname(sanitized)
-  const base = basename(sanitized, ext)
-  const extByteLength = Buffer.byteLength(ext, 'utf16le')
-  const basenameByteLength = Buffer.byteLength(base, 'utf16le')
-  if (basenameByteLength + extByteLength > MAX_FILENAME_BYTES) {
-    logger.debug(`[fileUtils] Filename "${original}" is too long (${basenameByteLength + extByteLength} bytes), trimming basename to ${MAX_FILENAME_BYTES - extByteLength} bytes.`)
-    const maxBytesForBasename = MAX_FILENAME_BYTES - extByteLength
-    let totalBytes = 0
-    let trimmed = ''
-    for (const char of base) {
-      totalBytes += Buffer.byteLength(char, 'utf16le')
-      if (totalBytes > maxBytesForBasename) break
-      trimmed += char
-    }
-    sanitized = trimmed.trim() + ext
-  }
-  if (original !== sanitized) logger.debug(`[fileUtils] Sanitized filename "${original}" to "${sanitized}" (${Buffer.byteLength(sanitized, 'utf16le')} bytes)`)
-  return sanitized
-}
-
-/** Legacy `parentLibraryItemPaths` (issue #4146): at most two levels above the upload directory. */
-function parentLibraryItemPaths(folderPath: string, outputDirectory: string): string[] {
-  const rel = relative(folderPath, outputDirectory)
-  if (!rel || rel === '.' || rel === '..' || rel.startsWith('../') || !rel.includes('/')) return []
-  const parent = posix.dirname(rel)
-  const paths = [join(folderPath, parent)]
-  if (parent.includes('/')) paths.push(join(folderPath, posix.dirname(parent)))
-  return paths
-}
 
 /** Legacy `MiscController.handleUpload` and the `uploadPath` helpers it calls. */
 export class UploadService {
@@ -268,75 +193,5 @@ export class UploadService {
       existingFiles.add(name)
     }
     return { directoryExists: true, existingFiles }
-  }
-}
-
-/** Legacy `createUploadDirectory`: the first parent this call created, or null. The leaf mkdir is not recursive. */
-async function createUploadDirectory(outputDirectory: string): Promise<string | null> {
-  let firstCreated: string | null = null
-  try {
-    firstCreated = (await mkdir(dirname(outputDirectory), { recursive: true })) || null
-    await mkdir(outputDirectory)
-  } catch (error) {
-    if (firstCreated) await removeEmptyCreatedDirectories(dirname(outputDirectory), firstCreated)
-    if (errorCode(error) === 'EEXIST' || errorCode(error) === 'ENOTDIR') throw new UploadError(409, UPLOAD_PATH_EXISTS_MESSAGE, UPLOAD_ERROR_CODE.pathExists)
-    throw notWritableUploadError(error) ?? error
-  }
-  return firstCreated
-}
-
-/** Legacy `removeEmptyCreatedDirectories`: from `deepest` up through `firstCreated`, only while empty. */
-async function removeEmptyCreatedDirectories(deepest: string, firstCreated: string | null): Promise<void> {
-  if (!firstCreated) return
-  let current = deepest
-  while (isSameOrSubPath(firstCreated, current)) {
-    let names: string[]
-    try {
-      names = await readdir(current)
-    } catch (error) {
-      if (errorCode(error) === 'ENOENT') return
-      logger.error('[uploadPath] Failed to read upload directory during rollback', current, error)
-      return
-    }
-    if (names.length) return
-    try {
-      await rmdir(current)
-    } catch (error) {
-      if (errorCode(error) !== 'ENOENT') logger.error('[uploadPath] Failed to remove upload directory', current, error)
-      return
-    }
-    current = dirname(current)
-  }
-}
-
-/** Legacy `reserveUploadFile`: create the target exclusively so a concurrent upload cannot overwrite it. */
-async function reserveUploadFile(targetPath: string): Promise<void> {
-  let handle: Awaited<ReturnType<typeof open>>
-  try {
-    handle = await open(targetPath, 'wx')
-  } catch (error) {
-    if (errorCode(error) === 'EEXIST' || errorCode(error) === 'EISDIR') throw new UploadError(409, UPLOAD_PATH_EXISTS_MESSAGE, UPLOAD_ERROR_CODE.pathExists)
-    throw notWritableUploadError(error) ?? error
-  }
-  await handle.close()
-}
-
-/** Legacy `rollbackFailedUpload`: never touches directories or files that existed before this request. */
-async function rollbackFailedUpload(outputDirectory: string, firstCreated: string | null, createdOutputDirectory: boolean, createdFiles: string[]): Promise<void> {
-  if (createdOutputDirectory) {
-    try {
-      await rm(outputDirectory, { recursive: true, force: true })
-    } catch (error) {
-      if (errorCode(error) !== 'ENOENT') logger.error('[uploadPath] Failed to remove partial upload', outputDirectory, error)
-    }
-    await removeEmptyCreatedDirectories(dirname(outputDirectory), firstCreated)
-    return
-  }
-  for (const filePath of createdFiles) {
-    try {
-      await unlink(filePath)
-    } catch (error) {
-      if (errorCode(error) !== 'ENOENT') logger.error('[uploadPath] Failed to remove partial upload file', filePath, error)
-    }
   }
 }
