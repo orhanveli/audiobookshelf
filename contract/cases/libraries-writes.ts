@@ -10,6 +10,7 @@ const folderOf = (libraryId: string) => db.query<{ id: string }, [string]>('SELE
 const bookFolder = folderOf(books)
 const itemId = (title: string) => db.query<{ id: string }, [string]>('SELECT li.id FROM libraryItems li JOIN books b ON b.id = li.mediaId WHERE b.title = ?').get(title)!.id
 const [book1, solo, ebook] = [itemId('Book 1'), itemId('Book Solo'), itemId('Ebook Only')]
+const podcastItem = db.query<{ id: string }, []>("SELECT id FROM libraryItems WHERE mediaType = 'podcast'").get()!.id
 db.close()
 
 const unknown = '00000000-0000-4000-8000-000000000000'
@@ -97,6 +98,11 @@ export const cases: ContractCase[] = [
   post('order, nothing changes', '/api/libraries/order', 'admin', [{ id: books, newOrder: 1 }], { mutates: true, dbTables: ['libraries'] }),
   post('order, swap', '/api/libraries/order', 'admin', [{ id: books, newOrder: 2 }, { id: podcasts, newOrder: 1 }], { mutates: true, allow: ['/libraries/0/lastUpdate', '/libraries/1/lastUpdate', '/libraries/0/updatedAt', '/libraries/1/updatedAt'], dbTables: ['libraries'] }),
 
+  // --- delete: the denied actors and an unknown library never reach the item cleanup (A2); the success paths are in pending/libraries-needs-items.ts ---
+  // `mutates` + `dbTables` so a deny that turned into an allow shows as a diff instead of corrupting the shared server pair
+  ...denied.map((as) => req(`delete as ${as}`, 'DELETE', `/api/libraries/${books}`, as, { mutates: true, dbTables: ['libraries', 'libraryItems'] })),
+  req('delete unknown library', 'DELETE', `/api/libraries/${unknown}`, 'admin', { mutates: true, dbTables: ['libraries', 'libraryItems'] }),
+
   // --- issues (the fixture has none: nothing is removed) ---
   ...actors.map((as) => req(`remove issues as ${as}`, 'DELETE', `/api/libraries/${books}/issues`, as)),
   req('remove issues, unknown library', 'DELETE', `/api/libraries/${unknown}/issues`, 'admin'),
@@ -111,6 +117,14 @@ export const cases: ContractCase[] = [
   ...(['root', 'apikey'] as Actor[]).map((as) => patch(`rename narrator as ${as}`, `/api/libraries/${books}/narrators/${b64('Narrator One')}`, as, { name: 'Narrator Uno' }, { mutates: true, pairGroup: 'libraries-narrators', dbTables: ['books'], allow: books3 })),
   patch('rename narrator to a name the book has', `/api/libraries/${books}/narrators/${b64('Narrator Two')}`, 'admin', { name: 'Narrator Uno' }, { mutates: true, pairGroup: 'libraries-narrators', dbTables: ['books'], allow: books3 }),
   req('remove narrator as admin', 'DELETE', `/api/libraries/${books}/narrators/${b64('Narrator Uno')}`, 'admin', { mutates: true, pairGroup: 'libraries-narrators', dbTables: ['books'], allow: books3 }),
+
+  // --- unknown library: the middleware's 404 on every :id route ---
+  req('rename narrator, unknown library', 'PATCH', `/api/libraries/${unknown}/narrators/${b64('Narrator One')}`, 'admin', { body: { name: 'x' } }),
+  req('remove narrator, unknown library', 'DELETE', `/api/libraries/${unknown}/narrators/${b64('Narrator One')}`, 'admin'),
+  post('remove-metadata, unknown library', `/api/libraries/${unknown}/remove-metadata`, 'admin'),
+  req('podcast-titles, unknown library', 'GET', `/api/libraries/${unknown}/podcast-titles`, 'admin'),
+  req('download, unknown library', 'GET', `/api/libraries/${unknown}/download?ids=${book1}`, 'user'),
+  req('episode-downloads, unknown library', 'GET', `/api/libraries/${unknown}/episode-downloads`, 'user'),
 
   // --- scan ---
   ...denied.map((as) => post(`scan as ${as}`, `/api/libraries/${books}/scan`, as)),
@@ -133,7 +147,9 @@ export const cases: ContractCase[] = [
   req('download without ids', 'GET', `/api/libraries/${books}/download`, 'user'),
   req('download, ids an array', 'GET', `/api/libraries/${books}/download?ids[]=${book1}`, 'user'),
   req('download unknown ids', 'GET', `/api/libraries/${books}/download?ids=${unknown}`, 'user'),
-  req('download, one id of another library', 'GET', `/api/libraries/${books}/download?ids=${unknown},${book1}`, 'user', { headerMasks: { 'content-disposition': 'LibraryItems-\\d+' } }),
+  req('download, one unknown id next to a real one', 'GET', `/api/libraries/${books}/download?ids=${unknown},${book1}`, 'user', { headerMasks: { 'content-disposition': 'LibraryItems-\\d+' } }),
+  // the library scope of the query: the podcast item is in another library, so nothing is found
+  req('download an item of another library', 'GET', `/api/libraries/${books}/download?ids=${podcastItem}`, 'user'),
   req('download an explicit book as restricted', 'GET', `/api/libraries/${books}/download?ids=${solo}`, 'restricted'),
   req('download a hidden book as tagged', 'GET', `/api/libraries/${books}/download?ids=${book1},${ebook}`, 'tagged')
 ]

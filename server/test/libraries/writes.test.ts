@@ -1,12 +1,11 @@
 import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { books, collections, libraries, libraryFolders, libraryItems, playbackSessions } from '../../src/db/schema'
-import { PortNotReadyError } from '../../src/ports'
 import type { LibraryItemCleanup } from '../../src/services/libraries/writes'
 import { login, makeApp, useTempDir } from '../auth/helpers'
 import { fixtureItemIds, fixtureUser } from '../helpers/fixture-items'
 import { recordingPorts } from '../helpers/recording-ports'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -46,6 +45,7 @@ describe('create', () => {
     expect(Object.keys(JSON.parse(JSON.stringify(json)))).toEqual(['id', 'name', 'folders', 'displayOrder', 'icon', 'mediaType', 'provider', 'settings', 'lastScan', 'createdAt', 'lastUpdate'])
     expect([json.displayOrder, json.icon, json.provider, json.mediaType, json.settings.audiobooksOnly]).toEqual([3, 'database', 'google', 'book', true])
     expect(json.folders[0].fullPath).toBe(folder)
+    expect(existsSync(folder)).toBe(true) // a folder that is not there is created
     expect((await deps.db.select().from(libraryFolders).where(eq(libraryFolders.libraryId, json.id))).map((f) => f.path)).toEqual([folder])
 
     const added = rec.calls.find((c) => c.method === 'emitter' && c.args[0] === 'library_added')!
@@ -80,6 +80,9 @@ describe('update', () => {
     expect(reset).toHaveBeenCalledWith(book.id)
     expect(rec.calls.filter((c) => c.port === 'cron').map((c) => c.method)).toEqual(['updateLibraryScanCron'])
     expect(rec.calls.some((c) => c.port === 'watcher')).toBe(false)
+    const updated = rec.calls.find((c) => c.method === 'emitter')!
+    expect(updated.args[0]).toBe('library_updated')
+    expect([await as('root'), await as('restricted')].map(updated.args[2] as (u: any) => boolean)).toEqual([true, true]) // restricted may see the fixture book library
     expect(events().map((e) => e[0])).toEqual(['emitter'])
     await writes.update(admin, book, { settings: { disableWatcher: true } }, items)
     expect(rec.calls.filter((c) => c.port === 'watcher').map((c) => c.method)).toEqual(['updateLibrary'])
@@ -108,9 +111,11 @@ describe('update', () => {
     expect(await deps.db.$count(libraryFolders, eq(libraryFolders.libraryId, book.id))).toBe(0)
   })
 
-  test('a non-admin is 403 and a library the body leaves as is stays untouched', async () => {
-    const { book, writes, as } = await setup()
+  test('a non-admin is 403 and writes nothing', async () => {
+    const { deps, rec, book, writes, as } = await setup()
     expect(await writes.update(await as('user'), book, { name: 'x' }, fakeItems().items)).toEqual({ ok: false, status: 403 })
+    expect(rec.calls).toEqual([])
+    expect((await deps.db.select().from(libraries).where(eq(libraries.id, book.id)))[0]!.name).toBe(book.name)
   })
 })
 
@@ -128,7 +133,8 @@ describe('delete', () => {
     expect(await deps.db.$count(collections)).toBe(0) // deleted, not left with a null libraryId (the foreign key alone would only null it)
     expect(await deps.db.$count(playbackSessions, eq(playbackSessions.libraryId, book.id))).toBe(0) // legacy nulls them explicitly; the foreign key (set null) would too
     expect(await deps.db.$count(playbackSessions)).toBe(3) // the sessions stay
-    expect(rec.calls.find((c) => c.method === 'emitter')!.args[0]).toBe('library_removed')
+    const removed = rec.calls.find((c) => c.method === 'emitter')!
+    expect([removed.args[0], removed.args[2]]).toEqual(['library_removed', undefined]) // legacy sends it to everyone
     expect(deps.filterData.get(book.id)).toBeUndefined()
     // the remaining library moves up to display order 1
     expect((await deps.db.select().from(libraries))[0]!.displayOrder).toBe(1)
@@ -199,6 +205,14 @@ describe('narrators', () => {
     expect((emitted.args[1] as Array<{ id: string }>).map((i) => i.id)).toEqual([ids.solo])
   })
 
+  test('renaming a narrator to itself on a book where it is the only one writes nothing (Sequelize deep-equal), yet counts the item', async () => {
+    const { deps, book, writes, as, ids } = await setup()
+    const before = (await deps.db.select({ at: books.updatedAt, n: books.narrators }).from(books).innerJoin(libraryItems, eq(libraryItems.mediaId, books.id)).where(eq(libraryItems.id, ids.solo)))[0]!
+    expect(await writes.updateNarrator(await as('admin'), book, id('Narrator One'), { name: 'Narrator One' })).toEqual({ ok: true, value: { updated: 1 } })
+    const after = (await deps.db.select({ at: books.updatedAt, n: books.narrators }).from(books).innerJoin(libraryItems, eq(libraryItems.mediaId, books.id)).where(eq(libraryItems.id, ids.solo)))[0]!
+    expect(after).toEqual(before)
+  })
+
   test('remove drops the name; a name nobody has updates nothing and emits nothing', async () => {
     const { deps, rec, book, writes, as } = await setup()
     expect(await writes.removeNarrator(await as('root'), book, id('Narrator Two'))).toEqual({ ok: true, value: { updated: 1 } })
@@ -219,7 +233,9 @@ describe('narrators', () => {
 describe('scan', () => {
   test('the route answers 200 first and the scan port gets the library and force; a scan that fails is only logged, the issue count is not reset', async () => {
     const { app, deps, rec, book } = await setup()
-    rec.ports.scan.scan = async () => {
+    const seen: unknown[] = []
+    rec.ports.scan.scan = async (library, force) => {
+      seen.push([library.id, force])
       throw new Error('scanner down')
     }
     const reset = spyOn(deps.filterData, 'resetLibraryIssuesFilterData')
@@ -227,6 +243,7 @@ describe('scan', () => {
     const res = await app.request(`/audiobookshelf/api/libraries/${book.id}/scan?force=1`, { method: 'POST', headers: { authorization: `Bearer ${token}` } })
     expect(res.status).toBe(200)
     await Bun.sleep(10)
+    expect(seen).toEqual([[book.id, true]])
     expect(reset).not.toHaveBeenCalled()
   })
 
@@ -265,13 +282,31 @@ describe('reorder, remove-metadata, podcast titles', () => {
   })
 
   test('podcast-titles lists title, itunesId, item and library; admin only', async () => {
-    const { podcast, writes, as, ids } = await setup()
+    const { deps, podcast, writes, as, ids } = await setup()
     const result = (await writes.getPodcastTitles(await as('admin'), podcast)) as { ok: true; value: { podcasts: unknown[] } }
-    expect(result.value.podcasts).toEqual([{ title: 'Fixture Podcast', itunesId: result.value.podcasts[0] && (result.value.podcasts[0] as { itunesId: unknown }).itunesId, libraryItemId: ids.podcast, libraryId: podcast.id }])
+    expect(result.value.podcasts).toEqual([{ title: 'Fixture Podcast', itunesId: deps.sqlite.query<{ itunesId: string | null }, []>('SELECT itunesId FROM podcasts').get()!.itunesId, libraryItemId: ids.podcast, libraryId: podcast.id }])
     expect(await writes.getPodcastTitles(await as('user'), podcast)).toEqual({ ok: false, status: 403 })
   })
 })
 
-test('a port that rejects is the 500 page for awaited work only (scan is fire and forget)', () => {
-  expect(new PortNotReadyError('scan', 'scan')).toBeInstanceOf(Error)
+describe('download', () => {
+  const get = async (app: Awaited<ReturnType<typeof setup>>['app'], libraryId: string, query: string, user = 'user') => {
+    const token = (await (await login(app, user as 'user')).json()).user.accessToken
+    return app.request(`/audiobookshelf/api/libraries/${libraryId}/download${query}`, { headers: { authorization: `Bearer ${token}` } })
+  }
+
+  test('a user without the download permission is 403, before ids are looked at; with it, a zip', async () => {
+    const { app, deps, book, ids } = await setup()
+    expect((await get(app, book.id, `?ids=${ids.book1}`)).status).toBe(200)
+    deps.sqlite.run(`UPDATE users SET permissions = json_set(permissions, '$.download', json('false')) WHERE username = 'user'`)
+    expect((await get(app, book.id, `?ids=${ids.book1}`)).status).toBe(403)
+    expect((await get(app, book.id, '')).status).toBe(403) // not the 400 for a missing ids
+  })
+
+  test('ids must be a string (400); an item from another library or an unknown id is 404 when nothing is left', async () => {
+    const { app, book, ids } = await setup()
+    expect((await get(app, book.id, '')).status).toBe(400)
+    expect((await get(app, book.id, `?ids[]=${ids.book1}`)).status).toBe(400)
+    expect((await get(app, book.id, `?ids=${ids.podcast}`)).status).toBe(404)
+  })
 })

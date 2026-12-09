@@ -170,7 +170,8 @@ export class LibraryWritesService {
   }
 
   /** The items of a library (or folder) as legacy loads them for removal: media ids (episodes for a podcast library) and, for books, the author and series ids. */
-  private async itemsForRemoval(where: ReturnType<typeof and>, library: LibraryRow) {
+  /** `withLinks` also loads the books' author and series ids (legacy's folder and issues queries do; its library delete does not). */
+  private async itemsForRemoval(where: ReturnType<typeof and>, library: LibraryRow, withLinks = true) {
     const rows = await this.db.select({ id: libraryItems.id, mediaId: libraryItems.mediaId }).from(libraryItems).where(where).orderBy(sql`${libraryItems}.rowid`)
     const isPodcast = library.mediaType === 'podcast'
     const authorIds: string[] = []
@@ -182,6 +183,10 @@ export class LibraryWritesService {
         mediaItemIds = (await this.db.select({ id: podcastEpisodes.id }).from(podcastEpisodes).where(eq(podcastEpisodes.podcastId, row.mediaId!))).map((e) => e.id)
       } else {
         mediaItemIds.push(row.mediaId!)
+        if (!withLinks) {
+          items.push({ id: row.id, mediaItemIds })
+          continue
+        }
         authorIds.push(...(await this.db.select({ id: bookAuthors.authorId }).from(bookAuthors).where(eq(bookAuthors.bookId, row.mediaId!))).map((a) => a.id!))
         seriesIds.push(...(await this.db.select({ id: bookSeries.seriesId }).from(bookSeries).where(eq(bookSeries.bookId, row.mediaId!))).map((s) => s.id!))
       }
@@ -383,7 +388,7 @@ export class LibraryWritesService {
     const removedCollections = await this.db.delete(collections).where(eq(collections.libraryId, library.id)).returning({ id: collections.id })
     if (removedCollections.length) logger.info(`[Server] Removed ${removedCollections.length} collections for library "${library.name}"`)
 
-    const { items: toRemove } = await this.itemsForRemoval(eq(libraryItems.libraryId, library.id), library)
+    const { items: toRemove } = await this.itemsForRemoval(eq(libraryItems.libraryId, library.id), library, false)
     logger.info(`[LibraryController] Removing ${toRemove.length} library items in library "${library.name}"`)
     for (const item of toRemove) {
       logger.info(`[LibraryController] Removing library item "${item.id}" from library "${library.name}"`)
@@ -489,7 +494,9 @@ export class LibraryWritesService {
     for (const itemId of itemIds) {
       const [row] = await this.db.select({ mediaId: libraryItems.mediaId }).from(libraryItems).where(eq(libraryItems.id, itemId))
       const [book] = await this.db.select({ narrators: books.narrators }).from(books).where(eq(books.id, row!.mediaId!))
-      await this.db.update(books).set({ narrators: change(book!.narrators ?? []), updatedAt: new Date() }).where(eq(books.id, row!.mediaId!))
+      const next = change(book!.narrators ?? [])
+      // Sequelize `update` writes nothing (and keeps `updatedAt`) when the list is deep-equal to the stored one; the item still counts as updated.
+      if (JSON.stringify(next) !== JSON.stringify(book!.narrators ?? [])) await this.db.update(books).set({ narrators: next, updatedAt: new Date() }).where(eq(books.id, row!.mediaId!))
     }
     if (itemIds.length) this.ports.realtime.libraryItemsEmitter('items_updated', await this.libraryItems.findAllExpandedWhere({ ids: itemIds }))
     return { updated: itemIds.length }
