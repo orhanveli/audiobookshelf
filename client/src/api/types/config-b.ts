@@ -73,3 +73,27 @@ export interface NotificationData {
 
 /** The create/update payload (legacy `newNotification`). */
 export type NotificationForm = Pick<AppNotification, 'libraryId' | 'eventName' | 'urls' | 'titleTemplate' | 'bodyTemplate' | 'enabled' | 'type'> & { id?: string }
+
+export type EReaderAvailability = 'adminOrUp' | 'userOrUp' | 'guestOrUp' | 'specificUsers'
+
+/** Legacy e-reader device (`EmailSettings.ereaderDevices`). */
+export interface EReaderDevice {
+  name: string
+  email: string
+  availabilityOption?: EReaderAvailability | string
+  users?: string[]
+}
+
+/** `GET /api/emails/settings` `settings`. `pass` is the SMTP password: shown only in the password input, as legacy. */
+export interface EmailSettings {
+  host: string | null
+  port: number | string | null
+  secure: boolean
+  rejectUnauthorized: boolean
+  user: string | null
+  pass: string | null
+  testAddress: string | null
+  fromAddress: string | null
+  ereaderDevices: EReaderDevice[]
+  [extra: string]: unknown
+}
