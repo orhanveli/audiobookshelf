@@ -164,6 +164,8 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | OpenID auto-populate             | `/auth/openid/config?issuer=${issuerUrl}` unencoded                                   | Issuer goes through `searchParams`                   | Improvement: an issuer URL with `&` or `#` no longer breaks the query; same endpoint      |
 | Authentication match-by dropdown | "Do not match" option value `null`                                                    | `''` in the dropdown, sent as `null`                 | The dropdown keys on strings; same payload                                                |
 | Authentication checkboxes        | No accessible name (text in a sibling `<p>`)                                          | `aria-label` with the same text                      | Accessible name only; no visual change                                                    |
+| Log page socket wait             | Polls `$root.socket` every 250 ms, gives up after 10 tries                            | Waits for the socket from `useSocket()`              | The socket provider is mounted with the authenticated layout                              |
+| Log level "Trace" option         | Listed when `NODE_ENV !== 'production'`                                               | Listed when `!import.meta.env.PROD`                  | Same rule in Vite terms                                                                   |
 
 ### Task 14
 

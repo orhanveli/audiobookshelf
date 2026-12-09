@@ -1,0 +1,6 @@
+#log-container {
+  height: calc(100vh - 285px);
+}
+.logmessage {
+  width: calc(100% - 208px);
+}
