@@ -50,6 +50,9 @@ const createdCollections = [2, 3].flatMap((i) => [`/collections/${i}/id`, `/coll
 const createdLinks = bookRows(['collectionId'])
 const createdResponse = ['/id', '/lastUpdate', '/createdAt']
 
+const openFeed = [{ method: 'POST' as const, path: `/api/feeds/collection/${fixture}/open`, as: 'root' as const, body: { serverAddress: 'http://localhost:3333', slug: 'collection-feed' } }]
+const feedStamps = ['/rssFeed/id', '/rssFeed/createdAt', '/rssFeed/updatedAt', '/rssFeed/entityUpdatedAt']
+
 export const cases: ContractCase[] = [
   // GET /collections: every collection of an accessible library; books the user may not see are dropped, and a collection whose books are all hidden is left out.
   ...actors.map((as) => read(`list as ${as}`, '/api/collections', as)),
@@ -152,5 +155,25 @@ export const cases: ContractCase[] = [
   write('delete as admin without delete permission (403)', 'DELETE', `/api/collections/${fixture}`, 'admin', undefined, [...createdCollections, ...createdLinks]),
   write('delete unknown as root (404)', 'DELETE', `/api/collections/${unknown}`, 'root', undefined, [...createdCollections, ...createdLinks]),
   // The deleted fixture collection was row 0: the created ones are rows 1 and 2 now.
-  write('delete', 'DELETE', `/api/collections/${fixture}`, 'root', undefined, [...createdCollections.map((p) => p.replace(/^\/collections\/(\d)/, (_, i) => `/collections/${Number(i) - 1}`)), ...bookRows(['id', 'createdAt', 'collectionId'], 0)])
+  write('delete', 'DELETE', `/api/collections/${fixture}`, 'root', undefined, [...createdCollections.map((p) => p.replace(/^\/collections\/(\d)/, (_, i) => `/collections/${Number(i) - 1}`)), ...bookRows(['id', 'createdAt', 'collectionId'], 0)]),
+
+  // With a collection feed (opened by the setup on each server: random ids and the open time).
+  { name: 'collections: get with include=rssfeed (open feed)', method: 'GET', path: `/api/collections/${fixture}?include=rssfeed`, as: 'user', setup: openFeed, allow: feedStamps },
+  {
+    name: 'collections: library list with include=rssfeed (open feed)',
+    method: 'GET',
+    path: `/api/libraries/${booksLibrary}/collections?include=rssfeed`,
+    as: 'user',
+    setup: openFeed,
+    allow: [0, 1].flatMap((i) => feedStamps.map((p) => `/results/${i}${p}`))
+  },
+  {
+    name: 'collections: delete closes the collection feed',
+    method: 'DELETE',
+    path: `/api/collections/${fixture}`,
+    as: 'root',
+    setup: openFeed,
+    mutates: true,
+    dbTables: ['collections', 'collectionBooks', 'feeds', 'feedEpisodes']
+  }
 ]

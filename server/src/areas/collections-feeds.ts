@@ -1,5 +1,6 @@
 import type { BaseDeps } from '../deps'
 import { CollectionService } from '../services/collections-feeds/collections'
+import { FeedService } from '../services/collections-feeds/feeds'
 import { PlaylistService } from '../services/collections-feeds/playlists'
 import type { AreaBag } from '.'
 
@@ -9,8 +10,15 @@ export interface CollectionsFeedsArea extends AreaBag {
   collections: CollectionService
   /** Legacy `models/Playlist.js`. */
   playlists: PlaylistService
+  /** Legacy `RssFeedManager` (opening, updating and serving feeds) on S7's `FeedCore`. */
+  feeds: FeedService
 }
 
 export function createCollectionsFeedsArea(base: BaseDeps): CollectionsFeedsArea {
-  return { collections: new CollectionService({ db: base.db }), playlists: new PlaylistService({ db: base.db }) }
+  const collections = new CollectionService({ db: base.db })
+  return {
+    collections,
+    playlists: new PlaylistService({ db: base.db }),
+    feeds: new FeedService({ db: base.db, feeds: base.feeds, libraryItems: base.libraryItems, collections, ports: base.ports })
+  }
 }

@@ -16,6 +16,9 @@ import { libraryItemToOldJSONExpanded, libraryItemToOldJSONMinified } from '../.
 import { podcastEpisodeToOldJSONExpanded } from '../../serializers/podcast'
 import { playlistJsonForUser, type PlaylistEntry } from '../../services/collections-feeds/playlists'
 import { isPodcastMedia } from '../../services/library-items'
+import { bookIncludedAudioFiles } from '../../serializers/book'
+import { feedToOldJSON, feedToOldJSONMinified } from '../../serializers/feed'
+import type { FeedOptions } from '../../services/collections-feeds/feeds'
 import type { CollectionRow } from '../../services/collections-feeds/collections'
 
 const text = (c: Context, body: string, status: ContentfulStatusCode) => c.body(body, status, { 'content-type': 'text/html; charset=utf-8' })
@@ -87,6 +90,36 @@ const badBatchItems = (items: any): boolean =>
 export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
   const collections = deps.areas.collectionsFeeds.collections
   const playlists = deps.areas.collectionsFeeds.playlists
+  const feedService = deps.areas.collectionsFeeds.feeds
+
+  /** Legacy `RSSFeedController.middleware`: only admins (and root) manage feeds. */
+  const withFeedAdmin = (handler: (c: Context<AppEnv>, body: Record<string, any>) => Promise<Response>) => async (c: Context<AppEnv>) => {
+    const user = c.get('user')!
+    if (user.type !== 'root' && user.type !== 'admin') {
+      logger.error(`[RSSFeedController] Non-admin user "${user.username}" attempted to make a request to an RSS feed route`)
+      return sendStatus(c, 403)
+    }
+    return handler(c, c.get('body') || {})
+  }
+  /** Legacy's request body check of the three open routes, then the slug check; a string is the 400 text. */
+  const badFeedRequest = async (reqBody: Record<string, any>): Promise<string | null> => {
+    if (!reqBody.serverAddress || !reqBody.slug || typeof reqBody.serverAddress !== 'string' || typeof reqBody.slug !== 'string') {
+      logger.error(`[RSSFeedController] Invalid request body to open RSS feed`)
+      return 'Invalid request body'
+    }
+    if (await feedService.checkExistsBySlug(reqBody.slug)) {
+      logger.error(`[RSSFeedController] Cannot open RSS feed because slug "${reqBody.slug}" is already in use`)
+      return 'Slug already in use'
+    }
+    return null
+  }
+  const openedFeed = (c: Context<AppEnv>, feed: ReturnType<typeof feedService.openFeedForItem>, what: string) => {
+    if (!feed) {
+      logger.error(`[RSSFeedController] Failed to open RSS feed for ${what}`)
+      return text(c, 'Failed to open RSS feed', 500)
+    }
+    return json(c, { feed: feedToOldJSONMinified(feed) })
+  }
   const emit = (userId: string, event: string, data: unknown) => deps.ports.realtime.clientEmitter(userId, event, data)
 
   /** Legacy `PlaylistController.middleware`: 404, then 403 for anyone but the owner, then 404 for an inaccessible library. */
@@ -698,4 +731,76 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
         return text(c, 'Failed to create playlist', 500)
       }
     })
+    .get(
+      '/feeds',
+      withFeedAdmin(async (c) => {
+        const allFeeds = await feedService.getFeeds()
+        return json(c, { feeds: allFeeds.map(feedToOldJSON), minified: allFeeds.map(feedToOldJSONMinified) })
+      })
+    )
+    .post(
+      '/feeds/item/:itemId/open',
+      withFeedAdmin(async (c, reqBody) => {
+        const user = c.get('user')!
+        const itemExpanded = await deps.libraryItems.getExpandedById(c.req.param('itemId')!)
+        if (!itemExpanded) return sendStatus(c, 404)
+        if (!checkCanAccessLibraryItem(user, itemExpanded)) {
+          logger.error(`[RSSFeedController] User "${user.username}" attempted to open an RSS feed for item "${itemExpanded.media.title}" that they don't have access to`)
+          return sendStatus(c, 403)
+        }
+        if (!reqBody.serverAddress || !reqBody.slug || typeof reqBody.serverAddress !== 'string' || typeof reqBody.slug !== 'string') {
+          logger.error(`[RSSFeedController] Invalid request body to open RSS feed`)
+          return text(c, 'Invalid request body', 400)
+        }
+        const media = itemExpanded.media
+        if (isPodcastMedia(media) ? !media.podcastEpisodes.length : !bookIncludedAudioFiles(media).length) {
+          logger.error(`[RSSFeedController] Cannot open RSS feed for item "${media.title}" because it has no audio tracks`)
+          return text(c, 'Item has no audio tracks', 400)
+        }
+        const bad = await badFeedRequest(reqBody)
+        if (bad) return text(c, bad, 400)
+        return openedFeed(c, feedService.openFeedForItem(user.id, itemExpanded, reqBody as FeedOptions), `item "${media.title}"`)
+      })
+    )
+    .post(
+      '/feeds/collection/:collectionId/open',
+      withFeedAdmin(async (c, reqBody) => {
+        const bad = await badFeedRequest(reqBody)
+        if (bad) return text(c, bad, 400)
+        const expanded = await collections.getCollectionExpandedById(c.req.param('collectionId')!)
+        if (!expanded) return sendStatus(c, 404)
+        const items = expanded.items.filter((item) => !isPodcastMedia(item.media)) as Parameters<typeof feedService.openFeedForCollection>[1]['items']
+        if (!items.some((item) => bookIncludedAudioFiles(item.media).length)) {
+          logger.error(`[RSSFeedController] Cannot open RSS feed for collection "${expanded.collection.name}" because it has no audio tracks`)
+          return text(c, 'Collection has no audio tracks', 400)
+        }
+        return openedFeed(c, feedService.openFeedForCollection(c.get('user')!.id, { collection: expanded.collection, items }, reqBody as FeedOptions), `collection "${expanded.collection.name}"`)
+      })
+    )
+    .post(
+      '/feeds/series/:seriesId/open',
+      withFeedAdmin(async (c, reqBody) => {
+        const bad = await badFeedRequest(reqBody)
+        if (bad) return text(c, bad, 400)
+        const expanded = await feedService.getSeriesExpandedById(c.req.param('seriesId')!)
+        if (!expanded) return sendStatus(c, 404)
+        if (!expanded.items.some((item) => bookIncludedAudioFiles(item.media).length)) {
+          logger.error(`[RSSFeedController] Cannot open RSS feed for series "${expanded.series.name}" because it has no audio tracks`)
+          return text(c, 'Series has no audio tracks', 400)
+        }
+        return openedFeed(c, feedService.openFeedForSeries(c.get('user')!.id, expanded, reqBody as FeedOptions), `series "${expanded.series.name}"`)
+      })
+    )
+    .post(
+      '/feeds/:id/close',
+      withFeedAdmin(async (c) => {
+        const feed = await feedService.findById(c.req.param('id')!)
+        if (!feed) {
+          logger.error(`[RSSFeedController] Cannot close RSS feed because feed "${c.req.param('id')}" does not exist`)
+          return sendStatus(c, 404)
+        }
+        await feedService.closeFeed(feed)
+        return sendStatus(c, 200)
+      })
+    )
 }
