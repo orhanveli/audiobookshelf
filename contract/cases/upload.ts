@@ -69,12 +69,12 @@ export const cases: ContractCase[] = [
   // Path traversal: every name is sanitized (separators stripped, a dots-only part dropped) and busboy keeps only a file
   // name's base, so each upload lands under the library folder. `files` lists where it lands and where it would have
   // escaped to (compared for absence); escapes above the media root cannot be listed (the harness confines `files`).
-  ...[
+  ...(<{ name: string; fields: Record<string, string>; file: string; files: string[] }[]>[
     { name: "author '../..'", fields: { title: 'Trav A', author: '../..' }, file: 'a.mp3', files: ['<MEDIA>/books/Trav A/a.mp3', '<MEDIA>/Trav A/a.mp3'] },
     { name: "series '..'", fields: { title: 'Trav B', author: 'Trav Author', series: '..' }, file: 'a.mp3', files: ['<MEDIA>/books/Trav Author/Trav B/a.mp3', '<MEDIA>/books/Trav B/a.mp3'] },
     { name: "title 'a/../../b'", fields: { title: 'a/../../b' }, file: 'a.mp3', files: ['<MEDIA>/books/a....b/a.mp3', '<MEDIA>/b/a.mp3', '<MEDIA>/books/b/a.mp3'] },
     { name: "a file named '../../evil.mp3'", fields: { title: 'Trav D' }, file: '../../evil.mp3', files: ['<MEDIA>/books/Trav D/evil.mp3', '<MEDIA>/evil.mp3', '<MEDIA>/books/evil.mp3'] }
-  ].map(
+  ]).map(
     (t): ContractCase => ({
       name: `upload: traversal, ${t.name}, as root`,
       method: 'POST',
