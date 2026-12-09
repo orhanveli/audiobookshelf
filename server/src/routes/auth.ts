@@ -14,7 +14,7 @@ import { userLoginResponse } from '../serializers/user'
 // passport-local `lookup`: absent, null and object values count as missing; scalars pass through for the type check.
 const credential = (value: unknown): unknown => (value === undefined || value === null || typeof value === 'object' ? null : value)
 
-const clientOf = (c: Context<AppEnv>) => ({
+export const clientOf = (c: Context<AppEnv>) => ({
   ip: getClientIp(c.req.raw.headers, c.env?.server?.requestIP(c.req.raw)?.address),
   userAgent: c.req.header('user-agent')
 })
@@ -93,7 +93,7 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
       if (await settings.hasRootUser()) return sendStatus(c, 500)
 
       const newRoot = c.get('body').newRoot as Record<string, unknown> | null | undefined
-      // Legacy dereferences newRoot unchecked, throws inside the handler and never answers; fail the request instead.
+      // Legacy dereferences newRoot unchecked, throws inside the async handler, and the unhandledRejection handler exits the process (Server.js:248-251); fail the request instead.
       if (!newRoot || typeof newRoot !== 'object') return sendStatus(c, 400)
       const { username, password } = newRoot
       if ((username !== undefined && typeof username !== 'string') || (password !== undefined && typeof password !== 'string')) return sendStatus(c, 400)
