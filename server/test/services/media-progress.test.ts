@@ -111,4 +111,47 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     expect(await createUpdateMediaProgress(deps.db, admin, { libraryItemId: item('Book 1').id, episodeId: episode('Episode One') })).toEqual({ error: 'Episode does not belong to library item', statusCode: 400 })
     expect(await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.userId, admin.id))).toEqual([])
   })
+
+  test('Sequelize set(): string and 0/1 booleans are sanitized, an equal finishedAt is no change', async () => {
+    const { deps, user, item } = await setup()
+    const u = await user('user')
+    const solo = item('Book Solo') // finished
+    const before = (await findMediaProgress(deps.db, u.id, solo.mediaId))!
+    const res = await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo.id, hideFromContinueListening: 'true', isFinished: 1, finishedAt: before.finishedAt!.valueOf() })
+    if (!('mediaProgress' in res)) throw new Error('expected a progress')
+    expect(res.mediaProgress).toMatchObject({ hideFromContinueListening: true, isFinished: true, finishedAt: before.finishedAt })
+    const res2 = await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo.id, hideFromContinueListening: 'false' })
+    if (!('mediaProgress' in res2)) throw new Error('expected a progress')
+    expect(res2.mediaProgress.hideFromContinueListening).toBe(false)
+    // lodash isEqual(0, -0): a -0 currentTime on a row at 0 is no change, so a finished row stays finished.
+    await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo.id, currentTime: 0, hideFromContinueListening: true })
+    const res3 = await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo.id, currentTime: -0 })
+    if (!('mediaProgress' in res3)) throw new Error('expected a progress')
+    expect(res3.mediaProgress).toMatchObject({ isFinished: true, hideFromContinueListening: true })
+  })
+
+  test('ids that are not a string or number find nothing; a book item without its book row is refused (porting/users-auth.md)', async () => {
+    const { deps, user, item } = await setup()
+    const admin = await user('admin')
+    expect(await createUpdateMediaProgress(deps.db, admin, { libraryItemId: { id: 1 } })).toEqual({ error: 'Library item not found', statusCode: 404 })
+    expect(await createUpdateMediaProgress(deps.db, admin, { libraryItemId: [1] })).toEqual({ error: 'Library item not found', statusCode: 404 })
+    expect(await createUpdateMediaProgress(deps.db, admin, { episodeId: {} })).toEqual({ error: 'Episode not found', statusCode: 404 })
+    const book1 = item('Book 1')
+    deps.sqlite.run('PRAGMA foreign_keys = OFF')
+    deps.sqlite.run('DELETE FROM books WHERE id = ?', [book1.mediaId])
+    expect(await createUpdateMediaProgress(deps.db, admin, { libraryItemId: book1.id })).toEqual({ error: 'User does not have access to this library item', statusCode: 403 })
+    expect(await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.userId, admin.id))).toEqual([])
+  })
+
+  test("an invalid finishedAt is stored as legacy stores it, the text 'Invalid date' (P2-R32)", async () => {
+    const { deps, user, item } = await setup()
+    const u = await user('user')
+    const raw = (mediaItemId: string) => deps.sqlite.query<{ finishedAt: unknown }, [string, string]>('SELECT finishedAt FROM mediaProgresses WHERE userId = ? AND mediaItemId = ?').get(u.id, mediaItemId)!.finishedAt
+    const book1 = item('Book 1')
+    expect('mediaProgress' in (await createUpdateMediaProgress(deps.db, u, { libraryItemId: book1.id, isFinished: true, finishedAt: 'garbage' }))).toBe(true)
+    expect(raw(book1.mediaId)).toBe('Invalid date')
+    const ebook = item('Ebook Only') // no row yet: the create path
+    expect('mediaProgress' in (await createUpdateMediaProgress(deps.db, u, { libraryItemId: ebook.id, isFinished: true, finishedAt: 'garbage' }))).toBe(true)
+    expect(raw(ebook.mediaId)).toBe('Invalid date')
+  })
 })
