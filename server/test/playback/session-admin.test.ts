@@ -171,6 +171,15 @@ describe('local session sync (legacy syncLocalSession)', () => {
     expect(await deps.db.select().from(playbackSessions)).toEqual(before)
   })
 
+  test('explicit content: restricted (no explicit access) syncing Book Solo (explicit, untagged, in Books) is not stored', async () => {
+    const { app, deps } = await setup()
+    const before = await deps.db.select().from(playbackSessions)
+    const restricted = await tokenFor(app, 'restricted', 'contract-restricted-pw')
+    const explicit = { ...localSession, id: 'play_local_unit_x', libraryItemId: solo.id }
+    expect(((await (await post(app, '/api/session/local-all', { sessions: [explicit] }, restricted)).json()) as LocalAll).results).toEqual([notFound(explicit.id)])
+    expect(await deps.db.select().from(playbackSessions)).toEqual(before)
+  })
+
   test('update path: a session sent without updatedAt keeps the stored updatedAt (Sequelize drops undefined, silent)', async () => {
     const { app, auth, deps } = await setup()
     const [before] = await deps.db.select().from(playbackSessions).where(eq(playbackSessions.id, sessionIds[0]!))
@@ -182,7 +191,7 @@ describe('local session sync (legacy syncLocalSession)', () => {
     expect(after!.updatedAt).toEqual(before!.updatedAt)
   })
 
-  test('a non-string session id fails as a 500 (legacy throws on startsWith and the request hangs)', async () => {
+  test('a non-string session id fails as a 500 (legacy throws on startsWith and the unhandled rejection exits the process)', async () => {
     const { app, auth, deps } = await setup()
     const before = await deps.db.select().from(playbackSessions)
     expect((await post(app, '/api/session/local', { ...localSession, id: 5 }, auth.user)).status).toBe(500)

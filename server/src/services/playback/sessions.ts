@@ -421,7 +421,7 @@ export class PlaybackSessionService {
 
     // TODO: Temp update local playback session id to uuidv4 & library item/book/episode ids
     const clientSessionId = sessionJson.id
-    // A non-string id throws here, as in legacy (where the request then hangs; here the error handler answers 500).
+    // A non-string id throws here, as in legacy, where the unhandled rejection exits the process (P2-R26); here the error handler answers 500.
     if ((sessionJson.id as string | null | undefined)?.startsWith('play_local_')) {
       const key = `${user.id}:${sessionJson.id}`
       if (!this.oldPlaybackSessionMap[key]) {

@@ -69,7 +69,7 @@ export function publicRoutes(deps: AppDeps): Hono<AppEnv> {
 
     const user = await deps.users.getById(playbackSession.userId)
     if (!user) {
-      // Legacy reads `user.username` unguarded and the request hangs; answer 404 instead (P2-R22, deviations row).
+      // Legacy reads `user.username` unguarded and the unhandled rejection exits the process; answer 404 instead (P2-R22, P2-R26, deviations row).
       logger.error(`[SessionController] Unable to find user "${playbackSession.userId}" for playback session "${id}"`)
       return sendStatus(c, 404)
     }

@@ -85,7 +85,7 @@ describe('PlaybackSessionService (legacy PlaybackSessionManager)', () => {
     expect(deps.areas.playback.playbackSessions.sessions.filter((s) => s.userId === userId)).toHaveLength(1)
   })
 
-  test('track of a session whose owner was deleted: 404 (legacy hangs, P2-R22)', async () => {
+  test('track of a session whose owner was deleted: 404 (legacy exits the process, P2-R22/P2-R26)', async () => {
     const { app, deps, start } = await setup()
     const { id } = await start()
     deps.sqlite.run('PRAGMA foreign_keys = OFF')
