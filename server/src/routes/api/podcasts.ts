@@ -5,18 +5,28 @@ import { podcasts, libraryItems } from '../../db/schema'
 import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
 import { requireLibraryAccess } from '../../http/permissions'
+import { requirePodcastItem } from '../../http/podcast'
+import { qsQuery } from '../../http/query'
+import { zipResponse } from '../../http/zip'
 import { sendStatus } from '../../http/send-status'
 import { logger } from '../../lib/logger'
 import { generateOpml, parseOpml } from '../../lib/opml'
-import { getPodcastFeed } from '../../lib/podcast-feed'
-import { libraryItemToOldJSONExpanded } from '../../serializers/library-item'
-import { isPodcastMedia } from '../../services/library-items'
+import { findMatchingEpisodesInFeed, getPodcastFeed } from '../../lib/podcast-feed'
+import { libraryItemToOldJSON, libraryItemToOldJSONExpanded } from '../../serializers/library-item'
+import { podcastEpisodeToOldJSON, podcastEpisodeToOldJSONExpanded } from '../../serializers/podcast'
+import { isPodcastMedia, type LibraryItemExpanded, type PodcastExpanded } from '../../services/library-items'
 import { userPermissionPodcastWhere } from '../../services/permission-filters'
 import { validateUrl, type PodcastCoverDownloader } from '../../services/podcasts/create'
+import { buildEpisodeZipFileEntries, type EpisodeBatchError } from '../../services/podcasts/episodes'
+import { canDelete, canDownload, canUpdate } from '../../auth/item-access'
 
 type Json = Record<string, any>
 const isAdminOrUp = (type: string | null | undefined) => type === 'admin' || type === 'root'
 const text = (c: Context<AppEnv>, status: 400 | 404 | 500, message: string) => c.body(message, status, { 'content-type': 'text/html; charset=utf-8' })
+// Legacy `sendErrorResult`
+const sendErrorResult = (c: Context<AppEnv>, result: EpisodeBatchError) => (result.errorMessage ? text(c, result.errorStatus as 400, result.errorMessage) : sendStatus(c, result.errorStatus))
+// Set by `requirePodcastItem`, which refuses anything but a podcast
+const podcastItem = (c: Context<AppEnv>) => c.get('libraryItem') as LibraryItemExpanded & { media: PodcastExpanded }
 
 /** A6 podcasts: legacy `PodcastController` (`ApiRouter.js:249-265`) and `LibraryController.getOPMLFile` (`ApiRouter.js:94`). */
 export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
@@ -78,6 +88,112 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
         if (!folder) return text(c, 404, 'Folder not found')
         deps.ports.podcastDownloads.createPodcastsFromFeedUrls(rssFeeds, folder, !!body.autoDownloadEpisodes)
         return sendStatus(c, 200)
+      })
+      .post('/podcasts/episodes/batch/get', async (c) => {
+        try {
+          const resolved = await deps.areas.podcasts.episodes.resolve(c.get('body')?.episodes, c.get('user')!)
+          if ('errorStatus' in resolved) return sendErrorResult(c, resolved)
+          return json(c, { episodes: resolved.resolvedEpisodes.map(({ libraryItem, episode }) => podcastEpisodeToOldJSONExpanded(episode, libraryItem.id)) })
+        } catch (error) {
+          logger.error(`[PodcastController] Failed to batch get episodes`, error)
+          return text(c, 500, 'Failed to get episodes')
+        }
+      })
+      .post('/podcasts/episodes/batch/update', async (c) => {
+        const user = c.get('user')!
+        if (!canUpdate(user)) {
+          logger.warn(`[PodcastController] User "${user.username}" attempted to batch update episodes without permission`)
+          return sendStatus(c, 403)
+        }
+        try {
+          const resolved = await deps.areas.podcasts.episodes.resolve(c.get('body'), user, true)
+          if ('errorStatus' in resolved) return sendErrorResult(c, resolved)
+          if (!resolved.resolvedEpisodes.length) return text(c, 404, 'Episodes not found')
+          return json(c, { success: true, updates: deps.areas.podcasts.episodes.batchUpdate(resolved.resolvedEpisodes) })
+        } catch (error) {
+          logger.error(`[PodcastController] Failed to batch update episodes`, error)
+          return text(c, 500, 'Failed to update episodes')
+        }
+      })
+      .post('/podcasts/episodes/batch/delete', async (c) => {
+        const user = c.get('user')!
+        if (!canDelete(user)) {
+          logger.warn(`[PodcastController] User "${user.username}" attempted to batch delete episodes without permission`)
+          return sendStatus(c, 403)
+        }
+        const hardDelete = qsQuery(c).hard === '1'
+        try {
+          const resolved = await deps.areas.podcasts.episodes.resolve(c.get('body')?.episodes, user)
+          if ('errorStatus' in resolved) return sendErrorResult(c, resolved)
+          if (!resolved.resolvedEpisodes.length) return text(c, 404, 'Episodes not found')
+          return json(c, { success: true, removed: await deps.areas.podcasts.episodes.batchDelete(resolved.resolvedEpisodes, hardDelete) })
+        } catch (error) {
+          logger.error(`[PodcastController] Failed to batch delete episodes`, error)
+          return text(c, 500, 'Failed to delete episodes')
+        }
+      })
+      .post('/podcasts/episodes/batch/download', async (c) => {
+        const user = c.get('user')!
+        if (!canDownload(user)) {
+          logger.warn(`[PodcastController] User "${user.username}" attempted to download episodes without permission`)
+          return sendStatus(c, 403)
+        }
+        let resolved: Awaited<ReturnType<typeof deps.areas.podcasts.episodes.resolve>>
+        try {
+          resolved = await deps.areas.podcasts.episodes.resolve(c.get('body')?.episodes, user)
+        } catch (error) {
+          logger.error(`[PodcastController] Failed to resolve episodes for download`, error)
+          return text(c, 500, 'Download failed')
+        }
+        if ('errorStatus' in resolved) return sendErrorResult(c, resolved)
+        const entries = buildEpisodeZipFileEntries(resolved.resolvedEpisodes, resolved.matchedLibraryItemCount > 1)
+        if (!entries.length) {
+          logger.warn(`[PodcastController] No downloadable episode files found for user "${user.username}"`)
+          return text(c, 404, 'No downloadable episode files found')
+        }
+        const filename = `PodcastEpisodes-${Date.now()}.zip`
+        logger.info(`[PodcastController] User "${user.username}" requested zip download for ${entries.length} episode(s) "${filename}"`)
+        return zipResponse(c, filename, entries)
+      })
+      .get('/podcasts/:id/search-episode', requirePodcastItem, async (c) => {
+        const rssFeedUrl = podcastItem(c).media.feedURL
+        if (!rssFeedUrl) {
+          logger.error(`[PodcastController] findEpisode: Podcast has no feed url`)
+          return text(c, 400, 'Podcast does not have an RSS feed URL')
+        }
+        const searchTitle = qsQuery(c).title
+        if (!searchTitle || typeof searchTitle !== 'string') return sendStatus(c, 500)
+        // Legacy `podcastUtils.findMatchingEpisodes`: a failed fetch is no feed
+        const feed = await getPodcastFeed(rssFeedUrl, deps.config).catch(() => null)
+        return json(c, { episodes: findMatchingEpisodesInFeed(feed, searchTitle) || [] })
+      })
+      .get('/podcasts/:id/episode/:episodeId', requirePodcastItem, (c) => {
+        const item = podcastItem(c)
+        const episodeId = c.req.param('episodeId')
+        const episode = item.media.podcastEpisodes.find((ep) => ep.id === episodeId)
+        if (!episode) {
+          logger.error(`[PodcastController] getEpisode episode ${episodeId} not found for item ${item.id}`)
+          return sendStatus(c, 404)
+        }
+        return json(c, podcastEpisodeToOldJSON(episode, item.id))
+      })
+      .patch('/podcasts/:id/episode/:episodeId', requirePodcastItem, async (c) => {
+        const item = podcastItem(c)
+        const episode = item.media.podcastEpisodes.find((ep) => ep.id === c.req.param('episodeId'))
+        if (!episode) return text(c, 404, 'Episode not found')
+        await deps.areas.podcasts.episodes.updateEpisode(item, episode, c.get('body'))
+        return json(c, libraryItemToOldJSONExpanded(item))
+      })
+      .delete('/podcasts/:id/episode/:episodeId', requirePodcastItem, async (c) => {
+        const item = podcastItem(c)
+        const episodeId = c.req.param('episodeId')
+        const episode = item.media.podcastEpisodes.find((ep) => ep.id === episodeId)
+        if (!episode) {
+          logger.error(`[PodcastController] removeEpisode episode ${episodeId} not found for item ${item.id}`)
+          return sendStatus(c, 404)
+        }
+        await deps.areas.podcasts.episodes.removeEpisode(item, episode, qsQuery(c).hard === '1')
+        return json(c, libraryItemToOldJSON(item))
       })
       // Legacy `LibraryController.getOPMLFile`: the library's podcasts the user may see (explicit and tag rules), as OPML
       .get('/libraries/:id/opml', requireLibraryAccess, async (c) => {

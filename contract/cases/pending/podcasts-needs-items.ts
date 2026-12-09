@@ -11,10 +11,7 @@ const podcastsLibrary = db.query<{ id: string }, []>("SELECT id FROM libraries W
 const podcastsFolder = db.query<{ id: string }, [string]>('SELECT id FROM libraryFolders WHERE libraryId = ?').get(podcastsLibrary)!.id
 db.close()
 
-const createdRows = [
-  ...['id', 'ino', 'mediaId', 'mtime', 'ctime', 'birthtime', 'createdAt', 'updatedAt', 'libraryFiles'].map((col) => `/libraryItems/4/${col}`),
-  ...['id', 'lastEpisodeCheck', 'createdAt', 'updatedAt'].map((col) => `/podcasts/1/${col}`)
-]
+const createdRows = [...['id', 'ino', 'mediaId', 'mtime', 'ctime', 'birthtime', 'createdAt', 'updatedAt', 'libraryFiles'].map((col) => `/libraryItems/4/${col}`), ...['id', 'lastEpisodeCheck', 'createdAt', 'updatedAt'].map((col) => `/podcasts/1/${col}`)]
 const createdResponse = ['/id', '/ino', '/mediaId', '/addedAt', '/updatedAt', '/mtimeMs', '/ctimeMs', '/birthtimeMs', '/media/id', '/media/libraryItemId', '/media/lastEpisodeCheck', '/libraryFiles/0/ino', '/libraryFiles/0/addedAt', '/libraryFiles/0/updatedAt']
 
 export const cases: ContractCase[] = [
@@ -31,3 +28,20 @@ export const cases: ContractCase[] = [
     allow: [...createdResponse, ...createdRows]
   }
 ]
+
+// PENDING: `GET /podcasts/:id/search-episode` past the feed URL check needs a podcast with a feed URL; the setup sets it with A2's
+// `PATCH /items/:id/media`, not merged yet. Move into contract/cases/podcasts-episodes.ts when it is. The search itself is pinned meanwhile
+// in server/test/podcasts/episodes.test.ts.
+const fixture = new Database(path.resolve(import.meta.dir, '../../fixtures/data/config/absdatabase.sqlite'), { readonly: true })
+const podcastItem = fixture.query<{ id: string }, []>("SELECT id FROM libraryItems WHERE mediaType = 'podcast'").get()!.id
+fixture.close()
+const withStubFeed = {
+  env: { SSRF_REQUEST_FILTER_WHITELIST: '127.0.0.1' },
+  setup: [{ method: 'PATCH' as const, path: `/api/items/${podcastItem}/media`, as: 'root' as const, body: { metadata: { feedUrl: '{{stubOrigin}}/podcasts/feed.xml' } } }]
+}
+cases.push(
+  { name: 'podcasts: search episode in the stub feed', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode?title=beginning`, as: 'user', ...withStubFeed },
+  { name: 'podcasts: search episode with no match', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode?title=zzzzqqqq`, as: 'user', ...withStubFeed },
+  { name: 'podcasts: search episode without title (500)', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode`, as: 'user', ...withStubFeed },
+  { name: 'podcasts: search episode with a repeated title (500)', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode?title=a&title=b`, as: 'user', ...withStubFeed }
+)
