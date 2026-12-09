@@ -116,8 +116,8 @@ describe('config/email', () => {
   })
 
   it('edit device: specific users require one user; POST replaces the device in the list', async () => {
-    let body: { ereaderDevices: object[] } | undefined
-    server.use(http.post(apiPath('/api/emails/ereader-devices'), async ({ request }) => ((body = (await request.json()) as never), HttpResponse.json({ ereaderDevices: body?.ereaderDevices }))))
+    let body: { ereaderDevices: object[] } | undefined = undefined
+    server.use(http.post(apiPath('/api/emails/ereader-devices'), async ({ request }) => ((body = (await request.json()) as { ereaderDevices: object[] }), HttpResponse.json({ ereaderDevices: body.ereaderDevices }))))
     const { user } = setup()
     await user.click(within(await row('Kindle')).getByRole('button', { name: 'edit' }))
     const dialog = await screen.findByRole('dialog')

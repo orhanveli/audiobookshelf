@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { loadEmailSettings, loadUsers as fetchUsers, saveEReaderDevices, sendTestEmail, updateEmailSettings } from '@/api/emails'
 import type { UserWithSession } from '@/api/types/config'
-import type { EmailSettings, EReaderDevice } from '@/api/types/config-b'
+import type { EmailFields, EmailSettings, EReaderDevice } from '@/api/types/config-b'
 import { SettingsContent } from '@/components/app/SettingsContent'
 import { EReaderDeviceModal } from '@/components/modals/emails/EReaderDeviceModal'
 import { Btn } from '@/components/ui/Btn'
@@ -16,7 +16,7 @@ import { blurWithin } from '@/lib/item-edit'
 import { toast } from '@/lib/toast'
 import { useUiStore } from '@/stores/ui'
 
-type Form = Record<string, unknown> & Omit<EmailSettings, 'ereaderDevices'>
+type Form = EmailFields & Record<string, unknown>
 const initialForm: Form = { host: null, port: 465, secure: true, rejectUnauthorized: true, user: null, pass: null, testAddress: null, fromAddress: null }
 const hasSpecificUsers = (devices: EReaderDevice[]) => devices.some((d) => d.availabilityOption === 'specificUsers')
 

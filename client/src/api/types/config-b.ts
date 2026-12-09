@@ -84,8 +84,8 @@ export interface EReaderDevice {
   users?: string[]
 }
 
-/** `GET /api/emails/settings` `settings`. `pass` is the SMTP password: shown only in the password input, as legacy. */
-export interface EmailSettings {
+/** The SMTP fields. `pass` is the SMTP password: shown only in the password input, as legacy. */
+export interface EmailFields {
   host: string | null
   port: number | string | null
   secure: boolean
@@ -94,6 +94,46 @@ export interface EmailSettings {
   pass: string | null
   testAddress: string | null
   fromAddress: string | null
+}
+
+/** `GET /api/emails/settings` `settings`. */
+export interface EmailSettings extends EmailFields {
   ereaderDevices: EReaderDevice[]
   [extra: string]: unknown
+}
+
+/** `GET /api/auth-settings`. `authOpenIDClientSecret` is shown in its input only, as legacy; never logged. */
+export interface AuthSettings {
+  authLoginCustomMessage: string | null
+  authActiveAuthMethods: string[]
+  authOpenIDIssuerURL: string | null
+  authOpenIDAuthorizationURL: string | null
+  authOpenIDTokenURL: string | null
+  authOpenIDUserInfoURL: string | null
+  authOpenIDJwksURL: string | null
+  authOpenIDLogoutURL: string | null
+  authOpenIDClientID: string | null
+  authOpenIDClientSecret: string | null
+  authOpenIDTokenSigningAlgorithm: string | null
+  authOpenIDButtonText: string | null
+  authOpenIDAutoLaunch: boolean
+  authOpenIDAutoRegister: boolean
+  authOpenIDMatchExistingBy: string | null
+  authOpenIDMobileRedirectURIs: string[]
+  authOpenIDGroupClaim: string
+  authOpenIDAdvancedPermsClaim: string
+  authOpenIDSubfolderForRedirectURLs?: string
+  authOpenIDSamplePermissions?: unknown
+  [extra: string]: unknown
+}
+
+/** The fields of an issuer's `/.well-known/openid-configuration` that the page reads. */
+export interface OpenIdConfig {
+  issuer?: string
+  authorization_endpoint?: string
+  token_endpoint?: string
+  userinfo_endpoint?: string
+  end_session_endpoint?: string
+  jwks_uri?: string
+  id_token_signing_alg_values_supported?: unknown
 }
