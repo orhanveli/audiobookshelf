@@ -30,13 +30,16 @@ export function UsersTable({ onEdit, onNumUsers }: { onEdit: (user: UserWithSess
   const currentUser = useSession((s) => s.user)
   const serverSettings = useSession((s) => s.serverSettings)
   const usersOnline = usePresence((s) => s.usersOnline)
-  const { data: users = [] } = useUsersWithLatestSession()
+  const { data: users = [], isFetching } = useUsersWithLatestSession()
   const [isDeletingUser, setIsDeletingUser] = useState(false)
   const dateFormat = serverSettings?.dateFormat
   const timeFormat = serverSettings?.timeFormat
   const userIsRoot = isRoot(currentUser)
 
-  useEffect(() => onNumUsers(users.length), [users.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Legacy emitted `numUsers` only after `loadUsers`, not on later socket events.
+  useEffect(() => {
+    if (!isFetching) onNumUsers(users.length)
+  }, [isFetching]) // eslint-disable-line react-hooks/exhaustive-deps
   useSocketEvent('user_added', (user) => addUpdateUserInList(user))
   useSocketEvent('user_updated', (user) => addUpdateUserInList(user))
   useSocketEvent('user_removed', (user) => removeUserFromList(user))

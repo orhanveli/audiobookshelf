@@ -44,6 +44,9 @@ export function EditLibrary({ isNew, library, onUpdate, handleRef }: LibraryTabP
         return false
       }
     } satisfies LibraryTabHandle
+    return () => {
+      handleRef.current = null
+    }
   })
 
   const removeFolder = (folder: FolderDraft) => {

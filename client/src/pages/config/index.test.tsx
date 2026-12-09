@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServerSettings } from '@/api/types/server-settings'
 import type { User } from '@/api/types/user'
+import { setLanguageCode } from '@/lib/i18n'
 import { toast } from '@/lib/toast'
 import { useUiStore } from '@/stores/ui'
 import { apiPath, server } from '@/test/msw'
@@ -57,6 +58,24 @@ describe('config/index', () => {
     await waitFor(() => expect(bodies).toEqual([{ storeCoverWithItem: true }]))
     await user.click(screen.getByRole('switch', { name: 'Automatically watch libraries for changes' }))
     await waitFor(() => expect(bodies[1]).toEqual({ scannerDisableWatcher: true }))
+  })
+
+  it('the date, time and language dropdowns send their value', async () => {
+    const bodies = patches()
+    const { user } = renderWithProviders(<Page />, { session: { user: admin, serverSettings } })
+    for (const [label, option] of [
+      ['Date Format', 'DD/MM/YYYY'],
+      ['Time Format', /am\/pm/],
+      ['Default Server Language', /Deutsch|German/]
+    ] as const) {
+      await user.click(await screen.findByRole('button', { name: new RegExp(label) }))
+      await user.click((await screen.findAllByRole('menuitem', { name: option }))[0])
+    }
+    await waitFor(() => expect(bodies.length).toBe(3))
+    expect(Object.keys(bodies[0] as object)).toEqual(['dateFormat'])
+    expect(Object.keys(bodies[1] as object)).toEqual(['timeFormat'])
+    expect(Object.keys(bodies[2] as object)).toEqual(['language'])
+    await setLanguageCode('en-us') // the UI language is global state
   })
 
   it('shows the error toast and keeps the old value when the update fails', async () => {

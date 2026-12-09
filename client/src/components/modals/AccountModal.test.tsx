@@ -86,4 +86,30 @@ describe('AccountModal', () => {
     await waitFor(() => expect(unlinked).toBe(true))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
+
+  it('tags: unticking all tags needs a selection; ticking them again clears it and the invert flag', async () => {
+    let body: Record<string, unknown> | undefined
+    server.use(http.patch(apiPath('/api/users/u2'), async ({ request }) => ((body = (await request.json()) as Record<string, unknown>), HttpResponse.json({ user: { id: 'u2' } }))))
+    const error = vi.spyOn(toast, 'error')
+    const { user } = open({ ...account, permissions: { ...account.permissions, accessAllTags: false, selectedTagsNotAccessible: true }, itemTagsSelected: ['scifi'] } as User)
+    await user.click(await screen.findByRole('switch', { name: 'Can Access All Tags' }))
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    await waitFor(() => expect(body).toBeDefined())
+    expect(body).toMatchObject({ permissions: { accessAllTags: true, selectedTagsNotAccessible: false }, itemTagsSelected: [] })
+    await user.click(screen.getByRole('switch', { name: 'Can Access All Tags' }))
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(error).toHaveBeenCalledWith('Must select at least one tag')
+  })
+
+  it('editing root shows no permission controls and sends no password', async () => {
+    let body: Record<string, unknown> | undefined
+    server.use(http.patch(apiPath('/api/users/r1'), async ({ request }) => ((body = (await request.json()) as Record<string, unknown>), HttpResponse.json({ user: { id: 'r1' } }))))
+    const { user } = open({ ...account, id: 'r1', username: 'root', type: 'root' } as User)
+    await screen.findByRole('button', { name: 'Submit' })
+    expect(screen.queryByRole('switch', { name: 'Can Access All Libraries' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    await waitFor(() => expect(body).toBeDefined())
+    expect(body).not.toHaveProperty('password')
+  })
 })

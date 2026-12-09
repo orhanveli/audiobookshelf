@@ -175,14 +175,14 @@ export function AccountModal({ open, onOpenChange, account }: { open: boolean; o
           <div className="w-full p-8">
             <div className="flex py-2">
               <div className="w-1/2 px-2">
-                <TextInputWithLabel value={newUser.username} label={strings.LabelUsername} trimWhitespace onChange={(v) => patch({ username: v })} />
+                <TextInputWithLabel value={newUser.username} label={strings.LabelUsername} onChange={(v) => patch({ username: v })} />
               </div>
-              <div className="w-1/2 px-2">{!isEditingRoot ? <TextInputWithLabel value={newUser.password} label={isNew ? strings.LabelPassword : strings.LabelChangePassword} type="password" onChange={(v) => patch({ password: v })} /> : <TextInputWithLabel value={newUser.email} label={strings.LabelEmail} trimWhitespace onChange={(v) => patch({ email: v })} />}</div>
+              <div className="w-1/2 px-2">{!isEditingRoot ? <TextInputWithLabel value={newUser.password} label={isNew ? strings.LabelPassword : strings.LabelChangePassword} type="password" onChange={(v) => patch({ password: v })} /> : <TextInputWithLabel value={newUser.email} label={strings.LabelEmail} onChange={(v) => patch({ email: v })} />}</div>
             </div>
             {!isEditingRoot && (
               <div className="flex py-2">
                 <div className="w-1/2 px-2">
-                  <TextInputWithLabel value={newUser.email} label={strings.LabelEmail} trimWhitespace onChange={(v) => patch({ email: v })} />
+                  <TextInputWithLabel value={newUser.email} label={strings.LabelEmail} onChange={(v) => patch({ email: v })} />
                 </div>
                 <div className="px-2 w-52">
                   <Dropdown
@@ -224,7 +224,7 @@ export function AccountModal({ open, onOpenChange, account }: { open: boolean; o
                   </div>
                 )}
 
-                <PermissionRow label={strings.LabelPermissionsAccessAllTags} value={p.accessAllTags} onChange={accessAllTagsToggled} />
+                <PermissionRow id="access-all-tags-permissions-toggle" label={strings.LabelPermissionsAccessAllTags} value={p.accessAllTags} onChange={accessAllTagsToggled} />
                 {!p.accessAllTags && (
                   <div className="my-4">
                     <div className="flex items-center">

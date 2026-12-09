@@ -107,7 +107,7 @@ export function ApiKeyModal({ open, onOpenChange, apiKey, users, onCreated, onUp
           <div className="w-full p-8">
             <div className="flex py-2">
               <div className="w-1/2 px-2">
-                <TextInputWithLabel value={newApiKey.name} readonly={!isNew} label={strings.LabelName} trimWhitespace onChange={(v) => setNewApiKey((k) => ({ ...k, name: v }))} />
+                <TextInputWithLabel value={newApiKey.name} readonly={!isNew} label={strings.LabelName} onChange={(v) => setNewApiKey((k) => ({ ...k, name: v }))} />
               </div>
               {isNew && (
                 <div className="w-1/2 px-2">

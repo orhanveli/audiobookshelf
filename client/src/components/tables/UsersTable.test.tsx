@@ -13,9 +13,9 @@ const mk = (id: string, username: string, type: string, createdAt: number, extra
 const users = [mk('u2', 'bob', 'user', 2000, { latestSession: { displayTitle: 'Old Book', deviceInfo: { manufacturer: 'Acme', model: 'Phone' } } }), mk('u1', 'root', 'root', 1000)]
 const me = mk('u1', 'root', 'root', 1000)
 
-function setup(onEdit = vi.fn()) {
+function setup(onEdit = vi.fn(), viewer: User = me) {
   server.use(http.get(apiPath('/api/users'), ({ request }) => (new URL(request.url).searchParams.get('include') === 'latestSession' ? HttpResponse.json({ users }) : HttpResponse.json({ users: [] }))))
-  return { ...renderWithProviders(<UsersTable onEdit={onEdit} onNumUsers={() => {}} />, { session: { user: me, serverSettings: { dateFormat: 'MM/dd/yyyy', timeFormat: 'HH:mm' } as never } }), onEdit }
+  return { ...renderWithProviders(<UsersTable onEdit={onEdit} onNumUsers={() => {}} />, { session: { user: viewer, serverSettings: { dateFormat: 'MM/dd/yyyy', timeFormat: 'HH:mm' } as never } }), onEdit }
 }
 
 describe('UsersTable', () => {
@@ -42,6 +42,13 @@ describe('UsersTable', () => {
     expect(screen.queryByRole('button', { name: /delete user root/i })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /edit user bob/i }))
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'u2' }))
+  })
+
+  it('an admin viewer gets no edit button for root', async () => {
+    setup(vi.fn(), mk('u3', 'adm', 'admin', 3000))
+    await screen.findByText('bob')
+    expect(screen.getByRole('button', { name: /edit user bob/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /edit user root/i })).not.toBeInTheDocument()
   })
 
   it('delete confirms, then DELETE /api/users/:id', async () => {

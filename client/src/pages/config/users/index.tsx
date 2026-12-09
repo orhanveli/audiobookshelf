@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { UserWithSession } from '@/api/types/config'
 import { SettingsContent } from '@/components/app/SettingsContent'
 import { AccountModal } from '@/components/modals/AccountModal'
@@ -17,8 +17,6 @@ export function Page() {
     setSelectedAccount(account)
     setShowAccountModal(true)
   }
-  // Legacy `beforeDestroy` closed the account modal; unmounting the page does the same.
-  useEffect(() => () => setShowAccountModal(false), [])
 
   return (
     <div>

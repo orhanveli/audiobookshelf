@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
 import { describe, expect, it, vi } from 'vitest'
 import type { ApiKey } from '@/api/types/config'
+import { apiKeyKeys } from '@/api/api-keys'
 import { toast } from '@/lib/toast'
 import { useUiStore } from '@/stores/ui'
 import { apiPath, server } from '@/test/msw'
@@ -29,8 +30,10 @@ describe('config/api-keys', () => {
   it('create: POST /api/api-keys, then the secret is shown once with a copy button and is gone after closing', async () => {
     let body: unknown
     server.use(http.post(apiPath('/api/api-keys'), async ({ request }) => ((body = await request.json()), HttpResponse.json({ apiKey: { ...key('k9', 'New key'), apiKey: 'sk-secret-value' } }))))
-    const log = vi.spyOn(console, 'log')
-    const { user } = setup()
+    const spies = (['log', 'error', 'warn', 'info'] as const).map((m) => vi.spyOn(console, m))
+    const { user, queryClient } = setup()
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     await screen.findByText('CI key')
     const add = screen.getByRole('button', { name: 'Add API Key' })
     await waitFor(() => expect(add).toBeEnabled())
@@ -43,12 +46,15 @@ describe('config/api-keys', () => {
     await waitFor(() => expect(body).toBeDefined())
     expect(body).toEqual({ name: 'New key', isActive: true, userId: 'u1', expiresIn: 3600 })
     expect(await screen.findByDisplayValue('sk-secret-value')).toHaveAttribute('readonly')
-    expect(JSON.stringify(log.mock.calls)).not.toContain('sk-secret-value')
+    // A failed copy must not log the secret.
+    await user.click(screen.getByText('content_copy'))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('sk-secret-value'))
+    expect(JSON.stringify(spies.map((x) => x.mock.calls))).not.toContain('sk-secret-value')
     await user.click(screen.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByDisplayValue('sk-secret-value')).not.toBeInTheDocument())
-    // The list row carries no secret and the key is not in the address bar.
+    // The list cache carries the new key without its secret.
     expect(await screen.findByText('New key')).toBeInTheDocument()
-    expect(window.location.href).not.toContain('sk-secret-value')
+    expect(JSON.stringify(queryClient.getQueryData(apiKeyKeys.list()))).not.toContain('sk-secret-value')
   })
 
   it('edit sends only isActive and userId; nothing changed shows an info toast', async () => {

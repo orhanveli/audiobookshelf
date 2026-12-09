@@ -44,8 +44,8 @@ export function precedenceOf(sources: Source[]): string[] {
 export function LibraryScannerSettings({ library, onUpdate }: LibraryTabProps) {
   const strings = useStrings()
   const [sources, setSources] = useState<Source[]>(() => initSources(library.settings?.metadataPrecedence))
-  // Legacy numbered rows from the library prop's precedence, which only changes on init (the modal's copy), not while editing.
-  const [numbering, setNumbering] = useState<string[]>(() => [...(library.settings?.metadataPrecedence || [])].reverse())
+  // Legacy `getSourceIndex` reads the modal's live copy, so the numbers follow every drag and toggle.
+  const numbering = [...(library.settings?.metadataPrecedence || [])].reverse()
 
   const update = (next: Source[]) => {
     setSources(next)
@@ -62,7 +62,6 @@ export function LibraryScannerSettings({ library, onUpdate }: LibraryTabProps) {
           small
           onClick={() => {
             const reset = [...metadataSourceData].map((s) => ({ ...s })).reverse()
-            setNumbering([...precedenceOf(reset)].reverse())
             update(reset)
           }}
         >
@@ -81,6 +80,7 @@ export function LibraryScannerSettings({ library, onUpdate }: LibraryTabProps) {
 
       <SortableRows
         items={sources}
+        isDraggable={(source) => source.include}
         onReorder={update}
         renderItem={(source, { handle, dragging }) => {
           const index = sources.findIndex((s) => s.id === source.id)
@@ -91,7 +91,7 @@ export function LibraryScannerSettings({ library, onUpdate }: LibraryTabProps) {
                 <span ref={ref} {...handleProps} className="material-symbols drag-handle text-xl text-gray-400 hover:text-gray-50 mr-2 md:mr-4">
                   reorder
                 </span>
-                <div className="text-center py-1 w-8 min-w-8">{source.include ? numbering.findIndex((s) => s === source.id) + 1 : ''}</div>
+                <div className="text-center py-1 w-8 min-w-8">{source.include ? numbering.indexOf(source.id) + 1 : ''}</div>
                 <div className="grow inline-flex justify-between px-4 py-3">
                   {source.name} {source.include && (index === firstActive || index === lastActive) && <span className="px-2 italic font-semibold text-xs text-gray-400">{index === firstActive ? strings.LabelHighestPriority : strings.LabelLowestPriority}</span>}
                 </div>

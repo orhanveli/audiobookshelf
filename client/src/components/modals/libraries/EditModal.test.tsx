@@ -124,4 +124,15 @@ describe('libraries/EditModal', () => {
     await screen.findByRole('button', { name: 'Create' })
     expect(screen.queryByText('Tools', { selector: '.tab' })).not.toBeInTheDocument()
   })
+
+  it('scanner tab: row numbers follow toggles live and an enabled source never shows 0', async () => {
+    const { user } = open(library)
+    await user.click(await screen.findByText('Scanner', { selector: '.tab' }))
+    const num = (name: string) => screen.getByText(name).closest('li')!.querySelector('div.text-center')!.textContent
+    expect([num('Folder structure'), num('Audio file meta tags OR ebook metadata'), num('NFO file')]).toEqual(['2', '1', ''])
+    await user.click(screen.getByRole('switch', { name: 'NFO file' }))
+    expect([num('Folder structure'), num('Audio file meta tags OR ebook metadata'), num('NFO file')]).toEqual(['2', '1', '3'])
+    await user.click(screen.getByRole('switch', { name: 'Audio file meta tags OR ebook metadata' }))
+    expect([num('Folder structure'), num('NFO file')]).toEqual(['1', '2'])
+  })
 })

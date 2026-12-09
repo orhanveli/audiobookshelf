@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { qk } from '@/api/keys'
+import { addUpdateLibrary } from '@/api/libraries'
 import type { Library } from '@/api/types/library'
 import { useUiStore } from '@/stores/ui'
 import { apiPath, server } from '@/test/msw'
@@ -34,6 +35,13 @@ describe('LibrariesTable', () => {
     setup()
     const names = (await screen.findAllByTestId('library-name')).map((n) => n.textContent)
     expect(names).toEqual(['Books', 'Podcasts', 'Third'])
+  })
+
+  it('a library added through the socket cache update shows up in order', async () => {
+    setup()
+    await screen.findAllByTestId('library-name')
+    act(() => addUpdateLibrary(lib('d', 'Fourth', 4)))
+    await waitFor(() => expect(screen.getAllByTestId('library-name').map((n) => n.textContent)).toEqual(['Books', 'Podcasts', 'Third', 'Fourth']))
   })
 
   it('drag reorder posts the legacy order body after the drag settles', async () => {

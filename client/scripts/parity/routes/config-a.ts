@@ -43,6 +43,16 @@ export const routes: ParityRoute[] = [
   { name: 'config-api-keys', path: '/config/api-keys', actor: 'root' },
   { name: 'library-modal-new', path: '/config/libraries', actor: 'root', prepare: async (page) => void (await page.getByText('Add Library', { exact: true }).first().click()) },
   { name: 'library-modal-details', path: '/config/libraries', actor: 'root', prepare: (page) => openLibraryEdit(page) },
+  {
+    name: 'library-modal-browse',
+    path: '/config/libraries',
+    actor: 'root',
+    prepare: async (page) => {
+      await openLibraryEdit(page)
+      await page.getByText('Browse for Folder', { exact: true }).locator('visible=true').first().click()
+      await page.locator('.folder-container').first().waitFor()
+    }
+  },
   { name: 'library-modal-settings', path: '/config/libraries', actor: 'root', prepare: (page) => openLibraryEdit(page, 'Settings') },
   { name: 'library-modal-scanner', path: '/config/libraries', actor: 'root', prepare: (page) => openLibraryEdit(page, 'Scanner') },
   { name: 'library-modal-schedule', path: '/config/libraries', actor: 'root', prepare: (page) => openLibraryEdit(page, 'Schedule') },

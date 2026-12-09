@@ -81,4 +81,27 @@ describe('config/sessions', () => {
     await user.click(within(row).getByText('Alpha'))
     expect(await screen.findByRole('dialog', { name: 'Session a' })).toBeInTheDocument()
   })
+
+  it('closing an open session reloads the open sessions; removing the last row of the last page loads the previous page', async () => {
+    let opens = 0
+    server.use(
+      http.post(apiPath('/api/session/o/close'), () => HttpResponse.json({})),
+      http.delete(apiPath('/api/sessions/a'), () => HttpResponse.json({}))
+    )
+    const { searches, user } = setup([s('a', 'Alpha')])
+    server.use(http.get(apiPath('/api/sessions/open'), () => ((opens += 1), HttpResponse.json({ sessions: [s('o', 'Open Book')], shareSessions: [] }))))
+    await user.click(await screen.findByText('Open Book'))
+    await user.click(await screen.findByRole('button', { name: 'Close Open Session' }))
+    useUiStore.getState().confirm?.callback(true)
+    await waitFor(() => expect(opens).toBeGreaterThan(0))
+    // Page 2 of 3 with one session left (total 21 at 10 per page): deleting it moves back to page 1.
+    server.use(http.get(apiPath('/api/sessions'), ({ request }) => (searches.push(new URL(request.url).search), HttpResponse.json({ sessions: [s('a', 'Alpha')], total: 21, numPages: 3, page: Number(new URL(request.url).searchParams.get('page')) }))))
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await waitFor(() => expect(searches.at(-1)).toContain('page=2'))
+    await user.click((await screen.findByText('Alpha')).closest('tr')!.querySelector('td:nth-child(2)')!)
+    await user.click(await screen.findByRole('button', { name: 'Delete' }))
+    useUiStore.getState().confirm?.callback(true)
+    await waitFor(() => expect(searches.at(-1)).toContain('page=1'))
+  })
 })
