@@ -200,6 +200,26 @@ describe('book', () => {
     await waitFor(() => expect(sent).toHaveBeenCalledWith({ libraryItemId: 'li1', deviceName: 'Kindle' }))
   })
 
+  test('detail filter links carry the base64 encoded once, as legacy', async () => {
+    signIn(makeUser('root'))
+    serveItem(makeBook({}, { metadata: { ...makeBook().media.metadata, narrators: ['Anna'] } }))
+    renderApp('/item/li1')
+
+    // base64('Anna') = 'QW5uYQ==': legacy's URL had %3D, not %253D
+    expect(await screen.findByRole('link', { name: 'Anna' })).toHaveAttribute('href', `${routerBasePath}/library/lib1/bookshelf?filter=narrators.QW5uYQ%3D%3D`)
+  })
+
+  test('root gets the full legacy menu for a book with tracks', async () => {
+    signIn(makeUser('root'))
+    serveItem(makeBook())
+    renderApp('/item/li1')
+    const user = userEvent.setup()
+
+    expect(await screen.findByRole('heading', { name: 'Book One' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent)).toEqual(['Collections', 'Your Playlists', 'Open RSS Feed', 'Download', 'Share', 'Delete'])
+  })
+
   test('a guest sees no edit, finished-only actions and no delete', async () => {
     signIn(makeUser('guest', { permissions: { download: false, update: false, delete: false, upload: false, accessAllLibraries: true, accessAllTags: true, accessExplicitContent: true } }))
     serveItem(makeBook())
@@ -259,9 +279,14 @@ describe('podcast', () => {
     await waitFor(() => expect(cleared).toHaveBeenCalled())
   })
 
-  test('play starts the first unfinished episode of the table with the rest queued', async () => {
-    signIn(makeUser('root'))
-    serveItem(makePodcast())
+  test('play starts the first unfinished episode of the table with the unfinished rest queued', async () => {
+    const finished = (episodeId: string) => ({ id: `mp-${episodeId}`, userId: 'root-id', libraryItemId: 'pi1', episodeId, mediaItemId: episodeId, mediaItemType: 'podcastEpisode' as const, duration: 60, progress: 1, currentTime: 60, isFinished: true, hideFromContinueListening: false, ebookLocation: null, ebookProgress: null, lastUpdate: 0, startedAt: 0, finishedAt: 0 })
+    signIn(makeUser('root', { mediaProgress: [finished('e3'), finished('e1')] }))
+    localStorage.setItem('podcastEpisodesFilter', 'all')
+    const podcast = makePodcast()
+    const episodes = (podcast.media as { episodes: { id: string; publishedAt: number; title: string }[] }).episodes
+    episodes.push({ ...episodes[1], id: 'e3', title: 'Episode e3', publishedAt: 3 })
+    serveItem(podcast)
     const play = vi.fn()
     const off = bus.on('play-item', play)
     renderApp('/item/pi1')
@@ -269,8 +294,9 @@ describe('podcast', () => {
 
     // The cover's play button (each episode row also has one)
     await user.click((await screen.findAllByRole('button', { name: /^Play$/ }))[0])
-    // Default sort is pub date descending: e2, e1
-    expect(play.mock.calls[0][0]).toMatchObject({ libraryItemId: 'pi1', episodeId: 'e2', queueItems: [{ episodeId: 'e2', subtitle: 'Pod', duration: 60 }, { episodeId: 'e1' }] })
+    // Default sort is pub date descending: e3 (finished), e2, e1 (finished): start at e2, queue only e2
+    expect(play.mock.calls[0][0]).toMatchObject({ libraryItemId: 'pi1', episodeId: 'e2' })
+    expect(play.mock.calls[0][0].queueItems).toEqual([expect.objectContaining({ episodeId: 'e2', subtitle: 'Pod', duration: 60 })])
     off()
   })
 })

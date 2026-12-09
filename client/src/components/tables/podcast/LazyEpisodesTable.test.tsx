@@ -1,11 +1,12 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { PodcastEpisode, PodcastLibraryItem } from '@/api/types/library-item'
 import type { MediaProgress } from '@/api/types/user'
 import type { FilterSelectProps } from '@/components/controls/FilterSelect'
 import type { SortSelectProps } from '@/components/controls/SortSelect'
 import { routerBasePath } from '@/config'
+import { bus } from '@/lib/bus'
 import { useUiStore } from '@/stores/ui'
 import { makeUser, signIn } from '@/test/app'
 import { server } from '@/test/msw'
@@ -107,6 +108,9 @@ function renderTable(episodes: PodcastEpisode[]) {
   return result
 }
 
+// A failed assertion must not leave fake timers on for the next test.
+afterEach(() => vi.useRealTimers())
+
 describe('LazyEpisodesTable', () => {
   test('filter (saved to localStorage), sort and search narrow the rows like legacy', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -134,7 +138,6 @@ describe('LazyEpisodesTable', () => {
     await act(() => vi.advanceTimersByTimeAsync(750))
     expect(rowTitles()).toEqual(['Episode 3'])
     expect(screen.getByText('1 / 3')).toBeInTheDocument()
-    vi.useRealTimers()
   })
 
   test('selecting rows shows the batch bar; mark finished batch-updates the selection', async () => {
@@ -169,6 +172,26 @@ describe('LazyEpisodesTable', () => {
     const rows = container.querySelectorAll('[data-episode-row]')
     expect(rows.length).toBeGreaterThan(0)
     expect(rows.length).toBeLessThanOrEqual(30)
+  })
+
+  test("a row's play queues the episodes after it, skipping finished ones but not the clicked one", async () => {
+    signIn(makeUser('root', { mediaProgress: [progress('e2', true)] }))
+    localStorage.setItem('podcastEpisodesFilter', 'all')
+    const play = vi.fn()
+    const off = bus.on('play-item', play)
+    const { user } = renderTable([episode(1), episode(2), episode(3)])
+    const playIn = async (title: string) => {
+      const row = (await screen.findByText(title)).closest('[data-episode-row]') as HTMLElement
+      await user.click(within(row).getByRole('button', { name: /^Play$/ }))
+    }
+
+    // Sorted e3, e2, e1; e2 is finished
+    await playIn('Episode 3')
+    expect(play.mock.calls[0][0]).toMatchObject({ libraryItemId: 'pi1', episodeId: 'e3' })
+    expect(play.mock.calls[0][0].queueItems.map((q: { episodeId: string }) => q.episodeId)).toEqual(['e3', 'e1'])
+    await playIn('Episode 2')
+    expect(play.mock.calls[1][0].queueItems.map((q: { episodeId: string }) => q.episodeId)).toEqual(['e2', 'e1'])
+    off()
   })
 
   test('edit stores the sorted episode ids and opens the episode modal', async () => {

@@ -25,7 +25,8 @@ export function LibraryItemDetails({ libraryItem }: { libraryItem: LibraryItem }
   const libraryId = libraryItem.libraryId
   const bookshelf = `/library/${libraryId}/bookshelf`
   const filterLink = (group: string, value: string) => (
-    <Link to={bookshelf} search={{ filter: `${group}.${encode(value)}` }} className="hover:underline">
+    // Legacy linked `?filter=<group>.<$encode(value)>` and Vue Router decoded it: the search holds the bare base64 (the router encodes it once).
+    <Link to={bookshelf} search={{ filter: `${group}.${decodeURIComponent(encode(value))}` }} className="hover:underline">
       {value}
     </Link>
   )
