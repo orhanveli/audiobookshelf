@@ -13,6 +13,7 @@ const two = authorId('Author Two')
 const three = authorId('Author Three')
 const solo = itemId('Book Solo')
 const ebook = itemId('Ebook Only')
+const book1 = itemId('Book 1')
 const books = db.query<{ id: string }, []>("SELECT id FROM libraries WHERE name = 'Books'").get()!.id
 db.close()
 
@@ -61,7 +62,9 @@ export const cases: ContractCase[] = [
     body: { description: '<p onclick="x()">Hi <script>alert(1)</script><b>there</b></p>', asin: 'B000TEST', name: null },
     mutates: true,
     dbTables: ['authors', 'libraryItems'],
-    allow: [...stamped(1), '/author/updatedAt']
+    allow: [...stamped(1), '/author/updatedAt'],
+    // The null name is written into Ebook Only's metadata.json
+    files: [meta(ebook)]
   },
   {
     name: 'authors: rename Author Three onto Author Two merges as admin',
@@ -87,8 +90,8 @@ export const cases: ContractCase[] = [
     as: 'root',
     mutates: true,
     dbTables: ['authors', 'bookAuthors', 'libraryItems'],
-    // The image file stays: legacy only purges the cache
-    files: [`<METADATA>/authors/${one}.jpg`]
+    // The image file stays: legacy only purges the cache. Book 1 loses its author in metadata.json
+    files: [`<METADATA>/authors/${one}.jpg`, meta(book1)]
   },
 
   // POST /authors/:id/image (canUpdate in the middleware, then canUpload, then the url)

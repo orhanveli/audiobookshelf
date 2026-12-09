@@ -38,7 +38,11 @@ type AuthorPayload = Partial<Pick<AuthorRow, 'name' | 'description' | 'asin' | '
 const getLastFirst = (name: string | null | undefined) => (name ? nameToLastFirst(name) : null)
 
 /** `AuthorController`'s `sanitizeAuthorDescription`: `htmlSanitizer.sanitize`, empty becomes null. */
-const sanitizeAuthorDescription = (description: string) => sanitize(description) || null
+function sanitizeAuthorDescription(description: string): string | null {
+  const sanitizedDescription = sanitize(description)
+  if (sanitizedDescription !== description) logger.debug(`[AuthorController] Sanitized description from "${description}" to "${sanitizedDescription}"`)
+  return sanitizedDescription || null
+}
 
 // `naturalSort` (fast-sort with this comparer): `Intl.Collator.compare` turns null and undefined into their strings, as legacy's does.
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -245,7 +249,7 @@ export class AuthorService {
     }
     logger.info(`[AuthorController] Removing image for author "${author.name}" at "${author.imagePath}"`)
     await this.deps.cache.purgeImageCache(author.id)
-    // `CoverManager.removeFile`
+    // `CoverManager.removeFile`; an unlink failure (EACCES, a directory) throws: the 500 page, where legacy's process exits (porting/items.md)
     if (!existsSync(author.imagePath)) logger.warn(`[CoverManager] Attempting to remove file that does not exist ${author.imagePath}`)
     else await unlink(author.imagePath)
     await this.save(author, { imagePath: null })

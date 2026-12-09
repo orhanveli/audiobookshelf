@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
-import { authors, bookAuthors, libraries, series, users } from '../../src/db/schema'
+import { authors, bookAuthors, bookSeries, libraries, series, users } from '../../src/db/schema'
 import { useTempDir } from '../auth/helpers'
 import { recordingPorts } from '../helpers/recording-ports'
 import { signedInApp } from './helpers'
@@ -77,6 +79,49 @@ describe('authors (legacy AuthorController)', () => {
     const res = await request('user', `/authors/${one.id}/image`, { ...json({ url: 'http://127.0.0.1:1/a.jpg' }), method: 'POST' })
     expect(res.status).toBe(403)
     expect(calls).toEqual([])
+  })
+
+  test('an image file that cannot be unlinked answers the 500 page and keeps imagePath (legacy: the process exits)', async () => {
+    const { request, deps, byName, calls } = await fixture()
+    const two = await byName('Author Two')
+    // A directory: `unlink` fails (EISDIR/EPERM) as it would on EACCES
+    const dir = join(deps.config.metadataPath, 'authors', 'is-a-dir')
+    mkdirSync(dir, { recursive: true })
+    await deps.db.update(authors).set({ imagePath: dir }).where(eq(authors.id, two.id))
+
+    const res = await request('root', `/authors/${two.id}/image`, { method: 'DELETE' })
+    expect(res.status).toBe(500)
+    expect(await res.text()).toContain('<pre>Internal Server Error</pre>')
+    expect((await byName('Author Two')).imagePath).toBe(dir)
+    expect(calls.filter((c) => c.args[0] === 'author_updated')).toEqual([])
+  })
+
+  test('include=items,series sorts each series naturally by sequence; ties keep item order; null sorts as "null"', async () => {
+    const { get, deps, byName, seriesA, ids } = await fixture()
+    const one = await byName('Author One')
+    const bookId = async (id: string) => (await deps.libraryItems.getExpandedById(id))!.media.id
+    const [book1, solo, ebook] = [await bookId(ids.book1), await bookId(ids.solo), await bookId(ids.ebook)]
+    const now = new Date()
+    const seriesB = crypto.randomUUID()
+    await deps.db.insert(series).values({ id: seriesB, name: 'Series B', nameIgnorePrefix: 'Series B', libraryId: seriesA.libraryId, createdAt: now, updatedAt: now })
+    for (const bookIdValue of [solo, ebook]) await deps.db.insert(bookAuthors).values({ id: crypto.randomUUID(), bookId: bookIdValue, authorId: one.id, createdAt: now })
+    await deps.db.update(bookSeries).set({ sequence: '10' }).where(eq(bookSeries.bookId, book1))
+    const link = (bookIdValue: string, seriesId: string, sequence: string | null) => deps.db.insert(bookSeries).values({ id: crypto.randomUUID(), bookId: bookIdValue, seriesId, sequence, createdAt: now })
+    await link(solo, seriesA.id, '2')
+    await link(ebook, seriesA.id, null)
+    await link(solo, seriesB, '1')
+    await link(ebook, seriesB, '1')
+
+    const body = await (await get('root', `/authors/${one.id}?include=items,series`)).json()
+    const itemOrder = body.libraryItems.map((li: { id: string }) => li.id)
+    const bySeries = Object.fromEntries(body.series.map((s: { name: string; items: Array<{ id: string; media: { metadata: { series: { sequence: string | null } } } }> }) => [s.name, s.items.map((li) => [li.id, li.media.metadata.series.sequence])]))
+    expect(bySeries['Series A']).toEqual([
+      [ids.solo, '2'],
+      [ids.book1, '10'],
+      [ids.ebook, null]
+    ])
+    // A tie keeps the order of the author's items
+    expect(bySeries['Series B']).toEqual(itemOrder.filter((id: string) => id !== ids.book1).map((id: string) => [id, '1']))
   })
 
   test('an array or object include answers the 500 page (legacy: TypeError, the process exits)', async () => {

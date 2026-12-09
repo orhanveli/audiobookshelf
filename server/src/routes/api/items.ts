@@ -91,7 +91,8 @@ const looseEqualsOne = (value: unknown) => value !== undefined && Number(String(
 /** Legacy `ScanResult` (`utils/constants.js`) by value: `Object.keys(ScanResult).find((key) => ScanResult[key] == result)`. */
 const SCAN_RESULT_NAMES = ['NOTHING', 'ADDED', 'UPDATED', 'REMOVED', 'UPTODATE']
 
-function coverResponse(c: Context<AppEnv>, result: CoverResponse): Response {
+/** A cover, author or series service result: JSON, `sendStatus`, or `res.status(n).send(text)` (text/html). */
+function resultResponse(c: Context<AppEnv>, result: CoverResponse | AuthorResult | SeriesResult): Response {
   if (result.kind === 'json') return json(c, result.body)
   if (result.kind === 'status') return sendStatus(c, result.status)
   return c.body(result.message, result.status, HTML)
@@ -101,12 +102,6 @@ function coverResponse(c: Context<AppEnv>, result: CoverResponse): Response {
 function cacheResponse(c: Context<AppEnv>, result: CacheResult, xAccel: boolean): Response {
   if ('status' in result) return sendStatus(c, result.status)
   return (xAccel ? xAccelResponse(c, result.path) : null) ?? pipeFile(c, result.path, result.contentType)
-}
-
-function authorResponse(c: Context<AppEnv>, result: AuthorResult | SeriesResult): Response {
-  if (result.kind === 'json') return json(c, result.body)
-  if (result.kind === 'status') return sendStatus(c, result.status)
-  return c.body(result.message, result.status, HTML)
 }
 
 function updateResponse(c: Context<AppEnv>, result: UpdateResult): Response {
@@ -229,13 +224,13 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
           // express-fileupload gives an array for a repeated field; legacy then reads `.name` of the array and throws (porting/items.md)
           if (covers.length > 1) return errorPage(c, 500, 'Internal Server Error')
           const body = upload ? upload.fields : c.get('body')
-          return coverResponse(c, (await deps.areas.items.covers.uploadCoverRequest(c.get('user')!, c.get('libraryItem')!, body, covers[0], true))!)
+          return resultResponse(c, (await deps.areas.items.covers.uploadCoverRequest(c.get('user')!, c.get('libraryItem')!, body, covers[0], true))!)
         } finally {
           if (upload) await removeUploadTempFiles(upload.files)
         }
       })
-      .patch('/items/:id/cover', requireLibraryItem, async (c) => coverResponse(c, await deps.areas.items.covers.updateCover(c.get('libraryItem')!, c.get('body'))))
-      .delete('/items/:id/cover', requireLibraryItem, async (c) => coverResponse(c, await deps.areas.items.covers.removeCover(c.get('libraryItem')!)))
+      .patch('/items/:id/cover', requireLibraryItem, async (c) => resultResponse(c, await deps.areas.items.covers.updateCover(c.get('libraryItem')!, c.get('body'))))
+      .delete('/items/:id/cover', requireLibraryItem, async (c) => resultResponse(c, await deps.areas.items.covers.removeCover(c.get('libraryItem')!)))
       .patch('/items/:id/tracks', requireLibraryItem, async (c) => updateResponse(c, await deps.areas.items.update.updateTracks(c.get('libraryItem')!, c.get('body'))))
       .post('/items/:id/scan', requireLibraryItem, async (c) => {
         const user = c.get('user')!
@@ -369,7 +364,7 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         if (typeof include !== 'string') return errorPage(c, 500, 'Internal Server Error')
         return json(c, await deps.areas.items.authors.findOne(c.get('user')!, c.get('author')!, include.split(',')))
       })
-      .patch('/authors/:id', requireAuthor, async (c) => authorResponse(c, await deps.areas.items.authors.update(c.get('author')!, c.get('body'))))
+      .patch('/authors/:id', requireAuthor, async (c) => resultResponse(c, await deps.areas.items.authors.update(c.get('author')!, c.get('body'))))
       .delete('/authors/:id', requireAuthor, async (c) => {
         await deps.areas.items.authors.delete(c.get('author')!)
         return sendStatus(c, 200)
@@ -393,8 +388,8 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         return cacheResponse(c, await deps.areas.items.cache.handleAuthorCache(authorId, imageOptions(c, query)), false)
       })
-      .post('/authors/:id/image', requireAuthor, async (c) => authorResponse(c, await deps.areas.items.authors.uploadImage(c.get('user')!, c.get('author')!, c.get('body'))))
-      .delete('/authors/:id/image', requireAuthor, async (c) => authorResponse(c, await deps.areas.items.authors.deleteImage(c.get('author')!)))
+      .post('/authors/:id/image', requireAuthor, async (c) => resultResponse(c, await deps.areas.items.authors.uploadImage(c.get('user')!, c.get('author')!, c.get('body'))))
+      .delete('/authors/:id/image', requireAuthor, async (c) => resultResponse(c, await deps.areas.items.authors.deleteImage(c.get('author')!)))
       // SeriesController
       .get('/series/:id', requireSeries, async (c) => {
         const include = qsQuery(c).include || ''
@@ -406,7 +401,7 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
           .filter((v) => !!v)
         return json(c, await deps.areas.items.series.findOne(c.get('user')!, c.get('series')!, c.get('libraryItemsInSeries')!, includes))
       })
-      .patch('/series/:id', requireSeries, async (c) => authorResponse(c, await deps.areas.items.series.update(c.get('series')!, c.get('body'))))
+      .patch('/series/:id', requireSeries, async (c) => resultResponse(c, await deps.areas.items.series.update(c.get('series')!, c.get('body'))))
       // CacheController: admin and up
       .post('/cache/purge', async (c) => {
         if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)
