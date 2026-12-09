@@ -464,8 +464,11 @@ describe('auth middleware on /api', () => {
 
   test('cover and author image GETs skip auth (legacy ignorePatterns); other methods and paths do not', async () => {
     const { app } = await makeApp()
-    expect((await get(app, '/api/items/abc/cover')).status).toBe(404) // no route yet (Task 9) but not 401
-    expect((await get(app, '/api/authors/abc/image')).status).toBe(404)
+    expect((await get(app, '/api/items/abc/cover')).status).toBe(400) // the route's UUID check, not 401
+    expect((await get(app, '/api/authors/abc/image')).status).toBe(400)
+    // R30: legacy tests `req.path`, which keeps a trailing slash, so these need a token
+    expect((await get(app, '/api/items/abc/cover/')).status).toBe(401)
+    expect((await get(app, '/api/authors/abc/image/')).status).toBe(401)
     expect((await app.request(`${BASE}/api/items/abc/cover`, { method: 'POST' })).status).toBe(401)
     expect((await get(app, '/api/items/abc/cover/extra')).status).toBe(401)
   })

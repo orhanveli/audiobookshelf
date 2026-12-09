@@ -16,7 +16,7 @@ export const cases: ContractCase[] = [
   { name: 'cors: OPTIONS system route, no origin', method: 'OPTIONS', path: '/status', as: 'anon' },
   { name: 'cors: HEAD system route', method: 'HEAD', path: '/ping', as: 'anon', headers: capacitor },
   // Cover path: the one place CORS is on without configuration. The cases that reach /api auth or the cover route
-  // (other origin, no origin, GET) wait in pending/cors-cover.ts.
+  // (other origin, no origin, GET) are in covers.ts.
   { name: 'cors: OPTIONS cover, allowed origin capacitor://localhost', method: 'OPTIONS', path: cover, as: 'anon', headers: capacitor },
   { name: 'cors: OPTIONS cover, allowed origin http://localhost', method: 'OPTIONS', path: cover, as: 'anon', headers: { origin: 'http://localhost' } },
   { name: 'cors: OPTIONS ebook, allowed origin', method: 'OPTIONS', path: `/api/items/${ID}/ebook`, as: 'anon', headers: capacitor }
