@@ -244,7 +244,8 @@ export function xAccelResponse(c: Context<AppEnv>, absPath: string): Response | 
 
 /**
  * Legacy `fs.createReadStream(path).pipe(res)` (covers, backups, ...): no Range, no ETag, no Last-Modified, no Content-Length (chunked).
- * A missing file is the caller's check, as in legacy.
+ * A missing file is the caller's check, as in legacy. HEAD: legacy sends neither Content-Length nor Transfer-Encoding; Hono answers
+ * HEAD with a null body, for which Bun writes `Content-Length: 0` (a streamed body would be chunked): no Bun response omits both.
  */
 export function pipeFile(c: Context<AppEnv>, absPath: string, contentType: string): Response {
   disableIdleTimeout(c)
