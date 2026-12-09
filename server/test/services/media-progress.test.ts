@@ -83,7 +83,8 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     const res = await createUpdateMediaProgress(deps.db, admin, { ...forged, libraryItemId: book1.id, currentTime: 1, progress: 0.5 })
     if (!('mediaProgress' in res)) throw new Error('expected a progress')
     const row = (await findMediaProgress(deps.db, admin.id, book1.mediaId))!
-    expect(row).toMatchObject({ userId: admin.id, mediaItemId: book1.mediaId, mediaItemType: 'book', podcastId: null, extraData: { libraryItemId: book1.id, progress: 0.5 } })
+    expect(row).toMatchObject({ userId: admin.id, mediaItemId: book1.mediaId, mediaItemType: 'book', podcastId: null })
+    expect(row.extraData).toEqual({ libraryItemId: book1.id, progress: 0.5 })
     expect(row.id).not.toBe(forged.id)
     expect(row.createdAt.valueOf()).toBeGreaterThanOrEqual(before - 1000)
   })
