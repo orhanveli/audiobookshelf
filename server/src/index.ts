@@ -23,6 +23,7 @@ async function main() {
   const shutdown = createShutdown({
     stop: async () => {
       await server?.stop()
+      deps?.shares.close()
       deps?.sqlite.close()
     },
     exit: (code) => process.exit(code),

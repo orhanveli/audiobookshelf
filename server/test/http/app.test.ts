@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,7 +38,11 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'abs-app-'))
 })
 afterEach(() => {
-  while (opened.length) opened.pop()!.sqlite.close()
+  while (opened.length) {
+    const deps = opened.pop()!
+    deps.shares.close()
+    deps.sqlite.close()
+  }
   rmSync(dir, { recursive: true, force: true })
 })
 
@@ -50,7 +54,9 @@ async function appFor(opts: { fixture?: boolean; env?: Record<string, string> } 
     SQLITE_CUSTOM_LIB_PATH: process.env.SQLITE_CUSTOM_LIB_PATH,
     ...opts.env
   })
-  const deps = await buildDeps(config)
+  // The fixture's share is logged when the registry loads it (legacy ShareManager does too).
+  const info = spyOn(console, 'info').mockImplementation(() => {})
+  const deps = await buildDeps(config).finally(() => info.mockRestore())
   opened.push(deps)
   return { app: createApp(deps), deps }
 }

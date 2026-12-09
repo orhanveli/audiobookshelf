@@ -1,0 +1,220 @@
+import { and, eq } from 'drizzle-orm'
+import { checkCanAccessLibraryItem } from '../auth/item-access'
+import type { Db } from '../db'
+import type { MediaProgressExtraData } from '../db/json-types'
+import { books, libraryItems, mediaProgresses, podcastEpisodes, podcasts, type UserRow } from '../db/schema'
+import { formatSequelizeDate } from '../db/types'
+import { logger } from '../lib/logger'
+import type { MediaProgressRow } from '../serializers/media-progress'
+
+// Legacy `User.createUpdateMediaProgressFromPayload` (`models/User.js:730`) and `MediaProgress.applyProgressUpdate`
+// (`models/MediaProgress.js:190`), shared by every route that writes progress (session sync, local session sync, `/me/progress`).
+
+export type ProgressResult = { mediaProgress: MediaProgressRow } | { error: string; statusCode: number }
+
+/** Legacy `isNullOrNaN` (`utils/index.js:53`). */
+const isNullOrNaN = (n: unknown) => n === null || Number.isNaN(Number(n))
+
+/**
+ * The columns a payload may write on an existing row (P2-R20). Legacy's `set(payload)` writes any attribute the body names
+ * (`userId`, `mediaItemId`, `extraData`, ...): a mass assignment, fixed here (deviations row in `porting/playback.md`).
+ */
+const SETTABLE = ['duration', 'currentTime', 'isFinished', 'hideFromContinueListening', 'ebookLocation', 'ebookProgress', 'finishedAt'] as const
+type Column = (typeof SETTABLE)[number] | 'extraData'
+
+/** Legacy `user.getMediaProgress(mediaItemId)`: the user's progress row for a book or episode id. */
+export async function findMediaProgress(db: Db, userId: string, mediaItemId: string): Promise<MediaProgressRow | null> {
+  const [row] = await db.select().from(mediaProgresses).where(and(eq(mediaProgresses.userId, userId), eq(mediaProgresses.mediaItemId, mediaItemId))).limit(1)
+  return row ?? null
+}
+
+/** Legacy `MediaProgress.progress` getter. */
+const progressOf = (mp: { duration?: unknown; currentTime?: unknown }) => (mp.duration ? Math.max(0, Math.min((mp.currentTime as number) / (mp.duration as number), 1)) : 0)
+
+/** Sequelize date input (a Date, epoch ms or a date string) as a Date. */
+const toDate = (value: unknown): Date => (value instanceof Date ? value : new Date(value as string | number))
+
+/** Legacy `MediaProgress.applyProgressUpdate`. */
+async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPayload: Record<string, unknown>): Promise<MediaProgressRow> {
+  const payload = { ...progressPayload }
+  const mp: Record<string, any> = { ...current } // Sequelize instance: any payload value may land in an attribute
+  const changed = new Set<Column>()
+  // Sequelize marks an attribute changed when the new value is not `===` the old one.
+  const set = (key: Column, value: unknown) => {
+    if (mp[key] !== value) changed.add(key)
+    mp[key] = value
+  }
+  const extraData: MediaProgressExtraData = { ...(mp.extraData ?? {}) }
+  if (!mp.extraData) set('extraData', extraData)
+  else mp.extraData = extraData
+
+  if (payload.isFinished !== undefined) {
+    if (payload.isFinished && !mp.isFinished) {
+      set('finishedAt', payload.finishedAt || Date.now())
+      extraData.progress = 1
+      changed.add('extraData')
+      delete payload.finishedAt
+    } else if (!payload.isFinished && mp.isFinished) {
+      set('finishedAt', null)
+      extraData.progress = 0
+      set('currentTime', 0)
+      changed.add('extraData')
+      delete payload.finishedAt
+      delete payload.currentTime
+    }
+  } else if (!Number.isNaN(Number(payload.progress)) && payload.progress !== progressOf(mp)) {
+    // Old model stored progress on object
+    extraData.progress = Math.min(1, Math.max(0, payload.progress as number))
+    changed.add('extraData')
+  }
+
+  for (const key of SETTABLE) if (Object.hasOwn(payload, key)) set(key, payload[key])
+
+  // Reset hideFromContinueListening if the progress has changed
+  if (changed.has('currentTime') && !payload.hideFromContinueListening) set('hideFromContinueListening', false)
+
+  const duration = mp.duration as number
+  const currentTime = mp.currentTime as number
+  const timeRemaining = duration - currentTime
+
+  // Check if progress is far enough to mark as finished
+  //   - If markAsFinishedPercentComplete is provided, use that otherwise use markAsFinishedTimeRemaining (default 10 seconds)
+  let shouldMarkAsFinished = false
+  if (duration) {
+    if (!isNullOrNaN(payload.markAsFinishedPercentComplete) && (payload.markAsFinishedPercentComplete as number) > 0) {
+      const markAsFinishedPercentComplete = Number(payload.markAsFinishedPercentComplete) / 100
+      shouldMarkAsFinished = markAsFinishedPercentComplete < progressOf(mp)
+      if (shouldMarkAsFinished) {
+        logger.info(`[MediaProgress] Marking media progress as finished because progress (${progressOf(mp)}) is greater than ${markAsFinishedPercentComplete} (media item ${mp.mediaItemId})`)
+      }
+    } else {
+      const markAsFinishedTimeRemaining = isNullOrNaN(payload.markAsFinishedTimeRemaining) ? 10 : Number(payload.markAsFinishedTimeRemaining)
+      shouldMarkAsFinished = timeRemaining < markAsFinishedTimeRemaining
+      if (shouldMarkAsFinished) {
+        logger.info(`[MediaProgress] Marking media progress as finished because time remaining (${timeRemaining}) is less than ${markAsFinishedTimeRemaining} seconds (media item ${mp.mediaItemId})`)
+      }
+    }
+  }
+
+  if (!mp.isFinished && shouldMarkAsFinished) {
+    set('isFinished', true)
+    set('finishedAt', mp.finishedAt || Date.now())
+    extraData.progress = 1
+    changed.add('extraData')
+  } else if (mp.isFinished && changed.has('currentTime') && !shouldMarkAsFinished) {
+    set('isFinished', false)
+    set('finishedAt', null)
+  }
+
+  // Sequelize `save()`: nothing changed, no query (and no new updatedAt).
+  if (changed.size) {
+    const values: Record<string, unknown> = { updatedAt: new Date() }
+    for (const key of changed) {
+      const value = mp[key] ?? null
+      values[key] = key === 'finishedAt' && value !== null ? toDate(value) : value
+    }
+    await db.update(mediaProgresses).set(values).where(eq(mediaProgresses.id, mp.id))
+  }
+
+  // For local sync
+  if (payload.lastUpdate) {
+    const lastUpdate = toDate(payload.lastUpdate)
+    if (Number.isNaN(lastUpdate.valueOf())) {
+      logger.warn(`[MediaProgress] Invalid date provided for lastUpdate: ${payload.lastUpdate} (media item ${mp.mediaItemId})`)
+    } else {
+      logger.info(`[MediaProgress] Manually setting updatedAt to '${formatSequelizeDate(lastUpdate)}' (media item ${mp.mediaItemId})`)
+      await db.update(mediaProgresses).set({ updatedAt: lastUpdate }).where(eq(mediaProgresses.id, mp.id))
+    }
+  }
+  const [saved] = await db.select().from(mediaProgresses).where(eq(mediaProgresses.id, mp.id))
+  return saved!
+}
+
+/** Legacy `User.createUpdateMediaProgressFromPayload`: checks the item and the user's access, then updates or creates the progress row. */
+export async function createUpdateMediaProgress(db: Db, user: UserRow, progressPayload: Record<string, unknown>): Promise<ProgressResult> {
+  let mediaProgress: MediaProgressRow | undefined
+  let mediaItemId: string
+  let podcastId: string | null = null
+  const episodeId = progressPayload.episodeId as string | undefined
+  if (episodeId) {
+    const [episode] = await db
+      .select({ id: podcastEpisodes.id, podcastId: podcastEpisodes.podcastId, explicit: podcasts.explicit, tags: podcasts.tags, libraryItemId: libraryItems.id, libraryId: libraryItems.libraryId })
+      .from(podcastEpisodes)
+      .leftJoin(podcasts, eq(podcasts.id, podcastEpisodes.podcastId))
+      .leftJoin(libraryItems, eq(libraryItems.mediaId, podcasts.id))
+      .where(eq(podcastEpisodes.id, episodeId))
+      .limit(1)
+    if (!episode) {
+      logger.error(`[User] createUpdateMediaProgress: episode ${episodeId} not found`)
+      return { error: 'Episode not found', statusCode: 404 }
+    }
+    if (!episode.libraryItemId) {
+      logger.error(`[User] createUpdateMediaProgress: library item for episode ${episodeId} not found`)
+      return { error: 'Library item not found', statusCode: 404 }
+    }
+    if (progressPayload.libraryItemId && episode.libraryItemId !== progressPayload.libraryItemId) {
+      logger.error(`[User] createUpdateMediaProgress: episode ${episodeId} does not belong to library item ${progressPayload.libraryItemId}`)
+      return { error: 'Episode does not belong to library item', statusCode: 400 }
+    }
+    if (!checkCanAccessLibraryItem(user, { libraryId: episode.libraryId, media: { explicit: episode.explicit, tags: episode.tags } })) {
+      logger.error(`[User] createUpdateMediaProgress: user "${user.username}" attempted to update progress for inaccessible library item "${episode.libraryItemId}"`)
+      return { error: 'User does not have access to this library item', statusCode: 403 }
+    }
+    mediaItemId = episode.id
+    podcastId = episode.podcastId
+    ;[mediaProgress] = await db
+      .select()
+      .from(mediaProgresses)
+      .where(and(eq(mediaProgresses.mediaItemId, mediaItemId), eq(mediaProgresses.mediaItemType, 'podcastEpisode'), eq(mediaProgresses.userId, user.id)))
+      .limit(1)
+  } else {
+    const [item] = await db
+      .select({ id: libraryItems.id, libraryId: libraryItems.libraryId, mediaType: libraryItems.mediaType, bookId: books.id, explicit: books.explicit, tags: books.tags })
+      .from(libraryItems)
+      .leftJoin(books, eq(books.id, libraryItems.mediaId))
+      .where(eq(libraryItems.id, (progressPayload.libraryItemId as string | undefined) ?? ''))
+      .limit(1)
+    if (!item) {
+      logger.error(`[User] createUpdateMediaProgress: library item ${progressPayload.libraryItemId} not found`)
+      return { error: 'Library item not found', statusCode: 404 }
+    } else if (item.mediaType !== 'book') {
+      logger.error(`[User] createUpdateMediaProgress: library item ${progressPayload.libraryItemId} is not a book`)
+      return { error: 'Library item is not a book', statusCode: 400 }
+    } else if (!checkCanAccessLibraryItem(user, { libraryId: item.libraryId, media: { explicit: item.explicit, tags: item.tags } })) {
+      logger.error(`[User] createUpdateMediaProgress: user "${user.username}" attempted to update progress for inaccessible library item "${item.id}"`)
+      return { error: 'User does not have access to this library item', statusCode: 403 }
+    }
+    mediaItemId = item.bookId!
+    ;[mediaProgress] = await db
+      .select()
+      .from(mediaProgresses)
+      .where(and(eq(mediaProgresses.mediaItemId, mediaItemId), eq(mediaProgresses.mediaItemType, 'book'), eq(mediaProgresses.userId, user.id)))
+      .limit(1)
+  }
+
+  if (mediaProgress) return { mediaProgress: await applyProgressUpdate(db, mediaProgress, progressPayload) }
+
+  const p = progressPayload
+  const isFinished = !!p.isFinished
+  const now = new Date()
+  const row: MediaProgressRow = {
+    id: crypto.randomUUID(),
+    userId: user.id,
+    mediaItemId,
+    podcastId,
+    mediaItemType: episodeId ? 'podcastEpisode' : 'book',
+    duration: isNullOrNaN(p.duration) ? 0 : Number(p.duration),
+    currentTime: isNullOrNaN(p.currentTime) ? 0 : Number(p.currentTime),
+    isFinished,
+    hideFromContinueListening: !!p.hideFromContinueListening,
+    ebookLocation: (p.ebookLocation as string) || null,
+    ebookProgress: isNullOrNaN(p.ebookProgress) ? 0 : Number(p.ebookProgress),
+    finishedAt: isFinished ? (p.finishedAt ? toDate(p.finishedAt) : now) : null,
+    createdAt: now, // legacy takes `createdAt` from the body (P2-R20: ignored)
+    updatedAt: now,
+    // `libraryItemId` undefined (an episode payload without it) is dropped by JSON, as in legacy.
+    extraData: { libraryItemId: p.libraryItemId as string, progress: isFinished ? 1 : isNullOrNaN(p.progress) ? 0 : Number(p.progress) }
+  }
+  await db.insert(mediaProgresses).values(row)
+  return { mediaProgress: row }
+}

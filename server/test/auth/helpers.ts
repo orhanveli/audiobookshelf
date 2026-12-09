@@ -30,7 +30,11 @@ export function useTempDir() {
     for (const level of ['error', 'warn', 'info'] as const) logs[level] = spyOn(console, level).mockImplementation(() => {}) as never
   })
   afterEach(() => {
-    while (opened.length) opened.pop()!.sqlite.close()
+    while (opened.length) {
+      const deps = opened.pop()!
+      deps.shares.close()
+      deps.sqlite.close()
+    }
     for (const level of ['error', 'warn', 'info'] as const) logs[level].mockRestore()
     rmSync(dir, { recursive: true, force: true })
   })

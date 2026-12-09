@@ -11,9 +11,11 @@ import { logger } from './lib/logger'
 import { useSortingPrefixes } from './lib/sorting'
 import type { Plan3Ports } from './ports'
 import { noopPorts } from './ports/noop'
+import { FeedCore } from './services/feed-core'
 import { FilterDataCache } from './services/filter-data-cache'
 import { LibraryItemService } from './services/library-items'
 import { LibraryService } from './services/libraries'
+import { ShareRegistry } from './services/share-registry'
 import { SettingsService } from './services/settings'
 import { TokenService } from './services/tokens'
 import { UserService } from './services/users'
@@ -32,6 +34,7 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
   // Upload temp files (`tmp-*`) that an interrupted upload left behind.
   await sweepUploadTempFiles(join(config.metadataPath, 'tmp'))
   const sqlite = openSqlite(config)
+  let shares: ShareRegistry | undefined
   try {
     assertSchemaVersion(sqlite, SERVER_VERSION)
     applyBaselineIfEmpty(sqlite, SERVER_VERSION)
@@ -48,12 +51,19 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
     const libraryItems = new LibraryItemService({ db, config, settings })
     const tokens = new TokenService({ config, db, settings, users })
     await tokens.init()
-    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, libraryItems, tokens, ports: opts.ports ?? noopPorts(config, settings), filterData: new FilterDataCache({ db }) }
+    const ports = opts.ports ?? noopPorts(config, settings)
+    const feeds = new FeedCore({ db, ports })
+    shares = new ShareRegistry({ db, ports })
+    // Legacy `Server.js:204`: drop expired shares and schedule the rest before serving.
+    await shares.init()
+    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, libraryItems, tokens, ports, feeds, shares, filterData: new FilterDataCache({ db }) }
     // Same object as `base`, so a bag that keeps `base` reads `areas` at request time (never while the bags are built).
     const deps: AppDeps = Object.assign(base, { areas: createAreas(base) })
     await initAreas(deps.areas)
     return deps
   } catch (error) {
+    // Pending expiry timers must not fire against the closed DB.
+    shares?.close()
     sqlite.close()
     throw error
   }

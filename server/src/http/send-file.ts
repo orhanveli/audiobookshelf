@@ -26,6 +26,21 @@ export interface SendFileOptions {
   download?: string
   /** Express `sendFile` option `headers`: set before the defaults, so these win (a `Cache-Control` here replaces `public, max-age=0`). */
   headers?: Record<string, string>
+  /**
+   * Express's callback form, `res.sendFile(path, cb)` / `res.download(path, name, cb)`: every error `send` reports (and the
+   * `EISDIR` error for a directory) goes to `onError` instead of the finalhandler page, which answers the request itself.
+   */
+  onError?: (error: SendFileError) => Response | Promise<Response>
+}
+
+/**
+ * What the callback gets: the HTTP status `send` gave the error (none for `EISDIR`), the fs error code when there was one
+ * (`ENOENT`, ...), and the headers `send` had already set on the response (only for 412 and 416, which fail after them).
+ */
+export interface SendFileError {
+  status?: ContentfulStatusCode
+  code?: string
+  headers: Headers
 }
 
 /**
@@ -118,7 +133,8 @@ const UP_PATH = /(?:^|[\\/])\.\.(?:[\\/]|$)/
 export async function sendFile(c: Context<AppEnv>, absPath: string, opts: SendFileOptions = {}): Promise<Response> {
   disableIdleTimeout(c)
   c.set('skipEtag', true) // validators are set here, as `send` does; the ETag middleware must not buffer the body
-  const fail = (status: ContentfulStatusCode, headers?: Headers): Response => {
+  const fail = (status: ContentfulStatusCode, headers?: Headers, code?: string): Response | Promise<Response> => {
+    if (opts.onError) return opts.onError({ status, code, headers: headers ?? new Headers() })
     headers?.forEach((value, key) => c.header(key, value))
     return errorPage(c, status, STATUS_CODES[status]!)
   }
@@ -135,11 +151,11 @@ export async function sendFile(c: Context<AppEnv>, absPath: string, opts: SendFi
     st = await stat(path)
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ENAMETOOLONG' || code === 'ENOENT' || code === 'ENOTDIR') return fail(404)
+    if (code === 'ENAMETOOLONG' || code === 'ENOENT' || code === 'ENOTDIR') return fail(404, undefined, code)
     logger.error(`[sendFile] stat failed for "${path}"`, error as Error)
-    return fail(500)
+    return fail(500, undefined, code)
   }
-  if (st.isDirectory()) return notFound(c)
+  if (st.isDirectory()) return opts.onError ? opts.onError({ code: 'EISDIR', headers: new Headers() }) : notFound(c)
 
   // headers, in the order send sets them (the user's win because they come first)
   const h = new Headers()

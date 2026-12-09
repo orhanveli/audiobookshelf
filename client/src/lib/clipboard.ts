@@ -4,7 +4,7 @@ export function copyToClipboard(str: string): Promise<boolean> {
     return navigator.clipboard.writeText(str).then(
       () => true,
       (err: unknown) => {
-        console.error('Clipboard copy failed', str, err)
+        console.error('Clipboard copy failed', err) // never log the text: it can be an API key or token
         return false
       }
     )

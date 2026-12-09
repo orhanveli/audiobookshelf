@@ -48,3 +48,13 @@ export type AuthorRow = typeof authors.$inferSelect
 export type SeriesRow = typeof series.$inferSelect
 export type BookAuthorRow = typeof bookAuthors.$inferSelect
 export type BookSeriesRow = typeof bookSeries.$inferSelect
+import type { feedEpisodes } from './feedEpisodes'
+import type { feeds } from './feeds'
+import type { mediaItemShares } from './mediaItemShares'
+import type { playlistMediaItems } from './playlistMediaItems'
+import type { playlists } from './playlists'
+export type FeedRow = typeof feeds.$inferSelect
+export type FeedEpisodeRow = typeof feedEpisodes.$inferSelect
+export type MediaItemShareRow = typeof mediaItemShares.$inferSelect
+export type PlaylistRow = typeof playlists.$inferSelect
+export type PlaylistMediaItemRow = typeof playlistMediaItems.$inferSelect
