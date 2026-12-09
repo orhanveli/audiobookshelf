@@ -105,6 +105,16 @@ describe('receiveUpload', () => {
     expect(readdirSync(tmpDir)).toHaveLength(0)
   })
 
+  test("a repeated field becomes an array (express-fileupload's buildFields); an empty first value is replaced", async () => {
+    let result: Awaited<ReturnType<typeof receiveUpload>> | undefined
+    await post(
+      async (c) => ((result = await receiveUpload(c, { tmpDir: join(dir, 'repeat') })), c.text('ok')),
+      multipart([part('t', 'a'), part('t', 'b'), part('t', 'c'), part('e', ''), part('e', 'x'), part('l', 'y'), part('l', ''), part('one', '1')]),
+      uploader
+    )
+    expect(result!.fields).toEqual({ t: ['a', 'b', 'c'], e: 'x', l: ['y', ''], one: '1' })
+  })
+
   test('mv across an existing destination replaces it; the parent folder is not created (legacy)', async () => {
     const tmpDir = join(dir, 'mv')
     let result: Awaited<ReturnType<typeof receiveUpload>> | undefined
