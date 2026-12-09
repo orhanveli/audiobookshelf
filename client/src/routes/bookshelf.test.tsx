@@ -75,6 +75,24 @@ describe('bookshelf route guards', () => {
     expect(loaded).toHaveBeenCalledWith('?include=progress,rssfeed')
   })
 
+  test('the series is loaded once per visit, not again when the bookshelf rewrites the query (stay)', async () => {
+    signIn()
+    const loaded = vi.fn()
+    server.use(
+      http.get(routerBasePath + '/api/libraries/lib1/series/:id', () => {
+        loaded()
+        return HttpResponse.json({ id: 'se1', name: 'Discworld' })
+      })
+    )
+    const { router, history } = renderApp('/library/lib1/series/se1')
+    expect(await screen.findByText('series page')).toBeInTheDocument()
+    // What LazyBookshelf's replaceState does on mount and after a query-changing settings change
+    history.replace(routerBasePath + '/library/lib1/series/se1?filter=series.c2Ux')
+    await waitFor(() => expect(router.state.location.search).toEqual({ filter: 'series.c2Ux' }))
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+    expect(loaded).toHaveBeenCalledTimes(1)
+  })
+
   test('stats are for admins: a user goes to /', async () => {
     signIn(makeUser('user'))
     const { router } = renderApp('/library/lib1/stats')

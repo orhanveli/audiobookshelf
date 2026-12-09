@@ -1,4 +1,5 @@
 import { screen, waitFor } from '@testing-library/react'
+import { useNavigate } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw/http'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Constants } from '@/lib/constants'
@@ -68,9 +69,18 @@ describe('BookShelfCategorized', () => {
   test('an empty library offers the scanner to admins', async () => {
     setupLibrary()
     server.use(http.get(apiPath(`/api/libraries/${LIBRARY_ID}/personalized`), () => HttpResponse.json([])))
-    server.use(http.get(apiPath('/api/tasks'), () => HttpResponse.json({ tasks: [] })))
+    const tasksRequested = vi.fn()
+    server.use(
+      http.get(apiPath('/api/tasks'), () => {
+        tasksRequested()
+        return HttpResponse.json({ tasks: [] })
+      })
+    )
     renderWithProviders(<BookShelfCategorized />)
     expect(await screen.findByText('Scan Library')).toBeInTheDocument()
+    // Reads the cached tasks (legacy tasks store) without requesting them
+    await new Promise((r) => setTimeout(r, 100))
+    expect(tasksRequested).not.toHaveBeenCalled()
   })
 
   test('the search page builds its shelves from /search?q=', async () => {
@@ -96,5 +106,35 @@ describe('BookShelfCategorized', () => {
     server.use(http.get(apiPath(`/api/libraries/${LIBRARY_ID}/search`), () => HttpResponse.json({})))
     renderWithProviders(<SearchPage />, { path: '/library/library-123/search?q=zzz' })
     expect(await screen.findByText('No search results for "zzz"')).toBeInTheDocument()
+  })
+
+  test('a new query keeps the old results on screen and shows the new query until it answers', async () => {
+    setupLibrary()
+    let answer: (() => void) | null = null
+    server.use(
+      http.get(apiPath(`/api/libraries/${LIBRARY_ID}/search`), async ({ request }) => {
+        const q = new URL(request.url).searchParams.get('q')
+        if (q === 'next') await new Promise<void>((r) => (answer = r))
+        return HttpResponse.json(q === 'next' ? { book: [{ libraryItem: makeBook() }] } : {})
+      })
+    )
+    function NextQuery() {
+      const navigate = useNavigate()
+      return <button onClick={() => void navigate({ href: '/library/library-123/search?q=next' })}>next</button>
+    }
+    const { user } = renderWithProviders(
+      <>
+        <SearchPage />
+        <NextQuery />
+      </>,
+      { path: '/library/library-123/search?q=zzz' }
+    )
+    expect(await screen.findByText('No search results for "zzz"')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'next' }))
+    expect(await screen.findByText('Search results for "next"')).toBeInTheDocument()
+    expect(screen.getByText('No search results for "next"')).toBeInTheDocument()
+    await waitFor(() => expect(answer).not.toBeNull())
+    answer!()
+    expect(await screen.findByRole('heading', { name: 'Books' })).toBeInTheDocument()
   })
 })

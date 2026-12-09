@@ -1,6 +1,7 @@
-import { act, fireEvent, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { computeShelfLayout } from '@/lib/bookshelf-layout'
 import { Constants } from '@/lib/constants'
 import { useSession } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
@@ -20,6 +21,8 @@ const TOTAL = 200
 const INCLUDE = 'minified=1&include=rssfeed,numEpisodesIncomplete,share'
 let scrollTop = 0
 let requests: URL[] = []
+let width = 1440
+let bookExtra: Parameters<typeof makeBook>[0] = {}
 
 class MockResizeObserver {
   constructor(private cb: ResizeObserverCallback) {}
@@ -35,12 +38,14 @@ class MockResizeObserver {
 beforeEach(() => {
   scrollTop = 0
   requests = []
+  bookExtra = {}
+  width = 1440
   sockets.length = 0
   window.history.replaceState(null, '', '/')
   vi.stubGlobal('ResizeObserver', MockResizeObserver)
   const isShelf = (el: HTMLElement) => el.id === 'bookshelf'
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
-    return isShelf(this) ? 1440 : 0
+    return isShelf(this) ? width : 0
   })
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
     return isShelf(this) ? 900 : 0
@@ -57,7 +62,7 @@ beforeEach(() => {
       requests.push(url)
       const limit = Number(url.searchParams.get('limit'))
       const page = Number(url.searchParams.get('page'))
-      const results = Array.from({ length: Math.max(0, Math.min(limit, TOTAL - page * limit)) }, (_, i) => makeBook({ id: `li-${page * limit + i}` }))
+      const results = Array.from({ length: Math.max(0, Math.min(limit, TOTAL - page * limit)) }, (_, i) => makeBook({ ...bookExtra, id: `li-${page * limit + i}` }))
       return HttpResponse.json({ results, total: TOTAL, limit, page })
     })
   )
@@ -68,13 +73,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function renderShelf() {
+async function renderShelf({ page = '', seriesId, bookshelfView = Constants.BookshelfView.STANDARD }: { page?: string; seriesId?: string; bookshelfView?: number } = {}) {
   setupLibrary({ square: false })
   useSession.getState().setAccessToken('t')
-  useSession.setState({ serverSettings: { ...useSession.getState().serverSettings, bookshelfView: Constants.BookshelfView.STANDARD } as never })
+  useSession.setState({ serverSettings: { ...useSession.getState().serverSettings, bookshelfView } as never })
   const result = renderWithProviders(
     <SocketProvider>
-      <LazyBookshelf page="" />
+      <LazyBookshelf page={page} seriesId={seriesId} />
     </SocketProvider>
   )
   await waitFor(() => expect(requests).toHaveLength(1))
@@ -134,6 +139,73 @@ describe('LazyBookshelf', () => {
     fireEvent.click(radio(5), { shiftKey: true })
     expect(useUiStore.getState().selectedMediaItems.map((i) => i.id)).toEqual(['li-2', 'li-3', 'li-4', 'li-5'])
     expect(useUiStore.getState().selectedMediaItems[0]).toEqual({ id: 'li-2', mediaType: 'book', hasTracks: 1 })
+  })
+
+  test('shift-click selects a range that scrolled out of view (legacy: every card created since the last reset)', async () => {
+    await renderShelf()
+    const radio = (i: number) => document.querySelector(`#book-card-${i} [data-testid="selectedRadioButton"]`) as HTMLElement
+    fireEvent.click(radio(2))
+    // Step down like a user so every shelf on the way is mounted, then let postScroll unmount the first shelves
+    for (let top = 450; top <= 2700; top += 450) await scrollTo(top)
+    await act(() => new Promise((r) => setTimeout(r, 600)))
+    expect(document.getElementById('book-card-2')).toBeNull()
+    await waitFor(() => expect(document.getElementById('book-card-110')).not.toBeNull())
+    fireEvent.click(radio(110), { shiftKey: true })
+    expect(useUiStore.getState().selectedMediaItems.map((i) => i.id)).toEqual(Array.from({ length: 109 }, (_, i) => `li-${i + 2}`))
+  })
+
+  test('share_open updates a card that scrolled out of view; it shows the share when it comes back', async () => {
+    await renderShelf()
+    await scrollTo(450)
+    await scrollTo(900)
+    await act(() => new Promise((r) => setTimeout(r, 600)))
+    expect(document.getElementById('book-card-0')).toBeNull()
+    await waitFor(() => expect(sockets).toHaveLength(1))
+    act(() => sockets[0].trigger('share_open', { id: 's1', mediaItemId: 'book1', mediaItemType: 'book', slug: 'x', expiresAt: 0 }))
+    await scrollTo(0)
+    await waitFor(() => expect(document.getElementById('book-card-0')).not.toBeNull())
+    expect(document.querySelector('#book-card-0 [data-testid="mediaItemShare"]')).not.toBeNull()
+  })
+
+  test('series-books cards get no sort line and no "Remove Series from Continue Series"', async () => {
+    bookExtra = { addedAt: 1700000000000, metadata: { series: { id: 'se1', name: 'The Lord of the Rings', sequence: '1' } } }
+    act(() => updateUserSettings({ orderBy: 'addedAt' }))
+    const { user } = await renderShelf({ page: 'series-books', seriesId: 'se1', bookshelfView: Constants.BookshelfView.DETAIL })
+    expect(requests[0].searchParams.get('filter')).toBe(`series.${btoa('se1')}`)
+    expect(document.querySelector('#book-card-0 [data-testid="line3"]')).toBeNull()
+    fireEvent.mouseOver(document.getElementById('book-card-0') as HTMLElement)
+    await user.click(document.querySelector('#book-card-0 [data-testid="moreButton"]') as HTMLElement)
+    expect(screen.queryByRole('menuitem', { name: 'Remove Series from Continue Series' })).toBeNull()
+    expect(screen.getAllByRole('menuitem').length).toBeGreaterThan(0)
+  })
+
+  test('the library items still get the sort line', async () => {
+    bookExtra = { addedAt: 1700000000000 }
+    act(() => updateUserSettings({ orderBy: 'addedAt' }))
+    await renderShelf({ bookshelfView: Constants.BookshelfView.DETAIL })
+    expect(document.querySelector('#book-card-0 [data-testid="line3"]')?.textContent).toMatch(/^Added /)
+  })
+
+  test('a window resize recomputes the shelves and page size; no (page, limit) is requested twice', async () => {
+    await renderShelf()
+    width = 1000
+    // 6 per shelf, 6 shelves a page: 36 per fetch
+    expect(computeShelfLayout({ bookshelfWidth: 1000, viewportHeight: 900, cardWidth: 120, cardHeight: 192, sizeMultiplier: 1, isDetailView: false }).booksPerFetch).toBe(36)
+    window.dispatchEvent(new Event('resize'))
+    await waitFor(() => expect(document.querySelector('#shelf-1 #book-card-6')).not.toBeNull())
+    // Entities 0–35 came with the first page of 54: nothing to request
+    expect(requests).toHaveLength(1)
+    await scrollTo(2000)
+    await waitFor(() => expect(requests).toHaveLength(3))
+    expect(
+      requests
+        .slice(1)
+        .map((u) => u.search)
+        .sort()
+    ).toEqual([1, 2].map((page) => `?sort=media.metadata.title&desc=0&limit=36&page=${page}&${INCLUDE}`))
+    window.dispatchEvent(new Event('resize'))
+    await act(() => new Promise((r) => setTimeout(r, 300)))
+    expect(requests).toHaveLength(3)
   })
 
   test('Back restores scrollTop from lastBookshelfScrollData', async () => {

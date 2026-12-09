@@ -26,6 +26,8 @@ export interface LazyBookCardProps {
   index: number
   /** Legacy `bookMount` (the bookshelf passed the item through `setEntity`; here it is always this prop). */
   bookMount: ShelfLibraryItem | null | undefined
+  /** Mounted by `LazyBookshelf`, which in legacy set the item through `setEntity` and left the `bookMount` prop unset. */
+  fromBookshelf?: boolean
   width?: number
   height?: number
   bookshelfView?: number
@@ -48,7 +50,7 @@ export interface LazyBookCardProps {
 const show = (visible: unknown): CSSProperties | undefined => (visible ? undefined : { display: 'none' })
 
 /** Legacy `cards/LazyBookCard.vue`. */
-export function LazyBookCard({ index, bookMount, width, height = 192, bookshelfView, orderBy, filterBy: _filterBy, sortingIgnorePrefix, continueListeningShelf, className, style, onEdit, onEditEpisode, onEditPodcast, onSelect }: LazyBookCardProps) {
+export function LazyBookCard({ index, bookMount, fromBookshelf, width, height = 192, bookshelfView, orderBy, filterBy: _filterBy, sortingIgnorePrefix, continueListeningShelf, className, style, onEdit, onEditEpisode, onEditPodcast, onSelect }: LazyBookCardProps) {
   const strings = useStrings()
   const navigate = useNavigate()
   const bookCoverAspectRatio = useBookCoverAspectRatio()
@@ -213,7 +215,7 @@ export function LazyBookCard({ index, bookMount, width, height = 192, bookshelfV
     }
     if (userCanUpdate) moreMenuItems.push({ func: 'showEditModalFiles', text: strings.HeaderFiles }, { func: 'showEditModalMatch', text: strings.HeaderMatch })
     if (userIsAdminOrUp && !isFile) moreMenuItems.push({ func: 'rescan', text: strings.ButtonReScan })
-    if (series && bookMount) moreMenuItems.push({ func: 'removeSeriesFromContinueListening', text: strings.ButtonRemoveSeriesFromContinueSeries })
+    if (series && !fromBookshelf) moreMenuItems.push({ func: 'removeSeriesFromContinueListening', text: strings.ButtonRemoveSeriesFromContinueSeries })
     if (continueListeningShelf) moreMenuItems.push({ func: 'removeFromContinueListening', text: isEBookOnly ? strings.ButtonRemoveFromContinueReading : strings.ButtonRemoveFromContinueListening })
     if (!isPodcast && libraryItemIdStreaming && !streamingFromDifferentLibrary) {
       if (!isQueued) moreMenuItems.push({ func: 'addToQueue', text: strings.ButtonQueueAddItem })

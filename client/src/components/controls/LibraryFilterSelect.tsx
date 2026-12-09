@@ -198,8 +198,8 @@ export function LibraryFilterSelect({ value, onChange, onCommit, isSeries, class
       <div style={{ maxHeight: 'calc(100vh - 125px)', ...(showMenu ? undefined : { display: 'none' }) }} className="absolute z-10 mt-1 w-full bg-bg border border-black-200 shadow-lg rounded-md py-1 ring-1 ring-black/5 overflow-auto focus:outline-hidden text-sm">
         <ul style={sublist ? { display: 'none' } : undefined} className="h-full w-full" role="menu">
           {selectItems.map((item) => (
-            // Legacy bug kept: `aria-haspopup` is set on the items without a sublist
-            <li key={item.value} className={cn('select-none relative py-2 pr-9 cursor-pointer hover:bg-white/5', item.value === value ? 'bg-white/5 text-yellow-400' : 'text-gray-200 hover:text-white')} role="menuitem" aria-haspopup={item.sublist ? undefined : 'menu'} onClick={() => clickedOption(item)}>
+            // Legacy bug kept: `aria-haspopup` is `menu` on the items without a sublist and `''` on those with one (Vue 2 keeps `''`; React's aria types do not list it)
+            <li key={item.value} className={cn('select-none relative py-2 pr-9 cursor-pointer hover:bg-white/5', item.value === value ? 'bg-white/5 text-yellow-400' : 'text-gray-200 hover:text-white')} role="menuitem" aria-haspopup={item.sublist ? ('' as never) : 'menu'} onClick={() => clickedOption(item)}>
               <div className="flex items-center justify-between">
                 <span className="font-normal ml-3 block truncate text-sm">{item.text}</span>
               </div>

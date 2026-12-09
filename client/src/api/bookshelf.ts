@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { create } from 'zustand'
 import { encode } from '@/lib/encode'
 import { api } from '@/lib/http'
@@ -132,6 +132,8 @@ export type SearchResultsBySection = {
 export function useLibrarySearch(libraryId: string, q: string) {
   return useQuery({
     queryKey: bookshelfKeys.search(libraryId, q),
+    // Legacy kept the old results on screen until the new query answered
+    placeholderData: keepPreviousData,
     queryFn: async (): Promise<SearchResultsBySection> => {
       const results = await api.get<LibrarySearchResults>(`/api/libraries/${libraryId}/search?q=${encodeURIComponent(q)}`).catch((error: unknown) => {
         console.error('Failed to search library', error)

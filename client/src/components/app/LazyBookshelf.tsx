@@ -1,13 +1,14 @@
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type UIEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { buildBookshelfQuery, clearBookshelfPages, fetchBookshelfPage, requestLibraryScan, useBookshelfTotal } from '@/api/bookshelf'
 import { ensureLibrary, useCurrentLibrary } from '@/api/libraries'
-import { useTasks } from '@/api/tasks'
+import { qk } from '@/api/keys'
 import type { BookshelfEntity, ShelfLibraryItem, ShelfSeries } from '@/api/types/bookshelf'
 import type { LibraryItem } from '@/api/types/library-item'
-import type { Author, Collection, MediaItemShare, Playlist } from '@/api/types/misc'
+import type { Author, Collection, MediaItemShare, Playlist, TasksResponse } from '@/api/types/misc'
 import { computeShelfLayout, getVisibleIndices, type ShelfLayout } from '@/lib/bookshelf-layout'
 import { cn } from '@/lib/cn'
 import { Constants } from '@/lib/constants'
@@ -49,6 +50,8 @@ interface Engine {
   pagesLoaded: Record<number, Promise<void> | undefined>
   /** Legacy `entityIndexesMounted`: cards are drawn only for these indexes (skeletons elsewhere). */
   mounted: Set<number>
+  /** Legacy `entityComponentRefs` keys: every index mounted since the last `destroyEntityComponents` (reset, rebuild). */
+  created: Set<number>
   isFetching: boolean
   pendingReset: boolean
   /** Legacy `currentSFQueryString`. */
@@ -78,6 +81,7 @@ const newEngine = (): Engine => ({
   totalShelves: 0,
   pagesLoaded: {},
   mounted: new Set(),
+  created: new Set(),
   isFetching: false,
   pendingReset: false,
   query: null,
@@ -224,7 +228,10 @@ export function LazyBookshelf({ page = '', seriesId }: LazyBookshelfProps) {
   }
 
   const mountEntities = (fromIndex: number, toIndex: number) => {
-    for (let i = fromIndex; i < toIndex; i++) st.mounted.add(i)
+    for (let i = fromIndex; i < toIndex; i++) {
+      st.mounted.add(i)
+      st.created.add(i)
+    }
     rerender()
   }
 
@@ -263,12 +270,12 @@ export function LazyBookshelf({ page = '', seriesId }: LazyBookshelfProps) {
       return
     }
     st.mounted = new Set()
+    st.created = new Set()
     st.pagesLoaded = {}
     st.entities = []
     st.totalShelves = 0
     st.total = 0
     st.initialized = false
-    st.lastItemIndexSelected = -1
     clearBookshelfPages(live.current.currentLibraryId, live.current.entityName)
 
     initSizeData()
@@ -282,6 +289,7 @@ export function LazyBookshelf({ page = '', seriesId }: LazyBookshelfProps) {
     initSizeData()
     const lastBookIndex = Math.min(st.total, st.booksPerFetch)
     st.mounted = new Set()
+    st.created = new Set()
     await loadPage(0)
     if (st.dead) return
     if (bookshelfRef.current) bookshelfRef.current.scrollTop = 0
@@ -440,8 +448,8 @@ export function LazyBookshelf({ page = '', seriesId }: LazyBookshelfProps) {
           console.warn('Ignoring collapsed series')
           continue
         }
-        // Legacy only changed cards that were mounted
-        if (thisEntity && st.mounted.has(i)) ui.setMediaItemSelected(mediaItemOf(thisEntity), isSelecting)
+        // Legacy changed only the cards created since the last reset or rebuild (scrolled-away cards included)
+        if (thisEntity && st.created.has(i)) ui.setMediaItemSelected(mediaItemOf(thisEntity), isSelecting)
         else console.error('Invalid entity index', i)
       }
     } else {
@@ -483,8 +491,8 @@ export function LazyBookshelf({ page = '', seriesId }: LazyBookshelfProps) {
   const shareChanged = (share: MediaItemShare, mediaItemShare: MediaItemShare | null) => {
     if (!isItems()) return
     const indexOf = st.entities.findIndex((ent) => (ent as LibraryItem | undefined)?.media?.id === share.mediaItemId)
-    // Legacy updated the mounted card only
-    if (indexOf >= 0 && st.mounted.has(indexOf)) replaceEntity({ ...(st.entities[indexOf] as ShelfLibraryItem), mediaItemShare } as ShelfLibraryItem)
+    // Legacy updated only a card created since the last reset or rebuild (it keeps the share when it remounts)
+    if (indexOf >= 0 && st.created.has(indexOf)) replaceEntity({ ...(st.entities[indexOf] as ShelfLibraryItem), mediaItemShare } as ShelfLibraryItem)
   }
 
   const ifEntity = (name: BookshelfEntity, fn: () => void) => live.current.entityName === name && fn()
@@ -555,7 +563,8 @@ export function LazyBookshelf({ page = '', seriesId }: LazyBookshelfProps) {
       case 'authors':
         return <AuthorCard key={index} author={entity as Author} className={dummy ? 'relative' : 'absolute top-0 left-0 z-10'} style={style} onEdit={editEntity} />
       default:
-        return <LazyBookCard key={index} index={index} bookMount={entity as ShelfLibraryItem} {...cardProps} filterBy={settings.filterBy} orderBy={settings.orderBy} className={className} style={style} onEdit={editEntity} onSelect={selectEntity} />
+        // Legacy `mountEntityCard` / `setCardSize`: filter and sort only for the library items, not `series-books`
+        return <LazyBookCard key={index} index={index} bookMount={entity as ShelfLibraryItem} fromBookshelf {...cardProps} filterBy={entityName === 'items' ? settings.filterBy : undefined} orderBy={entityName === 'items' ? settings.orderBy : undefined} className={className} style={style} onEdit={editEntity} onSelect={selectEntity} />
     }
   }
 
@@ -621,7 +630,8 @@ export function LazyBookshelf({ page = '', seriesId }: LazyBookshelfProps) {
 /** Legacy empty-library block: scanner settings and a scan button for admins. */
 export function EmptyLibrary({ libraryId, libraryName, userIsAdminOrUp }: { libraryId: string; libraryName: string; userIsAdminOrUp: boolean }) {
   const strings = useStrings()
-  const tasks = useTasks().data?.tasks ?? []
+  // Legacy read the tasks store (loaded by the layout): watch the cached list, never fetch it from here
+  const tasks = useQuery<TasksResponse>({ queryKey: qk.tasks(), queryFn: skipToken }).data?.tasks ?? []
   // Legacy `tasks/getRunningLibraryScanTask`
   const isScanningLibrary = tasks.some((t) => ['library-scan', 'library-match-all'].includes(t.action) && t.data?.libraryId === libraryId && !t.isFinished)
   const [tempIsScanning, setTempIsScanning] = useState(false)

@@ -116,6 +116,7 @@ describe('AuthorCard (cypress AuthorCard.cy.js)', () => {
     await renderCard()
     fireEvent.mouseOver(screen.getByTestId('card'))
     expect(screen.getByTestId('match')).not.toBeVisible()
+    expect(screen.getByTestId('edit')).not.toBeVisible()
     expect(screen.getByRole('link')).toHaveAttribute('href', '/author/1')
   })
 
