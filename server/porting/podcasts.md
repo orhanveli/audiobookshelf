@@ -2,7 +2,12 @@
 
 Each row: what legacy does, what this server does, why. Anything not listed here or in the other `server/porting/*.md` files is meant to match legacy exactly; a contract diff that is not covered by a row is a bug. Format and rules: `server/PORTING.md` (Recipe step 8).
 
-Plan 2 A6. No rows yet.
+Plan 2 A6.
 
 | Area | Legacy | Here | Why |
 | --- | --- | --- | --- |
+| `GET /libraries/:id/opml` | `opmlGenerator` escapes each value, then `libs/xml` escapes it again (`&` → `&amp;amp;`); a podcast without a title prints `text="null"`; `htmlUrl` is never written (the generator reads `podcast.itunesPageUrl`, the model attribute is `itunesPageURL`). | The same bytes (`lib/opml.ts`). | Legacy bug, ported as is; clients (and other podcast apps importing the file) get what they get today. |
+| `GET /libraries/:id/opml` | Podcasts in no declared order: SQLite walks `library_items_library_id_media_id_media_type`, i.e. by the random `mediaId`. | The same query, so the same plan and order. | Not a deviation, noted because the order differs between two servers holding the same podcasts; the contract cases read the OPML only where an actor sees at most one podcast with a feed URL. |
+| `POST /podcasts/opml/parse` with a non-string `opmlText` | A number or object gives `{ feeds: [] }`; an array makes htmlparser2 throw inside the async handler: an unhandled rejection, and `Server.js:248-251` exits the process. | A number or object: the same; an array: the request fails with the 500 page, the server keeps running. | Legacy security fix (P2-R26): any admin could stop the server with one request. Pinned in `server/test/podcasts/create.test.ts`. |
+| `POST /podcasts`, `POST /podcasts/opml/create` with an array `libraryId` / `folderId` | `findByPk([id])` becomes `WHERE id IN (...)`, so a one-element array finds the library or folder. | Only a string id is looked up; anything else is "not found" (404). | No client sends an array; matching on it would be new surface for nothing. |
+| `getPodcastFeed` (`POST /podcasts/feed`, A7, Plan 3) with the SSRF filter on, an `http://` feed that redirects to `https://` | The filter's http agent cannot follow to https; legacy catches `ERR_FR_REDIRECTION_FAILURE`, logs `Redirection from http to https detected. Upgrading Request`, re-requests the original URL with `https://` and reports that URL as `metadata.feedUrl`. | `safeFetch` checks and follows the redirect itself (every hop through the SSRF check); `metadata.feedUrl` is the URL asked for. | The re-request exists only to work around the agent; the feed fetched is the one the server redirects to. Only `feedUrl` in the answer can differ (`https://` in legacy). |

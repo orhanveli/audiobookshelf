@@ -1,0 +1,18 @@
+{
+  "podcasts": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"1.0\">\n    <head>\n        <title>Audiobookshelf Podcast Subscriptions</title>\n    </head>\n    <body>\n        <outline type=\"rss\" text=\"Tom &amp;amp; Jerry &amp;lt;Live&amp;gt; &amp;quot;Quoted&amp;quot; &amp;apos;single&amp;apos;\" title=\"Tom &amp;amp; Jerry &amp;lt;Live&amp;gt; &amp;quot;Quoted&amp;quot; &amp;apos;single&amp;apos;\" xmlUrl=\"https://example.com/a.xml?x=1&amp;amp;y=2\" description=\"&amp;lt;p&amp;gt;Desc &amp;amp; more&amp;lt;/p&amp;gt;\" language=\"en\"/>\n        <outline type=\"rss\" text=\"Plain\" title=\"Plain\" xmlUrl=\"https://example.com/b.xml\"/>\n        <outline type=\"rss\" text=\"null\" title=\"null\" xmlUrl=\"https://example.com/c.xml\" language=\"de\u0001\"/>\n    </body>\n</opml>",
+  "empty": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"1.0\">\n    <head>\n        <title>Audiobookshelf Podcast Subscriptions</title>\n    </head>\n    <body>\n    </body>\n</opml>",
+  "parsed": [
+    {
+      "title": "Top Level",
+      "feedUrl": "https://example.com/top.xml"
+    },
+    {
+      "title": "Nested Title",
+      "feedUrl": "https://example.com/nested.xml"
+    },
+    {
+      "title": "",
+      "feedUrl": "https://example.com/deep.xml?a=1&b=2"
+    }
+  ]
+}

@@ -1,0 +1,162 @@
+{
+  "full": {
+    "podcast": {
+      "metadata": {
+        "image": "https://example.com/stub/cover.jpg",
+        "categories": [
+          "Arts:Books",
+          "Fiction"
+        ],
+        "feedUrl": "https://example.com/stub/feed.xml",
+        "description": "<p>A <b>stub</b> feed &amp; more.</p>",
+        "descriptionPlain": "A stub feed & more.",
+        "type": "episodic",
+        "title": "Stub Podcast",
+        "language": "en-us",
+        "explicit": "false",
+        "author": "Stub Author",
+        "pubDate": "Mon, 02 Dec 2024 10:00:00 GMT",
+        "link": "https://example.com/stub"
+      },
+      "episodes": [
+        {
+          "title": "Episode One: The Beginning",
+          "subtitle": "<i>First</i> one",
+          "description": "<p>Full <a href=\"https://example.com\">notes</a></p>",
+          "descriptionPlain": "Plain description of episode one",
+          "pubDate": "Mon, 02 Dec 2024 10:00:00 GMT",
+          "episodeType": "full",
+          "season": "1",
+          "episode": "1",
+          "author": "Stub Author",
+          "duration": "01:02:03",
+          "durationSeconds": 3723,
+          "explicit": "no",
+          "publishedAt": 1733133600000,
+          "enclosure": {
+            "url": "https://example.com/stub/episode-1.mp3",
+            "length": "1234",
+            "type": "audio/mpeg"
+          },
+          "guid": "stub-episode-1",
+          "chaptersUrl": "https://example.com/stub/episode-1-chapters.json",
+          "chaptersType": "application/json",
+          "chapters": [
+            {
+              "id": 0,
+              "title": "Intro",
+              "start": 0,
+              "end": 600.5
+            },
+            {
+              "id": 1,
+              "title": "Middle",
+              "start": 600.5,
+              "end": 3000
+            },
+            {
+              "id": 2,
+              "title": "End",
+              "start": 3000,
+              "end": 3723
+            }
+          ]
+        },
+        {
+          "title": "Episode Two",
+          "subtitle": "",
+          "description": "<p>Second <b>episode</b></p>",
+          "descriptionPlain": "Second episode",
+          "pubDate": "Tue, 03 Dec 2024 10:00:00 GMT",
+          "episodeType": "bonus",
+          "season": "",
+          "episode": "",
+          "author": "",
+          "duration": "45:30",
+          "durationSeconds": 2730,
+          "explicit": "",
+          "publishedAt": 1733220000000,
+          "enclosure": {
+            "url": "https://example.com/stub/episode-2.mp3",
+            "type": "audio/mpeg",
+            "length": "5678"
+          },
+          "guid": "stub-episode-2",
+          "chaptersUrl": null,
+          "chaptersType": null,
+          "chapters": []
+        },
+        {
+          "title": "Episode Three & Friends",
+          "subtitle": "",
+          "description": "Unwrapped  description",
+          "descriptionPlain": "Unwrapped  description",
+          "pubDate": "not a date",
+          "episodeType": "",
+          "season": "",
+          "episode": "",
+          "author": "",
+          "duration": "1800",
+          "durationSeconds": 1800,
+          "explicit": "",
+          "publishedAt": null,
+          "enclosure": {
+            "url": "https://example.com/stub/episode-3.m4a",
+            "type": "audio/x-m4a",
+            "fileSize": "999"
+          },
+          "guid": null,
+          "chaptersUrl": null,
+          "chaptersType": null,
+          "chapters": []
+        }
+      ]
+    }
+  },
+  "metadataOnly": {
+    "podcast": {
+      "metadata": {
+        "image": "https://example.com/stub/cover.jpg",
+        "categories": [
+          "Arts:Books",
+          "Fiction"
+        ],
+        "feedUrl": "https://example.com/stub/feed.xml",
+        "description": "<p>A <b>stub</b> feed &amp; more.</p>",
+        "descriptionPlain": "A stub feed & more.",
+        "type": "episodic",
+        "title": "Stub Podcast",
+        "language": "en-us",
+        "explicit": "false",
+        "author": "Stub Author",
+        "pubDate": "Mon, 02 Dec 2024 10:00:00 GMT",
+        "link": "https://example.com/stub"
+      },
+      "numEpisodes": 4
+    }
+  },
+  "matches": {
+    "Episode One": [
+      "Episode One: The Beginning",
+      "Episode Two",
+      "Episode Three & Friends"
+    ],
+    "episod tw": [
+      "Episode Two",
+      "Episode Three & Friends",
+      "Episode One: The Beginning"
+    ],
+    "friends": [
+      "Episode Three & Friends"
+    ],
+    "first": [
+      "Episode One: The Beginning"
+    ],
+    "Épisode Three": [
+      "Episode Three & Friends",
+      "Episode Two",
+      "Episode One: The Beginning"
+    ],
+    "zzzz qqqq": []
+  }
+}

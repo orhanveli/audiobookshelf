@@ -1,9 +1,17 @@
 import type { BaseDeps } from '../deps'
+import { findMatchingEpisodesInFeed, getPodcastFeed } from '../lib/podcast-feed'
+import { PodcastCreateService } from '../services/podcasts/create'
 import type { AreaBag } from '.'
 
 /** A6 podcasts: the services built for this area, reached as `deps.areas.<area>` (owned by the area's worker). */
-export interface PodcastsArea extends AreaBag {}
+export interface PodcastsArea extends AreaBag {
+  create: PodcastCreateService
+  /** For other areas (A7 episode matching, Plan 3 episode checks): legacy `podcastUtils.getPodcastFeed`; pass `deps.config`. */
+  getPodcastFeed: typeof getPodcastFeed
+  /** For other areas (A7): legacy `podcastUtils.findMatchingEpisodesInFeed`. */
+  findMatchingEpisodesInFeed: typeof findMatchingEpisodesInFeed
+}
 
-export function createPodcastsArea(_base: BaseDeps): PodcastsArea {
-  return {}
+export function createPodcastsArea(base: BaseDeps): PodcastsArea {
+  return { create: new PodcastCreateService(base), getPodcastFeed, findMatchingEpisodesInFeed }
 }
