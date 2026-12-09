@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import { eq } from 'drizzle-orm'
-import { apiKeys, users } from '../../src/db/schema'
+import { apiKeys, sessions, users } from '../../src/db/schema'
 import { BASE, login, logs, makeApp, useTempDir } from '../auth/helpers'
 import { recordingPorts, type PortCall } from '../helpers/recording-ports'
 import { fixtureUser } from '../helpers/fixture-items'
@@ -99,7 +99,7 @@ describe('API keys', () => {
     expect(Object.keys(body.apiKey.user)).toEqual(['id', 'username', 'type'])
   })
 
-  test('a key without its user answers 404 (legacy never answers) and is not changed', async () => {
+  test('a key without its user answers 404 and is not changed (legacy throws and the process exits)', async () => {
     const { deps, call } = await setup()
     const [key] = await deps.db.select().from(apiKeys)
     deps.db.update(apiKeys).set({ userId: null }).where(eq(apiKeys.id, key!.id)).run()
@@ -107,3 +107,56 @@ describe('API keys', () => {
     expect((await deps.db.select().from(apiKeys).where(eq(apiKeys.id, key!.id)))[0]!.isActive).toBe(true)
   })
 })
+
+describe('PATCH /users/:id isActive (legacy Sequelize BOOLEAN sanitize, then SQLite numeric affinity)', () => {
+  test("'false' and '0' keep an inactive user inactive, 'yes' activates it", async () => {
+    const { deps, call } = await setup()
+    const target = await fixtureUser(deps, 'user')
+    const isActive = async () => (await fixtureUser(deps, 'user')).isActive
+    await call('PATCH', `/users/${target.id}`, { isActive: false })
+    expect(await isActive()).toBe(false)
+    const res = await call('PATCH', `/users/${target.id}`, { isActive: 'false' })
+    expect(((await res.json()) as { user: { isActive: unknown } }).user.isActive).toBe(false)
+    expect(await isActive()).toBe(false)
+    await call('PATCH', `/users/${target.id}`, { isActive: '0' })
+    expect(await isActive()).toBe(false)
+    await call('PATCH', `/users/${target.id}`, { isActive: 'yes' })
+    expect(await isActive()).toBe(true)
+  })
+})
+
+describe('PATCH /users/:id with a non-string password (security fix, P2-R30)', () => {
+  test.each([[1], [true], [{}], [['x']]])('%p: 400 Invalid password, nothing written, no session dropped', async (password) => {
+    const { deps, call } = await setup()
+    const invalidate = spyOn(deps.tokens, 'invalidateJwtSessionsForUser')
+    const target = await fixtureUser(deps, 'user')
+    const sessionsBefore = await deps.db.select().from(sessions).where(eq(sessions.userId, target.id))
+    const res = await call('PATCH', `/users/${target.id}`, { password, email: 'x@example.com' })
+    expect(res.status).toBe(400)
+    expect(await res.text()).toBe('Invalid password')
+    expect(await fixtureUser(deps, 'user')).toEqual(target)
+    expect(await deps.db.select().from(sessions).where(eq(sessions.userId, target.id))).toEqual(sessionsBefore)
+    expect(invalidate).toHaveBeenCalledTimes(0)
+  })
+})
+
+describe('GET /users include', () => {
+  test('a repeated include is ignored (legacy calls .split on the array and the process exits)', async () => {
+    const { call } = await setup()
+    const res = await call('GET', '/users?include=latestSession&include=latestSession')
+    expect(res.status).toBe(200)
+    const { users: list } = (await res.json()) as { users: Array<Record<string, unknown>> }
+    expect(list.some((u) => 'latestSession' in u)).toBe(false)
+  })
+})
+
+describe('PATCH /users/:id/openid-unlink for a user not linked', () => {
+  test('200, no user_updated, nothing written', async () => {
+    const { deps, call, emits } = await setup()
+    const target = await fixtureUser(deps, 'user')
+    expect((await call('PATCH', `/users/${target.id}/openid-unlink`)).status).toBe(200)
+    expect(emits('clientEmitter', 'user_updated')).toHaveLength(0)
+    expect(await fixtureUser(deps, 'user')).toEqual(target)
+  })
+})
+

@@ -86,7 +86,7 @@ export class TokenService {
     return this.sign({ keyId, name, type: 'api' }, expiresIn && expiresIn > 0 ? expiresIn : undefined)
   }
 
-  generateTempAccessToken(user:{ id: string; username: string | null }): Promise<string> {
+  generateTempAccessToken(user: { id: string; username: string | null }): Promise<string> {
     return this.sign({ userId: user.id, username: user.username, jti: crypto.randomUUID(), type: 'access' }, this.deps.config.accessTokenExpiry)
   }
 

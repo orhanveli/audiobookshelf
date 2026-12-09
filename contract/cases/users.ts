@@ -97,6 +97,8 @@ export const cases: ContractCase[] = [
     },
     { name: 'update with no changes', id: userId, body: {} },
     { name: 'update guest type and deactivate', id: guestId, body: { type: 'user', isActive: false } },
+    // Legacy's BOOLEAN sanitizer makes 'false' false: the user stays inactive.
+    { name: "update inactive guest with isActive 'false'", id: guestId, body: { isActive: 'false' } },
     { name: 'update root as admin (403)', id: rootId, body: { email: 'x@example.com' } },
     { name: 'update self as user (403)', id: userId, body: { email: 'x@example.com' }, as: 'user' as const },
     { name: 'update other as user (403)', id: adminId, body: { email: 'x@example.com' }, as: 'user' as const },

@@ -18,6 +18,17 @@ type Result<T> = T | { status: 400 | 403; error?: string }
 const ACCOUNT_TYPES = ['admin', 'user', 'guest']
 const KEYS_THAT_CANNOT_BE_UPDATED = ['id', 'pash', 'token', 'extraData', 'bookmarks']
 
+/**
+ * What legacy stores for `user.isActive = value`: Sequelize's BOOLEAN `_sanitize` (`'true'`/`'false'`), then SQLite's numeric
+ * affinity for numeric text (`'0'` is 0), read back as a boolean.
+ */
+function storedBoolean(value: unknown): boolean {
+  if (value === 'true') return true
+  if (value === 'false') return false
+  if (typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value))) return Number(value) !== 0
+  return !!value
+}
+
 /** Legacy `Array.isArray(v) && every string`, else the value is dropped with a warning. */
 function stringList(value: unknown, action: string, name: string): string[] | null {
   if (value && (!Array.isArray(value) || value.some((v) => typeof v !== 'string'))) {
@@ -167,6 +178,8 @@ export class UsersAdminService {
     }
     if (body.email && typeof body.email !== 'string') return { status: 400, error: 'Invalid email' }
     if (body.username && typeof body.username !== 'string') return { status: 400, error: 'Invalid username' }
+    // Security fix (P2-R30): legacy hashes a non-string password to null and saves it, clearing the password.
+    if (body.password && typeof body.password !== 'string') return { status: 400, error: 'Invalid password' }
     if (body.type && !ACCOUNT_TYPES.includes(body.type)) return { status: 400, error: 'Invalid account type' }
     if (body.permissions && typeof body.permissions !== 'object') return { status: 400, error: 'Invalid permissions' }
 
@@ -208,6 +221,7 @@ export class UsersAdminService {
           hasPermissionsUpdates = true
         }
       }
+      // `?.`: legacy throws on a row without these lists and the process exits (porting/users-auth.md).
       if (itemTagsSelected && itemTagsSelected.join(',') !== user.permissions?.itemTagsSelected?.join(',')) {
         permissions.itemTagsSelected = itemTagsSelected
         hasPermissionsUpdates = true
@@ -231,7 +245,7 @@ export class UsersAdminService {
       hasUpdates = true
     }
     if (body.isActive !== undefined && !!body.isActive !== user.isActive) {
-      next.isActive = !!body.isActive
+      next.isActive = storedBoolean(body.isActive)
       hasUpdates = true
     }
     if (body.lastSeen && typeof body.lastSeen === 'number') {

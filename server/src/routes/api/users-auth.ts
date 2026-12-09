@@ -126,6 +126,7 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
         const actor = c.get('user')!
         if (!isAdminOrUp(actor)) return sendStatus(c, 403)
         const include = qsQuery(c).include
+        // Legacy calls `.split` on a repeated or nested `include` and the process exits; here it is ignored (porting/users-auth.md).
         const includes = (typeof include === 'string' ? include : '').split(',').map((i) => i.trim())
         return json(c, { users: await area().usersAdmin.list(actor.type !== 'root', includes.includes('latestSession')) })
       })

@@ -81,7 +81,7 @@ export class ApiKeysService {
   async update(id: string, body: Body, actor: UserRow): Promise<Result<{ apiKey: Record<string, unknown> }>> {
     const key = this.deps.db.select().from(apiKeys).where(eq(apiKeys.id, id)).get()
     if (!key) return { status: 404 }
-    // Legacy reads `apiKey.user.type` unguarded and never answers for a key without its user (porting/users-auth.md).
+    // Legacy reads `apiKey.user.type` unguarded: for a key without its user the handler throws and the process exits (porting/users-auth.md).
     const owner = key.userId ? this.getUser(key.userId) : undefined
     if (!owner) return { status: 404 }
     // Only root user can update root user API keys
