@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw/http'
 import { describe, expect, it, vi } from 'vitest'
 import type { ItunesPodcast, PodcastFeed } from '@/api/types/podcasts'
-import { makeFeedEpisode } from '@/components/modals/podcast/test-fixtures'
+import { makeFeedEpisode, makePodcastItem } from '@/components/modals/podcast/test-fixtures'
 import { toast } from '@/lib/toast'
 import { makeLibrary, makeUser, renderApp, signIn, useAppHandlers } from '@/test/app'
 import { fakeSocketModule } from '@/test/fake-socket'
@@ -37,7 +37,9 @@ function setup() {
       return HttpResponse.json([itunes(1, 'Fresh Show'), itunes(2, 'known show'), itunes(3, 'No Feed', { feedUrl: null })])
     }),
     http.post(apiPath('/api/podcasts/feed'), async ({ request }) => (calls.feeds.push(await request.json()), HttpResponse.json({ podcast: feed }))),
-    http.post(apiPath('/api/podcasts'), async ({ request }) => (calls.created.push(await request.json()), HttpResponse.json({ id: 'new-li' })))
+    http.post(apiPath('/api/podcasts'), async ({ request }) => (calls.created.push(await request.json()), HttpResponse.json({ id: 'new-li' }))),
+    // The item page the search navigates to (Task 5)
+    http.get(apiPath('/api/items/:id'), ({ params }) => HttpResponse.json({ ...makePodcastItem(), id: params.id }))
   )
   signIn()
   return { calls, user: userEvent.setup(), ...renderApp('/library/lib1/podcast/search') }
@@ -47,6 +49,13 @@ describe('podcast search page', () => {
   it('non-admins are sent to the library home', async () => {
     useAppHandlers([library])
     signIn(makeUser('user'))
+    const { router } = renderApp('/library/lib1/podcast/search')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/library/lib1'))
+  })
+
+  it('a book library sends admins to the library home', async () => {
+    useAppHandlers([makeLibrary('lib1', { mediaType: 'book' })])
+    signIn()
     const { router } = renderApp('/library/lib1/podcast/search')
     await waitFor(() => expect(router.state.location.pathname).toBe('/library/lib1'))
   })

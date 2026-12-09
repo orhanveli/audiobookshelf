@@ -146,7 +146,7 @@ export function Page() {
               <div className="w-20 min-w-20 h-20 md:w-24 md:min-w-24 md:h-24 bg-primary">{podcast.cover && <img src={podcast.cover} alt="" className="h-full w-full" />}</div>
               <div className="grow pl-4 max-w-2xl">
                 <div className="flex items-center">
-                  <a href={podcast.pageUrl} className="text-base md:text-lg text-gray-200 hover:underline" target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}>
+                  <a href={podcast.pageUrl} className="text-base md:text-lg text-gray-200 hover:underline" target="_blank" onClick={(e) => e.stopPropagation()}>
                     {podcast.title}
                   </a>
                   {podcast.explicit && <ExplicitIndicator />}

@@ -75,6 +75,34 @@ describe('EditEpisode', () => {
     expect(fetched).toEqual(['ep2', 'ep3', 'ep2'])
   })
 
+  it('an updated episode in the slot (socket item_updated) resets the form to it', async () => {
+    episodeHandlers()
+    const { user } = open()
+    const title = await screen.findByDisplayValue('Second')
+    await user.type(title, ' draft')
+    const slot = useUiStore.getState().modals.editEpisode!
+    act(() => useUiStore.getState().openGlobalModal({ ...slot, episode: { ...slot.episode, title: 'Second (updated)' } }))
+    expect(await screen.findByDisplayValue('Second (updated)')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Second draft')).not.toBeInTheDocument()
+  })
+
+  it('an incomplete publish date is refused before any request', async () => {
+    episodeHandlers()
+    let patched = 0
+    server.use(http.patch(apiPath('/api/podcasts/li1/episode/ep2'), () => (patched++, HttpResponse.json(makePodcastItem(episodes)))))
+    const error = vi.spyOn(toast, 'error')
+    const { user, container } = open()
+    await screen.findByDisplayValue('Second')
+    const pubDate = container.ownerDocument.querySelector('input[type=datetime-local]') as HTMLInputElement
+    // jsdom has no partial date entry: the browser reports one as an empty value with validity.badInput
+    Object.defineProperty(pubDate, 'validity', { value: { ...pubDate.validity, badInput: true } })
+    await user.type(pubDate, '2024-01-01T10:00')
+    await user.clear(pubDate)
+    await user.click(screen.getAllByRole('button', { name: 'Save' })[0])
+    expect(error).toHaveBeenCalledWith('Date and time is invalid or incomplete')
+    expect(patched).toBe(0)
+  })
+
   it('match tab searches GET /api/podcasts/:id/search-episode?title= and applies the picked episode', async () => {
     episodeHandlers()
     const searched: string[] = []

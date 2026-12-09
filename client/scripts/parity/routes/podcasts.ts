@@ -1,9 +1,19 @@
+import { Database } from 'bun:sqlite'
+import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import type { App, ParityRoute } from '../types.ts'
+import type { ParityRoute } from '../types.ts'
 
-// The contract fixture's podcast library, its one podcast ("Fixture Podcast", no RSS feed URL) and its two episodes.
-const LIBRARY_ID = '3959f9a2-d2a4-44d7-bb8c-c6de95a5f484'
-const ITEM_ID = '24f6941e-d8ee-47ac-8d26-e329fb6e1e7c'
+// The contract fixture's podcast library and its one podcast ("Fixture Podcast", no RSS feed URL, two episodes),
+// read at load so a fixture rebuild does not break the routes.
+const db = new Database(fileURLToPath(new URL('../../../../contract/fixtures/data/config/absdatabase.sqlite', import.meta.url)), { readonly: true })
+const one = <T>(sql: string) => {
+  const row = db.query(sql).get() as T | null
+  if (!row) throw new Error(`parity podcasts: the fixture has no row for ${sql}`)
+  return row
+}
+const { id: LIBRARY_ID } = one<{ id: string }>("SELECT id FROM libraries WHERE mediaType = 'podcast' ORDER BY displayOrder LIMIT 1")
+const { id: ITEM_ID } = one<{ id: string }>(`SELECT id FROM libraryItems WHERE libraryId = '${LIBRARY_ID}' AND mediaType = 'podcast' ORDER BY createdAt LIMIT 1`)
+db.close()
 const FEED_URL = 'https://feeds.example.invalid/fixture.xml'
 
 // The fixture server has no internet: search, feed and OPML answers are the same fixed JSON in both apps.
@@ -84,10 +94,9 @@ async function withQueuedDownloads(page: Page) {
 
 /**
  * Item page steps (find episodes, edit and remove an episode). The fixture podcast has no feed URL, so the item answer
- * gets one and the feed is the fixed JSON. The new app's item page is Task 5's: until it lands the step is skipped
- * there and the new screenshot shows the page without the modal.
+ * gets one and the feed is the fixed JSON. A step that fails fails the route in both apps.
  */
-const onItemPage = (step: (page: Page) => Promise<void>) => async (page: Page, app: App) => {
+const onItemPage = (step: (page: Page) => Promise<void>) => async (page: Page) => {
   await page.route(new RegExp(`/api/items/${ITEM_ID}(\\?|$)`), async (route) => {
     const response = await route.fetch()
     const item = await response.json()
@@ -97,12 +106,7 @@ const onItemPage = (step: (page: Page) => Promise<void>) => async (page: Page, a
   await page.route('**/api/podcasts/feed', (route) => route.fulfill(json(feed)))
   await page.reload()
   await settle(page)
-  try {
-    await step(page)
-  } catch (error) {
-    if (app === 'legacy') throw error
-    console.warn(`podcasts: item page step skipped in the new app (Task 5 not merged): ${(error as Error).message.split('\n')[0]}`)
-  }
+  await step(page)
   await settle(page)
 }
 
