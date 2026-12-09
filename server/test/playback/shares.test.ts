@@ -1,0 +1,111 @@
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
+import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
+import { libraryItems, mediaItemShares } from '../../src/db/schema'
+import { BASE, FIXTURE_DB, login, makeApp, post, useTempDir } from '../auth/helpers'
+import { recordingPorts } from '../helpers/recording-ports'
+
+useTempDir()
+afterEach(() => setSystemTime())
+
+const fixture = new Database(FIXTURE_DB, { readonly: true })
+const solo = fixture.query<{ id: string; mediaId: string }, []>("SELECT li.id, li.mediaId FROM libraryItems li JOIN books b ON b.id = li.mediaId WHERE b.title = 'Book Solo'").get()!
+const fixtureSlug = fixture.query<{ slug: string }, []>('SELECT slug FROM mediaItemShares').get()!.slug
+fixture.close()
+const SOLO_M4B = join(import.meta.dir, '../../../contract/fixtures/media/books/Author Two/Book Solo/book.m4b')
+
+async function setup() {
+  const { ports, calls } = recordingPorts()
+  const { app, deps } = await makeApp({ ports })
+  const admin = { authorization: `Bearer ${((await (await login(app, 'admin', { 'x-return-tokens': 'true' })).json()) as { user: { accessToken: string } }).user.accessToken}` }
+  const share = async (body: Record<string, unknown>) => post(app, '/api/share/mediaitem', { slug: 'unit-share', expiresAt: 0, mediaItemType: 'book', mediaItemId: solo.mediaId, ...body }, admin)
+  const open = (slug: string, cookie?: string) => app.request(`${BASE}/public/share/${slug}`, { headers: cookie ? { cookie: `share_session_id=${cookie}` } : {} })
+  const shareRow = async (slug: string) => (await deps.db.select().from(mediaItemShares).where(eq(mediaItemShares.slug, slug)))[0]
+  const adminEvents = (event: string) => calls.filter((c) => c.port === 'realtime' && c.method === 'adminEmitter' && c.args[0] === event).map((c) => c.args[1])
+  return { app, deps, share, open, shareRow, adminEvents }
+}
+
+describe('share expiry', () => {
+  test('an expiring share removes itself and emits share_closed to admins', async () => {
+    const { deps, share, open, shareRow, adminEvents } = await setup()
+    const res = await share({ expiresAt: Date.now() + 150 })
+    expect(res.status).toBe(201)
+    const { id } = (await res.json()) as { id: string }
+    expect(adminEvents('share_open')).toHaveLength(1)
+    expect((await open('unit-share')).status).toBe(200)
+
+    await Bun.sleep(400)
+    expect(await shareRow('unit-share')).toBeUndefined()
+    const [closed] = adminEvents('share_closed') as Array<Record<string, unknown>>
+    expect(closed).toMatchObject({ id, slug: 'unit-share' })
+    expect(Object.keys(closed!)).not.toContain('userId')
+    expect(deps.shares.openSharePlaybackSessions).toEqual([]) // the share's session went with it
+    expect([(await open('unit-share')).status]).toEqual([404])
+  })
+
+  test('opening an expired share removes it lazily: 404 with legacy text, row deleted, share_closed', async () => {
+    const { deps, share, open, shareRow, adminEvents } = await setup()
+    expect((await share({ expiresAt: Date.now() + 60 * 60 * 1000 })).status).toBe(201)
+    setSystemTime(new Date(Date.now() + 2 * 60 * 60 * 1000)) // the timer has not fired yet
+    const res = await open('unit-share')
+    expect([res.status, await res.text()]).toEqual([404, 'Media item share not found'])
+    expect(await shareRow('unit-share')).toBeUndefined()
+    expect(adminEvents('share_closed')).toHaveLength(1)
+    deps.shares.close()
+  })
+})
+
+describe('share session cookie', () => {
+  const setCookies = (res: Response) => res.headers.getSetCookie()
+
+  test('a cookie that is not a uuid is cleared, then reused as the session id', async () => {
+    const { open } = await setup()
+    const res = await open(fixtureSlug, 'not-a-uuid')
+    expect(res.status).toBe(200)
+    const [cleared, set] = setCookies(res)
+    expect(cleared).toBe('share_session_id=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT')
+    expect(set).toMatch(/^share_session_id=not-a-uuid; Max-Age=2592000; Path=\/; Expires=[^;]+; HttpOnly$/)
+  })
+
+  test('a valid uuid that is not version 4 is cleared too', async () => {
+    const { open } = await setup()
+    const v1 = 'c232ab00-9414-11ec-b3c8-9f6bdeced846'
+    const cookies = setCookies(await open(fixtureSlug, v1))
+    expect(cookies).toHaveLength(2)
+    expect(cookies[0]).toStartWith('share_session_id=;')
+  })
+
+  test('an unknown v4 uuid is kept: one cookie, its value is the session id', async () => {
+    const { open } = await setup()
+    const v4 = crypto.randomUUID()
+    const res = await open(fixtureSlug, v4)
+    const body = (await res.json()) as { playbackSession: { deviceInfo: { deviceId: string } } }
+    expect(setCookies(res)).toEqual([expect.stringMatching(new RegExp(`^share_session_id=${v4}; `))])
+    expect(body.playbackSession.deviceInfo.deviceId).toBe(v4)
+  })
+
+  test('the session found by its cookie is reused without a new cookie, and ?t moves currentTime', async () => {
+    const { open, deps } = await setup()
+    const first = (await (await open(fixtureSlug)).json()) as { playbackSession: { id: string; deviceInfo: { deviceId: string } } }
+    const res = await open(`${fixtureSlug}?t=2`, first.playbackSession.deviceInfo.deviceId)
+    const again = (await res.json()) as { playbackSession: { id: string; currentTime: number } }
+    expect([again.playbackSession.id, again.playbackSession.currentTime, setCookies(res)]).toEqual([first.playbackSession.id, 2, []])
+    expect(deps.shares.openSharePlaybackSessions).toHaveLength(1)
+  })
+})
+
+describe('share download', () => {
+  test('a single-file item downloads the file as an attachment (res.download)', async () => {
+    const { app, deps, share, open } = await setup()
+    // No single-file item in the fixture: turn Book Solo into one.
+    await deps.db.update(libraryItems).set({ isFile: true, path: SOLO_M4B, relPath: 'Author Two/book.m4b' }).where(eq(libraryItems.id, solo.id))
+    expect((await share({ isDownloadable: true })).status).toBe(201)
+    const sid = ((await (await open('unit-share')).json()) as { playbackSession: { deviceInfo: { deviceId: string } } }).playbackSession.deviceInfo.deviceId
+    const res = await app.request(`${BASE}/public/share/unit-share/download`, { headers: { cookie: `share_session_id=${sid}` } })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="book.m4b"')
+    expect(res.headers.get('content-type')).toBe('audio/mp4')
+    expect((await res.arrayBuffer()).byteLength).toBe(Bun.file(SOLO_M4B).size)
+  })
+})

@@ -6,13 +6,14 @@ import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
 import { qsQuery } from '../../http/query'
 import { requireLibraryItem } from '../../http/library-item'
-import { sendStatus } from '../../http/send-status'
+import { sendNoContent, sendStatus } from '../../http/send-status'
 import { isUUID } from '../../lib/legacy-utils'
 import { logger } from '../../lib/logger'
 import { playbackSessionToJSON, playbackSessionToJSONForClient, type OpenPlaybackSession } from '../../serializers/playback-session'
 import { isPodcastMedia } from '../../services/library-items'
 import { getStoredSession, listSessions, minifiedUsers, removeStoredSession, removeStoredSessions } from '../../services/playback/session-admin'
 import { itemHasAudioTracks } from '../../services/playback/sessions'
+import { createMediaItemShare, deleteMediaItemShare } from '../../services/playback/shares'
 import type { ClientInfo } from '../../services/tokens'
 
 declare module 'hono' {
@@ -199,6 +200,30 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
     if (syncData && !Object.keys(syncData).length) syncData = null
     await sessions().closeSession(c.get('user')!, c.get('playbackSession')!, syncData)
     return sendStatus(c, 200)
+  })
+
+  // Legacy `ShareController.createMediaItemShare` (ApiRouter.js:331).
+  router.post('/share/mediaitem', async (c) => {
+    const user = c.get('user')!
+    if (!isAdminOrUp(user.type)) {
+      logger.error(`[ShareController] Non-admin user "${user.username}" attempted to create item share`)
+      return sendStatus(c, 403)
+    }
+    const result = await createMediaItemShare(c.get('deps'), user, c.get('body') ?? {})
+    if (!result.ok) return c.body(result.message!, result.status as 400, { 'content-type': 'text/html; charset=utf-8' })
+    return json(c, result.value, 201)
+  })
+
+  // Legacy `ShareController.deleteMediaItemShare`.
+  router.delete('/share/mediaitem/:id', async (c) => {
+    const user = c.get('user')!
+    if (!isAdminOrUp(user.type)) {
+      logger.error(`[ShareController] Non-admin user "${user.username}" attempted to delete item share`)
+      return sendStatus(c, 403)
+    }
+    const result = await deleteMediaItemShare(c.get('deps'), c.req.param('id'))
+    if (!result.ok) return c.body(result.message!, result.status as 404, { 'content-type': 'text/html; charset=utf-8' })
+    return sendNoContent(c)
   })
 
   return router

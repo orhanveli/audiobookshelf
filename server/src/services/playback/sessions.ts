@@ -91,6 +91,43 @@ function playbackDuration(item: LibraryItemExpanded, episodeId: string | null): 
   return podcastEpisodeDuration(episode)
 }
 
+/** Legacy `new PlaybackSession()` + `setData(libraryItem, userId, mediaPlayer, deviceInfo, startTime, episodeId)`. */
+export function newPlaybackSession(item: LibraryItemExpanded, userId: string | null, mediaPlayer: string, deviceInfo: DeviceInfoFields, startTime: number, episodeId: string | null = null): OpenPlaybackSession {
+  const media = playbackMedia(item, episodeId)
+  const now = Date.now()
+  return {
+    id: crypto.randomUUID(),
+    userId,
+    libraryId: item.libraryId,
+    libraryItemId: item.id,
+    bookId: episodeId ? null : item.media.id,
+    episodeId,
+    mediaType: item.mediaType!,
+    mediaMetadata: media.metadata,
+    chapters: media.chapters as unknown as Array<Record<string, unknown>>, // plain chapter objects
+    displayTitle: media.title,
+    displayAuthor: media.author,
+    coverPath: item.media.coverPath,
+    duration: media.duration,
+    playMethod: null,
+    mediaPlayer,
+    deviceInfo: deviceInfoToJSON(deviceInfo),
+    serverVersion: SERVER_VERSION,
+    ...dateParts(),
+    timeListening: 0,
+    startTime,
+    currentTime: startTime,
+    startedAt: now,
+    updatedAt: now,
+    lastSave: 0,
+    audioTracks: [],
+    stream: null,
+    shareSessionId: null,
+    mediaItemShareId: null,
+    coverAspectRatio: null
+  }
+}
+
 /** Legacy `User.toJSONForPublic(sessions)`: the `user_stream_update` payload. */
 export function userToJSONForPublic(user: UserRow, sessions: OpenPlaybackSession[]) {
   const session = sessions.find((s) => s.userId === user.id)
@@ -250,39 +287,7 @@ export class PlaybackSessionService {
       }
     }
 
-    const media = playbackMedia(item, episodeId)
-    const now = Date.now()
-    const session: OpenPlaybackSession = {
-      id: crypto.randomUUID(),
-      userId: user.id,
-      libraryId: item.libraryId,
-      libraryItemId: item.id,
-      bookId: episodeId ? null : item.media.id,
-      episodeId,
-      mediaType: item.mediaType!,
-      mediaMetadata: media.metadata,
-      chapters: media.chapters as unknown as Array<Record<string, unknown>>, // plain chapter objects
-      displayTitle: media.title,
-      displayAuthor: media.author,
-      coverPath: item.media.coverPath,
-      duration: media.duration,
-      playMethod: null,
-      mediaPlayer,
-      deviceInfo: deviceInfoToJSON(deviceInfo),
-      serverVersion: SERVER_VERSION,
-      ...dateParts(),
-      timeListening: 0,
-      startTime: userStartTime,
-      currentTime: userStartTime,
-      startedAt: now,
-      updatedAt: now,
-      lastSave: 0,
-      audioTracks: [],
-      stream: null,
-      shareSessionId: null,
-      mediaItemShareId: null,
-      coverAspectRatio: null
-    }
+    const session = newPlaybackSession(item, user.id, mediaPlayer, deviceInfo, userStartTime, episodeId)
 
     if (shouldDirectPlay) {
       logger.debug(`[PlaybackSessionManager] "${user.username}" starting direct play session for item "${item.id}" with id ${session.id} (Device: ${deviceDescription(session.deviceInfo)})`)
