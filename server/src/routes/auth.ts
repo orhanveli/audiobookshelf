@@ -14,7 +14,7 @@ import { userLoginResponse } from '../serializers/user'
 // passport-local `lookup`: absent, null and object values count as missing; scalars pass through for the type check.
 const credential = (value: unknown): unknown => (value === undefined || value === null || typeof value === 'object' ? null : value)
 
-const clientOf = (c: Context<AppEnv>) => ({
+export const clientOf = (c: Context<AppEnv>) => ({
   ip: getClientIp(c.req.raw.headers, c.env?.server?.requestIP(c.req.raw)?.address),
   userAgent: c.req.header('user-agent')
 })
