@@ -110,7 +110,9 @@ describe('item writes (legacy LibraryItemController)', () => {
     expect(await update.updateMedia(admin, solo, { metadata: { authors: [null] } })).toEqual({ kind: 'crash' })
     expect(await update.updateMedia(admin, solo, { metadata: { series: [null] } })).toEqual({ kind: 'crash' })
     expect(await update.updateChapters(admin, book1, { chapters: [null] })).toEqual({ kind: 'crash' })
-    // admin has no `delete`
+    // admin has no `delete`, so batchDelete runs as root
+    const adminRow = (await deps.db.select().from(users).where(eq(users.username, 'admin')))[0]!
+    expect(adminRow.permissions?.delete, 'fixture precondition: admin has no delete permission').toBe(false)
     const root = (await deps.db.select().from(users).where(eq(users.username, 'root')))[0]!
     expect(await deleter.batchDelete(root, [{}], false)).toEqual({ crash: true })
     expect(await deleter.batchDelete(root, [[ids.ebook]], false)).toEqual({ crash: true })
@@ -124,6 +126,9 @@ describe('item writes (legacy LibraryItemController)', () => {
     const { send, ids, deps } = await setup()
     const primitive = await send('admin', 'POST', '/items/batch/update', [{ id: ids.ebook, mediaPayload: 'abc' }])
     expect([primitive.status, await primitive.json()]).toEqual([200, { success: true, updates: 0 }])
+    // A podcast reads `mediaPayload.autoDownloadSchedule` before the cron check: a primitive is a no-op there too
+    const podcastPrimitive = await send('admin', 'POST', '/items/batch/update', [{ id: ids.podcast, mediaPayload: 'abc' }])
+    expect([podcastPrimitive.status, await podcastPrimitive.json()]).toEqual([200, { success: true, updates: 0 }])
     const seriesNames = async () => ((await deps.libraryItems.getExpandedById(ids.book1))!.media as BookExpanded).series.map((se) => se.name)
     const before = await seriesNames()
     const series = await send('admin', 'PATCH', `/items/${ids.book1}/media`, { metadata: { series: [{ name: 5 }, null] } })
