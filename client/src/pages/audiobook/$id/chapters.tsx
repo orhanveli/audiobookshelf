@@ -1,7 +1,8 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import { useToolsItem } from '@/api/audiobook-tools'
+import { closePreviewSession, startPreviewSession, useToolsItem } from '@/api/audiobook-tools'
 import type { ChapterLookupData, ChapterLookupResponse, ExpandedBookItem } from '@/api/types/audiobook-tools'
+import type { AudioTrackJson } from '@/api/types/player'
 import { Modal } from '@/components/modals/Modal'
 import { Btn } from '@/components/ui/Btn'
 import { Checkbox } from '@/components/ui/Checkbox'
@@ -13,13 +14,14 @@ import { TimePicker } from '@/components/ui/TimePicker'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { Alert } from '@/components/widgets/Alert'
 import { LoadingSpinner } from '@/components/widgets/LoadingSpinner'
-import { bus } from '@/lib/bus'
+import { routerBasePath } from '@/config'
 import { applyChapterData, applyChapterNamesOnly, bulkChapters, checkChapters, chaptersFromTracks, detectBulkPattern, formatNumberWithPadding, removeBrandingFromData, shiftChapterTimes, singleChapterFromInput, toggleLock, type BulkPattern, type EditorChapter } from '@/lib/chapter-editor'
 import { secondsToTimestamp } from '@/lib/format'
 import { api } from '@/lib/http'
 import { getString, useStrings, type StringKey } from '@/lib/i18n'
 import { useSocketEvent } from '@/lib/socket'
 import { toast } from '@/lib/toast'
+import AudioTrack from '@/players/AudioTrack'
 import { usePlayerStore } from '@/stores/player'
 import { useUiStore } from '@/stores/ui'
 
@@ -84,23 +86,23 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
   const [showBulkChapterModal, setShowBulkChapterModal] = useState(false)
   const [bulkChapterCount, setBulkChapterCount] = useState<string | number>(1)
   const [detectedPattern, setDetectedPattern] = useState<BulkPattern | null>(null)
-  // Chapter preview through the app's player (legacy played `contentUrl?token=` in its own <audio>)
+  // Chapter preview: legacy's own <audio>, fed from a preview session instead of `contentUrl?token=` (P4-R27)
   const [selectedChapterId, setSelectedChapterId] = useState<number | null>(null)
   const [isLoadingChapter, setIsLoadingChapter] = useState(false)
   const [isPlayingChapter, setIsPlayingChapter] = useState(false)
+  const [currentTrackIndex, setCurrentTrackIndex] = useState(0)
   const [elapsedTime, setElapsedTime] = useState(0)
-  const playerPlayingThis = usePlayerStore((s) => s.isPlaying && s.streamLibraryItem?.id === libraryItem.id)
+  /** `run` drops a session that arrives after the preview was stopped. */
+  const preview = useRef<{ run: number; sessionId: string | null; audio: HTMLAudioElement | null; trackIndex: number; trackOffset: number }>({ run: 0, sessionId: null, audio: null, trackIndex: 0, trackOffset: 0 })
 
   const update = (fn: (cs: EditorChapter[]) => EditorChapter[]) => setEditor((s) => check(fn(s.newChapters)))
   const setField = (id: number, patch: Partial<EditorChapter>) => setEditor((s) => ({ ...s, newChapters: s.newChapters.map((c) => (c.id === id ? { ...c, ...patch } : c)) }))
   const allChaptersLocked = newChapters.length > 0 && newChapters.every((c) => lockedChapters.has(c.id))
-  const selectedChapter = newChapters.find((c) => c.id === selectedChapterId) ?? null
 
   const getAudioTrackForTime = (time: unknown) => {
     if (typeof time !== 'number') return null
     return tracks.find((at) => time >= at.startOffset && time < at.startOffset + at.duration) ?? null
   }
-  const currentTrackIndex = selectedChapter ? getAudioTrackForTime(Number(selectedChapter.start) + elapsedTime)?.index : undefined
 
   // Legacy `${id}_updated`: a newly set ASIN fills the lookup input (the item itself is replaced by the global socket handler).
   useSocketEvent('item_updated', (item) => {
@@ -108,31 +110,26 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
     if (item.media.metadata.asin && media.metadata.asin !== item.media.metadata.asin) setAsinInput(item.media.metadata.asin)
   })
 
-  /** Legacy `destroyAudioEl`. */
-  const stopPreview = () => {
-    if (selectedChapterId === null) return
-    if (isPlayingChapter || isLoadingChapter) bus.emit('pause-item', { libraryItemId: libraryItem.id, episodeId: null })
+  /** Legacy `destroyAudioEl`, plus closing the preview session. */
+  const destroyAudioEl = () => {
+    const p = preview.current
+    p.run++
+    if (p.audio) {
+      p.audio.pause()
+      p.audio.remove()
+      p.audio = null
+    }
+    if (p.sessionId) void closePreviewSession(p.sessionId)
+    p.sessionId = null
     setSelectedChapterId(null)
     setIsPlayingChapter(false)
     setIsLoadingChapter(false)
   }
-  const stopPreviewRef = useRef(stopPreview)
-  stopPreviewRef.current = stopPreview
-  useEffect(() => () => stopPreviewRef.current(), [])
+  const destroyAudioElRef = useRef(destroyAudioEl)
+  destroyAudioElRef.current = destroyAudioEl
+  useEffect(() => () => destroyAudioElRef.current(), [])
 
-  // The player started (legacy audio `play`) or stopped (legacy `ended` on the last track) for the chapter being previewed.
-  useEffect(() => {
-    if (selectedChapterId === null) return
-    if (isLoadingChapter && playerPlayingThis) {
-      setIsLoadingChapter(false)
-      setIsPlayingChapter(true)
-    } else if (isPlayingChapter && !playerPlayingThis) {
-      setSelectedChapterId(null)
-      setIsPlayingChapter(false)
-    }
-  }, [playerPlayingThis, selectedChapterId, isLoadingChapter, isPlayingChapter])
-
-  // Legacy `startElapsedTimeTracking` / `stopElapsedTimeTracking`.
+  // Legacy `startElapsedTimeTracking` / `stopElapsedTimeTracking` (legacy restarted it at each track change; it runs from the first `play` here).
   useEffect(() => {
     if (!isPlayingChapter) return
     const playStartTime = Date.now()
@@ -144,27 +141,65 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
     }
   }, [isPlayingChapter])
 
-  const playChapter = (chapter: EditorChapter) => {
+  /** Legacy `playTrackAtTime`: one <audio> for the whole preview, the next track on `ended`. */
+  const playTrackAtTime = (audioTrack: AudioTrackJson, trackOffset: number) => {
+    const p = preview.current
+    if (!p.sessionId) return
+    setCurrentTrackIndex(audioTrack.index)
+    p.trackIndex = audioTrack.index
+    p.trackOffset = trackOffset
+    if (!p.audio) {
+      const audioEl = document.createElement('audio')
+      audioEl.id = 'chapter-audio'
+      document.body.appendChild(audioEl)
+      audioEl.addEventListener('loadeddata', () => {
+        audioEl.currentTime = p.trackOffset
+        audioEl.play().catch((error: unknown) => console.error('Failed to play chapter preview', error))
+      })
+      audioEl.addEventListener('play', () => {
+        setIsLoadingChapter(false)
+        setIsPlayingChapter(true)
+      })
+      audioEl.addEventListener('ended', () => {
+        const nextTrack = tracks.find((t) => t.index === p.trackIndex + 1)
+        if (nextTrack) playTrackAtTime(nextTrack, 0)
+        else destroyAudioElRef.current()
+      })
+      p.audio = audioEl
+    }
+    p.audio.src = new AudioTrack(audioTrack, p.sessionId, routerBasePath).relativeContentUrl
+  }
+
+  const playChapter = async (chapter: EditorChapter) => {
     if (selectedChapterId === chapter.id) {
       if (isLoadingChapter) return
-      if (isPlayingChapter) return stopPreview()
+      if (isPlayingChapter) return destroyAudioEl()
     }
-    if (selectedChapterId !== null) stopPreview()
-    if (!getAudioTrackForTime(chapter.start)) {
+    if (selectedChapterId !== null) destroyAudioEl()
+    const audioTrack = getAudioTrackForTime(chapter.start)
+    if (!audioTrack) {
       console.error('No audio track found for chapter', chapter)
       return
     }
     setSelectedChapterId(chapter.id)
     setIsLoadingChapter(true)
-    const queueItem = { libraryItemId: libraryItem.id, libraryId: libraryItem.libraryId, episodeId: null, title: title ?? '', subtitle: media.metadata.authors.map((au) => au.name).join(', '), caption: '', duration: media.duration || null, coverPath: media.coverPath || null }
-    bus.emit('play-item', { libraryItemId: libraryItem.id, episodeId: null, startTime: Number(chapter.start), queueItems: [queueItem] })
+    const p = preview.current
+    const run = ++p.run
+    const session = await startPreviewSession(libraryItem.id)
+    if (run !== p.run) {
+      if (session) void closePreviewSession(session.id)
+      return
+    }
+    if (!session) return destroyAudioEl()
+    p.sessionId = session.id
+    playTrackAtTime(audioTrack, Number(chapter.start) - audioTrack.startOffset)
   }
 
   const adjustChapterStartTime = (chapter: EditorChapter) => {
     const elapsed = elapsedTime
     update((cs) => cs.map((c) => (c.id === chapter.id ? { ...c, start: Number(c.start) + elapsed } : c)))
     toast.success(strings.ToastChapterStartTimeAdjusted.replace('{0}', String(elapsed)))
-    stopPreview()
+    destroyAudioEl()
   }
 
   const incrementChapterTime = (chapter: EditorChapter, amount: number) => {
@@ -175,7 +210,8 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
   }
 
   const toggleChapterLock = (chapter: EditorChapter, e: MouseEvent) => {
-    setLockedChapters((locked) => toggleLock(locked, chapter.id, e.shiftKey, lastSelectedLockIndex.current))
+    const lastIndex = lastSelectedLockIndex.current
+    setLockedChapters((locked) => toggleLock(locked, chapter.id, e.shiftKey, lastIndex))
     lastSelectedLockIndex.current = chapter.id
   }
 
@@ -484,7 +520,7 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
                         aria-label={isSelected && isPlayingChapter ? strings.MessagePauseChapter : strings.MessagePlayChapter}
                         disabled={!getAudioTrackForTime(chapter.start)}
                         className="w-7 h-7 rounded-full flex items-center justify-center text-gray-300 hover:text-white transform hover:scale-110 duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
-                        onClick={() => playChapter(chapter)}
+                        onClick={() => void playChapter(chapter)}
                       >
                         {isSelected && isLoadingChapter ? <LoadingSpinner /> : isSelected && isPlayingChapter ? <span className="material-symbols text-base">pause</span> : <span className="material-symbols text-xl">play_arrow</span>}
                       </button>
@@ -581,7 +617,8 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
               <div className="relative">
                 <div className="flex items-end space-x-2">
                   <TextInputWithLabel value={asinInput} onChange={(v) => setAsinInput(v.trim())} label="ASIN" className="flex-grow" />
-                  <Dropdown value={regionInput} onChange={setRegionInput} label={strings.LabelRegion} small items={audibleRegions} className="w-20 max-w-20" />
+                  {/* Legacy `w-20 max-w-20` was added to Dropdown's own `w-full`, and `w-full` won: cn() would drop it, so pass what applied. */}
+                  <Dropdown value={regionInput} onChange={setRegionInput} label={strings.LabelRegion} small items={audibleRegions} className="w-full max-w-20" />
                   <Btn color="bg-primary" onClick={() => void findChapters()}>
                     {strings.ButtonSearch}
                   </Btn>

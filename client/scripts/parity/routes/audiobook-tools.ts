@@ -9,7 +9,13 @@ const EBOOK_ONLY_ID = '5bab53d8-f202-4a23-b4b8-c8c598d90075'
 async function openLookup(page: Page) {
   await page.getByRole('button', { name: 'Lookup', exact: true }).first().click()
   await page.getByText('Find Chapters').locator('visible=true').first().waitFor()
-  await page.waitForTimeout(300)
+  // Both modals zoom their content box in from scale(0): wait until it is at full size and no longer animating.
+  await page.waitForFunction(() => {
+    const content = [...document.querySelectorAll<HTMLElement>('[role="dialog"] [tabindex="0"]')].find((el) => el.offsetParent !== null)
+    if (!content) return false
+    const transform = getComputedStyle(content).transform
+    return (transform === 'none' || transform === 'matrix(1, 0, 0, 1, 0, 0)') && content.getAnimations().length === 0
+  })
 }
 
 export const routes: ParityRoute[] = [

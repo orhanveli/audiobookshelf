@@ -1,11 +1,13 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
 import { describe, expect, test, vi } from 'vitest'
 import { qk } from '@/api/keys'
 import { queryClient } from '@/api/query-client'
 import { bus } from '@/lib/bus'
 import { toast } from '@/lib/toast'
+import { usePlayerStore } from '@/stores/player'
 import { useUiStore } from '@/stores/ui'
+import { installFakeMedia } from '@/test/fake-media'
 import { apiPath, server } from '@/test/msw'
 import { renderWithProviders } from '@/test/render'
 import { ChaptersEditor } from './chapters'
@@ -43,8 +45,8 @@ const lookup = {
   ]
 }
 
-async function setup() {
-  queryClient.setQueryData(qk.item('li1', { expanded: 1 }), item)
+async function setup(mediaPatch: Partial<typeof item.media> = {}) {
+  queryClient.setQueryData(qk.item('li1', { expanded: 1 }), { ...item, media: { ...item.media, ...mediaPatch } })
   const result = renderWithProviders(<ChaptersEditor libraryItemId="li1" />)
   await screen.findByDisplayValue('One')
   return result
@@ -183,12 +185,149 @@ describe('audiobook chapters', () => {
     expect(screen.getByText('Ensure you are using the ASIN from the correct Audible region, not Amazon.')).toBeInTheDocument()
   })
 
-  test('play chapter emits play-item at the chapter start', async () => {
-    const play = vi.fn()
-    const off = bus.on('play-item', play)
+  test('shift+click on a lock locks the whole range from the last lock clicked', async () => {
+    const { user } = await setup({ chapters: [...item.media.chapters.slice(0, 1), { id: 1, start: 40, end: 70, title: 'Two' }, { id: 2, start: 70, end: 100, title: 'Three' }] })
+    await user.click(screen.getAllByRole('button', { name: 'Lock chapter (Shift+click for range)' })[0])
+    await user.keyboard('{Shift>}')
+    await user.click(screen.getAllByRole('button', { name: 'Lock chapter (Shift+click for range)' })[1])
+    await user.keyboard('{/Shift}')
+    expect(screen.getAllByRole('button', { name: 'Unlock chapter (Shift+click for range)' })).toHaveLength(3)
+  })
+
+  test('lock all: a locked chapter cannot be removed and shift times refuses with every chapter locked', async () => {
+    const warning = vi.spyOn(toast, 'warning')
     const { user } = await setup()
-    await user.click(screen.getAllByRole('button', { name: 'Listen to beginning of chapter' })[1])
-    expect(play).toHaveBeenCalledWith(expect.objectContaining({ libraryItemId: 'li1', episodeId: null, startTime: 40 }))
-    off()
+    await user.click(screen.getByRole('button', { name: 'Lock all chapters' }))
+    await user.click(screen.getAllByRole('button', { name: 'Remove chapter' })[1])
+    expect(warning).toHaveBeenCalledWith('Chapter is locked.')
+    expect(titles()).toEqual(['One', 'Two'])
+    await user.click(screen.getByText('Show seconds'))
+    await user.click(screen.getByRole('button', { name: 'Shift Times' }))
+    await user.type(within(screen.getByTestId('shift-times')).getByRole('spinbutton'), '5')
+    await user.click(within(screen.getByTestId('shift-times')).getByRole('button', { name: 'Add' }))
+    expect(warning).toHaveBeenCalledWith('All chapters are locked. Unlock some chapters to shift their times.')
+    await user.click(screen.getByRole('button', { name: 'Unlock all chapters' }))
+    expect(screen.getAllByRole('button', { name: 'Lock chapter (Shift+click for range)' })).toHaveLength(2)
+  })
+
+  test('bulk input with a numbering pattern asks how many chapters, then adds them', async () => {
+    const { user } = await setup()
+    await user.type(screen.getByPlaceholderText("Enter chapter title or use numbering (e.g., 'Episode 1', 'Chapter 10', '1.')"), 'Chapter 1')
+    await user.click(screen.getByRole('button', { name: 'Add chapter(s)' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add Multiple Chapters' })
+    const count = within(dialog).getByRole('spinbutton')
+    await user.clear(count)
+    await user.type(count, '3')
+    await user.click(within(dialog).getByRole('button', { name: 'Add Chapters' }))
+    expect(titles()).toEqual(['One', 'Two', 'Chapter 1', 'Chapter 2', 'Chapter 3'])
+    expect(screen.queryByRole('dialog', { name: 'Add Multiple Chapters' })).not.toBeInTheDocument()
+  })
+
+  test('reset asks first, then restores the saved chapters', async () => {
+    const { user } = await setup()
+    await user.click(screen.getAllByRole('button', { name: 'Insert chapter below' })[0])
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(useUiStore.getState().confirm?.message).toBe('Are you sure you want to reset chapters and undo the changes you made?')
+    act(() => useUiStore.getState().confirm?.callback(true))
+    expect(titles()).toEqual(['One', 'Two'])
+  })
+
+  describe('chapter preview (P4-R27)', () => {
+    const session = { id: 'ps1', playMethod: 0, audioTracks: item.media.tracks }
+
+    function previewServer(opts: { playResponse?: Promise<unknown> } = {}) {
+      const calls = { play: [] as unknown[], close: [] as string[], sync: 0 }
+      server.use(
+        http.post(apiPath('/api/items/li1/play'), async ({ request }) => {
+          calls.play.push(await request.json())
+          if (opts.playResponse) await opts.playResponse
+          return HttpResponse.json(session)
+        }),
+        http.post(apiPath('/api/session/:id/close'), async ({ request, params }) => (calls.close.push(`${params.id}:${await request.text()}`), new HttpResponse(null, { status: 200 }))),
+        http.post(apiPath('/api/session/:id/sync'), () => (calls.sync++, new HttpResponse(null, { status: 200 })))
+      )
+      return calls
+    }
+    const audio = () => document.getElementById('chapter-audio') as HTMLAudioElement | null
+    const fire = (type: string) => act(() => void audio()!.dispatchEvent(new Event(type)))
+
+    test('plays the chapter in its own <audio> from a direct-play preview session, then stops and closes it without a body', async () => {
+      const media = installFakeMedia()
+      localStorage.setItem('absDeviceId', 'main-device')
+      const calls = previewServer()
+      const busEvents: string[] = []
+      const offs = (['play-item', 'pause-item'] as const).map((e) => bus.on(e, () => busEvents.push(e)))
+      const playerBefore = usePlayerStore.getState()
+      const { user } = await setup()
+      await user.click(screen.getAllByRole('button', { name: 'Listen to beginning of chapter' })[1])
+      await waitFor(() => expect(audio()?.getAttribute('src')).toBe(apiPath('/public/session/ps1/track/2')))
+      const deviceId = localStorage.getItem('absPreviewDeviceId')
+      expect(deviceId).toBeTruthy()
+      expect(calls.play).toEqual([{ deviceInfo: { clientName: 'Abs Web', deviceId }, supportedMimeTypes: [], mediaPlayer: 'html5', forceTranscode: false, forceDirectPlay: true }])
+      expect(deviceId).not.toBe('main-device')
+      fire('loadeddata')
+      expect(media.play).toHaveBeenCalledTimes(1)
+      expect(audio()!.currentTime).toBe(0)
+      expect(await screen.findByRole('button', { name: 'Pause chapter playback' })).toBeInTheDocument()
+      expect(screen.getByText('0s')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Pause chapter playback' }))
+      expect(audio()).toBeNull()
+      await waitFor(() => expect(calls.close).toEqual(['ps1:']))
+      expect(calls.sync).toBe(0)
+      expect(busEvents).toEqual([])
+      expect(usePlayerStore.getState()).toBe(playerBefore)
+      offs.forEach((off) => off())
+    })
+
+    test('clicking the elapsed time moves the chapter start by it and ends the preview', async () => {
+      installFakeMedia()
+      const calls = previewServer()
+      const success = vi.spyOn(toast, 'success')
+      const { user } = await setup()
+      await user.click(screen.getByText('Show seconds'))
+      await user.click(screen.getAllByRole('button', { name: 'Listen to beginning of chapter' })[1])
+      await waitFor(() => expect(audio()).not.toBeNull())
+      const start = Date.now()
+      fire('loadeddata')
+      vi.spyOn(Date, 'now').mockReturnValue(start + 3500)
+      await user.click(await screen.findByText('3s'))
+      expect(success).toHaveBeenCalledWith('Chapter start time adjusted by 3 seconds')
+      expect(screen.getAllByTestId('chapter-start').map((el) => (el.querySelector('input') as HTMLInputElement).value)).toEqual(['0', '43'])
+      expect(audio()).toBeNull()
+      await waitFor(() => expect(calls.close).toEqual(['ps1:']))
+      expect(calls.sync).toBe(0)
+    })
+
+    test('ended plays the next track from its start; the last track ending closes the preview', async () => {
+      installFakeMedia()
+      const calls = previewServer()
+      const { user } = await setup()
+      await user.click(screen.getAllByRole('button', { name: 'Listen to beginning of chapter' })[0])
+      await waitFor(() => expect(audio()?.getAttribute('src')).toBe(apiPath('/public/session/ps1/track/1')))
+      fire('loadeddata')
+      fire('ended')
+      expect(audio()!.getAttribute('src')).toBe(apiPath('/public/session/ps1/track/2'))
+      fire('loadeddata')
+      expect(audio()!.currentTime).toBe(0)
+      fire('ended')
+      expect(audio()).toBeNull()
+      await waitFor(() => expect(calls.close).toEqual(['ps1:']))
+      expect(screen.getAllByRole('button', { name: 'Listen to beginning of chapter' })).toHaveLength(2)
+    })
+
+    test('leaving the page closes the preview, also a session that arrives after leaving', async () => {
+      installFakeMedia()
+      let release!: () => void
+      const calls = previewServer({ playResponse: new Promise<void>((r) => (release = r)) })
+      const { user, unmount } = await setup()
+      await user.click(screen.getAllByRole('button', { name: 'Listen to beginning of chapter' })[0])
+      await waitFor(() => expect(calls.play).toHaveLength(1))
+      unmount()
+      release()
+      await waitFor(() => expect(calls.close).toEqual(['ps1:']))
+      expect(audio()).toBeNull()
+      expect(calls.sync).toBe(0)
+    })
   })
 })

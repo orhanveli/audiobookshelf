@@ -76,8 +76,11 @@ function Manage({ libraryItem }: { libraryItem: ExpandedBookItem }) {
   const isMetadataEmbedQueued = queuedEmbedLIds.includes(libraryItemId)
   const encodeOptions = encodeTask?.data?.encodeOptions as Partial<EncodingOptions> | undefined
   const encodeTaskHasEncodingOptions = isM4BTool && !!encodeOptions && Object.keys(encodeOptions).length > 0
-  // Legacy `init`: the running task's options, read once at mount; a started encode replaces them.
-  const [encodingOptions, setEncodingOptions] = useState<EncodingOptions>(() => ({ bitrate: encodeOptions?.bitrate || '128k', channels: encodeOptions?.channels || '2', codec: encodeOptions?.codec || 'aac' }))
+  // Legacy `init`: the running task's options, read once at mount and only when it opened on the M4B tool; a started encode replaces them.
+  const [encodingOptions, setEncodingOptions] = useState<EncodingOptions>(() => {
+    const initial = encodeTaskHasEncodingOptions ? encodeOptions : undefined
+    return { bitrate: initial?.bitrate || '128k', channels: initial?.channels || '2', codec: initial?.codec || 'aac' }
+  })
 
   // Legacy `task` watcher (and `init`): processing follows the selected tool's task while there is one.
   useEffect(() => {

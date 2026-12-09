@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/http'
+import { randomId } from '@/lib/random-id'
 import { useLibraryStore } from '@/stores/library'
 import { qk } from './keys'
 import { ensureLibrary } from './libraries'
 import { queryClient } from './query-client'
 import type { LibraryItem } from './types/library-item'
 import type { MetadataObject } from './types/audiobook-tools'
+import type { PlayRequest, PlaySession } from './types/player'
 
 const expanded = { expanded: 1 }
 
@@ -39,4 +41,34 @@ export function useToolsItem<T extends LibraryItem>(id: string) {
 /** Legacy manage.vue `fetchMetadataEmbedObject`. */
 export function useMetadataObject(id: string) {
   return useQuery({ queryKey: audiobookToolsKeys.metadataObject(id), queryFn: () => api.get<MetadataObject>(`/api/items/${id}/metadata-object`), staleTime: Infinity })
+}
+
+/** The chapter preview's own device (P4-R27): the server closes a user's open sessions per device, so this keeps the main player's session open. */
+function getPreviewDeviceId(): string {
+  let deviceId = localStorage.getItem('absPreviewDeviceId')
+  if (!deviceId) {
+    deviceId = randomId()
+    localStorage.setItem('absPreviewDeviceId', deviceId)
+  }
+  return deviceId
+}
+
+/** P4-R27: a direct-play session whose `/public/session/:sid/track/:index` URLs feed the chapter preview (legacy used `contentUrl?token=`). It is never synced. */
+export function startPreviewSession(id: string): Promise<PlaySession | null> {
+  const payload: PlayRequest = {
+    deviceInfo: { clientName: 'Abs Web', deviceId: getPreviewDeviceId() },
+    supportedMimeTypes: [], // unused by the server when forceDirectPlay is set
+    mediaPlayer: 'html5',
+    forceTranscode: false,
+    forceDirectPlay: true
+  }
+  return api.post<PlaySession>(`/api/items/${id}/play`, payload).catch((error: unknown) => {
+    console.error('Failed to start chapter preview', error)
+    return null
+  })
+}
+
+/** Closed without a body: the server saves no session, progress or stats when nothing was synced. */
+export function closePreviewSession(sessionId: string): Promise<unknown> {
+  return api.post(`/api/session/${sessionId}/close`).catch((error: unknown) => console.error('Failed to close chapter preview session', error))
 }

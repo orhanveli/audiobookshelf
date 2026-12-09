@@ -6,11 +6,16 @@ import { queryClient } from '@/api/query-client'
 import type { Task, TasksResponse } from '@/api/types/misc'
 import { toast } from '@/lib/toast'
 import { useTaskProgress } from '@/stores/task-progress'
+import { SocketProvider } from '@/lib/socket'
 import { useUiStore } from '@/stores/ui'
+import { makeUser, signIn } from '@/test/app'
 import { LocationProbe } from '@/test/bookshelf'
+import { sockets } from '@/test/fake-socket'
 import { apiPath, server } from '@/test/msw'
 import { renderWithProviders } from '@/test/render'
 import { ManageTools } from './manage'
+
+vi.mock('socket.io-client', async () => (await import('@/test/fake-socket')).fakeSocketModule())
 
 const file = (ino: string, index: number, filename: string, extra: object = {}) => ({ ino, index, metadata: { filename, size: 2048 }, duration: 60, codec: 'mp3', bitRate: 128000, channels: 2, channelLayout: 'stereo', exclude: false, ...extra })
 
@@ -106,6 +111,32 @@ describe('audiobook manage tools', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel Encode' }))
     await waitFor(() => expect(deleted).toBe(true))
     await waitFor(() => expect(success).toHaveBeenCalledWith('Encode canceled'))
+  })
+
+  test('opened on the embed tool, a running encode task does not fill the read-only options (legacy init)', async () => {
+    const { user } = setup('/audiobook/li1/manage', { tasks: [task('encode-m4b', { data: { libraryItemId: 'li1', encodeOptions: { bitrate: '64k', channels: '1', codec: 'opus' } } })], queuedEmbedLIds: [] })
+    await user.click(await screen.findByRole('button', { name: /Embed Metadata/ }))
+    await user.click(await screen.findByText('M4B Encoder'))
+    expect(await screen.findByLabelText('Audio Bitrate (e.g. 128k)')).toHaveValue('128k')
+    expect(screen.getByLabelText('Audio Codec')).toHaveValue('aac')
+  })
+
+  test('socket item_updated for this item fetches the metadata preview again; another item does not', async () => {
+    signIn(makeUser('root'))
+    queryClient.setQueryData(qk.item('li1', { expanded: 1 }), item)
+    queryClient.setQueryData(qk.tasks(), { tasks: [], queuedEmbedLIds: [] })
+    const metadataObject = vi.fn(() => HttpResponse.json({ title: 'The Book', artist: 'An Author', year: null }))
+    server.use(http.get(apiPath('/api/items/li1/metadata-object'), metadataObject))
+    renderWithProviders(
+      <SocketProvider>
+        <ManageTools libraryItemId="li1" />
+      </SocketProvider>
+    )
+    expect(await screen.findByText('An Author')).toBeInTheDocument()
+    const socket = sockets.at(-1)!
+    socket.trigger('item_updated', { ...item, id: 'other' })
+    socket.trigger('item_updated', item)
+    await waitFor(() => expect(metadataObject).toHaveBeenCalledTimes(2))
   })
 
   test('a finished task shows the finished message; a failed one its error', async () => {
