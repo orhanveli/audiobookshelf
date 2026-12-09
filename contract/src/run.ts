@@ -50,13 +50,13 @@ function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stub
     path: fill(c.path),
     headers: Object.fromEntries(Object.entries(c.headers ?? {}).map(([k, v]) => [k, fill(v)])),
     body: c.body === undefined ? undefined : JSON.parse(fill(JSON.stringify(c.body))),
-    multipart: c.multipart && { fields: Object.fromEntries(Object.entries(c.multipart.fields ?? {}).map(([k, v]) => [k, fill(v)])), files: c.multipart.files ?? [] }
+    multipart: c.multipart && { fields: Object.fromEntries(Object.entries(c.multipart.fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.map(fill) : fill(v)])), files: c.multipart.files ?? [] }
   }
 }
 
-function formData(multipart: { fields: Record<string, string>; files: Array<{ field: string; filename: string; content: string }> }): FormData {
+function formData(multipart: { fields: Record<string, string | string[]>; files: Array<{ field: string; filename: string; content: string }> }): FormData {
   const form = new FormData()
-  for (const [name, value] of Object.entries(multipart.fields)) form.append(name, value)
+  for (const [name, value] of Object.entries(multipart.fields)) for (const v of [value].flat()) form.append(name, v)
   for (const file of multipart.files) form.append(file.field, new Blob([file.content]), file.filename)
   return form
 }

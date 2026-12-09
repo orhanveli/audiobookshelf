@@ -13,9 +13,9 @@ export interface ContractRequest {
   body?: unknown
   /**
    * A `multipart/form-data` body instead of `body` (the runner lets `fetch` set the content type and its boundary). Field values
-   * get the same placeholders as `body`; file contents are sent as given (UTF-8).
+   * get the same placeholders as `body`; an array value sends the field once per entry, in order. File contents are sent as given (UTF-8).
    */
-  multipart?: { fields?: Record<string, string>; files?: Array<{ field: string; filename: string; content: string }> }
+  multipart?: { fields?: Record<string, string | string[]>; files?: Array<{ field: string; filename: string; content: string }> }
   /** Extra request headers, names are case-insensitive. An `Authorization` here wins over the runner's Bearer token for `as` (so a case can send a bad or malformed one). */
   headers?: Record<string, string>
 }
