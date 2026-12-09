@@ -17,15 +17,18 @@ const openTab =
     const tabs = page.locator('[role="tablist"]')
     await tabs.waitFor()
     if (tab !== 'Details') await tabs.getByRole('tab', { name: tab, exact: true }).click()
-    await page.waitForTimeout(500)
+    await page.locator('[role="tabpanel"]').waitFor() // the runner then waits for a quiet network (the tab's own fetches)
     if (then) await then(page)
     await page.mouse.move(0, 0)
   }
 
-/** The Match tab searches on open; wait until the request settles (results or the empty message). */
+/** The Match tab searches on open; wait until it answers: a result card or the empty message (a failed search shows it too). */
 async function matchResults(page: Page) {
-  await page.waitForLoadState('networkidle')
-  await page.waitForTimeout(500)
+  await page
+    .getByText('No Results', { exact: true })
+    .or(page.getByText('Book 1 (Other Edition)', { exact: true }))
+    .first()
+    .waitFor({ timeout: 25_000 })
 }
 
 // A fixed provider answer (the live providers are not reachable in a test run), served to both apps by the browser.
@@ -60,7 +63,7 @@ async function stubSearch(page: Page) {
 /** Series chip input: its add button opens the inner modal. */
 async function seriesInnerModal(page: Page) {
   await page.getByRole('button', { name: 'Add', exact: true }).first().click()
-  await page.waitForTimeout(400)
+  await page.locator('[role="dialog"][aria-modal="true"]').waitFor()
 }
 
 export const routes: ParityRoute[] = [
@@ -93,7 +96,6 @@ export const routes: ParityRoute[] = [
           .last()
           .click()
         await p.getByText('Update Details', { exact: true }).waitFor()
-        await p.waitForTimeout(400)
       })(page)
     }
   },

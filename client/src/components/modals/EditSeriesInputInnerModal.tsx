@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import type { SeriesItem } from '@/api/types/item-edit'
 import { bus } from '@/lib/bus'
@@ -12,7 +12,8 @@ export interface EditSeriesInputInnerModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   selectedSeries: SeriesItem | null
-  onSelectedSeriesChange: (series: SeriesItem) => void
+  /** Takes an updater: the name commits 50 ms after its blur and must not overwrite a sequence typed meanwhile. */
+  onSelectedSeriesChange: Dispatch<SetStateAction<SeriesItem | null>>
   existingSeriesNames: string[]
   originalSeriesSequence: string | null | undefined
   /** Legacy `@submit`; gets the series with the name as typed (legacy `blur()` committed the name input first). */
@@ -87,13 +88,13 @@ export function EditSeriesInputInnerModal({ open, onOpenChange, selectedSeries, 
                     disabled={!isNewSeries}
                     label={strings.LabelSeriesName}
                     onChange={(name) => {
-                      onSelectedSeriesChange({ ...selectedSeries, name: name ?? '' })
+                      onSelectedSeriesChange((s) => s && { ...s, name: name ?? '' })
                       sequenceInput.current?.focus() // legacy `seriesNameInputHandler`
                     }}
                   />
                 </div>
                 <div className="w-24 sm:w-28 md:w-40 p-1">
-                  <TextInputWithLabel ref={sequenceInput} value={selectedSeries.sequence} label={strings.LabelSequence} onChange={(sequence) => onSelectedSeriesChange({ ...selectedSeries, sequence })} />
+                  <TextInputWithLabel ref={sequenceInput} value={selectedSeries.sequence} label={strings.LabelSequence} onChange={(sequence) => onSelectedSeriesChange((s) => s && { ...s, sequence })} />
                 </div>
               </div>
               {error && <div className="text-error text-sm mt-2 p-1">{error}</div>}

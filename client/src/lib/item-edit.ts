@@ -78,8 +78,12 @@ export function buildUpdatePayload(metadata: Record<string, unknown>, newTags: s
   return { updatePayload, hasChanges: !!Object.keys(updatePayload).length }
 }
 
-/** Text typed in a chip input but not entered yet (the input inside `wrapper`). */
-export function pendingChipText(wrapper: RefObject<HTMLElement | null>): string {
+/**
+ * Text typed in a chip input but not entered yet (the input inside `wrapper`). When the chip's list changed since the last
+ * render (`list !== renderedList`), the chip's blur timer already committed that text and the DOM still shows it: none.
+ */
+export function pendingChipText(wrapper: RefObject<HTMLElement | null>, list: unknown, renderedList: unknown): string {
+  if (list !== renderedList) return ''
   return wrapper.current?.querySelector<HTMLInputElement>('input.abs-multi-select-input')?.value ?? ''
 }
 
@@ -104,14 +108,4 @@ export function applyPendingEntity<T extends { id: string; name: string }>(list:
 export function blurWithin(root: HTMLElement | null): void {
   const active = document.activeElement
   if (root && active instanceof HTMLElement && root.contains(active)) active.blur()
-}
-
-/** Legacy `trim-whitespace` inputs trim on blur; `getDetails` blurs first, so the values it reads are trimmed. */
-export function trimFields<T extends object>(details: T, keys: (keyof T)[]): T {
-  const copy = { ...details }
-  for (const key of keys) {
-    const v = copy[key]
-    if (typeof v === 'string') copy[key] = v.trim() as T[keyof T]
-  }
-  return copy
 }

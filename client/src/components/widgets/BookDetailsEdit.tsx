@@ -1,7 +1,7 @@
 import { useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import type { AuthorRef, BookMetadata, LibraryItem } from '@/api/types/library-item'
 import type { SeriesItem } from '@/api/types/item-edit'
-import { applyPendingEntity, applyPendingString, blurWithin, buildUpdatePayload, changedMetadata, pendingChipText, trimFields, useFilterData } from '@/lib/item-edit'
+import { applyPendingEntity, applyPendingString, blurWithin, buildUpdatePayload, changedMetadata, pendingChipText, useFilterData } from '@/lib/item-edit'
 import { useStrings } from '@/lib/i18n'
 import { Checkbox } from '../ui/Checkbox'
 import { MultiSelect } from '../ui/MultiSelect'
@@ -57,8 +57,6 @@ export interface BookDetailsEditProps {
   ref?: Ref<BookDetailsEditHandle>
 }
 
-const trimKeys: (keyof BookDetailsForm)[] = ['title', 'subtitle', 'isbn', 'asin', 'publisher', 'language']
-
 function initDetails(libraryItem: LibraryItem): { details: BookDetailsForm; tags: string[] } {
   const m = (libraryItem.media?.metadata ?? {}) as Partial<BookMetadata>
   return {
@@ -103,8 +101,8 @@ export function BookDetailsEdit({ libraryItem, onChange, onSubmit, ref }: BookDe
   const genresRef = useRef<HTMLDivElement>(null)
   const tagsRef = useRef<HTMLDivElement>(null)
   const narratorsRef = useRef<HTMLDivElement>(null)
-  const latest = useRef({ libraryItem, state, filterData, onChange })
-  latest.current = { libraryItem, state, filterData, onChange }
+  const latest = useRef({ libraryItem, state, rendered: state, filterData, onChange })
+  latest.current = { libraryItem, state, rendered: state, filterData, onChange }
 
   const emitChange = (next: { details: BookDetailsForm; tags: string[] }) => {
     const { libraryItem: item, onChange: cb } = latest.current
@@ -118,15 +116,20 @@ export function BookDetailsEdit({ libraryItem, onChange, onSubmit, ref }: BookDe
     emitChange(next)
   }
 
-  /** Legacy `forceBlur`: committed trimmed inputs and text typed in a chip input but not entered. */
+  /**
+   * Legacy `forceBlur`: blur the focused input (a trim-whitespace input trims only then, synchronously through `update`),
+   * then read the state, plus text typed in a chip input but not entered.
+   */
   const forceBlur = () => {
-    const { state: current, filterData: fd } = latest.current
-    const d = trimFields(current.details, trimKeys)
-    d.authors = applyPendingEntity(d.authors, fd.authors ?? [], pendingChipText(authorsRef)) as AuthorRef[]
-    d.narrators = applyPendingString(d.narrators, fd.narrators ?? [], pendingChipText(narratorsRef))
-    d.genres = applyPendingString(d.genres, fd.genres ?? [], pendingChipText(genresRef))
-    const tags = applyPendingString(current.tags, fd.tags ?? [], pendingChipText(tagsRef))
+    const { state: s, rendered: r } = latest.current
+    const pending = { authors: pendingChipText(authorsRef, s.details.authors, r.details.authors), narrators: pendingChipText(narratorsRef, s.details.narrators, r.details.narrators), genres: pendingChipText(genresRef, s.details.genres, r.details.genres), tags: pendingChipText(tagsRef, s.tags, r.tags) }
     blurWithin(formRef.current)
+    const { state: current, filterData: fd } = latest.current
+    const d = { ...current.details }
+    d.authors = applyPendingEntity(d.authors, fd.authors ?? [], pending.authors) as AuthorRef[]
+    d.narrators = applyPendingString(d.narrators, fd.narrators ?? [], pending.narrators)
+    d.genres = applyPendingString(d.genres, fd.genres ?? [], pending.genres)
+    const tags = applyPendingString(current.tags, fd.tags ?? [], pending.tags)
     return { details: d, tags }
   }
 

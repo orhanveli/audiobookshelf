@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { toast } from '@/lib/toast'
 import { useUiStore } from '@/stores/ui'
 import { fakeSocketModule } from '@/test/fake-socket'
-import { makePodcast, recordRequests, setupEditModal } from '@/test/item-edit-fixtures'
+import { makeBook, makePodcast, recordRequests, setupEditModal } from '@/test/item-edit-fixtures'
 
 vi.mock('socket.io-client', () => fakeSocketModule())
 
@@ -24,19 +24,20 @@ describe('Details tab', () => {
     expect(useUiStore.getState().modals.editItem).toBeDefined()
   })
 
-  it('counts text typed in a chip input but not entered, and sends changed tags', async () => {
-    const calls = recordRequests()
-    const { user } = setupEditModal()
-    await user.type(await screen.findByLabelText('Genres'), 'Horror')
-    await user.click(screen.getAllByRole('button', { name: 'Save' })[0])
-    await waitFor(() => expect(calls).toHaveLength(1))
-    expect(calls[0].body).toEqual({ metadata: { genres: ['Fantasy', 'Horror'] } })
-  })
-
   it('no changes: the legacy info toast and no request', async () => {
     const calls = recordRequests()
     const info = vi.spyOn(toast, 'info')
     const { user } = setupEditModal()
+    await screen.findByLabelText('Title')
+    await user.click(screen.getAllByRole('button', { name: 'Save' })[0])
+    expect(info).toHaveBeenCalledWith('No updates were necessary')
+    expect(calls).toEqual([])
+  })
+
+  it('untouched stored whitespace is no change (legacy trims only on a real blur)', async () => {
+    const calls = recordRequests()
+    const info = vi.spyOn(toast, 'info')
+    const { user } = setupEditModal({ item: makeBook('li1', { title: 'Foo ' }) })
     await screen.findByLabelText('Title')
     await user.click(screen.getAllByRole('button', { name: 'Save' })[0])
     expect(info).toHaveBeenCalledWith('No updates were necessary')

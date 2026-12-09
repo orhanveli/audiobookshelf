@@ -1,7 +1,7 @@
 import { useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import type { LibraryItem, PodcastMetadata } from '@/api/types/library-item'
 import { podcastTypes } from '@/lib/constants'
-import { applyPendingString, blurWithin, buildUpdatePayload, changedMetadata, pendingChipText, trimFields, useFilterData } from '@/lib/item-edit'
+import { applyPendingString, blurWithin, buildUpdatePayload, changedMetadata, pendingChipText, useFilterData } from '@/lib/item-edit'
 import { useStrings } from '@/lib/i18n'
 import { Checkbox } from '../ui/Checkbox'
 import { Dropdown } from '../ui/Dropdown'
@@ -42,8 +42,6 @@ export interface PodcastDetailsEditProps {
   onSubmit?: () => void
   ref?: Ref<PodcastDetailsEditHandle>
 }
-
-const trimKeys: (keyof PodcastDetailsForm)[] = ['title', 'author', 'feedUrl', 'releaseDate', 'itunesId', 'language']
 
 function initDetails(libraryItem: LibraryItem): { details: PodcastDetailsForm; tags: string[] } {
   const m = (libraryItem.media?.metadata ?? {}) as Partial<PodcastMetadata>
@@ -86,8 +84,8 @@ export function PodcastDetailsEdit({ libraryItem, onChange, onSubmit, ref }: Pod
   const formRef = useRef<HTMLFormElement>(null)
   const genresRef = useRef<HTMLDivElement>(null)
   const tagsRef = useRef<HTMLDivElement>(null)
-  const latest = useRef({ libraryItem, state, filterData, onChange })
-  latest.current = { libraryItem, state, filterData, onChange }
+  const latest = useRef({ libraryItem, state, rendered: state, filterData, onChange })
+  latest.current = { libraryItem, state, rendered: state, filterData, onChange }
 
   const commit = (next: { details: PodcastDetailsForm; tags: string[] }) => {
     latest.current.state = next
@@ -100,12 +98,15 @@ export function PodcastDetailsEdit({ libraryItem, onChange, onSubmit, ref }: Pod
     commit({ details: { ...prev.details, ...patch }, tags: tags ?? prev.tags })
   }
 
+  /** Legacy `forceBlur`: blur first (trim-whitespace inputs trim only then), then read the state and pending chip text. */
   const forceBlur = () => {
-    const { state: current, filterData: fd } = latest.current
-    const d = trimFields(current.details, trimKeys)
-    d.genres = applyPendingString(d.genres, fd.genres ?? [], pendingChipText(genresRef))
-    const tags = applyPendingString(current.tags, fd.tags ?? [], pendingChipText(tagsRef))
+    const { state: s, rendered: r } = latest.current
+    const pending = { genres: pendingChipText(genresRef, s.details.genres, r.details.genres), tags: pendingChipText(tagsRef, s.tags, r.tags) }
     blurWithin(formRef.current)
+    const { state: current, filterData: fd } = latest.current
+    const d = { ...current.details }
+    d.genres = applyPendingString(d.genres, fd.genres ?? [], pending.genres)
+    const tags = applyPendingString(current.tags, fd.tags ?? [], pending.tags)
     return { details: d, tags }
   }
 

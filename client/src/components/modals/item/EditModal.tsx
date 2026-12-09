@@ -102,6 +102,7 @@ export function EditModal() {
     setLibraryItem(null)
     setProcessing(true)
     let cancelled = false
+    // Not Task 1's cached useLibraryItem / qk.item (brief): legacy GETs ?expanded=1 afresh on every open and prev/next.
     fetchExpandedItem(current.libraryItem.id)
       .then((item) => !cancelled && setLibraryItem(item))
       .catch((error) => {

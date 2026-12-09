@@ -64,7 +64,7 @@ export interface Recorded {
   headers: Headers
 }
 
-/** Records every non-GET item edit request (and the GETs named in `gets`), answering `{ updated: true }` unless overridden. */
+/** Records every PATCH, POST and DELETE under `/api/`, answering `{ updated: true }` unless overridden. */
 export function recordRequests(responses: Record<string, unknown> = {}): Recorded[] {
   const calls: Recorded[] = []
   const handle = async ({ request }: { request: Request }) => {

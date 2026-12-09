@@ -84,7 +84,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | `modals/item/EditModal.tsx` arrows | The back arrow is labelled `ButtonNext` ("Next"), the forward arrow `ButtonPrevious` | Kept | Legacy bug (screen readers), ported as is |
 | `modals/item/EditModal.tsx` tab check on open | `availableTabs` on open used the previously shown `libraryItem` (`null` on the first open) | Uses the opened item | No legacy caller opens on a media-specific tab (callers: details, cover, files, match), so nothing visible changes |
 | `api/item-edit.ts` `matchSearchQuery` | `provider` and `id` went into the query string unencoded | `encodeURIComponent` on every value | Same bytes for server ids and provider values; user-chosen values never reach a URL raw |
-| `modals/item/tabs/Match.tsx` `seriesItems`; `Cover.tsx` `getSearchQuery`; `Files.tsx` `tracks`, `showDownload`; `Tools.tsx` `chapters`, `encodeTask`, `isEncodeTaskRunning`; `Episodes.tsx` `autoDownloadEpisodes`; `Details.tsx` `resettingProgress`, `isMissing`, `mediaMetadata` | Never read by a template or a method that runs | Dropped: dead | |
+| `modals/item/tabs/Match.tsx` `seriesItems`; `Cover.tsx` `getSearchQuery`; `Files.tsx` `tracks`, `showDownload`, `isMissing` (passed as `:is-missing` to `LibraryFilesTable`, which declares no such prop); `Tools.tsx` `chapters`, `encodeTask`, `isEncodeTaskRunning`; `Episodes.tsx` `autoDownloadEpisodes`; `Details.tsx` `resettingProgress`, `isMissing`, `mediaMetadata` | Never read by a template or a method that runs | Dropped: dead | |
 
 ### Task 7
 

@@ -37,7 +37,10 @@ describe('SeriesInputWidget', () => {
     await user.click(await screen.findByRole('button', { name: 'Add' }))
     const dialog = await screen.findByRole('dialog', { name: 'Series' })
     await user.type(screen.getByLabelText('Series Name'), 'known saga')
+    await screen.findByRole('option', { name: 'Known Saga' }) // filter data loaded: the id reuse depends on it
     await user.type(screen.getByLabelText('Sequence'), '3')
+    // The name commits 50 ms after its blur (frozen InputDropdown timer, no DOM change to wait for): let it land after the sequence.
+    await new Promise((r) => setTimeout(r, 80))
     await user.click(screen.getByRole('button', { name: 'Submit' }))
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith([{ id: 'se1', name: 'known saga', sequence: '3', displayName: 'known saga #3' }]))
     await waitFor(() => expect(dialog).not.toBeInTheDocument())

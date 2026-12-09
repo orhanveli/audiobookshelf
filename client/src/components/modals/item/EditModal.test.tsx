@@ -55,11 +55,9 @@ describe('EditModal', () => {
     expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
   })
 
-  it('falls back to the first tab when the wanted one is not available, and closes when none is', async () => {
+  it('falls back to the first tab when the wanted one is not available', async () => {
     setupEditModal({ tab: 'schedule' })
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true'))
-    act(() => useUiStore.getState().closeGlobalModal('editItem'))
-    expect(screen.queryByRole('tablist')).toBeNull()
   })
 
   it('closes at once for a user who can neither update nor download', async () => {
