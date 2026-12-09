@@ -69,7 +69,19 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 5
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| Item download (`/api/items/<id>/download?token=…`, item page) and file downloads (`/api/items/<id>/file/<ino>/download?token=…`, tracks, library and ebook file tables) | Access token in the query | Same | Credential-in-URL exception: a plain link download cannot send a header and the legacy server reads `?token` there (in the Credential-in-URL exceptions table) |
+| `pages/item/_id/index.vue` `clearDownloadQueue` | After a successful clear it empties a misspelt field (`episodeDownloadQueued`), so the queue banner stays until socket `episode_download_queue_cleared` | Same: the banner clears on the socket event only | Legacy behaviour kept |
+| `pages/item/_id/index.vue` `playItem` (podcast) | With every episode filtered out of the table (for example filter "Complete" with none finished) it reads `[0].id` of an empty list and throws | Does nothing | Console-only exception fixed by not throwing |
+| `pages/item/_id/index.vue` delete failure toast | `$strings.ToastItemDeleteFailed` is not a string key, so the error toast has no text | `toast.error('')` | Legacy bug kept (empty error toast) |
+| `tables/podcast/LazyEpisodeRow.vue` queue button | `aria-label` from `LabelRemoveFromPlayerQueue` / `LabelAddToPlayerQueue`, which are not string keys, so no label | No `aria-label` | Same output as legacy |
+| `tables/podcast/LazyEpisodesTable.vue` | One empty `h-44` placeholder div per episode, rows mounted with `Vue.extend` into the visible ones from the page wrapper's scroll and the window height | TanStack Virtual against `#item-page-wrapper`: only the visible rows (plus 2) exist; the visible range still uses the window height and the row height measured from the first row | Design decision (brief); same look |
+| `pages/item/_id/index.vue` `playItem` payload | `startTime: null` without a bookmark | `startTime: undefined` | The frozen `PlayItemRequest.startTime` is `number` or absent; both mean "from the saved position" |
+| `modals/rssfeed/OpenCloseModal.vue` `serverAddress` | `process.env.serverUrl` in dev (the client ran on another port than the server) | Always `window.origin` | The Vite dev server proxies `/feed/` to the API server, so the origin is right in dev too |
+| `modals/ShareModal.vue` URL and expiry preview | `v-html` of a string with `<strong>{0}</strong>`, the typed slug inserted raw | The slug and date are HTML-escaped before insertion | Self-XSS from the slug input; same output for every valid slug |
+| `content/LibraryItemDetails.vue` `durationPretty` | Branches on `this.audioFile`, which the component never defines | Branches dropped | Dead: always `undefined` |
+| `tables/AudioTracksTableRow.vue` | `track.audioFile.codec` / `.bitRate` throw when no audio file matches the track's path | Empty codec, `0 Bytes` bitrate | Console-only exception fixed by not throwing |
+| `pages/item/_id/index.vue` description, `LazyEpisodeRow.vue` subtitle | `v-html` of the item description and the episode subtitle/description (server- or feed-provided HTML) | Same (`dangerouslySetInnerHTML`), not run through `sanitizeHtml` | P4-R12: rendered as legacy does; `sanitizeHtml` is scoped to the changelog |
 
 ### Task 6
 
@@ -167,8 +179,10 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 
 ## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
 
-| Where                                                                 | Credential   | Why                                                                                       | Mitigation                                                                                                        |
-| --------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| OIDC callback (`/login?accessToken=…`)                                | Access token | The legacy server's OIDC redirect puts it there                                           | Stored, then removed from the address bar and history (`history.replaceState`) before anything else runs (Task 3) |
-| Batch download (`/api/libraries/<id>/download?token=…&ids=…`, Appbar) | Access token | A plain link/iframe download cannot send a header; the legacy server reads `?token` there | Same as legacy; at most 40 items so the URL stays under 2000 characters (Task 3)                                  |
-| OPML export (`/api/libraries/<id>/opml?token=…`, BookShelfToolbar)    | Access token | A plain link download cannot send a header; the legacy server reads `?token` there        | Same as legacy; shown only to users with download permission (Task 4 row)                                         |
+| Where                                                                                                 | Credential   | Why                                                                                       | Mitigation                                                                                                        |
+| ----------------------------------------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| OIDC callback (`/login?accessToken=…`)                                                                | Access token | The legacy server's OIDC redirect puts it there                                           | Stored, then removed from the address bar and history (`history.replaceState`) before anything else runs (Task 3) |
+| Batch download (`/api/libraries/<id>/download?token=…&ids=…`, Appbar)                                 | Access token | A plain link/iframe download cannot send a header; the legacy server reads `?token` there | Same as legacy; at most 40 items so the URL stays under 2000 characters (Task 3)                                  |
+| OPML export (`/api/libraries/<id>/opml?token=…`, BookShelfToolbar)                                    | Access token | A plain link download cannot send a header; the legacy server reads `?token` there        | Same as legacy; shown only to users with download permission (Task 4 row)                                         |
+| Item download (`/api/items/<id>/download?token=…`, item page)                                         | Access token | A plain link download cannot send a header; the legacy server reads `?token` there        | Same as legacy; shown only to users with download permission (Task 5 row)                                         |
+| File downloads (`/api/items/<id>/file/<ino>/download?token=…`, tracks, library and ebook file tables) | Access token | A plain link download cannot send a header; the legacy server reads `?token` there        | Same as legacy; shown only to users with download permission (Task 5 row)                                         |
