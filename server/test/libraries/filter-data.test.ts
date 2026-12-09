@@ -133,18 +133,55 @@ describe('LibraryStatsService.search / getStats', () => {
     for (const author of t.authors) expect(author.numBooks).toBeGreaterThan(0)
   })
 
-  test('stats: largest and longest items hold only items the user may see; authors and genres aggregates stay library-wide (P2-R21, known leak)', async () => {
-    const { deps, stats, bookLibrary, podcastLibrary } = await setup()
-    const [root, tagged] = [await fixtureUser(deps, 'root'), await fixtureUser(deps, 'tagged')]
-    const ids = (list: unknown) => (list as Array<{ id: string }>).map((i) => i.id)
-    const all = (await stats.getStats(bookLibrary, root)) as Record<string, unknown>
-    const mine = (await stats.getStats(bookLibrary, tagged)) as Record<string, unknown>
-    expect(ids(all.largestItems)).toHaveLength(3)
-    expect(ids(mine.largestItems)).toHaveLength(1)
-    expect(ids(mine.longestItems)).toHaveLength(1)
-    expect(mine.authorsWithCount).toEqual(all.authorsWithCount)
-    expect(mine.genresWithCount).toEqual(all.genresWithCount)
-    expect(ids(((await stats.getStats(podcastLibrary, tagged)) as { largestItems: unknown }).largestItems)).toHaveLength(1)
+  test('book search genres facet holds no genre only blocked books carry (P2-R21)', async () => {
+    const { deps, stats, bookLibrary } = await setup()
+    const genres = async (username: string, q: string) => ((await stats.search(bookLibrary, await fixtureUser(deps, username), q, 12)) as { genres: Array<{ name: string }> }).genres.map((g) => g.name)
+    // Both Fiction books are blocked for tagged (adult tag, explicit); Mystery is only on the explicit Book Solo.
+    expect(await genres('root', 'Fiction')).toEqual(['Fiction'])
+    expect(await genres('tagged', 'Fiction')).toEqual([])
+    expect(await genres('root', 'Mystery')).toEqual(['Mystery'])
+    for (const name of ['restricted', 'guest']) expect(await genres(name, 'Mystery')).toEqual([])
+  })
+
+  test('podcast search tags and genres hold nothing only a blocked podcast carries (P2-R21)', async () => {
+    const { deps, stats, podcastLibrary } = await setup()
+    deps.sqlite.run('UPDATE podcasts SET tags = \'["secret-tag"]\', genres = \'["secret-genre"]\', explicit = 1')
+    const search = async (username: string, q: string) => (await stats.search(podcastLibrary, await fixtureUser(deps, username), q, 12)) as { tags: Array<{ name: string }>; genres: Array<{ name: string }> }
+    const root = await search('root', 'secret')
+    expect([root.tags.map((t) => t.name), root.genres.map((g) => g.name)]).toEqual([['secret-tag'], ['secret-genre']])
+    for (const name of ['tagged', 'restricted', 'guest']) {
+      const mine = await search(name, 'secret')
+      expect([mine.tags, mine.genres]).toEqual([[], []])
+    }
+  })
+
+  test('stats: largest and longest lists omit the blocked items, for every restricted actor; authors and genres aggregates stay library-wide (P2-R21, known leak)', async () => {
+    const { deps, stats, bookLibrary, ids } = await setup()
+    const listIds = (list: unknown) => (list as Array<{ id: string }>).map((i) => i.id)
+    const statsFor = async (username: string) => (await stats.getStats(bookLibrary, await fixtureUser(deps, username))) as Record<string, unknown>
+    const all = await statsFor('root')
+    expect([listIds(all.largestItems), listIds(all.longestItems)]).toEqual([[ids.book1, ids.solo, ids.ebook], [ids.book1, ids.solo, ids.ebook]])
+    // tagged: Book 1 (tag adult) and Book Solo (explicit) blocked; restricted and guest: Book Solo (explicit) blocked.
+    const expected: Record<string, string[]> = { tagged: [ids.ebook], restricted: [ids.book1, ids.ebook], guest: [ids.book1, ids.ebook] }
+    for (const [name, visible] of Object.entries(expected)) {
+      const mine = await statsFor(name)
+      expect([name, listIds(mine.largestItems), listIds(mine.longestItems)]).toEqual([name, visible, visible])
+      expect(JSON.stringify([mine.largestItems, mine.longestItems])).not.toContain('Book Solo')
+      expect(mine.authorsWithCount).toEqual(all.authorsWithCount)
+      expect(mine.genresWithCount).toEqual(all.genresWithCount)
+    }
+  })
+
+  test('stats: a blocked podcast is absent from largest and longest items (P2-R21)', async () => {
+    const { deps, stats, podcastLibrary, ids } = await setup()
+    const listIds = async (username: string) => {
+      const s = (await stats.getStats(podcastLibrary, await fixtureUser(deps, username))) as { largestItems: Array<{ id: string }>; longestItems: Array<{ id: string }> }
+      return [s.largestItems.map((i) => i.id), s.longestItems.map((i) => i.id)]
+    }
+    expect(await listIds('tagged')).toEqual([[ids.podcast], [ids.podcast]])
+    deps.sqlite.run('UPDATE podcasts SET explicit = 1')
+    expect(await listIds('root')).toEqual([[ids.podcast], [ids.podcast]])
+    for (const name of ['tagged', 'restricted', 'guest']) expect(await listIds(name)).toEqual([[], []])
   })
 
   test('stats: key order for books and podcasts', async () => {
