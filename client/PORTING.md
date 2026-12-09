@@ -124,7 +124,16 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 10
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| Ebook file requests (`EpubReader`, `PdfReader`, `ComicReader`, `MobiReader`) | `GET /api/items/:id/ebook[/:fileIno]` through axios (epub, comic, mobi) or vue-pdf `httpHeaders` (pdf) | Same routes with the `Authorization` header: `apiFetch` (epub's `requestMethod`, comic, mobi) or react-pdf `options.httpHeaders` | No token in any ebook URL; no credential-in-URL exception |
+| `ComicReader` libarchive worker | `Archive.init({ workerUrl: '/libarchive/worker-bundle.js' })` (the server rewrote unprefixed URLs) | `routerBasePath + '/libarchive/worker-bundle.js'` | Base path rule: no hard-coded root URLs |
+| `PdfReader` pdf.js worker | Bundled by `@teckel/vue-pdf` | Byte-identical copy of `pdfjs-dist` 6.5.438 `build/pdf.worker.min.mjs` (react-pdf's own pin) in `public/pdfjs/`, `workerSrc = routerBasePath + '/pdfjs/pdf.worker.min.mjs'` | Bun's isolated install does not expose `pdfjs-dist` to `client/`, so react-pdf's `new URL('pdfjs-dist/…', import.meta.url)` does not resolve; same pattern as `public/libarchive/`. Replace the copy when react-pdf's `pdfjs-dist` version changes |
+| `MobiReader` iframe | Parsed mobi HTML written into an unsandboxed same-origin iframe; event-handler attributes in the book ran with access to the app | Same rendering in an iframe with `sandbox="allow-same-origin"` (no scripts) | Security: book HTML cannot run script; same look |
+| `MobiReader` iframe lookup | `document.getElementsByTagName('iframe')[0]` (the first iframe on the page) | The reader's own iframe (ref) | Same iframe whenever legacy's lookup was right |
+| `ComicReader` / `MobiReader` load failure | A failed fetch or archive open threw an uncaught promise rejection | Caught and logged to the console | Console-only bug fixed by not throwing |
+| `Reader` table of contents | `tocOpen` was not reset on close, so the next epub opened with the contents panel open (and the previous book's chapters until toggled) | Kept | Visible legacy bug, ported as is |
+| `Reader` settings | The "Font boldness" slider sets `textStroke`; `fontBoldness` is stored but unused | Kept, same `ereaderSettings` JSON shape | Browser state stays compatible |
+| `Reader` readers | Bundled with the app | Loaded on first open (`React.lazy`) | Keeps epubjs, pdf.js and libarchive out of the main chunk; same screens |
 
 ### Task 11
 

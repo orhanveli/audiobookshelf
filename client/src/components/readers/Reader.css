@@ -1,0 +1,18 @@
+/* Legacy `Reader.vue` / `MobiReader.vue` / `ComicReader.vue` style blocks. */
+#reader {
+  height: 100%;
+}
+#reader.reader-player-open {
+  height: calc(100% - 164px);
+}
+@media (max-height: 400px) {
+  #reader.reader-player-open {
+    height: 100%;
+  }
+}
+.ebook-viewer {
+  height: calc(100% - 96px);
+}
+.comic-pagemenu {
+  max-height: calc(100% - 48px);
+}
