@@ -48,6 +48,17 @@ export const routes: ParityRoute[] = [
   { name: 'playlists', path: `${base}/bookshelf/playlists`, actor: 'root' },
   { name: 'authors', path: `${base}/bookshelf/authors`, actor: 'root' },
   { name: 'series-detail', path: `${base}/series/${SERIES}`, actor: 'root' },
+  { name: 'series-detail-view', path: `${base}/series/${SERIES}`, actor: 'root', prepare: detailView },
+  {
+    name: 'series-card-more-menu',
+    path: `${base}/series/${SERIES}`,
+    actor: 'root',
+    viewports: ['desktop'],
+    prepare: async (page, app) => {
+      await firstCard(page).hover()
+      await firstCard(page).locator(hook(app, 'moreButton')).click()
+    }
+  },
   { name: 'search', path: `${base}/search?q=book`, actor: 'root' },
   { name: 'narrators', path: `${base}/narrators`, actor: 'root' },
   { name: 'stats', path: `${base}/stats`, actor: 'root' },
