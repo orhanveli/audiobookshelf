@@ -6,6 +6,8 @@ import { BookmarkService } from '../services/users-auth/bookmarks'
 import { ProgressService } from '../services/users-auth/progress'
 import { ListeningService, type ListeningStats } from '../services/users-auth/listening'
 import { UserStatsQueries } from '../services/queries/user-stats'
+import { UsersAdminService } from '../services/users-auth/users-admin'
+import { ApiKeysService } from '../services/users-auth/api-keys'
 import type { OpenPlaybackSession } from '../serializers/playback-session'
 
 /** A3 users and auth (me, users, API keys, OIDC, auth settings): the services built for this area, reached as `deps.areas.<area>` (owned by the area's worker). */
@@ -15,6 +17,8 @@ export interface UsersAuthArea extends AreaBag {
   progress: ProgressService
   bookmarks: BookmarkService
   account: AccountService
+  usersAdmin: UsersAdminService
+  apiKeys: ApiKeysService
   // The two helpers below are the Produces surface for other areas (A8); this area's routes call `listening` directly.
   /** Legacy `ApiRouter.getUserListeningSessionsHelper`: the user's playback sessions, newest update first. */
   getUserListeningSessions(userId: string): Promise<OpenPlaybackSession[]>
@@ -33,6 +37,8 @@ export function createUsersAuthArea(base: BaseDeps): UsersAuthArea {
     bookmarks: new BookmarkService({ db: base.db }),
     account: new AccountService({ db: base.db, settings: base.settings }),
     listening,
+    usersAdmin: new UsersAdminService({ db: base.db, tokens: base.tokens, listening }),
+    apiKeys: new ApiKeysService({ db: base.db, tokens: base.tokens }),
     getUserListeningSessions: (userId) => listening.getUserListeningSessions(userId),
     getUserListeningStats: (userId) => listening.getUserListeningStats(userId),
     getStatsForYear: (userId, year) => userStats.getStatsForYear(userId, year)

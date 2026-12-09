@@ -8,17 +8,18 @@ import { qsQuery } from '../../http/query'
 import { sendStatus } from '../../http/send-status'
 import { createAuthRateLimiter } from '../../auth/rate-limit'
 import type { UserRow } from '../../db/schema'
+import type { AuthedUser } from '../../services/tokens'
 import { logger } from '../../lib/logger'
 import { clientOf } from '../auth'
 import { playbackSessionToJSON, type OpenPlaybackSession } from '../../serializers/playback-session'
-import { loadUserMediaProgress, oldUserJson, userLoginResponse } from '../../serializers/user'
+import { loadUserMediaProgress, userToOldJSONForBrowser, userLoginResponse } from '../../serializers/user'
 import { mediaProgressToOldJSON } from '../../serializers/media-progress'
 import { findOldMediaProgress, toNumber } from '../../services/users-auth/me'
 import { isUUID } from '../../services/users-auth/account'
 import type { ProgressPayload } from '../../services/users-auth/progress'
 
 /** Legacy `MeController.getListeningSessions` / `getItemListeningSessions` paging: a slice of the whole list. */
-function sessionsPage(listeningSessions: OpenPlaybackSession[], query: Record<string, unknown>) {
+function sessionsPage(listeningSessions: OpenPlaybackSession[], query: Record<string, unknown>, toJSON: (s: OpenPlaybackSession) => object = playbackSessionToJSON) {
   const itemsPerPage = toNumber(query.itemsPerPage, 10) || 10
   const page = toNumber(query.page, 0)
   const start = page * itemsPerPage
@@ -27,18 +28,19 @@ function sessionsPage(listeningSessions: OpenPlaybackSession[], query: Record<st
     numPages: Math.ceil(listeningSessions.length / itemsPerPage),
     page,
     itemsPerPage,
-    sessions: listeningSessions.slice(start, start + itemsPerPage).map(playbackSessionToJSON)
+    sessions: listeningSessions.slice(start, start + itemsPerPage).map(toJSON)
   }
 }
 
 /**
  * A3 users and auth: `/me`, `/users`, `/api-keys`, `/auth-settings`. Pre-mounted in `routes/api/index.ts` (S4). Ported from legacy
- * `MeController`, `MiscController.authorize`; routes in legacy `ApiRouter` order.
+ * `MeController`, `UserController`, `ApiKeyController`, `MiscController.authorize`; routes in legacy `ApiRouter` order
+ * (`/users/online` is A4's, mounted before this router).
  */
 export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
   const area = () => deps.areas.usersAuth
   /** `req.user.toOldJSONForBrowser()`, progress read back from the table (porting/users-auth.md, M2). */
-  const userJson = async (user: UserRow) => oldUserJson(user, await loadUserMediaProgress(deps, user.id))
+  const userJson = async (user: UserRow) => userToOldJSONForBrowser(user, await loadUserMediaProgress(deps, user.id))
   /** Legacy `SocketAuthority.clientEmitter(req.user.id, 'user_updated', req.user.toOldJSONForBrowser())`. */
   const emitUserUpdated = async (user: UserRow) => deps.ports.realtime.clientEmitter(user.id, 'user_updated', await userJson(user))
   /** `res.status(n).send(text)`. */
@@ -71,6 +73,26 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     return { time, title }
   }
+  const isAdminOrUp = (user: AuthedUser) => user.type === 'root' || user.type === 'admin'
+  /**
+   * Legacy `UserController.middleware`: a non-admin only reaches its own `:id`, and never with PATCH, POST or DELETE; then the `:id`
+   * user (404 when unknown). Answers the response to send, else the `:id` user (null on `/users`).
+   */
+  const userTarget = async (c: Context<AppEnv>): Promise<Response | UserRow | null> => {
+    const actor = c.get('user')!
+    const id = c.req.param('id')
+    if (!isAdminOrUp(actor) && actor.id !== id) return sendStatus(c, 403)
+    if (['PATCH', 'POST', 'DELETE'].includes(c.req.method) && !isAdminOrUp(actor)) return sendStatus(c, 403)
+    if (!id) return null
+    return (await deps.users.getById(id)) ?? sendStatus(c, 404)
+  }
+  /** Legacy `ApiKeyController.middleware`. */
+  const apiKeyAccess = (c: Context<AppEnv>): Response | null => {
+    const actor = c.get('user')!
+    if (isAdminOrUp(actor)) return null
+    logger.error(`[ApiKeyController] Non-admin user "${actor.username}" attempting to access api keys`)
+    return sendStatus(c, 403)
+  }
   const seriesContinueListening = (hidden: boolean) => async (c: Context<AppEnv>) => {
     const user = c.get('user')!
     const id = c.req.param('id')!
@@ -84,9 +106,89 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
 
   return (
     new Hono<AppEnv>()
+      .post('/users', async (c) => {
+        const target = await userTarget(c)
+        if (target instanceof Response) return target
+        const result = await area().usersAdmin.create(c.get('body'))
+        if ('status' in result) return sendText(c, result.error!, result.status)
+        const user = userToOldJSONForBrowser(result.user, [])
+        deps.ports.realtime.adminEmitter('user_added', user)
+        return json(c, { user })
+      })
+      .get('/users', async (c) => {
+        const target = await userTarget(c)
+        if (target instanceof Response) return target
+        const actor = c.get('user')!
+        if (!isAdminOrUp(actor)) return sendStatus(c, 403)
+        const include = qsQuery(c).include
+        const includes = (typeof include === 'string' ? include : '').split(',').map((i) => i.trim())
+        return json(c, { users: await area().usersAdmin.list(actor.type !== 'root', includes.includes('latestSession')) })
+      })
+      .get('/users/:id', async (c) => {
+        const target = await userTarget(c)
+        if (target instanceof Response) return target
+        const actor = c.get('user')!
+        if (!isAdminOrUp(actor)) {
+          logger.error(`Non-admin user "${actor.username}" attempted to get user`)
+          return sendStatus(c, 403)
+        }
+        return json(c, await area().usersAdmin.findOne(target!, actor.type !== 'root'))
+      })
+      .patch('/users/:id', async (c) => {
+        const target = await userTarget(c)
+        if (target instanceof Response) return target
+        const actor = c.get('user')!
+        // Legacy reads the cookie first, then the header (an empty cookie falls back, as `||` does).
+        const refreshToken = readCookie(c, REFRESH_COOKIE) || c.req.header('x-refresh-token')
+        const result = await area().usersAdmin.update(target!, c.get('body'), actor, refreshToken, clientOf(c))
+        if ('status' in result) return result.error ? sendText(c, result.error, result.status) : sendStatus(c, result.status)
+        // Legacy's rotation sets the cookie of the acting user's own session; this endpoint returns no tokens.
+        if (result.tokens) setRefreshCookie(c, result.tokens.refreshToken, deps.config.refreshTokenExpiry)
+        const user = await area().usersAdmin.browserJson(result.user)
+        // Legacy quirk: the event goes to the acting admin, not to the edited user.
+        if (result.hasUpdates) deps.ports.realtime.clientEmitter(actor.id, 'user_updated', user)
+        return json(c, { success: true, user })
+      })
+      .delete('/users/:id', async (c) => {
+        const target = await userTarget(c)
+        if (target instanceof Response) return target
+        const actor = c.get('user')!
+        if (actor.id === c.req.param('id')) {
+          logger.error(`[UserController] User ${actor.username} is attempting to delete self`)
+          return sendStatus(c, 400)
+        }
+        if (target!.type === 'root') {
+          logger.error(`[UserController] Admin user "${actor.username}" attempted to delete root user`)
+          return sendStatus(c, 403)
+        }
+        const user = await area().usersAdmin.browserJson(target!)
+        area().usersAdmin.delete(target!)
+        deps.ports.realtime.adminEmitter('user_removed', user)
+        return json(c, { success: true })
+      })
+      .patch('/users/:id/openid-unlink', async (c) => {
+        const target = await userTarget(c)
+        if (target instanceof Response) return target
+        if (area().usersAdmin.unlinkFromOpenID(target!)) {
+          deps.ports.realtime.clientEmitter(c.get('user')!.id, 'user_updated', await area().usersAdmin.browserJson(target!))
+        }
+        return sendStatus(c, 200)
+      })
+      .get('/users/:id/listening-sessions', async (c) => {
+        const target = await userTarget(c)
+        if (target instanceof Response) return target
+        const listeningSessions = await area().listening.getUserListeningSessions(c.req.param('id'))
+        // Legacy spreads the session object (not its toJSON) and adds the user, like the sessions endpoint.
+        return json(c, sessionsPage(listeningSessions, qsQuery(c), (session) => ({ ...session, user: { id: target!.id, username: target!.username } })))
+      })
+      .get('/users/:id/listening-stats', async (c) => {
+        const target = await userTarget(c)
+        if (target instanceof Response) return target
+        return json(c, await area().listening.getUserListeningStats(c.req.param('id')))
+      })
       .get('/me', async (c) => {
         const user = c.get('user')!
-        return json(c, oldUserJson(user, await loadUserMediaProgress(deps, user.id)))
+        return json(c, userToOldJSONForBrowser(user, await loadUserMediaProgress(deps, user.id)))
       })
       .get('/me/sessions', async (c) => {
         const user = c.get('user')!
@@ -291,6 +393,20 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
         if (result.changed) deps.ports.realtime.clientEmitter(user.id, 'ereader-devices-updated', { ereaderDevices: result.ereaderDevices })
         return json(c, { ereaderDevices: result.ereaderDevices })
       })
+      .get('/api-keys', async (c) => apiKeyAccess(c) ?? json(c, { apiKeys: await area().apiKeys.list() }))
+      .post('/api-keys', async (c) => {
+        const denied = apiKeyAccess(c)
+        if (denied) return denied
+        const result = await area().apiKeys.create(c.get('body'), c.get('user')!)
+        return 'status' in result ? sendStatus(c, result.status) : json(c, result)
+      })
+      .patch('/api-keys/:id', async (c) => {
+        const denied = apiKeyAccess(c)
+        if (denied) return denied
+        const result = await area().apiKeys.update(c.req.param('id'), c.get('body'), c.get('user')!)
+        return 'status' in result ? sendStatus(c, result.status) : json(c, result)
+      })
+      .delete('/api-keys/:id', async (c) => apiKeyAccess(c) ?? sendStatus(c, area().apiKeys.delete(c.req.param('id')) ? 200 : 404))
       .post('/authorize', async (c) => json(c, await userLoginResponse(c.get('user')!, deps)))
   )
 }

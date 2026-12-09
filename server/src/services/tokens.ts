@@ -81,7 +81,12 @@ export class TokenService {
     return this.sign({ userId: user.id, username: user.username })
   }
 
-  generateTempAccessToken(user: { id: string; username: string | null }): Promise<string> {
+  /** Legacy `ApiKey.generateApiKey`: `{ keyId, name, type: 'api' }`, expiring after `expiresIn` seconds when given. Shown once, never stored or logged. */
+  generateApiKey(keyId: string, name: string, expiresIn?: number): Promise<string> {
+    return this.sign({ keyId, name, type: 'api' }, expiresIn && expiresIn > 0 ? expiresIn : undefined)
+  }
+
+  generateTempAccessToken(user:{ id: string; username: string | null }): Promise<string> {
     return this.sign({ userId: user.id, username: user.username, jti: crypto.randomUUID(), type: 'access' }, this.deps.config.accessTokenExpiry)
   }
 

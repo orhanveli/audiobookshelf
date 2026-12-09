@@ -10,17 +10,20 @@ type Json = Record<string, any>
 // ServerSettings.toJSONForBrowser drops these.
 const HIDDEN_SETTINGS = ['tokenSecret', 'authOpenIDClientID', 'authOpenIDClientSecret', 'authOpenIDMobileRedirectURIs', 'authOpenIDGroupClaim', 'authOpenIDAdvancedPermsClaim'] as const
 
-/** Legacy `User.toOldJSONForBrowser()` (no root-token hiding, not minimal). */
-export function oldUserJson(user: UserRow & { isOldToken?: boolean }, progress: MediaProgressRow[]) {
+/**
+ * Legacy `User.toOldJSONForBrowser(hideRootToken, minimal)`. `progress` stands for the user's loaded `mediaProgresses`
+ * (`loadUserMediaProgress`); minimal drops `mediaProgress` and `bookmarks`.
+ */
+export function userToOldJSONForBrowser(user: UserRow & { isOldToken?: boolean }, progress: MediaProgressRow[], hideRootToken = false, minimal = false) {
   const extra = user.extraData ?? {}
   const { librariesAccessible = [], itemTagsSelected = [], ...perms } = user.permissions ?? {}
   const bookmarks = user.bookmarks
-  return {
+  const json: Json = {
     id: user.id,
     username: user.username,
     email: user.email,
     type: user.type,
-    token: user.token,
+    token: user.type === 'root' && hideRootToken ? '' : user.token,
     isOldToken: user.isOldToken,
     mediaProgress: progress.map(mediaProgressToOldJSON),
     seriesHideFromContinueListening: [...(extra.seriesHideFromContinueListening || [])],
@@ -33,7 +36,12 @@ export function oldUserJson(user: UserRow & { isOldToken?: boolean }, progress: 
     librariesAccessible: [...librariesAccessible],
     itemTagsSelected: [...itemTagsSelected],
     hasOpenIDLink: !!extra.authOpenIDSub
-  } as Json
+  }
+  if (minimal) {
+    delete json.mediaProgress
+    delete json.bookmarks
+  }
+  return json
 }
 
 /**
@@ -81,7 +89,7 @@ export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }
   browserSettings.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 
   return {
-    user: oldUserJson(user, progress),
+    user: userToOldJSONForBrowser(user, progress),
     userDefaultLibraryId: libraryIds.find((id) => canAccessLibrary(user, id)) ?? null,
     serverSettings: browserSettings,
     ereaderDevices: devices.filter((d) => canUseDevice(d, user)),
