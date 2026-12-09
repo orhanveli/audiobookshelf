@@ -1,5 +1,5 @@
 // Legacy `utils/queries/seriesFilters.js` (`getFilteredSeries`) and `libraryFilters.getSeriesMostRecentlyAdded`.
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, eq, gte, inArray, sql, type SQL } from 'drizzle-orm'
 import { canAccessExplicitContent } from '../../auth/item-access'
 import type { Db } from '../../db'
 import { bookSeries, books, feeds, libraryItems, series, type SeriesRow, type UserRow } from '../../db/schema'
@@ -182,7 +182,7 @@ export async function getFilteredSeries(
 
 /** Legacy `getSeriesMostRecentlyAdded`: series created in the last 60 days with a book the user may see, newest first. */
 export async function getSeriesMostRecentlyAdded(db: Db, library: SeriesLibrary, user: UserRow, include: string[], limit: number): Promise<{ series: unknown[]; count: number }> {
-  const where: SQL[] = [eq(series.libraryId, library.id), sql`series.createdAt >= ${new Date(Date.now() - 60 * DAY_MS)}`]
+  const where: SQL[] = [eq(series.libraryId, library.id), gte(series.createdAt, new Date(Date.now() - 60 * DAY_MS))]
   if (library.settings?.hideSingleBookSeries) where.push(sql`(${booksOfSeries()}) > 1`)
   if (userPermissionBookWhere(user)) where.push(sql`(${booksOfSeries()}${permissionOnB(user)}) > 0`)
   const rows: SeriesRow[] = await db.select().from(series).where(and(...where)).orderBy(sql`series.createdAt DESC`, rowid).limit(limit)

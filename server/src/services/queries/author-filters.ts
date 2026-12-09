@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, eq, gte, inArray, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { authors, bookAuthors, books } from '../../db/schema'
 import { authorToOldJSONExpanded } from '../../serializers/author'
@@ -53,7 +53,7 @@ async function permittedBookCounts(db: Db, authorIds: string[], bookPermission: 
 /** Legacy `getNewestAuthors`: authors created in the last 60 days with at least one book the user may see, newest first. */
 export async function getNewestAuthors(db: Db, libraryId: string, bookPermission: SQL | undefined, limit: number): Promise<{ authors: Array<ReturnType<typeof authorToOldJSONExpanded>>; count: number }> {
   const visible = sql`EXISTS (SELECT 1 FROM bookAuthors ba INNER JOIN books b ON b.id = ba.bookId WHERE ba.authorId = ${authors}.id${bookPermission ? sql` AND b.id IN (SELECT id FROM books WHERE ${bookPermission})` : sql``})`
-  const where = and(eq(authors.libraryId, libraryId), sql`${authors.createdAt} >= ${new Date(Date.now() - 60 * DAY_MS)}`, visible)
+  const where = and(eq(authors.libraryId, libraryId), gte(authors.createdAt, new Date(Date.now() - 60 * DAY_MS)), visible)
   const rows = await db.select().from(authors).where(where).orderBy(sql`${authors}.createdAt DESC`, sql`${authors}.rowid`).limit(limit)
   const [counted] = await db.select({ n: sql<number>`count(distinct ${authors.id})` }).from(authors).where(where)
   const counts = await permittedBookCounts(db, rows.map((r) => r.id), bookPermission)

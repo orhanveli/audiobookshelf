@@ -218,7 +218,7 @@ export async function getFilteredPodcastEpisodes(
   }
   const rows = await select()
     .where(and(...where))
-    .orderBy(...order, sql`${podcastEpisodes}.rowid`)
+    .orderBy(...order, sql`${podcastEpisodes}.rowid ${dir}`)
     .limit(limit)
     .offset(offset)
   const countQuery = db.select({ n: sql<number>`count(distinct ${podcastEpisodes.id})` }).from(podcastEpisodes).innerJoin(podcasts, eq(podcasts.id, podcastEpisodes.podcastId)).innerJoin(libraryItems, and(eq(libraryItems.mediaId, podcasts.id), eq(libraryItems.mediaType, 'podcast'))).$dynamic()
@@ -242,7 +242,7 @@ export async function getRecentEpisodes(db: Db, user: UserRow, library: { id: st
       .leftJoin(mediaProgresses, and(eq(mediaProgresses.mediaItemId, podcastEpisodes.id), eq(mediaProgresses.userId, user.id)))
       .where(or(isNull(mediaProgresses.isFinished), eq(mediaProgresses.isFinished, false)))
   const rows = await base()
-    .orderBy(sql`${podcastEpisodes.publishedAt} DESC`, sql`${podcastEpisodes}.rowid`)
+    .orderBy(sql`${podcastEpisodes.publishedAt} DESC`, sql`${podcastEpisodes}.rowid DESC`)
     .limit(limit)
     .offset(offset)
   return rows.map(({ episode, podcast, item }) => ({

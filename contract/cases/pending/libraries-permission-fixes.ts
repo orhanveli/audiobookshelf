@@ -12,6 +12,7 @@ db.close()
 
 export const cases: ContractCase[] = [
   ...(['restricted', 'guest', 'tagged'] as const).map((as): ContractCase => ({ name: `libraries: stats book as ${as}`, method: 'GET', path: `/api/libraries/${book}/stats`, as })),
+  ...(['restricted', 'guest', 'tagged'] as const).map((as): ContractCase => ({ name: `libraries: narrators book as ${as}`, method: 'GET', path: `/api/libraries/${book}/narrators`, as })), // P2-R25
   { name: 'libraries: search book q=Author as tagged', method: 'GET', path: `/api/libraries/${book}/search?q=Author`, as: 'tagged' },
   { name: 'libraries: search book q=Fiction as tagged', method: 'GET', path: `/api/libraries/${book}/search?q=Fiction`, as: 'tagged' }
 ]
