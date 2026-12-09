@@ -68,7 +68,8 @@ export function Episodes({ libraryItem }: ItemEditTabProps) {
         {userIsAdminOrUp && (
           <div className="flex items-end justify-end mb-4">
             <TextInputWithLabel value={lastEpisodeCheckInput} onChange={setLastEpisodeCheckInput} disabled={checkingNewEpisodes} type="datetime-local" label={strings.LabelLookForNewEpisodesAfterDate} className="max-w-xs mr-2" />
-            <TextInputWithLabel value={maxEpisodesToDownload} onChange={setMaxEpisodesToDownload} disabled={checkingNewEpisodes} type="number" label={strings.LabelLimit} className="w-16 mr-2" inputClass="h-10">
+            {/* Legacy passes `w-16`, but its root's `w-full` wins in the legacy CSS: the field is full width. */}
+            <TextInputWithLabel value={maxEpisodesToDownload} onChange={setMaxEpisodesToDownload} disabled={checkingNewEpisodes} type="number" label={strings.LabelLimit} className="mr-2" inputClass="h-10">
               <div className="flex -mb-0.5">
                 <p className={`px-1 text-sm font-semibold ${checkingNewEpisodes ? 'text-gray-400' : ''}`}>{strings.LabelLimit}</p>
                 <Tooltip direction="top" text={strings.LabelMaxEpisodesToDownload}>

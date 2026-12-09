@@ -6,13 +6,14 @@ const BOOK_1 = '7ae8a326-77b4-473d-910c-7a76794365a2'
 const PODCAST = '24f6941e-d8ee-47ac-8d26-e329fb6e1e7c'
 
 /**
- * Opens the edit modal from the item page's Edit button (Task 5's page in the new app), then a tab. The modal is the
+ * Opens the edit modal from the item page's toolbar Edit button (Task 5's page in the new app), then a tab. The modal is the
  * only `[role="tablist"]` on the page in both apps.
  */
 const openTab =
   (tab: string, then?: (page: Page) => Promise<void>) =>
   async (page: Page): Promise<void> => {
-    await page.getByRole('button', { name: 'Edit', exact: true }).first().click()
+    // The toolbar's edit icon button (glyph U+E3C9); the cover's own Edit button opens the Cover tab instead.
+    await page.getByRole('button', { name: 'Edit', exact: true }).filter({ hasText: '\ue3c9' }).first().click()
     const tabs = page.locator('[role="tablist"]')
     await tabs.waitFor()
     if (tab !== 'Details') await tabs.getByRole('tab', { name: tab, exact: true }).click()
@@ -25,6 +26,35 @@ const openTab =
 async function matchResults(page: Page) {
   await page.waitForLoadState('networkidle')
   await page.waitForTimeout(500)
+}
+
+// A fixed provider answer (the live providers are not reachable in a test run), served to both apps by the browser.
+const MATCH_RESULTS = [
+  {
+    title: 'Book 1',
+    subtitle: 'A Subtitle',
+    author: 'Author One, Author Two',
+    narrator: 'Narrator Two',
+    publisher: 'Pub House',
+    publishedYear: '2001',
+    description: '<p>First match.</p>',
+    descriptionPlain: 'First match.',
+    series: [{ series: 'Series A', sequence: '1' }],
+    genres: ['Fiction', 'Drama'],
+    tags: 'adult',
+    language: 'English',
+    isbn: '9780000000001',
+    asin: 'B000000001',
+    duration: 1,
+    matchConfidence: 0.97,
+    explicit: false,
+    abridged: false
+  },
+  { title: 'Book 1 (Other Edition)', author: 'Author One', publishedYear: '2010', descriptionPlain: 'Second match.', duration: 125, matchConfidence: 0.6 }
+]
+
+async function stubSearch(page: Page) {
+  await page.route('**/api/search/books?**', (route) => route.fulfill({ json: MATCH_RESULTS }))
 }
 
 /** Series chip input: its add button opens the inner modal. */
@@ -40,6 +70,33 @@ export const routes: ParityRoute[] = [
   { name: 'book-chapters', path: `/item/${BOOK_1}`, actor: 'root', prepare: openTab('Chapters') },
   { name: 'book-files', path: `/item/${BOOK_1}`, actor: 'root', prepare: openTab('Files') },
   { name: 'book-match', path: `/item/${BOOK_1}`, actor: 'root', prepare: openTab('Match', matchResults) },
+  {
+    name: 'book-match-results',
+    path: `/item/${BOOK_1}`,
+    actor: 'root',
+    prepare: async (page) => {
+      await stubSearch(page)
+      await openTab('Match', matchResults)(page)
+    }
+  },
+  {
+    name: 'book-match-selected',
+    path: `/item/${BOOK_1}`,
+    actor: 'root',
+    prepare: async (page) => {
+      await stubSearch(page)
+      await openTab('Match', async (p) => {
+        await matchResults(p)
+        await p.getByText('Book 1 (Other Edition)', { exact: true }).waitFor()
+        await p
+          .locator('h1', { hasText: /^Book 1$/ })
+          .last()
+          .click()
+        await p.getByText('Update Details', { exact: true }).waitFor()
+        await p.waitForTimeout(400)
+      })(page)
+    }
+  },
   { name: 'book-tools', path: `/item/${BOOK_1}`, actor: 'root', prepare: openTab('Tools') },
   { name: 'podcast-details', path: `/item/${PODCAST}`, actor: 'root', prepare: openTab('Details') },
   { name: 'podcast-episodes', path: `/item/${PODCAST}`, actor: 'root', prepare: openTab('Episodes') },
