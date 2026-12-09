@@ -22,7 +22,7 @@ function canAccessWithTags(user: UserRow, tags: string[] | null): boolean {
   return itemTagsSelected.some((tag) => tags.includes(tag))
 }
 
-/** The fields `checkCanAccessLibraryItem` reads: legacy also calls it with partly loaded items (`createUpdateMediaProgressFromPayload`). */
+/** What the access check reads of an item: legacy also runs it on items loaded with only these attributes (`User.createUpdateMediaProgressFromPayload`). */
 export type AccessCheckedItem = Pick<LibraryItemExpanded, 'libraryId'> & { media: Pick<LibraryItemExpanded['media'], 'explicit' | 'tags'> }
 
 /** Legacy `User.checkCanAccessLibraryItem`: library access, then explicit content, then tags. */
