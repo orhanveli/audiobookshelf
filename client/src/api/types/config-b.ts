@@ -19,3 +19,19 @@ export interface RssFeedFull {
   meta: { title: string; preventIndexing?: boolean; ownerName?: string | null; ownerEmail?: string | null }
   episodes: { id: string; title: string; pubDate?: string | null }[]
 }
+
+/** `GET /api/backups` entry (legacy `Backup.toJSON()`). */
+export interface Backup {
+  id: string
+  key: string | null
+  path: string
+  createdAt: number
+  fileSize: number
+  serverVersion: string | null
+}
+
+export interface BackupsResponse {
+  backups?: Backup[]
+  backupLocation?: string
+  backupPathEnvSet?: boolean
+}
