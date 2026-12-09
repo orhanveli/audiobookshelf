@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApiKey } from '@/api/types/config'
 import { apiKeyKeys } from '@/api/api-keys'
 import { toast } from '@/lib/toast'
@@ -20,6 +20,11 @@ function setup(keys: ApiKey[] = [key('k1', 'CI key')]) {
 }
 
 describe('config/api-keys', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
   it('lists keys; an expired one says Expired', async () => {
     setup([key('k1', 'CI key'), key('k2', 'Old key', { expiresAt: '2020-01-01T00:00:00.000Z' })])
     expect(await screen.findByText('CI key')).toBeInTheDocument()
@@ -33,7 +38,7 @@ describe('config/api-keys', () => {
     const spies = (['log', 'error', 'warn', 'info'] as const).map((m) => vi.spyOn(console, m))
     const { user, queryClient } = setup()
     const writeText = vi.fn().mockRejectedValue(new Error('denied'))
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
     await screen.findByText('CI key')
     const add = screen.getByRole('button', { name: 'Add API Key' })
     await waitFor(() => expect(add).toBeEnabled())

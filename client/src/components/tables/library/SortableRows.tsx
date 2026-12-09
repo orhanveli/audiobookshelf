@@ -9,7 +9,7 @@ export interface SortableRowsProps<T extends { id: string }> {
   onReorder: (items: T[]) => void
   onDragStart?: () => void
   onDragEnd?: () => void
-  /** Legacy `draggable=".item"`: rows for which this is false can be dropped on but not dragged. */
+  /** Legacy `draggable=".item"`: rows for which this is false can be neither dragged nor dropped on. */
   isDraggable?: (item: T) => boolean
   className?: string
   /** Renders one row; `handle` is the props for the drag handle element. */
@@ -19,7 +19,7 @@ export interface SortableRowsProps<T extends { id: string }> {
 export type HandleProps = Record<string, unknown> & { ref: (el: HTMLElement | null) => void }
 
 function Row<T extends { id: string }>({ item, renderItem, draggable }: { item: T; renderItem: SortableRowsProps<T>['renderItem']; draggable: boolean }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: { draggable: !draggable } })
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: { draggable: !draggable, droppable: !draggable } })
   const style: CSSProperties = { transform: transform ? `translate3d(${Math.round(transform.x)}px, ${Math.round(transform.y)}px, 0)` : undefined, transition }
   return (
     <div ref={setNodeRef} style={style} className={isDragging ? 'item sortable-ghost' : 'item'}>
