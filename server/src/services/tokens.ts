@@ -1,0 +1,223 @@
+import { randomBytes } from 'node:crypto'
+import { and, eq, or, type SQL } from 'drizzle-orm'
+import { compactVerify, errors, SignJWT } from 'jose'
+import type { AppConfig } from '../config'
+import type { Db } from '../db'
+import { apiKeys, sessions, type UserRow } from '../db/schema'
+import type { SettingsService } from './settings'
+import type { UserService } from './users'
+
+export interface Tokens {
+  accessToken: string
+  refreshToken: string
+}
+export type RefreshResult = (Tokens & { user: UserRow }) | { error: string }
+export type AuthedUser = UserRow & { isOldToken?: true }
+/** What a session records about the client; the route reads these from the request. */
+export interface ClientInfo {
+  ip: string | null
+  userAgent?: string
+}
+
+type Payload = Record<string, any>
+
+// jsonwebtoken's default for a string secret.
+const ALGORITHMS = ['HS256', 'HS384', 'HS512']
+const nowSeconds = () => Math.floor(Date.now() / 1000)
+
+/**
+ * Ported from legacy `TokenManager`: JWT secret, access/refresh tokens, sessions, refresh rotation with a grace period,
+ * and the api-key branch of `jwtAuthCheck`. Secrets and tokens are never logged.
+ * Every write runs in an immediate transaction (R10, PORTING step 6).
+ */
+export class TokenService {
+  private secret: Uint8Array | null = null
+
+  constructor(private readonly deps: { config: AppConfig; db: Db; settings: SettingsService; users: UserService }) {}
+
+  /** Legacy `initTokenSecret`: JWT_SECRET_KEY, else the stored secret, else generate (256 random bytes, base64) and store it. */
+  async init(): Promise<void> {
+    const { config, settings } = this.deps
+    let secret: string
+    if (config.jwtSecretKey) {
+      secret = config.jwtSecretKey
+    } else if (!settings.serverSettings.tokenSecret) {
+      secret = randomBytes(256).toString('base64')
+      settings.serverSettings.tokenSecret = secret
+      await settings.save()
+    } else {
+      secret = settings.serverSettings.tokenSecret
+    }
+    this.secret = new TextEncoder().encode(secret)
+  }
+
+  private get key(): Uint8Array {
+    if (!this.secret) throw new Error('TokenService.init() has not run')
+    return this.secret
+  }
+
+  /** Signature check only, like `jwt.verify(..., { ignoreExpiration: true })`: callers look at `exp` themselves. */
+  private async decode(token: string): Promise<Payload | null> {
+    try {
+      const { payload } = await compactVerify(token, this.key, { algorithms: ALGORITHMS })
+      const claims = JSON.parse(new TextDecoder().decode(payload))
+      return claims !== null && typeof claims === 'object' && !Array.isArray(claims) ? claims : null
+    } catch (error) {
+      // A bad token is a JOSE error or unparsable JSON; anything else (e.g. init() never ran) is a bug and must surface.
+      if (error instanceof errors.JOSEError || error instanceof SyntaxError) return null
+      throw error
+    }
+  }
+
+  private sign(payload: Payload, expiresInSeconds?: number): Promise<string> {
+    const jwt = new SignJWT(payload).setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setIssuedAt()
+    if (expiresInSeconds !== undefined) jwt.setExpirationTime(nowSeconds() + expiresInSeconds)
+    return jwt.sign(this.key)
+  }
+
+  /** Legacy `generateAccessToken`: the old non-expiring token stored on `users.token` (deprecated, still sent to clients). */
+  generateAccessToken(user: { id: string; username: string | null }): Promise<string> {
+    return this.sign({ userId: user.id, username: user.username })
+  }
+
+  generateTempAccessToken(user: { id: string; username: string | null }): Promise<string> {
+    return this.sign({ userId: user.id, username: user.username, jti: crypto.randomUUID(), type: 'access' }, this.deps.config.accessTokenExpiry)
+  }
+
+  private generateRefreshToken(user: { id: string; username: string | null }): Promise<string> {
+    return this.sign({ userId: user.id, username: user.username, jti: crypto.randomUUID(), type: 'refresh' }, this.deps.config.refreshTokenExpiry)
+  }
+
+  /** Legacy `jwtAuthCheck`: the user a bearer/`?token=` credential stands for, or null. */
+  async verifyAccessToken(token: string): Promise<AuthedUser | null> {
+    const payload = await this.decode(token)
+    if (!payload) return null
+    const { db, users } = this.deps
+
+    if (payload.type === 'api') {
+      const apiKeyId = typeof payload.keyId === 'string' ? payload.keyId : null
+      const apiKey = apiKeyId ? (await db.select().from(apiKeys).where(eq(apiKeys.id, apiKeyId)).limit(1))[0] : undefined
+      if (!apiKey?.isActive) return null
+      // An expired key is switched off for good, as legacy does.
+      if (payload.exp && payload.exp < Date.now() / 1000) {
+        db.transaction((tx) => tx.update(apiKeys).set({ isActive: false, updatedAt: new Date() }).where(eq(apiKeys.id, apiKey.id)).run(), { behavior: 'immediate' })
+        return null
+      }
+      const user = await users.getById(apiKey.userId)
+      return user?.isActive ? user : null
+    }
+
+    // Refresh tokens only work at /auth/refresh.
+    if (!payload.userId || payload.type === 'refresh') return null
+    if (payload.exp && payload.exp < Date.now() / 1000) return null
+    const user = await users.getByIdOrOldId(payload.userId)
+    if (!user?.isActive) return null
+    // Legacy flags tokens with no expiry so clients can tell their user to re-login.
+    return payload.exp ? user : { ...user, isOldToken: true }
+  }
+
+  /**
+   * Brief signature was `(user, req)`; it takes the already-extracted `ClientInfo` instead so no Express/Hono request
+   * leaks into the service. Callers (login route, Task 9, OIDC later) build it with `getClientIp` and the user-agent.
+   */
+  async createSessionTokens(user: UserRow, client: ClientInfo): Promise<Tokens> {
+    const accessToken = await this.generateTempAccessToken(user)
+    const refreshToken = await this.generateRefreshToken(user)
+    const now = new Date()
+    const expiresAt = new Date(now.getTime() + this.deps.config.refreshTokenExpiry * 1000)
+    this.deps.db.transaction(
+      (tx) =>
+        tx
+          .insert(sessions)
+          .values({ id: crypto.randomUUID(), userId: user.id, ipAddress: client.ip, userAgent: client.userAgent ?? null, refreshToken, expiresAt, createdAt: now, updatedAt: now })
+          .run(),
+      { behavior: 'immediate' }
+    )
+    return { accessToken, refreshToken }
+  }
+
+  private findSession(refreshToken: string) {
+    return this.deps.db
+      .select()
+      .from(sessions)
+      .where(or(eq(sessions.refreshToken, refreshToken), eq(sessions.lastRefreshToken, refreshToken)))
+      .limit(1)
+      .get()
+  }
+
+  private destroySessionsWhere(where: SQL): void {
+    this.deps.db.transaction((tx) => tx.delete(sessions).where(where).run(), { behavior: 'immediate' })
+  }
+
+  /** Legacy `handleRefreshToken` (+ `rotateTokensForSession`). Errors are the strings legacy sends as `{ error }`. */
+  async rotateRefreshToken(refreshToken: string): Promise<RefreshResult> {
+    const decoded = await this.decode(refreshToken)
+    if (!decoded) return { error: 'Invalid refresh token' }
+    if (decoded.exp && decoded.exp <= nowSeconds()) {
+      this.destroySessionsWhere(eq(sessions.refreshToken, refreshToken))
+      return { error: 'Refresh token expired' }
+    }
+    if (decoded.type !== 'refresh') return { error: 'Invalid token type' }
+
+    const session = this.findSession(refreshToken)
+    if (!session) return { error: 'Invalid refresh token' }
+
+    let isGracePeriod = false
+    if (session.refreshToken !== refreshToken) {
+      // matched lastRefreshToken
+      if (session.lastRefreshTokenExpiresAt && session.lastRefreshTokenExpiresAt > new Date()) isGracePeriod = true
+      else return { error: 'Invalid refresh token' }
+    } else if (session.expiresAt < new Date()) {
+      this.destroySessionsWhere(eq(sessions.id, session.id))
+      return { error: 'Refresh token expired' }
+    }
+
+    const user = await this.deps.users.getById(decoded.userId)
+    if (!user?.isActive) return { error: 'User not found or inactive' }
+
+    // Retry inside the grace window: hand back the token already rotated to, rotate nothing.
+    if (isGracePeriod) return { accessToken: await this.generateTempAccessToken(user), refreshToken: session.refreshToken, user }
+
+    const accessToken = await this.generateTempAccessToken(user)
+    const newRefreshToken = await this.generateRefreshToken(user)
+    const now = Date.now()
+    const nextRefreshToken = this.deps.db.transaction(
+      (tx) => {
+        // Only update if the row still holds the token we read; otherwise a concurrent refresh won and we reuse its token.
+        const updated = tx
+          .update(sessions)
+          .set({
+            refreshToken: newRefreshToken,
+            expiresAt: new Date(now + this.deps.config.refreshTokenExpiry * 1000),
+            lastRefreshToken: refreshToken,
+            lastRefreshTokenExpiresAt: new Date(now + this.deps.config.refreshTokenGracePeriod * 1000),
+            updatedAt: new Date(now)
+          })
+          .where(and(eq(sessions.id, session.id), eq(sessions.refreshToken, refreshToken)))
+          .returning({ id: sessions.id })
+          .all()
+        if (updated.length > 0) return newRefreshToken
+        // A missing row means a logout deleted the session meanwhile: legacy then fails and answers 'Invalid refresh token'.
+        return tx.select({ refreshToken: sessions.refreshToken }).from(sessions).where(eq(sessions.id, session.id)).get()?.refreshToken ?? null
+      },
+      { behavior: 'immediate' }
+    )
+    if (!nextRefreshToken) return { error: 'Invalid refresh token' }
+    return { accessToken, refreshToken: nextRefreshToken, user }
+  }
+
+  async invalidateUserSessions(userId: string): Promise<void> {
+    this.destroySessionsWhere(eq(sessions.userId, userId))
+  }
+
+  /** Logout: drop the session holding this refresh token. */
+  async invalidateRefreshToken(refreshToken: string): Promise<void> {
+    this.destroySessionsWhere(eq(sessions.refreshToken, refreshToken))
+  }
+
+  /** Logout with `?allDevices=1`: drop every session of the user this token belongs to. */
+  async invalidateAllSessionsForRefreshToken(refreshToken: string): Promise<void> {
+    const session = this.findSession(refreshToken)
+    if (session) this.destroySessionsWhere(eq(sessions.userId, session.userId))
+  }
+}

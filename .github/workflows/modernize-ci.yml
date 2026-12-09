@@ -1,0 +1,85 @@
+name: Modernize CI
+
+on:
+  push:
+    branches:
+      - feat/modernize-stack
+      - modernize/**
+  pull_request:
+    branches:
+      - feat/modernize-stack
+      - modernize/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modernize-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Type-check, tests, client, platform gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # glibc build of libnusqlite3 (runner is x64); Alpine/musl production image uses the musl .so
+      NUSQLITE3_PATH: ${{ github.workspace }}/.ci/nusqlite3/libnusqlite3.so
+      FFMPEG_PATH: /usr/bin/ffmpeg
+      FFPROBE_PATH: /usr/bin/ffprobe
+    steps:
+      - uses: actions/checkout@v7
+
+      # Needs no dependencies: fail fast.
+      - name: No macOS-specific code
+        run: |
+          scripts/check-no-macos.test.sh
+          scripts/check-no-macos.sh
+
+      - uses: ./.github/actions/setup-contract
+
+      - name: Type-check server
+        run: bunx tsc --noEmit -p server
+
+      - name: Type-check contract
+        run: bunx tsc --noEmit -p contract
+
+      - name: Server tests
+        working-directory: server
+        run: bun test
+
+      # The comparator and the runner are the parity suite's own foundation: a regression there makes the suite pass vacuously.
+      - name: Contract harness tests
+        working-directory: contract
+        run: bun test
+
+      # New client (Plan 4): both tsconfigs (app and node-side scripts), unit tests, production build.
+      - name: Type-check client
+        run: bun run --cwd client typecheck
+
+      - name: Client tests
+        run: bun run --cwd client test
+
+      - name: Build client
+        run: bun --bun run --cwd client build
+
+  contract:
+    name: Contract suite (legacy vs rewrite), shard ${{ matrix.shard }}/4
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      NUSQLITE3_PATH: ${{ github.workspace }}/.ci/nusqlite3/libnusqlite3.so
+      FFMPEG_PATH: /usr/bin/ffmpeg
+      FFPROBE_PATH: /usr/bin/ffprobe
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-contract
+
+      - name: Contract suite, shard ${{ matrix.shard }}/4
+        run: bun contract/src/run.ts --shard ${{ matrix.shard }}/4

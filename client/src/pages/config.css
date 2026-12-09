@@ -1,0 +1,18 @@
+/* Legacy pages/config.vue <style> */
+.configContent {
+  margin: auto;
+  width: 900px;
+  max-width: calc(100% - 176px);
+}
+@media (max-width: 1240px) {
+  .configContent {
+    margin-left: 176px;
+  }
+}
+@media (max-width: 640px) {
+  .configContent {
+    margin-left: 0px;
+    width: 100%;
+    max-width: 100%;
+  }
+}

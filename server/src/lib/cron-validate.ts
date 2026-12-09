@@ -1,0 +1,87 @@
+// TypeScript port of `validate` from legacy/server/libs/nodeCron (node-cron 3.x): the expression is normalised (names to
+// numbers, ranges and steps expanded) and each of the six fields checked against its bounds. Quirks are kept on purpose:
+// an expression with too few fields throws inside and is false, fields past the sixth are not checked.
+
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+const SHORT_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const WEEK_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+const SHORT_WEEK_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+
+const replaceNames = (expression: string, names: string[], first: number): string =>
+  names.reduce((acc, name, i) => acc.replace(new RegExp(name, 'gi'), String(i + first)), expression)
+
+const ASTERISK_RANGES = ['0-59', '0-59', '0-23', '1-31', '1-12', '0-6']
+
+// second, minute, hour, day of month, month, week day
+const BOUNDS: Array<[number, number]> = [[0, 59], [0, 59], [0, 23], [1, 31], [1, 12], [0, 7]]
+
+// Deviation from legacy (security fix): legacy expands `a-b` into a list before checking bounds, so `0-4000000000` hangs the
+// process. An endpoint outside its field's bounds makes the expression invalid, which is the answer legacy reaches anyway,
+// after the expansion. Fields past the sixth are not checked by legacy, so their ranges are not expanded.
+function convertRange(expression: string, field: number): string {
+  if (field >= BOUNDS.length) return expression
+  const [min, max] = BOUNDS[field]!
+  const rangeRegEx = /(\d+)-(\d+)/
+  let match = rangeRegEx.exec(expression)
+  while (match !== null) {
+    let first = parseInt(match[1]!)
+    let last = parseInt(match[2]!)
+    if (first < min || first > max || last < min || last > max) throw new Error(`range ${match[0]} is outside ${min}-${max}`)
+    if (first > last) [first, last] = [last, first]
+    const numbers: number[] = []
+    for (let i = first; i <= last; i++) numbers.push(i)
+    expression = expression.replace(new RegExp(match[0], 'i'), numbers.join())
+    match = rangeRegEx.exec(expression)
+  }
+  return expression
+}
+
+function convertStep(expression: string): string {
+  const match = /^(.+)\/(\w+)$/.exec(expression)
+  if (match === null) return expression
+  const baseDivider = match[2]!
+  if (isNaN(baseDivider as unknown as number)) throw new Error(`${baseDivider} is not a valid step value`)
+  const values = match[1]!.split(',')
+  const divider = parseInt(baseDivider, 10)
+  const stepValues: number[] = []
+  // `<=` on purpose, as legacy: the last round reads past the end (NaN % n is NaN, never 0)
+  for (let j = 0; j <= values.length; j++) {
+    const value = parseInt(values[j]!, 10)
+    if (value % divider === 0) stepValues.push(value)
+  }
+  return stepValues.join(',')
+}
+
+function convertExpression(expression: string): string {
+  let fields = expression.replace(/\s{2,}/g, ' ').trim().split(' ')
+  if (fields.length === 5) fields = ['0', ...fields]
+  fields[4] = replaceNames(replaceNames(fields[4]!, MONTHS, 1), SHORT_MONTHS, 1)
+  fields[5] = replaceNames(replaceNames(fields[5]!.replace('7', '0'), WEEK_DAYS, 0), SHORT_WEEK_DAYS, 0)
+  ASTERISK_RANGES.forEach((range, i) => (fields[i] = fields[i]!.includes('*') ? fields[i]!.replace('*', range) : fields[i]!))
+  return fields
+    .map(convertRange)
+    .map(convertStep)
+    .map((field) => field.split(',').map((n) => parseInt(n)).join(','))
+    .join(' ')
+}
+
+const validationRegex = /^(?:\d+|\*|\*\/\d+)$/
+
+function isValidExpression(expression: string, min: number, max: number): boolean {
+  for (const option of expression.split(',')) {
+    const optionAsInt = parseInt(option, 10)
+    if ((!Number.isNaN(optionAsInt) && (optionAsInt < min || optionAsInt > max)) || !validationRegex.test(option)) return false
+  }
+  return true
+}
+
+/** node-cron `validate`: is this a cron expression legacy accepts (5 or 6 fields)? */
+export function cronValidate(expression: string): boolean {
+  try {
+    if (typeof expression !== 'string') return false
+    const fields = convertExpression(expression).split(' ')
+    return BOUNDS.every(([min, max], i) => isValidExpression(fields[i]!, min, max))
+  } catch {
+    return false
+  }
+}

@@ -1,0 +1,57 @@
+import { customType, text } from 'drizzle-orm/sqlite-core'
+
+// Column types that read and write the same values as the legacy Sequelize models,
+// so the legacy app can still open a database this server has written to.
+
+export const uuid = (name: string) => text(name)
+
+// Sequelize (sqlite) writes `YYYY-MM-DD HH:MM:SS.SSS +00:00`, always UTC.
+const DATE_RE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s*(Z|[+-]\d{2}:?\d{2})?$/i
+
+export function formatSequelizeDate(date: Date): string {
+  // Sequelize formats through moment, which writes an Invalid Date as the text 'Invalid date' (typeValidation is off).
+  if (Number.isNaN(date.valueOf())) return 'Invalid date'
+  return date.toISOString().replace('T', ' ').replace('Z', ' +00:00')
+}
+
+export function parseSequelizeDate(value: string | number): Date {
+  if (typeof value === 'number') return new Date(value)
+  const match = DATE_RE.exec(value.trim())
+  // Legacy returns an Invalid Date for unparseable text instead of throwing; so do we.
+  if (!match) return new Date(Number.NaN)
+  const [, day, time, zone] = match
+  // Sequelize's sqlite DATE.parse appends its timezone (+00:00) when the text has no offset.
+  const offset = !zone ? 'Z' : zone.toUpperCase() === 'Z' ? 'Z' : zone.includes(':') ? zone : `${zone.slice(0, 3)}:${zone.slice(3)}`
+  return new Date(`${day}T${time}${offset}`)
+}
+
+export const sequelizeDate = customType<{ data: Date; driverData: string }>({
+  dataType: () => 'DATETIME',
+  toDriver: formatSequelizeDate,
+  fromDriver: (value: string | number) => parseSequelizeDate(value)
+})
+
+/** Sequelize BOOLEAN.parse (_sanitize, also run on `set`/`create`): unwrap a 1-byte blob, map 'true'/'false' and 1/0, return anything else unchanged. */
+export function parseSequelizeBool(value: unknown): unknown {
+  if (value instanceof Uint8Array && value.length === 1) value = value[0]
+  if (typeof value === 'string') return value === 'true' ? true : value === 'false' ? false : value
+  if (typeof value === 'number') return value === 1 ? true : value === 0 ? false : value
+  return value
+}
+
+// Out-of-range stored values (e.g. 2, '1') come back as stored, exactly like legacy, so `data` is only
+// `boolean` for rows written by Sequelize or this server.
+export const sequelizeBool = customType<{ data: boolean; driverData: 0 | 1 }>({
+  dataType: () => 'TINYINT(1)',
+  toDriver: (value) => (value ? 1 : 0),
+  fromDriver: (value: unknown) => parseSequelizeBool(value) as boolean
+})
+
+// JSON columns are declared JSON, which SQLite gives NUMERIC affinity: a stored `123` comes back
+// as an integer, not text. Older rows can also hold bare numbers/booleans, so only strings are parsed.
+export const jsonText = <T = unknown>(name: string) =>
+  customType<{ data: T; driverData: string }>({
+    dataType: () => 'JSON',
+    toDriver: (value) => JSON.stringify(value),
+    fromDriver: (value: unknown) => (typeof value === 'string' ? (JSON.parse(value) as T) : (value as T))
+  })(name)

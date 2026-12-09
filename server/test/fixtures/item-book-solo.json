@@ -1,0 +1,228 @@
+{
+  "id": "9275ed7d-aa96-41ba-a0dd-f71f665031c8",
+  "ino": "264271917",
+  "oldLibraryItemId": null,
+  "libraryId": "0d9693ea-6530-4308-81d2-031badf5d98f",
+  "folderId": "d8158dc5-1e20-4b65-8604-e66223f2aa25",
+  "path": "/private/tmp/abs-contract-media/books/Author Two/Book Solo",
+  "relPath": "Author Two/Book Solo",
+  "isFile": false,
+  "mtimeMs": 1796753900817,
+  "ctimeMs": 1796753900817,
+  "birthtimeMs": 1796749777762,
+  "addedAt": 1796753910440,
+  "updatedAt": 1796753910603,
+  "isMissing": false,
+  "isInvalid": false,
+  "mediaType": "book",
+  "media": {
+    "id": "9bcd7cee-48ee-4f01-818d-2799cb3af95e",
+    "metadata": {
+      "title": "Book Solo",
+      "subtitle": null,
+      "authors": [
+        {
+          "id": "c59d3101-50eb-4b4d-8050-944da1df161a",
+          "name": "Author Two"
+        }
+      ],
+      "narrators": [
+        "Narrator One"
+      ],
+      "series": [],
+      "genres": [
+        "Fiction",
+        "Mystery"
+      ],
+      "publishedYear": "2020",
+      "publishedDate": null,
+      "publisher": "Fixture Press",
+      "description": null,
+      "isbn": null,
+      "asin": null,
+      "language": "English",
+      "explicit": true,
+      "abridged": false,
+      "titleIgnorePrefix": "Book Solo",
+      "authorName": "Author Two",
+      "authorNameLF": "Two, Author",
+      "narratorName": "Narrator One",
+      "seriesName": "",
+      "descriptionPlain": null
+    },
+    "coverPath": "/private/tmp/abs-contract-media/books/Author Two/Book Solo/cover.jpg",
+    "tags": [],
+    "numTracks": 1,
+    "numAudioFiles": 1,
+    "numChapters": 2,
+    "duration": 4,
+    "size": 14145,
+    "libraryItemId": "9275ed7d-aa96-41ba-a0dd-f71f665031c8",
+    "audioFiles": [
+      {
+        "index": 1,
+        "ino": "264271918",
+        "metadata": {
+          "filename": "book.m4b",
+          "ext": ".m4b",
+          "path": "/private/tmp/abs-contract-media/books/Author Two/Book Solo/book.m4b",
+          "relPath": "book.m4b",
+          "size": 14145,
+          "mtimeMs": 1796749777762,
+          "ctimeMs": 1796753900817,
+          "birthtimeMs": 1796749777762
+        },
+        "addedAt": 1796753910439,
+        "updatedAt": 1796753910439,
+        "trackNumFromMeta": null,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": null,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "QuickTime / MOV",
+        "duration": 4,
+        "bitRate": 24272,
+        "language": "und",
+        "codec": "aac",
+        "timeBase": "1/22050",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [
+          {
+            "start": 0,
+            "end": 2,
+            "title": "Chapter One",
+            "id": 0
+          },
+          {
+            "start": 2,
+            "end": 4,
+            "title": "Chapter Two",
+            "id": 1
+          }
+        ],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagAlbum": "Book Solo",
+          "tagArtist": "Author Two",
+          "tagTitle": "Book Solo"
+        },
+        "mimeType": "audio/mp4"
+      }
+    ],
+    "chapters": [
+      {
+        "start": 0,
+        "end": 2,
+        "title": "Chapter One",
+        "id": 0
+      },
+      {
+        "start": 2,
+        "end": 4,
+        "title": "Chapter Two",
+        "id": 1
+      }
+    ],
+    "ebookFile": null,
+    "tracks": [
+      {
+        "index": 1,
+        "ino": "264271918",
+        "metadata": {
+          "filename": "book.m4b",
+          "ext": ".m4b",
+          "path": "/private/tmp/abs-contract-media/books/Author Two/Book Solo/book.m4b",
+          "relPath": "book.m4b",
+          "size": 14145,
+          "mtimeMs": 1796749777762,
+          "ctimeMs": 1796753900817,
+          "birthtimeMs": 1796749777762
+        },
+        "addedAt": 1796753910439,
+        "updatedAt": 1796753910439,
+        "trackNumFromMeta": null,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": null,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "QuickTime / MOV",
+        "duration": 4,
+        "bitRate": 24272,
+        "language": "und",
+        "codec": "aac",
+        "timeBase": "1/22050",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [
+          {
+            "start": 0,
+            "end": 2,
+            "title": "Chapter One",
+            "id": 0
+          },
+          {
+            "start": 2,
+            "end": 4,
+            "title": "Chapter Two",
+            "id": 1
+          }
+        ],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagAlbum": "Book Solo",
+          "tagArtist": "Author Two",
+          "tagTitle": "Book Solo"
+        },
+        "mimeType": "audio/mp4",
+        "title": "book.m4b",
+        "startOffset": 0,
+        "contentUrl": "/api/items/9275ed7d-aa96-41ba-a0dd-f71f665031c8/file/264271918"
+      }
+    ]
+  },
+  "numFiles": 2,
+  "size": 14393,
+  "lastScan": 1796753910440,
+  "scanVersion": "2.38.0",
+  "libraryFiles": [
+    {
+      "ino": "264271918",
+      "metadata": {
+        "filename": "book.m4b",
+        "ext": ".m4b",
+        "path": "/private/tmp/abs-contract-media/books/Author Two/Book Solo/book.m4b",
+        "relPath": "book.m4b",
+        "size": 14145,
+        "mtimeMs": 1796749777762,
+        "ctimeMs": 1796753900817,
+        "birthtimeMs": 1796749777762
+      },
+      "isSupplementary": null,
+      "addedAt": 1796753905997,
+      "updatedAt": 1796753905997,
+      "fileType": "audio"
+    },
+    {
+      "ino": "264271919",
+      "metadata": {
+        "filename": "cover.jpg",
+        "ext": ".jpg",
+        "path": "/private/tmp/abs-contract-media/books/Author Two/Book Solo/cover.jpg",
+        "relPath": "cover.jpg",
+        "size": 248,
+        "mtimeMs": 1796749777762,
+        "ctimeMs": 1796753900817,
+        "birthtimeMs": 1796749777762
+      },
+      "isSupplementary": null,
+      "addedAt": 1796753905997,
+      "updatedAt": 1796753905997,
+      "fileType": "image"
+    }
+  ]
+}

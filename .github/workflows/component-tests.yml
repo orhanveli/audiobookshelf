@@ -8,11 +8,11 @@ on:
         required: true
   pull_request:
     paths:
-      - 'client/**'
+      - 'legacy/client/**'
       - '.github/workflows/component-tests.yml'
   push:
     paths:
-      - 'client/**'
+      - 'legacy/client/**'
       - '.github/workflows/component-tests.yml'
 
 jobs:
@@ -36,13 +36,14 @@ jobs:
         with:
           node-version: 24
           cache: 'npm'
+          cache-dependency-path: legacy/client/package-lock.json
 
       - name: Install dependencies
         run: |
-          cd client
+          cd legacy/client
           npm ci
 
       - name: Run tests
         run: |
-          cd client
+          cd legacy/client
           npm test

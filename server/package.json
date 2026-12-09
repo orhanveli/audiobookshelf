@@ -1,0 +1,32 @@
+{
+  "name": "@abs/server",
+  "version": "2.39.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@libsql/client": "^0.18.0",
+    "@types/bun": "^1.4.5",
+    "@types/busboy": "1.5.5",
+    "@types/qs": "6.15.1",
+    "@types/sanitize-html": "^2.16.2",
+    "@types/xml2js": "0.4.14",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "busboy": "1.6.0",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.23",
+    "htmlparser2": "8.0.1",
+    "jose": "^6.3.0",
+    "openid-client": "6.9.1",
+    "p-throttle": "4.1.1",
+    "qs": "6.17.1",
+    "sanitize-html": "^2.18.2",
+    "xml2js": "0.5.0"
+  }
+}

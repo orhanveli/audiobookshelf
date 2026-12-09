@@ -1,0 +1,39 @@
+{
+  "tags": [],
+  "chapters": [
+    {
+      "start": 0,
+      "end": 2,
+      "title": "Chapter One",
+      "id": 0
+    },
+    {
+      "start": 2,
+      "end": 4,
+      "title": "Chapter Two",
+      "id": 1
+    }
+  ],
+  "title": "Book Solo",
+  "subtitle": null,
+  "authors": [
+    "Author Two"
+  ],
+  "narrators": [
+    "Narrator One"
+  ],
+  "series": [],
+  "genres": [
+    "Fiction",
+    "Mystery"
+  ],
+  "publishedYear": "2020",
+  "publishedDate": null,
+  "publisher": "Fixture Press",
+  "description": null,
+  "isbn": null,
+  "asin": null,
+  "language": "English",
+  "explicit": true,
+  "abridged": false
+}
