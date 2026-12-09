@@ -1,8 +1,9 @@
-import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CacheManager } from '../../src/services/cache-manager'
+import { CoverService } from '../../src/services/items/covers'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
@@ -61,5 +62,48 @@ describe('CacheManager covers', () => {
     await cache.purgeAll()
     expect(readdirSync(cache.coverCachePath)).toEqual([])
     expect(existsSync(cache.itemCachePath)).toBe(true)
+  })
+})
+
+describe('CoverService.uploadCoverFromUrl', () => {
+  const JPG = join(import.meta.dir, '../../../contract/fixtures/media/books/Author Two/Book Solo/cover.jpg')
+
+  function coverService(storeCoverWithItem: boolean) {
+    const root = mkdtempSync(join(tmpdir(), 'abs-cover-url-'))
+    const metadataPath = join(root, 'metadata')
+    const itemPath = join(root, 'item')
+    mkdirSync(itemPath)
+    const purged: string[] = []
+    const covers = new CoverService({
+      db: {} as never,
+      config: { metadataPath, ssrf: {} as never },
+      settings: { serverSettings: { storeCoverWithItem } as never },
+      cache: { purgeCoverCache: async (id: string) => void purged.push(id) },
+      ports: {} as never
+    })
+    // The download itself is `downloadImageFile`'s (SSRF-guarded); here it writes a real jpg
+    spyOn(covers, 'downloadImageFile').mockImplementation(async (_url, path) => void copyFileSync(JPG, path))
+    return { covers, metadataPath, itemPath, purged }
+  }
+
+  test('without force the cover goes to <METADATA>/items/<id> when storeCoverWithItem is off', async () => {
+    const { covers, metadataPath, itemPath } = coverService(false)
+    const result = await covers.uploadCoverFromUrl({ id: ID, path: itemPath, isFile: false }, 'http://x/c.jpg')
+    expect(result).toEqual({ cover: join(metadataPath, 'items', ID, 'cover.jpg') })
+    expect(readdirSync(itemPath)).toEqual([])
+  })
+
+  test('forceLibraryItemFolder puts the cover in the item folder although storeCoverWithItem is off (legacy create)', async () => {
+    const { covers, itemPath, purged } = coverService(false)
+    const result = await covers.uploadCoverFromUrl({ id: ID, path: itemPath, isFile: false }, 'http://x/c.jpg', true)
+    expect(result).toEqual({ cover: join(itemPath, 'cover.jpg') })
+    expect(existsSync(join(itemPath, 'cover.jpg'))).toBe(true)
+    expect(purged).toEqual([ID])
+  })
+
+  test('without force a single-file item never uses its path, even with storeCoverWithItem on', async () => {
+    const { covers, metadataPath, itemPath } = coverService(true)
+    const result = await covers.uploadCoverFromUrl({ id: ID, path: itemPath, isFile: true }, 'http://x/c.jpg')
+    expect(result).toEqual({ cover: join(metadataPath, 'items', ID, 'cover.jpg') })
   })
 })

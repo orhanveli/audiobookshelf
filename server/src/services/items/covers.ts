@@ -147,10 +147,13 @@ export class CoverService {
     return { cover: coverPath, updated: true }
   }
 
-  /** `downloadCoverFromUrlNew`: `<dir>/cover` from the url (`downloadImageFile`), checked, then renamed to `cover.<ext>`. */
-  async downloadCoverFromUrlNew(url: string, libraryItemId: string, libraryItemPath: string | null): Promise<CoverResult> {
+  /**
+   * `downloadCoverFromUrlNew`: `<dir>/cover` from the url (`downloadImageFile`), checked, then renamed to `cover.<ext>`. `<dir>` is the
+   * item folder with `storeCoverWithItem` or `forceLibraryItemFolder` (and a path), else `<METADATA>/items/<id>`.
+   */
+  async downloadCoverFromUrlNew(url: string, libraryItemId: string, libraryItemPath: string | null, forceLibraryItemFolder = false): Promise<CoverResult> {
     try {
-      const dir = this.deps.settings.serverSettings.storeCoverWithItem && libraryItemPath ? libraryItemPath : posix.join(this.deps.config.metadataPath, 'items', libraryItemId)
+      const dir = (this.deps.settings.serverSettings.storeCoverWithItem || forceLibraryItemFolder) && libraryItemPath ? libraryItemPath : posix.join(this.deps.config.metadataPath, 'items', libraryItemId)
       await mkdir(dir, { recursive: true })
       const tempPath = posix.join(dir, 'cover')
       try {
@@ -186,8 +189,13 @@ export class CoverService {
     await Bun.write(path, response)
   }
 
-  /** Used by A2's `PATCH /items/:id/media` and by other areas: `downloadCoverFromUrlNew(url, id, isFile ? null : path)`. */
-  uploadCoverFromUrl(item: LibraryItemExpanded, url: string): Promise<CoverResult> {
+  /**
+   * Used by A2's `PATCH /items/:id/media` and by other areas: `downloadCoverFromUrlNew(url, id, isFile ? null : path)`. With
+   * `forceLibraryItemFolder` (A6's podcast create, legacy `downloadCoverFromUrlNew(url, id, path, true)`) the item folder is used
+   * whatever `storeCoverWithItem` says.
+   */
+  uploadCoverFromUrl(item: Pick<LibraryItemExpanded, 'id' | 'path' | 'isFile'>, url: string, forceLibraryItemFolder = false): Promise<CoverResult> {
+    if (forceLibraryItemFolder) return this.downloadCoverFromUrlNew(url, item.id, item.path, true)
     return this.downloadCoverFromUrlNew(url, item.id, item.isFile ? null : item.path)
   }
 
