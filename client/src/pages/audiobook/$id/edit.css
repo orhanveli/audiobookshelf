@@ -1,0 +1,32 @@
+/*
+ * The `.list-group-item` rules of legacy assets/draggable.css (global there) that the shared draggable.css port leaves out.
+ * SortableRows wraps each row in `.item` (`.item.sortable-ghost` while dragged, legacy `.ghost`), so the even-row and
+ * ghost checks move to that wrapper.
+ */
+.list-group-item:not(.exclude) {
+  cursor: n-resize;
+}
+
+.list-group-item.exclude {
+  cursor: not-allowed;
+}
+
+.item:not(.sortable-ghost) > .list-group-item:not(.exclude):hover {
+  background-color: rgba(0, 0, 0, 0.1);
+}
+
+.item:nth-child(even):not(.sortable-ghost) > .list-group-item:not(.exclude) {
+  background-color: rgba(0, 0, 0, 0.25);
+}
+
+.item:nth-child(even):not(.sortable-ghost) > .list-group-item:not(.exclude):hover {
+  background-color: rgba(0, 0, 0, 0.1);
+}
+
+.item:not(.sortable-ghost) > .list-group-item.exclude {
+  background-color: rgba(255, 0, 0, 0.25);
+}
+
+.item:not(.sortable-ghost) > .list-group-item.exclude:hover {
+  background-color: rgba(223, 0, 0, 0.25);
+}

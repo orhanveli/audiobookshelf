@@ -80,6 +80,11 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 
 | Where | Legacy | Here | Why |
 | ----- | ------ | ---- | --- |
+| `pages/audiobook/$id/chapters.tsx` chapter preview | Played `track.contentUrl?token=<access token>` in its own `<audio>` element, moving to the next track on `ended` | Plays through the app's player: `bus 'play-item'` with `startTime` = chapter start (`/public/session/…` URLs, no token); pause, the start-time adjust and leaving the page send `'pause-item'`; the elapsed counter runs from when the player starts; the highlighted track is the one at chapter start + elapsed | P4-R18: no credential in a media URL. Visible change: the preview shows in the player bar and opens a playback session |
+| `pages/audiobook/$id/chapters.tsx` `applyChapterData` | A locked chapter takes a slot, so "Apply Chapters" stops after max(current, lookup) chapters and drops the remaining lookup chapters | Same as legacy | Legacy bug a user can see, ported as is |
+| `pages/audiobook/$id/chapters.tsx` | `asyncData` `previousRoute`; `toggleRemoveBranding` on `ui-checkbox` `@click` (the component emits no `click`) | Not ported | Dead: never read / never fires |
+| `pages/audiobook/$id/manage.tsx` | Read-only encoding inputs with `@input` localStorage writers and `$refs.*.blur()`; `init`'s `else selectedToolUpdated()` (m4b is always available) | Not ported | Dead: read-only inputs never emit `input`; the branch is unreachable |
+| `pages/audiobook/$id/edit.tsx` | Unused computed `title`, `author`, `tracks`, `audioFiles`, `mediaMetadata`; `includeToggled`'s padding loop for `new_index >= files.length` | Not ported | Dead: never read; the new index is at most the number of excluded files |
 
 ### Task 8
 
