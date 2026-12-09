@@ -13,7 +13,7 @@ import { server } from '@/test/msw'
 import { renderWithProviders } from '@/test/render'
 import { filterSortEpisodes, LazyEpisodesTable } from './LazyEpisodesTable'
 
-// FilterSelect and SortSelect are Task 4 stubs here; plain selects stand in for them.
+// Plain selects stand in for FilterSelect and SortSelect, so these tests drive the table's own filter and sort logic.
 vi.mock('@/components/controls/FilterSelect', () => ({
   FilterSelect: ({ value, onChange, items }: FilterSelectProps) => (
     <select aria-label="filter" value={value} onChange={(e) => onChange(e.target.value)}>

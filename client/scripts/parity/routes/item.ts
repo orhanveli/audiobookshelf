@@ -41,16 +41,7 @@ export const routes: ParityRoute[] = [
   { name: 'book-guest', path: `/item/${BOOK_1}`, actor: 'guest' },
   { name: 'ebook-only', path: `/item/${EBOOK_ONLY}`, actor: 'root' },
   { name: 'podcast', path: `/item/${PODCAST}`, actor: 'root' },
-  // The filter select is Task 4's: a stub that renders nothing until Task 4 merges, so the new app skips the click till then.
-  {
-    name: 'podcast-filter-open',
-    path: `/item/${PODCAST}`,
-    actor: 'root',
-    prepare: async (page, app) => {
-      if (app === 'new' && !(await page.getByText('Incomplete', { exact: true }).count())) return
-      await clickText(page, 'Incomplete')
-    }
-  },
+  { name: 'podcast-filter-open', path: `/item/${PODCAST}`, actor: 'root', prepare: (page) => clickText(page, 'Incomplete') },
   { name: 'podcast-user', path: `/item/${PODCAST}`, actor: 'user' },
   { name: 'book-tables-expanded', path: `/item/${BOOK_1}`, actor: 'root', prepare: expandTables },
   { name: 'ebook-tables-expanded', path: `/item/${EBOOK_ONLY}`, actor: 'root', prepare: expandTables },
