@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { gt } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { sqliteTable } from 'drizzle-orm/sqlite-core'
-import { jsonText, sequelizeBool, sequelizeDate, uuid } from '../../src/db/types'
+import { jsonText, parseSequelizeBool, sequelizeBool, sequelizeDate, uuid } from '../../src/db/types'
 
 // Same declared types as the legacy DDL, so SQLite gives the columns the same (NUMERIC) affinity.
 const t = sqliteTable('t', {
@@ -27,6 +27,13 @@ describe('sequelizeDate', () => {
     await db.insert(t).values({ id: 'a', at: date })
     expect(rawAt(sqlite)).toBe('2026-12-07 10:11:53.046 +00:00')
     expect((await db.select().from(t))[0]!.at!.getTime()).toBe(date.getTime())
+  })
+
+  test('an Invalid Date is written as the text Sequelize (moment) writes, and reads back as an Invalid Date', async () => {
+    const { sqlite, db } = setup()
+    await db.insert(t).values({ id: 'a', at: new Date('4102444800000') })
+    expect(rawAt(sqlite)).toBe('Invalid date')
+    expect(Number.isNaN((await db.select().from(t))[0]!.at!.valueOf())).toBe(true)
   })
 
   test('null passes through both ways', async () => {
@@ -116,6 +123,10 @@ describe('sequelizeBool', () => {
     const rawTable = sqliteTable('raw', { id: uuid('id').primaryKey(), flag: sequelizeBool('flag') })
     expect((await db.select().from(rawTable).orderBy(rawTable.id)).map((r) => r.flag)).toEqual([true, false])
   })
+})
+
+test('parseSequelizeBool maps the strings and numbers Sequelize maps, and nothing else', () => {
+  expect(['true', 'false', 1, 0, 'yes', 2, null, undefined, true].map(parseSequelizeBool)).toEqual([true, false, true, false, 'yes', 2, null, undefined, true])
 })
 
 describe('jsonText', () => {
