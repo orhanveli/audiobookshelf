@@ -310,8 +310,7 @@ function ItemPage({ libraryItem }: { libraryItem: ItemPageLibraryItem }) {
   }
 
   const clickRSSFeed = () => {
-    // The frozen `RssFeedEntity.type` lists 'libraryItem'; the legacy route segment is 'item' (report: frozen type fix).
-    const entity = { id: libraryItemId, name: title, type: 'item', feed: rssFeed, hasEpisodesWithoutPubDate: podcastEpisodes.some((ep) => !ep.pubDate) } as unknown as RssFeedEntity
+    const entity: RssFeedEntity = { id: libraryItemId, name: title, type: 'item', feed: rssFeed, hasEpisodesWithoutPubDate: podcastEpisodes.some((ep) => !ep.pubDate) }
     useUiStore.getState().openGlobalModal({ kind: 'rssFeed', entity })
   }
 

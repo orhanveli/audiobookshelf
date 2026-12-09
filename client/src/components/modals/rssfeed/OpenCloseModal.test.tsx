@@ -12,7 +12,7 @@ import { OpenCloseModal } from './OpenCloseModal'
 const feed: RssFeed = { id: 'feed1', entityType: 'libraryItem', entityId: 'li1', feedUrl: '/feed/li1', meta: { preventIndexing: true, ownerName: 'Owner', ownerEmail: null } }
 
 function open(entity: Partial<RssFeedEntity> = {}) {
-  act(() => useUiStore.getState().openGlobalModal({ kind: 'rssFeed', entity: { id: 'li1', name: 'Book One', type: 'item' as RssFeedEntity['type'], feed: null, ...entity } }))
+  act(() => useUiStore.getState().openGlobalModal({ kind: 'rssFeed', entity: { id: 'li1', name: 'Book One', type: 'item', feed: null, ...entity } }))
 }
 
 test('open posts the legacy body to /api/feeds/<type>/<id>/open and shows the feed', async () => {
