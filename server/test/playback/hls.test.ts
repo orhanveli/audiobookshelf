@@ -30,6 +30,9 @@ async function setup(streamOpts?: Parameters<typeof fakeStream>[1]) {
   mkdirSync(streamDir, { recursive: true })
   writeFileSync(join(streamDir, 'output.m3u8'), '#EXTM3U\n')
   writeFileSync(join(streamDir, 'output-0.ts'), 'segment-bytes')
+  // A real playlist outside this stream's dir: a traversal to it must be refused, not served.
+  mkdirSync(join(deps.config.metadataPath, 'streams', 'other'), { recursive: true })
+  writeFileSync(join(deps.config.metadataPath, 'streams', 'other', 'output.m3u8'), '#EXTM3U other\n')
   const get = (file: string) => app.request(`${BASE}/hls/${id}/${file}`)
   const resets = () => calls.filter((c) => c.port === 'realtime' && c.method === 'emitter' && c.args[0] === 'stream_reset').map((c) => c.args.slice(1))
   return { get, asked, resets, id }
@@ -42,12 +45,28 @@ describe('GET /hls/:stream/:file (legacy HlsRouter.streamFileRequest)', () => {
     expect([res.status, await res.text()]).toEqual([404, 'Not Found'])
   })
 
-  test('a path outside the stream dir is 400 (validateStreamFilePath)', async () => {
+  test('a path outside the stream dir is 400 (validateStreamFilePath), even to an existing .m3u8/.ts file', async () => {
     const { get } = await setup()
-    for (const file of ['..%2F..%2F..%2Fabsdatabase.sqlite', '..%2Fother%2Foutput.m3u8']) {
+    // Both pass the extension check and name a file that exists, so only the path check refuses them.
+    for (const file of ['..%2Fother%2Foutput.m3u8', '..%2F..%2Fstreams%2Fother%2Foutput.m3u8']) {
       const res = await get(file)
       expect([file, res.status, await res.text()]).toEqual([file, 400, 'Bad Request'])
     }
+  })
+
+  // Deviations row: Bun parses request URLs with WHATWG rules, which resolve dot segments (`.`, `..`, `%2E`, `%2E%2E`) and
+  // treat `\` as `/` before routing; Node hands legacy the raw path. Legacy's answers are in the comments.
+  test('dot segments and backslashes are resolved before routing', async () => {
+    const { get } = await setup()
+    const page = (text: string) => text.startsWith('<!DOCTYPE html>') && text.includes('Cannot GET')
+    for (const file of ['.', '%2E', '..', '%2E%2E', '..\\..\\x']) {
+      // Legacy: 400 (`relative()` is '' or starts with '..'). Here: the path loses the segment, no route matches, Express 404 page.
+      const res = await get(file)
+      expect([file, res.status, page(await res.text())]).toEqual([file, 404, true])
+    }
+    // Legacy: three segments, no route, 404 page. Here: `/hls/<id>/output.m3u8`, the same stream's own playlist.
+    const res = await get('x/../output.m3u8')
+    expect([res.status, await res.text()]).toEqual([200, '#EXTM3U\n'])
   })
 
   test('an extension other than .ts or .m3u8 is 400', async () => {
