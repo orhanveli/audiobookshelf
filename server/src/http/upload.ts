@@ -34,14 +34,14 @@ async function moveFile(src: string, dest: string): Promise<void> {
 
 /**
  * Legacy `fileUploadParser` (express-fileupload with `useTempFiles`): streams each file part with busboy into `tmp-<n>-<ms>` in
- * `tmpDir`, nothing is buffered and there are no size limits. Field values are UTF-8; a field sent twice keeps its last value
- * (legacy made an array of it; no route reads such a field). A file part with no name and no bytes (an empty file input) is dropped.
+ * `tmpDir`, nothing is buffered and there are no size limits. Field values are UTF-8; a field sent more than once becomes an
+ * array, as express-fileupload's `buildFields` (whose `!instance[field]` test lets a later value replace an empty first one). A file part with no name and no bytes (an empty file input) is dropped.
  * `files[field]` is always an array (legacy: an object for one file). Handlers that stop early call `removeUploadTempFiles`;
  * whatever is left is swept at the next start.
  */
-export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }): Promise<{ fields: Record<string, string>; files: Record<string, UploadedFile[]> }> {
+export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }): Promise<{ fields: Record<string, string | string[]>; files: Record<string, UploadedFile[]> }> {
   disableIdleTimeout(c)
-  const fields: Record<string, string> = Object.create(null)
+  const fields: Record<string, string | string[]> = Object.create(null)
   const files: Record<string, UploadedFile[]> = Object.create(null)
   const body = c.req.raw.body
   if (!body) return { fields, files }
@@ -52,7 +52,11 @@ export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }
   const created: string[] = []
 
   parser.on('field', (name, value) => {
-    if (!UNSAFE_KEYS.has(name)) fields[name] = value
+    if (UNSAFE_KEYS.has(name)) return
+    const previous = fields[name]
+    if (!previous) fields[name] = value
+    else if (Array.isArray(previous)) previous.push(value)
+    else fields[name] = [previous, value]
   })
   parser.on('file', (field, stream, info) => {
     // express-fileupload ignores these field names; nothing may be written for them, or the file would outlive the request
