@@ -125,7 +125,7 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
         return json(c, { bookmarks })
       })
       .get('/me/listening-sessions', async (c) => {
-        const listeningSessions = await area().getUserListeningSessions(c.get('user')!.id)
+        const listeningSessions = await area().listening.getUserListeningSessions(c.get('user')!.id)
         return json(c, sessionsPage(listeningSessions, qsQuery(c)))
       })
       .get('/me/item/listening-sessions/:libraryItemId/:episodeId?', async (c) => {
@@ -145,7 +145,7 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
         const mediaItemId = episode?.id || item.mediaId!
         return json(c, sessionsPage(await area().listening.getUserItemListeningSessions(user.id, mediaItemId), qsQuery(c)))
       })
-      .get('/me/listening-stats', async (c) => json(c, await area().getUserListeningStats(c.get('user')!.id)))
+      .get('/me/listening-stats', async (c) => json(c, await area().listening.getUserListeningStats(c.get('user')!.id)))
       .get('/me/progress/:id/remove-from-continue-listening', async (c) => {
         const user = c.get('user')!
         const progress = await ownProgress(user, c.req.param('id'))

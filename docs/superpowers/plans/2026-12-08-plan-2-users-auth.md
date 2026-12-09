@@ -6,7 +6,7 @@
 
 **Produces for other areas** (`UsersAuthArea` and plain exports):
 - `userToOldJSONForBrowser(user, progress)` in `serializers/user.ts` (legacy `User.toOldJSONForBrowser`; A3's own routes). `userToOldJSONMinimal`, which A4 uses, is S6's.
-- `getUserListeningSessions(userId: string): Promise<PlaybackSessionRow[]>`, `getUserListeningStats(userId: string): Promise<unknown>` (`ApiRouter.js:530-560`). Used by A8 (stats) if needed.
+- `getUserListeningSessions(userId: string): Promise<OpenPlaybackSession[]>` (legacy's session objects, sorted by `updatedAt` descending), `getUserListeningStats(userId: string): Promise<ListeningStats>` (`ApiRouter.js:530-560`; P2-R18). Used by A8 (stats) if needed.
 
 ## Inventory
 

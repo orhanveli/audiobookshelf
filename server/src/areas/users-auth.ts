@@ -15,6 +15,7 @@ export interface UsersAuthArea extends AreaBag {
   progress: ProgressService
   bookmarks: BookmarkService
   account: AccountService
+  // The two helpers below are the Produces surface for other areas (A8); this area's routes call `listening` directly.
   /** Legacy `ApiRouter.getUserListeningSessionsHelper`: the user's playback sessions, newest update first. */
   getUserListeningSessions(userId: string): Promise<OpenPlaybackSession[]>
   /** Legacy `ApiRouter.getUserListeningStatsHelpers`. */

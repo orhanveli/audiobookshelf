@@ -8,6 +8,9 @@ import { asJson } from '../helpers/fixture-items'
 
 // Legacy computes `today` and the local-session dates with `date-and-time` / `Date` in the server's local time zone; the capture ran in UTC.
 const previousTz = process.env.TZ
+// `bun test` runs in UTC with TZ unset, and deleting TZ switches to the machine zone: restore the zone in effect, not the variable.
+const previousZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+const previousHours = new Date(0).getHours()
 const captured = JSON.parse(readFileSync(join(import.meta.dir, 'listening-stats-user.json'), 'utf8')) as { capturedOn: string; stats: Record<string, unknown> }
 
 beforeAll(() => {
@@ -17,7 +20,9 @@ beforeAll(() => {
 })
 afterAll(() => {
   setSystemTime()
-  process.env.TZ = previousTz
+  // Assigning `undefined` would set the string "undefined".
+  process.env.TZ = previousTz ?? previousZone
+  if (new Date(0).getHours() !== previousHours) throw new Error('listening.test.ts: time zone not restored')
 })
 
 useTempDir()

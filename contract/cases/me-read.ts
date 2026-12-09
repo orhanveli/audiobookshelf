@@ -48,7 +48,8 @@ export const cases: ContractCase[] = [
   { name: 'me: bookmarks for hidden item as tagged (403)', method: 'GET', path: `/api/me/bookmarks/${book1}`, as: 'tagged' },
   { name: 'me: bookmarks for explicit item as restricted (403)', method: 'GET', path: `/api/me/bookmarks/${bookSolo}`, as: 'restricted' },
   { name: 'me: bookmarks for unknown item as user (404)', method: 'GET', path: `/api/me/bookmarks/${unknown}`, as: 'user' },
-  { name: 'me: bookmarks as anon (401)', method: 'GET', path: `/api/me/bookmarks/${bookSolo}`, as: 'anon' },
+  // Every actor on one book (explicit: restricted and tagged get 403, anon 401).
+  ...perActor('bookmarks for Book Solo', `/api/me/bookmarks/${bookSolo}`),
 
   ...perActor('listening sessions', '/api/me/listening-sessions'),
   { name: 'me: listening sessions first page of one as user', method: 'GET', path: '/api/me/listening-sessions?itemsPerPage=1&page=0', as: 'user' },
@@ -63,6 +64,7 @@ export const cases: ContractCase[] = [
   { name: 'me: item listening sessions for an unknown item as user (404)', method: 'GET', path: `/api/me/item/listening-sessions/${unknown}`, as: 'user' },
   { name: 'me: item listening sessions for a hidden item as tagged (403)', method: 'GET', path: `/api/me/item/listening-sessions/${book1}`, as: 'tagged' },
   { name: 'me: item listening sessions for another library as restricted (403)', method: 'GET', path: `/api/me/item/listening-sessions/${podcast}/${episodeOne}`, as: 'restricted' },
+  ...perActor('item listening sessions for Book Solo', `/api/me/item/listening-sessions/${bookSolo}`),
   // A book ignores the episode id: legacy looks the episode up, but only a podcast needs it.
   { name: 'me: item listening sessions for a book with an episode id as user', method: 'GET', path: `/api/me/item/listening-sessions/${bookSolo}/${episodeOne}`, as: 'user' },
 
