@@ -3,7 +3,7 @@ import { checkCanAccessLibraryItem } from '../auth/item-access'
 import type { Db } from '../db'
 import type { MediaProgressExtraData } from '../db/json-types'
 import { books, libraryItems, mediaProgresses, podcastEpisodes, podcasts, type UserRow } from '../db/schema'
-import { formatSequelizeDate } from '../db/types'
+import { formatSequelizeDate, parseSequelizeBool } from '../db/types'
 import { logger } from '../lib/logger'
 import type { MediaProgressRow } from '../serializers/media-progress'
 
@@ -41,10 +41,7 @@ const BOOLEAN_COLUMNS = new Set<string>(['isFinished', 'hideFromContinueListenin
 
 /** Sequelize `BOOLEAN._sanitize` / `DATE._sanitize`, as `set()` applies them. */
 function sanitize(key: Column, value: unknown): unknown {
-  if (BOOLEAN_COLUMNS.has(key) && value !== null && value !== undefined) {
-    if (typeof value === 'string') return value === 'true' ? true : value === 'false' ? false : value
-    if (typeof value === 'number') return value === 1 ? true : value === 0 ? false : value
-  }
+  if (BOOLEAN_COLUMNS.has(key) && value !== null && value !== undefined) return parseSequelizeBool(value)
   if (key === 'finishedAt' && !(value instanceof Date) && !!value) return new Date(value as string | number)
   return value
 }
@@ -55,7 +52,8 @@ function isChanged(key: Column, value: unknown, original: unknown): boolean {
     if (original && !!value && (value === original || (value instanceof Date && original instanceof Date && value.getTime() === original.getTime()))) return false
     return !(!original && !value && original === value)
   }
-  return !Bun.deepEquals(value, original)
+  // `===` first: lodash `isEqual(0, -0)` is true, `Bun.deepEquals(0, -0)` is not.
+  return !(value === original || Bun.deepEquals(value, original))
 }
 
 /** Legacy `MediaProgress.applyProgressUpdate`. */
@@ -156,10 +154,7 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
 }
 
 /** Legacy `User.createUpdateMediaProgressFromPayload`: checks the item and the user's access, then updates or creates the progress row. */
-export async function createUpdateMediaProgress(db: Db, user: UserRow, payload: Record<string, unknown>): Promise<ProgressResult> {
-  // An invalid finishedAt is ignored (legacy stores the text 'Invalid date'; porting/users-auth.md): a finish then takes the request time.
-  const { finishedAt, ...withoutFinishedAt } = payload
-  const progressPayload = finishedAt && Number.isNaN(toDate(finishedAt).valueOf()) ? withoutFinishedAt : payload
+export async function createUpdateMediaProgress(db: Db, user: UserRow, progressPayload: Record<string, unknown>): Promise<ProgressResult> {
   let mediaProgress: MediaProgressRow | undefined
   let mediaItemId: string
   let podcastId: string | null = null
@@ -209,7 +204,7 @@ export async function createUpdateMediaProgress(db: Db, user: UserRow, payload: 
       logger.error(`[User] createUpdateMediaProgress: library item ${progressPayload.libraryItemId} is not a book`)
       return { error: 'Library item is not a book', statusCode: 400 }
     } else if (!item.bookId || !checkCanAccessLibraryItem(user, { libraryId: item.libraryId, media: { explicit: item.explicit, tags: item.tags } })) {
-      // A book item without its book row: legacy reads it unguarded and never answers; refused here (porting/users-auth.md).
+      // A book item without its book row: legacy reads it unguarded, the async handler throws and `unhandledRejection` exits the process; refused here (porting/users-auth.md).
       logger.error(`[User] createUpdateMediaProgress: user "${user.username}" attempted to update progress for inaccessible library item "${item.id}"`)
       return { error: 'User does not have access to this library item', statusCode: 403 }
     }
