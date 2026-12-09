@@ -179,6 +179,21 @@ describe('ShareRegistry.closeStaleOpenShareSessions (legacy ShareManager)', () =
   })
 })
 
+describe('ShareRegistry share sessions (legacy add/close/findPlaybackSessionBySessionId)', () => {
+  test('a session added is found by its share session id until it is closed; closing leaves the others', async () => {
+    const { registry } = await setup()
+    const a = { ...session('a', 'x'), shareSessionId: 'cookie-a' }
+    const b = { ...session('b', 'x'), shareSessionId: 'cookie-b' }
+    registry.addOpenSharePlaybackSession(a)
+    registry.addOpenSharePlaybackSession(b)
+    expect(registry.findPlaybackSessionBySessionId('cookie-a')).toBe(a)
+    expect(registry.findPlaybackSessionBySessionId('a')).toBeUndefined() // by cookie, not by session id
+    registry.closeSharePlaybackSession(a)
+    expect(registry.findPlaybackSessionBySessionId('cookie-a')).toBeUndefined()
+    expect(registry.openSharePlaybackSessions).toEqual([b])
+  })
+})
+
 function session(id: string, mediaItemShareId: string, updatedAt = Date.now()): OpenPlaybackSession {
   return { id, mediaItemShareId, updatedAt, displayTitle: id } as OpenPlaybackSession
 }

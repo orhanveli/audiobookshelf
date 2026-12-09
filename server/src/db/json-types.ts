@@ -29,8 +29,8 @@ export interface UserExtraData {
   seriesHideFromContinueListening?: string[]
   /** The pre-UUID user id (JWTs minted before 2.3.0 carry it). */
   oldUserId?: string
-  /** OpenID `sub` once the user is linked. */
-  authOpenIDSub?: string
+  /** OpenID `sub` once the user is linked; null after an admin unlinked it (`UserController.unlinkFromOpenID`). */
+  authOpenIDSub?: string | null
 }
 
 /** `libraries.settings` (legacy `Library.getDefaultLibrarySettingsForMediaType`): which keys exist depends on `mediaType` and on the DB's age. */
