@@ -123,6 +123,11 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     const res2 = await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo.id, hideFromContinueListening: 'false' })
     if (!('mediaProgress' in res2)) throw new Error('expected a progress')
     expect(res2.mediaProgress.hideFromContinueListening).toBe(false)
+    // lodash isEqual(0, -0): a -0 currentTime on a row at 0 is no change, so a finished row stays finished.
+    await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo.id, currentTime: 0, hideFromContinueListening: true })
+    const res3 = await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo.id, currentTime: -0 })
+    if (!('mediaProgress' in res3)) throw new Error('expected a progress')
+    expect(res3.mediaProgress).toMatchObject({ isFinished: true, hideFromContinueListening: true })
   })
 
   test('ids that are not a string or number find nothing; a book item without its book row is refused (porting/users-auth.md)', async () => {
@@ -138,20 +143,15 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     expect(await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.userId, admin.id))).toEqual([])
   })
 
-  test('an invalid finishedAt is ignored: finishing takes the request time, a new finished row too (porting/users-auth.md)', async () => {
+  test("an invalid finishedAt is stored as legacy stores it, the text 'Invalid date' (P2-R32)", async () => {
     const { deps, user, item } = await setup()
     const u = await user('user')
-    const t0 = Date.now()
-    const res = await createUpdateMediaProgress(deps.db, u, { libraryItemId: item('Book 1').id, isFinished: true, finishedAt: 'garbage' })
-    if (!('mediaProgress' in res)) throw new Error('expected a progress')
-    expect(res.mediaProgress.isFinished).toBe(true)
-    expect(res.mediaProgress.finishedAt!.valueOf()).toBeGreaterThanOrEqual(t0)
-    const created = await createUpdateMediaProgress(deps.db, u, { libraryItemId: item('Ebook Only').id, isFinished: true, finishedAt: 'garbage' })
-    if (!('mediaProgress' in created)) throw new Error('expected a progress')
-    expect(created.mediaProgress.finishedAt!.valueOf()).toBeGreaterThanOrEqual(t0)
-    // Without a finish, an invalid finishedAt changes nothing.
-    const again = await createUpdateMediaProgress(deps.db, u, { libraryItemId: item('Book 1').id, finishedAt: 'garbage' })
-    if (!('mediaProgress' in again)) throw new Error('expected a progress')
-    expect(again.mediaProgress.finishedAt).toEqual(res.mediaProgress.finishedAt)
+    const raw = (mediaItemId: string) => deps.sqlite.query<{ finishedAt: unknown }, [string, string]>('SELECT finishedAt FROM mediaProgresses WHERE userId = ? AND mediaItemId = ?').get(u.id, mediaItemId)!.finishedAt
+    const book1 = item('Book 1')
+    expect('mediaProgress' in (await createUpdateMediaProgress(deps.db, u, { libraryItemId: book1.id, isFinished: true, finishedAt: 'garbage' }))).toBe(true)
+    expect(raw(book1.mediaId)).toBe('Invalid date')
+    const ebook = item('Ebook Only') // no row yet: the create path
+    expect('mediaProgress' in (await createUpdateMediaProgress(deps.db, u, { libraryItemId: ebook.id, isFinished: true, finishedAt: 'garbage' }))).toBe(true)
+    expect(raw(ebook.mediaId)).toBe('Invalid date')
   })
 })
