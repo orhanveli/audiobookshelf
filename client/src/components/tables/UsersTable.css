@@ -1,0 +1,36 @@
+#accounts {
+  table-layout: fixed;
+  border-collapse: collapse;
+  border: 1px solid #474747;
+  width: 100%;
+}
+
+#accounts td,
+#accounts th {
+  padding: 8px 8px;
+  text-align: left;
+}
+
+#accounts td.py-0 {
+  padding: 0px 8px;
+}
+
+#accounts tr:nth-child(even) {
+  background-color: #373838;
+}
+
+#accounts tr:nth-child(odd) {
+  background-color: #2f2f2f;
+}
+
+#accounts tr:hover {
+  background-color: #444;
+}
+
+#accounts th {
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  background-color: #272727;
+}
