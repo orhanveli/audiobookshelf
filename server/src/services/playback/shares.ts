@@ -1,6 +1,7 @@
 import { eq, or } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { books, libraries, libraryItems, mediaItemShares, podcastEpisodes } from '../../db/schema'
+import { parseSequelizeBool } from '../../db/types'
 import { isUUID } from '../../lib/legacy-utils'
 import { logger } from '../../lib/logger'
 import type { PortResult } from '../../ports'
@@ -51,7 +52,8 @@ export async function createMediaItemShare({ db, shares }: Pick<ShareDeps, 'db' 
       mediaItemId,
       mediaItemType,
       userId: user.id,
-      isDownloadable,
+      // Sequelize's BOOLEAN sanitizer runs on create: 'true'/'false' and 1/0 become booleans (undefined stays unset).
+      isDownloadable: parseSequelizeBool(isDownloadable) as boolean | null | undefined,
       pash: null,
       extraData: null,
       createdAt: now,
@@ -120,7 +122,7 @@ export async function openMediaItemShare(deps: ShareDeps, slug: string, startTim
   }
 
   if (cookieSessionId) {
-    const playbackSession = shares.openSharePlaybackSessions.find((s) => s.shareSessionId === cookieSessionId)
+    const playbackSession = shares.findPlaybackSessionBySessionId(cookieSessionId)
     if (playbackSession) {
       if (mediaItemShare.id === playbackSession.mediaItemShareId) {
         logger.debug(`[ShareController] Found share playback session ${cookieSessionId}`)
@@ -131,8 +133,7 @@ export async function openMediaItemShare(deps: ShareDeps, slug: string, startTim
       }
       // Changed media item share - close other session
       logger.debug(`[ShareController] Other playback session is already open for share session. Closing session "${playbackSession.displayTitle}"`)
-      logger.info(`[ShareManager] Closing share playback session "${playbackSession.displayTitle}"`)
-      shares.openSharePlaybackSessions = shares.openSharePlaybackSessions.filter((s) => s.id !== playbackSession.id)
+      shares.closeSharePlaybackSession(playbackSession)
     } else {
       logger.info(`[ShareController] Share playback session not found with id ${cookieSessionId}`)
       if (!isUUIDv4(cookieSessionId)) {
@@ -183,8 +184,7 @@ export async function openMediaItemShare(deps: ShareDeps, slug: string, startTim
     session.coverAspectRatio = coverAspectRatio
 
     const playbackSession = playbackSessionToJSONForClient(session)
-    logger.info(`[ShareManager] Adding new open share playback session "${session.displayTitle}"`)
-    shares.openSharePlaybackSessions.push(session)
+    shares.addOpenSharePlaybackSession(session)
 
     out.setCookie = { value: shareSessionId, maxAgeMs: SHARE_COOKIE_MAX_AGE_MS }
     out.result = { ok: true, value: { ...mediaItemShare, playbackSession } }
@@ -204,7 +204,7 @@ export function findShareSession(shares: ShareRegistry, slug: string, sessionId:
   const share = shares.findBySlug(slug)
   if (!share) return { ok: false, status: 404 }
   if (download && !share.isDownloadable) return { ok: false, status: 403, message: 'Download is not allowed for this item' }
-  const session = shares.openSharePlaybackSessions.find((s) => s.shareSessionId === sessionId)
+  const session = shares.findPlaybackSessionBySessionId(sessionId)
   if (!session || session.mediaItemShareId !== share.id) return { ok: false, status: 404, message: 'Share session not found' }
   return { ok: true, value: { share, session } }
 }

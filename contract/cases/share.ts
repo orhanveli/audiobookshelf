@@ -29,6 +29,11 @@ export const cases: ContractCase[] = [
   // `isDownloadable` omitted: the response has no such key and the row stores null.
   { name: 'share: create without isDownloadable', ...create({ slug: 'contract-share', expiresAt: 0, mediaItemType: 'book', mediaItemId: soloBook }), as: 'apikey', mutates: true, dbTables: ['mediaItemShares'], allow: createdAllow },
   { name: 'share: create podcast episode share', ...create({ ...valid, mediaItemType: 'podcastEpisode', mediaItemId: ep1 }), as: 'admin', mutates: true, dbTables: ['mediaItemShares'], allow: createdAllow },
+  // Sequelize's BOOLEAN sanitizer runs on create: 'false' is stored and answered as false (the download then refuses, see public-share.ts).
+  { name: "share: create with isDownloadable 'false'", ...create({ ...valid, isDownloadable: 'false' }), as: 'admin', mutates: true, dbTables: ['mediaItemShares'], allow: createdAllow },
+  { name: "share: create with isDownloadable 'true'", ...create({ ...valid, isDownloadable: 'true' }), as: 'admin', mutates: true, dbTables: ['mediaItemShares'], allow: createdAllow },
+  // A numeric string passes legacy's isNaN check but `new Date('4102444800000')` is invalid: 201 with expiresAt null, the row holds 'Invalid date'.
+  { name: 'share: create with a numeric-string expiresAt', ...create({ ...valid, expiresAt: '4102444800000' }), as: 'admin', mutates: true, dbTables: ['mediaItemShares'], allow: createdAllow },
   { name: 'share: create as user (403)', ...create(valid), as: 'user' },
   { name: 'share: create as guest (403)', ...create(valid), as: 'guest' },
   { name: 'share: create as anon (401)', ...create(valid), as: 'anon' },

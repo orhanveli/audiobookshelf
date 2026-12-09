@@ -133,7 +133,8 @@ export function publicRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     try {
       if (libraryItem.isFile) {
-        const res = await sendFile(c, itemPath, { download: libraryItem.relPath ?? undefined, contentType: getAudioMimeTypeFromExtname(extname(itemPath)) ?? undefined, onError: failed })
+        // `relPath ?? ''`: Express `res.download(path, null)` still names the attachment after the path.
+        const res = await sendFile(c, itemPath, { download: libraryItem.relPath ?? '', contentType: getAudioMimeTypeFromExtname(extname(itemPath)) ?? undefined, onError: failed })
         if (res.status < 400) logger.info(`[ShareController] Downloaded item "${itemTitle}" at "${itemPath}"`)
         return res
       }

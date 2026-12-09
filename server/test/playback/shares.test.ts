@@ -56,6 +56,35 @@ describe('share expiry', () => {
   })
 })
 
+describe('share creation sanitizes like Sequelize', () => {
+  test('isDownloadable "false" is stored as false and the download is refused (403)', async () => {
+    const { app, share, open, shareRow } = await setup()
+    expect((await share({ isDownloadable: 'false' })).status).toBe(201)
+    expect((await shareRow('unit-share'))!.isDownloadable).toBe(false)
+    const sid = ((await (await open('unit-share')).json()) as { playbackSession: { deviceInfo: { deviceId: string } } }).playbackSession.deviceInfo.deviceId
+    const res = await app.request(`${BASE}/public/share/unit-share/download`, { headers: { cookie: `share_session_id=${sid}` } })
+    expect([res.status, await res.text()]).toEqual([403, 'Download is not allowed for this item'])
+  })
+
+  test.each([[1, true], ['true', true], [0, false], ['false', false]] as const)('isDownloadable %p answers %p', async (sent, expected) => {
+    const { share, shareRow } = await setup()
+    const res = await share({ isDownloadable: sent })
+    expect(((await res.json()) as { isDownloadable: unknown }).isDownloadable).toBe(expected)
+    expect((await shareRow('unit-share'))!.isDownloadable).toBe(expected)
+  })
+
+  test('a past expiresAt is accepted (201, share_open), then the row is deleted and the slug answers 404', async () => {
+    const { share, open, shareRow, adminEvents } = await setup()
+    const res = await share({ expiresAt: Date.now() - 1000 })
+    expect(res.status).toBe(201)
+    expect(adminEvents('share_open')).toHaveLength(1)
+    await Bun.sleep(20) // legacy destroys the row without awaiting it
+    expect(await shareRow('unit-share')).toBeUndefined()
+    expect((await open('unit-share')).status).toBe(404)
+    expect(adminEvents('share_closed')).toEqual([]) // destroyed, never opened, so never closed
+  })
+})
+
 describe('share session cookie', () => {
   const setCookies = (res: Response) => res.headers.getSetCookie()
 
@@ -96,6 +125,15 @@ describe('share session cookie', () => {
 })
 
 describe('share download', () => {
+  test('a single-file item with no relPath is still an attachment, named after its path (res.download(path, null))', async () => {
+    const { app, deps, share, open } = await setup()
+    await deps.db.update(libraryItems).set({ isFile: true, path: SOLO_M4B, relPath: null }).where(eq(libraryItems.id, solo.id))
+    expect((await share({ isDownloadable: true })).status).toBe(201)
+    const sid = ((await (await open('unit-share')).json()) as { playbackSession: { deviceInfo: { deviceId: string } } }).playbackSession.deviceInfo.deviceId
+    const res = await app.request(`${BASE}/public/share/unit-share/download`, { headers: { cookie: `share_session_id=${sid}` } })
+    expect([res.status, res.headers.get('content-disposition')]).toEqual([200, 'attachment; filename="book.m4b"'])
+  })
+
   test('a single-file item downloads the file as an attachment (res.download)', async () => {
     const { app, deps, share, open } = await setup()
     // No single-file item in the fixture: turn Book Solo into one.

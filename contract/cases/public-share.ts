@@ -75,6 +75,10 @@ export const cases: ContractCase[] = [
   { ...open('public: share no-download open', 'solo-share', createdShareAllow), setup: [shareNoDownload], pairGroup: 'public-share-nodl' },
   { name: 'public: share no-download download (403)', method: 'GET', path: '/public/share/solo-share/download', as: 'anon', headers: cookie, mutates: true, pairGroup: 'public-share-nodl' },
 
+  // isDownloadable sent as the string 'false' is stored as false: the download is refused (403), as in legacy.
+  { ...open('public: share string-false open', 'solo-share', createdShareAllow), setup: [{ ...shareNoDownload, body: { ...shareNoDownload.body, isDownloadable: 'false' } }], pairGroup: 'public-share-strfalse' },
+  { name: "public: share string-false download (403)", method: 'GET', path: '/public/share/solo-share/download', as: 'anon', headers: cookie, mutates: true, pairGroup: 'public-share-strfalse' },
+
   // Legacy only resolves book shares: a podcast episode share is 404.
   { name: 'public: share podcast episode (404)', method: 'GET', path: '/public/share/episode-share', as: 'anon', setup: [shareEpisode], mutates: true }
 ]
