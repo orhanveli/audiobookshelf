@@ -1,10 +1,9 @@
 import { extname, join } from 'node:path'
-import { inArray, sql } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AppEnv } from '../../app'
 import { canDownload } from '../../auth/item-access'
-import { libraryItems, type UserRow } from '../../db/schema'
+import type { UserRow } from '../../db/schema'
 import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
 import { requireLibraryItem } from '../../http/library-item'
@@ -114,22 +113,6 @@ function updateResponse(c: Context<AppEnv>, result: UpdateResult): Response {
   }
 }
 
-/**
- * `LibraryItemController.batchScan` (`:820`): ids as Sequelize's `id: libraryItemIds` matches them (a string is one id; an object
- * or array entry makes the query throw, so the process exits in legacy); the rows in table order.
- */
-async function batchScanItems(deps: AppDeps, libraryItemIds: unknown) {
-  const list = Array.isArray(libraryItemIds) ? libraryItemIds : [libraryItemIds]
-  if (list.some((id) => id !== null && typeof id === 'object')) return 'crash' as const
-  const ids = list.filter((id): id is string => typeof id === 'string')
-  if (!ids.length) return []
-  return deps.db
-    .select({ id: libraryItems.id, libraryId: libraryItems.libraryId, isFile: libraryItems.isFile })
-    .from(libraryItems)
-    .where(inArray(libraryItems.id, ids))
-    .orderBy(sql`rowid`)
-}
-
 /** A2 items: `/items`, `/authors`, `/series`, `/cache`, `/upload` and the item files and covers. Pre-mounted in `routes/api/index.ts` (S4); the area adds its routes here. */
 export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
   return (
@@ -153,7 +136,7 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         const libraryItemIds = c.get('body')?.libraryItemIds as { length?: number } | undefined
         if (!libraryItemIds?.length) return sendStatus(c, 400)
-        const items = await batchScanItems(deps, libraryItemIds)
+        const items = await deps.areas.items.read.batchScanItems(libraryItemIds)
         if (items === 'crash') return errorPage(c, 500, 'Internal Server Error')
         if (!items.length) return sendStatus(c, 400)
         // Legacy answers 200 first, then scans one item after the other and recounts the library's issues.

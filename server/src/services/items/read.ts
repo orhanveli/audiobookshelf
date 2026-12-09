@@ -1,7 +1,7 @@
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { checkCanAccessLibraryItem } from '../../auth/item-access'
 import type { Db } from '../../db'
-import { mediaProgresses, type UserRow } from '../../db/schema'
+import { libraryItems, mediaProgresses, type UserRow } from '../../db/schema'
 import type { Plan3Ports } from '../../ports'
 import { feedToOldJSONMinified } from '../../serializers/feed'
 import { libraryItemToOldJSON, libraryItemToOldJSONExpanded } from '../../serializers/library-item'
@@ -33,6 +33,22 @@ export class ItemReadService {
     this.feeds = deps.feeds
     this.shares = deps.shares
     this.ports = deps.ports
+  }
+
+  /**
+   * `LibraryItemController.batchScan` (`:820`): ids as Sequelize's `id: libraryItemIds` matches them (a string is one id; an object
+   * or array entry makes the query throw, so the process exits in legacy); the rows in table order.
+   */
+  async batchScanItems(libraryItemIds: unknown): Promise<Array<{ id: string; libraryId: string | null; isFile: boolean | null }> | 'crash'> {
+    const list = Array.isArray(libraryItemIds) ? libraryItemIds : [libraryItemIds]
+    if (list.some((id) => id !== null && typeof id === 'object')) return 'crash'
+    const ids = list.filter((id): id is string => typeof id === 'string')
+    if (!ids.length) return []
+    return this.db
+      .select({ id: libraryItems.id, libraryId: libraryItems.libraryId, isFile: libraryItems.isFile })
+      .from(libraryItems)
+      .where(inArray(libraryItems.id, ids))
+      .orderBy(sql`rowid`)
   }
 
   /** `LibraryItemController.js:60-110`. `query.expanded == 1` is JavaScript's loose equality, as legacy compares it. */

@@ -9,7 +9,7 @@ import type { LibraryFileObject } from '../../db/json-types'
 import { authors, books, libraryItems, mediaProgresses, podcastEpisodes, podcasts, series, type UserRow } from '../../db/schema'
 import { logger } from '../../lib/logger'
 import type { Plan3Ports } from '../../ports'
-import { bookHasAudioTracks } from '../../serializers/book'
+import { bookHasMediaFiles } from '../../serializers/book'
 import type { CacheManager } from '../cache-manager'
 import type { FeedCore } from '../feed-core'
 import type { FilterDataCache } from '../filter-data-cache'
@@ -37,9 +37,6 @@ function deletionIds(item: LibraryItemExpanded) {
   if (isPodcastMedia(item.media)) return { mediaItemIds: item.media.podcastEpisodes.map((ep) => ep.id), authorIds: [], seriesIds: [] }
   return { mediaItemIds: [item.media.id], authorIds: item.media.authors.map((au) => au.id), seriesIds: item.media.series.map((se) => se.id) }
 }
-
-/** Legacy `Book.hasMediaFiles`: an included audio file or an ebook. */
-const bookHasMediaFiles = (book: Parameters<typeof bookHasAudioTracks>[0] & { ebookFile: unknown }) => bookHasAudioTracks(book) || !!book.ebookFile
 
 /** Legacy `ApiRouter` deletion helpers (`:371-527`) and `LibraryItemController.delete` / `batchDelete` / `deleteLibraryFile`. */
 export class ItemDeleteService {

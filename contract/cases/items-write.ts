@@ -173,7 +173,24 @@ export const cases: ContractCase[] = [
   },
 
   // Chapters: validation paths (nothing written)
-  { name: 'items: update chapters with an overlapping bad entry as admin (400)', method: 'POST', path: `/api/items/${solo}/chapters`, as: 'admin', body: { chapters: [{ title: 'One', start: 0, end: '1' }] } },
+  { name: 'items: update chapters with a string end as admin (400)', method: 'POST', path: `/api/items/${solo}/chapters`, as: 'admin', body: { chapters: [{ title: 'One', start: 0, end: '1' }] } },
+  // Legacy has no overlap or order check: overlapping chapters are saved as sent
+  {
+    name: 'items: update chapters that overlap as admin',
+    method: 'POST',
+    path: `/api/items/${solo}/chapters`,
+    as: 'admin',
+    body: {
+      chapters: [
+        { title: 'One', start: 0, end: 2 },
+        { title: 'Two', start: 1, end: 3 }
+      ]
+    },
+    mutates: true,
+    dbTables: ['libraryItems', 'books'],
+    files: [`<METADATA>/items/${solo}/metadata.json`],
+    allow: [...stamped('books', 0)]
+  },
   { name: 'items: update chapters without a title as admin (400)', method: 'POST', path: `/api/items/${solo}/chapters`, as: 'admin', body: { chapters: [{ start: 0, end: 1 }] } },
   { name: 'items: update chapters without an array as admin (400)', method: 'POST', path: `/api/items/${solo}/chapters`, as: 'admin', body: { chapters: 'x' } },
   { name: 'items: update chapters of an ebook-only item as admin (500)', method: 'POST', path: `/api/items/${ebook}/chapters`, as: 'admin', body: { chapters: [] } },

@@ -10,7 +10,7 @@ import { sanitize } from '../../lib/sanitize'
 import { getTitleIgnorePrefix, sortingPrefixes } from '../../lib/sorting'
 import type { Plan3Ports } from '../../ports'
 import { authorToOldJSON, authorToOldJSONExpanded } from '../../serializers/author'
-import { bookHasAudioTracks } from '../../serializers/book'
+import { bookHasAudioTracks, bookHasMediaFiles } from '../../serializers/book'
 import { fileMetadataToJSON, getLibraryFileType } from '../../serializers/files'
 import { libraryItemToOldJSON } from '../../serializers/library-item'
 import type { FilterDataCache } from '../filter-data-cache'
@@ -58,9 +58,6 @@ function assign<R extends object, K extends keyof R>(row: R, changes: Record<str
   row[key] = value
 }
 
-/** Legacy `Book.hasMediaFiles`. */
-const bookHasMediaFiles = (book: BookExpanded) => bookHasAudioTracks(book) || !!book.ebookFile
-
 /**
  * Legacy `LibraryItemController.updateMedia`, `batchUpdate`, `updateTracks`, `updateMediaChapters`, `updateEbookFileStatus` and the
  * `Book` / `Podcast` model writes they call. The item is the one `requireLibraryItem` loaded; it is changed in place, as legacy's
@@ -89,13 +86,10 @@ export class ItemUpdateService {
     }
 
     // `(await media.updateFromRequest(payload)) || mediaPayload.url`: a falsy `url` is the value (`updated` is then dropped from the JSON when undefined)
-    const relations = await this.applyMediaPayload(item, payload, payload.url)
+    // the emptied series are checked inside, before the authors, as legacy does (`:233-245`)
+    const relations = await this.applyMediaPayload(item, payload, payload.url, true)
     if (relations === 'crash') return { kind: 'crash' }
-    const { hasUpdates, seriesRemoved, authorsRemoved } = relations
-    if (seriesRemoved.length) {
-      logger.debug(`[LibraryItemController] Series were removed from book. Check if series are now empty.`)
-      await this.deps.deleter.checkRemoveEmptySeries(seriesRemoved)
-    }
+    const { hasUpdates, authorsRemoved } = relations
     if (authorsRemoved.length) {
       logger.debug(`[LibraryItemController] Authors were removed from book. Check if authors are now empty.`)
       await this.deps.deleter.checkRemoveAuthorsWithNoBooks(authorsRemoved)
@@ -142,13 +136,14 @@ export class ItemUpdateService {
     for (const updatePayload of body) {
       const mediaPayload = updatePayload.mediaPayload
       const item = items.find((li) => li.id === updatePayload.id)!
-      // Legacy reads `mediaPayload.metadata` unguarded: a payload without one throws and the process exits (porting/items.md).
-      if (!isObject(mediaPayload)) return { kind: 'crash' }
+      // Legacy reads `mediaPayload.autoDownloadSchedule` unguarded: a missing or null payload throws and the process exits (porting/items.md).
+      // Any other primitive has none of the keys `updateFromRequest` reads, so it changes nothing, as `{}`.
+      if (mediaPayload === null || mediaPayload === undefined) return { kind: 'crash' }
       if (isPodcastMedia(item.media) && mediaPayload.autoDownloadSchedule && !cronValidate(mediaPayload.autoDownloadSchedule)) {
         logger.warn(`[LibraryItemController] Invalid auto download schedule cron expression "${mediaPayload.autoDownloadSchedule}" for library item "${item.media.title}" - skipping update`)
         continue
       }
-      const relations = await this.applyMediaPayload(item, mediaPayload, false)
+      const relations = await this.applyMediaPayload(item, isObject(mediaPayload) ? mediaPayload : {}, false, false)
       if (relations === 'crash') return { kind: 'crash' }
       seriesIdsRemoved.push(...relations.seriesRemoved)
       authorIdsRemoved.push(...relations.authorsRemoved)
@@ -205,9 +200,11 @@ export class ItemUpdateService {
       return { kind: 'status', status: 500 }
     }
     const chapters = isObject(body) ? body.chapters : undefined
-    // `c.title` on a null entry throws in legacy and the process exits (porting/items.md).
-    if (Array.isArray(chapters) && chapters.some((c) => c === null || c === undefined)) return { kind: 'crash' }
-    if (!Array.isArray(chapters) || chapters.some((c) => !c.title || typeof c.title !== 'string' || c.start === undefined || typeof c.start !== 'number' || c.end === undefined || typeof c.end !== 'number')) {
+    const invalid = (c: Payload) => !c.title || typeof c.title !== 'string' || c.start === undefined || typeof c.start !== 'number' || c.end === undefined || typeof c.end !== 'number'
+    // Legacy's `some` stops at the first invalid entry; reaching a null one first, `c.title` throws and the process exits (porting/items.md).
+    const firstInvalid = Array.isArray(chapters) ? chapters.findIndex((c) => c === null || c === undefined || invalid(c)) : -1
+    if (firstInvalid !== -1 && (chapters[firstInvalid] === null || chapters[firstInvalid] === undefined)) return { kind: 'crash' }
+    if (!Array.isArray(chapters) || firstInvalid !== -1) {
       logger.error(`[LibraryItemController] Invalid payload`)
       return { kind: 'status', status: 400 }
     }
@@ -269,8 +266,11 @@ export class ItemUpdateService {
     return { kind: 'status', status: 200 }
   }
 
-  /** `media.updateFromRequest`, then for a book `updateSeriesFromRequest` and `updateAuthorsFromRequest` with legacy's filter-data calls. */
-  private async applyMediaPayload(item: LibraryItemExpanded, payload: Payload, orElse: unknown): Promise<{ hasUpdates: unknown; seriesRemoved: string[]; authorsRemoved: string[] } | 'crash'> {
+  /**
+   * `media.updateFromRequest`, then for a book `updateSeriesFromRequest` and `updateAuthorsFromRequest` with legacy's filter-data calls.
+   * `checkSeriesNow`: `updateMedia` checks the emptied series right after the series update (before authors); `batchUpdate` collects them.
+   */
+  private async applyMediaPayload(item: LibraryItemExpanded, payload: Payload, orElse: unknown, checkSeriesNow: boolean): Promise<{ hasUpdates: unknown; seriesRemoved: string[]; authorsRemoved: string[] } | 'crash'> {
     const media = item.media
     const libraryId = item.libraryId!
     if (isPodcastMedia(media)) return { hasUpdates: (await this.updatePodcastFromRequest(media, payload)) || orElse, seriesRemoved: [], authorsRemoved: [] }
@@ -280,11 +280,17 @@ export class ItemUpdateService {
     const authorsRemoved: string[] = []
     const metadata = payload.metadata
     if (Array.isArray(metadata?.series)) {
-      // `se.name` on a null entry throws in legacy and the process exits (porting/items.md).
-      if (metadata.series.some((se: unknown) => se === null || se === undefined)) return 'crash'
+      // Legacy's `some` stops at the first invalid entry (the update is then ignored); reaching a null one first, `se.name` throws and the process exits (porting/items.md).
+      const series: unknown[] = metadata.series
+      const firstInvalid = series.findIndex((se) => se === null || se === undefined || !(se as Payload).name || typeof (se as Payload).name !== 'string')
+      if (firstInvalid !== -1 && (series[firstInvalid] === null || series[firstInvalid] === undefined)) return 'crash'
       const seriesUpdate = await this.updateSeriesFromRequest(media, metadata.series, libraryId)
       if (seriesUpdate) {
-        seriesRemoved.push(...seriesUpdate.seriesRemoved.map((se) => se.id))
+        const removedIds = seriesUpdate.seriesRemoved.map((se) => se.id)
+        if (checkSeriesNow && removedIds.length) {
+          logger.debug(`[LibraryItemController] Series were removed from book. Check if series are now empty.`)
+          await this.deps.deleter.checkRemoveEmptySeries(removedIds)
+        } else seriesRemoved.push(...removedIds)
         for (const se of seriesUpdate.seriesAdded) this.deps.filterData.addSeriesToFilterData(libraryId, se.name!, se.id)
         if (seriesUpdate.hasUpdates) hasUpdates = true
       }

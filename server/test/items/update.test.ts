@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { eq } from 'drizzle-orm'
-import { users } from '../../src/db/schema'
+import { series, users } from '../../src/db/schema'
 import type { Plan3Ports } from '../../src/ports'
+import type { BookExpanded } from '../../src/services/library-items'
 import { useTempDir } from '../auth/helpers'
 import { recordingPorts, type PortCall } from '../helpers/recording-ports'
 import { signedInApp, type Who } from './helpers'
@@ -83,13 +84,69 @@ describe('item writes (legacy LibraryItemController)', () => {
     const del = await send('tagged', 'POST', '/items/batch/delete', { libraryItemIds: [ids.ebook, ids.book1] })
     expect(del.status).toBe(403)
     expect(calls.filter((c) => c.port === 'realtime')).toHaveLength(0)
+    // control: the same user and permissions on visible items only pass, so the 403 above is the access check
+    expect((await send('tagged', 'POST', '/items/batch/update', [{ id: ids.ebook, mediaPayload: { tags: ['x'] } }])).status).toBe(200)
+    expect((await send('tagged', 'POST', '/items/batch/delete', { libraryItemIds: [ids.ebook] })).status).toBe(200)
   })
 
-  test('a payload without mediaPayload, or a null author or chapter, answers the 500 page (legacy exits the process)', async () => {
-    const { send, ids } = await setup()
+  test('the inputs on which legacy exits the process answer crash from the service, after the earlier writes (P2-R26)', async () => {
+    const { send, ids, deps } = await setup()
+    const admin = (await deps.db.select().from(users).where(eq(users.username, 'admin')))[0]!
+    const solo = (await deps.libraryItems.getExpandedById(ids.solo))!
+    const book1 = (await deps.libraryItems.getExpandedById(ids.book1))!
+    const { update, deleter } = deps.areas.items
+    // batch/update: the first entry is written, the null payload crashes, the third entry is never reached
+    expect(
+      await update.batchUpdate(admin, [
+        { id: ids.ebook, mediaPayload: { tags: ['first'] } },
+        { id: ids.solo, mediaPayload: null },
+        { id: ids.book1, mediaPayload: { tags: ['third'] } }
+      ])
+    ).toEqual({ kind: 'crash' })
+    expect((await deps.libraryItems.getExpandedById(ids.ebook))!.media.tags).toEqual(['first'])
+    expect((await deps.libraryItems.getExpandedById(ids.book1))!.media.tags).not.toEqual(['third'])
+    expect(await update.batchUpdate(admin, [{ id: ids.ebook }])).toEqual({ kind: 'crash' })
+    expect(await update.batchUpdate(admin, [{ id: { x: 1 }, mediaPayload: {} }])).toEqual({ kind: 'crash' })
+    expect(await update.updateMedia(admin, solo, { metadata: { authors: [null] } })).toEqual({ kind: 'crash' })
+    expect(await update.updateMedia(admin, solo, { metadata: { series: [null] } })).toEqual({ kind: 'crash' })
+    expect(await update.updateChapters(admin, book1, { chapters: [null] })).toEqual({ kind: 'crash' })
+    // admin has no `delete`
+    const root = (await deps.db.select().from(users).where(eq(users.username, 'root')))[0]!
+    expect(await deleter.batchDelete(root, [{}], false)).toEqual({ crash: true })
+    expect(await deleter.batchDelete(root, [[ids.ebook]], false)).toEqual({ crash: true })
+    expect(await deps.areas.items.read.batchScanItems([{}])).toBe('crash')
+    expect(await deps.areas.items.read.batchScanItems([[ids.ebook]])).toBe('crash')
+    // and through the route, the 500 page
     expect((await send('admin', 'POST', '/items/batch/update', [{ id: ids.ebook }])).status).toBe(500)
-    expect((await send('admin', 'PATCH', `/items/${ids.solo}/media`, { metadata: { authors: [null] } })).status).toBe(500)
-    expect((await send('admin', 'POST', `/items/${ids.solo}/chapters`, { chapters: [null] })).status).toBe(500)
+  })
+
+  test('where legacy does not exit, it answers as legacy: a primitive mediaPayload is a no-op, a series list with an invalid entry before a null one is ignored, such chapters are a 400', async () => {
+    const { send, ids, deps } = await setup()
+    const primitive = await send('admin', 'POST', '/items/batch/update', [{ id: ids.ebook, mediaPayload: 'abc' }])
+    expect([primitive.status, await primitive.json()]).toEqual([200, { success: true, updates: 0 }])
+    const seriesNames = async () => ((await deps.libraryItems.getExpandedById(ids.book1))!.media as BookExpanded).series.map((se) => se.name)
+    const before = await seriesNames()
+    const series = await send('admin', 'PATCH', `/items/${ids.book1}/media`, { metadata: { series: [{ name: 5 }, null] } })
+    expect(series.status).toBe(200)
+    expect(await seriesNames()).toEqual(before)
+    expect((await send('admin', 'POST', `/items/${ids.book1}/chapters`, { chapters: [{ title: 'x' }, null] })).status).toBe(400)
+  })
+
+  test('updateMedia checks the emptied series before the authors, as legacy: series_removed comes before author_added', async () => {
+    const { ports, calls } = recordingPorts()
+    const { send, ids } = await setup(ports)
+    // Book 1 is Series A's only book
+    const res = await send('admin', 'PATCH', `/items/${ids.book1}/media`, { metadata: { series: [], authors: [{ name: 'Author One' }, { name: 'Brand New Author' }] } })
+    expect(res.status).toBe(200)
+    const events = calls.filter((c) => c.method === 'emitter' || c.method === 'libraryItemEmitter').map((c) => c.args[0])
+    expect(events.filter((e) => ['series_removed', 'author_added', 'item_updated'].includes(e as string))).toEqual(['series_removed', 'author_added', 'item_updated'])
+  })
+
+  test('on the null-author crash, the series emptied just before is already deleted (legacy order)', async () => {
+    const { send, ids, deps } = await setup()
+    const seriesA = (await deps.db.select().from(series).where(eq(series.name, 'Series A')))[0]!
+    expect((await send('admin', 'PATCH', `/items/${ids.book1}/media`, { metadata: { series: [], authors: [null] } })).status).toBe(500)
+    expect(await deps.db.select().from(series).where(eq(series.id, seriesA.id))).toEqual([])
   })
 
   test('a cover url needs upload permission (403); a failed download answers its error (400)', async () => {
