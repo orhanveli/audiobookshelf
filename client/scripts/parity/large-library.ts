@@ -23,6 +23,7 @@ const { values } = parseArgs({ options: { books: { type: 'string', default: '200
 const BOOKS = Number(values.books)
 if (!Number.isInteger(BOOKS) || BOOKS < 1) throw new Error('--books must be a positive integer')
 const STEPS = 20
+const CPU_SLOWDOWN = 4
 const FIXTURE_MP3 = fileURLToPath(new URL('../../../contract/fixtures/media/books/Author One/Series A/Book 1/02.mp3', import.meta.url))
 const outDir = fileURLToPath(new URL('../../.parity/large-library/', import.meta.url))
 mkdirSync(outDir, { recursive: true })
@@ -76,6 +77,9 @@ async function measure(browser: Browser, app: App, origin: string, apiOrigin: st
   const context = await browser.newContext({ viewport: VIEWPORTS[viewport], deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC' })
   const page = await context.newPage()
   try {
+    // 4× CPU slowdown (a mid-range phone): on a fast machine neither app has a task over 50 ms to compare
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_SLOWDOWN })
     await page.addInitScript(() => {
       const w = window as unknown as { __longTaskMs: number }
       w.__longTaskMs = 0
@@ -92,17 +96,18 @@ async function measure(browser: Browser, app: App, origin: string, apiOrigin: st
     await openAs(page, origin, apiOrigin, basePath, 'root', `/library/${libraryId}/bookshelf`)
     await page.locator('#book-card-0').waitFor({ timeout: 30_000 })
     await page.waitForTimeout(1000)
+    // Real wheel input, so the scroll handlers run as page tasks (work inside a CDP evaluate is not reported as `longtask`)
+    const shelf = page.locator('#bookshelf')
+    const box = await shelf.boundingBox()
+    if (!box) throw new Error('#bookshelf has no box')
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    const distance = await shelf.evaluate((el) => el.scrollHeight - el.clientHeight)
     for (let step = 1; step <= STEPS; step++) {
-      await page.evaluate(
-        ([s, n]) => {
-          const el = document.getElementById('bookshelf') as HTMLElement
-          el.scrollTop = ((el.scrollHeight - el.clientHeight) * s) / n
-          el.dispatchEvent(new Event('scroll'))
-        },
-        [step, STEPS]
-      )
+      await page.mouse.wheel(0, distance / STEPS)
       await page.waitForTimeout(400)
     }
+    const atEnd = await shelf.evaluate((el) => Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 2)
+    if (!atEnd) console.warn(`large-library: ${app} ${viewport} did not reach the end of the bookshelf`)
     await page.waitForTimeout(1500)
     const { longTaskMs, usedJSHeapSize } = await page.evaluate(() => ({
       longTaskMs: (window as unknown as { __longTaskMs: number }).__longTaskMs,
@@ -149,6 +154,6 @@ for (const viewport of ['desktop', 'mobile'] as ViewportName[]) {
   )
   pass &&= Object.values(checks).every(Boolean)
 }
-writeFileSync(`${outDir}results.json`, JSON.stringify({ books: BOOKS, steps: STEPS, mediaRoot, results, pass }, null, 2))
+writeFileSync(`${outDir}results.json`, JSON.stringify({ books: BOOKS, steps: STEPS, cpuSlowdown: CPU_SLOWDOWN, mediaRoot, results, pass }, null, 2))
 console.log(`large-library: ${pass ? 'PASS' : 'FAIL'} (${outDir}results.json)`)
 process.exit(pass ? 0 : 1)
