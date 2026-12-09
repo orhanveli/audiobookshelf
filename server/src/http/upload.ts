@@ -19,8 +19,8 @@ export interface UploadedFile {
   mv(dest: string): Promise<void>
 }
 
-// express-fileupload's `isSafeFromPollution`: these names are never keys.
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+// express-fileupload's `isSafeFromPollution` on an object: every own name of Object.prototype is dropped (P2-R28).
+const UNSAFE_KEYS = new Set(Object.getOwnPropertyNames(Object.prototype))
 let tempCounter = 0
 
 async function moveFile(src: string, dest: string): Promise<void> {
