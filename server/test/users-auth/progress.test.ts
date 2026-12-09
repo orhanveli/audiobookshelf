@@ -75,15 +75,20 @@ describe('me writes emit user_updated to the user (legacy SocketAuthority.client
 })
 
 describe('progress payload (legacy MediaProgress.applyProgressUpdate / createUpdateMediaProgressFromPayload)', () => {
-  test('security: a body userId never moves the row to another user (legacy Sequelize set() would)', async () => {
+  test('security (P2-R20): the body writes only progress fields, never id, owner, media item, extraData or createdAt', async () => {
     const { deps, call, userId } = await setup()
     const admin = (await deps.db.select().from(users).where(eq(users.username, 'admin')))[0]!
-    expect((await call('PATCH', `/me/progress/${ids.book1}`, { currentTime: 7, userId: admin.id })).status).toBe(200)
-    expect((await call('PATCH', `/me/progress/${ids.ebookOnly}`, { currentTime: 1, userId: admin.id })).status).toBe(200)
-    const rows = await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.userId, admin.id))
-    expect(rows).toEqual([])
-    const own = await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.userId, userId))
-    expect(own).toHaveLength(4)
+    const before = (await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.userId, userId))).find((r) => r.extraData?.libraryItemId === ids.book1)!
+    const book1Row = () => deps.db.select().from(mediaProgresses).where(and(eq(mediaProgresses.userId, userId), eq(mediaProgresses.id, before.id))).get()
+    const forged = { id: 'forged', userId: admin.id, mediaItemId: crypto.randomUUID(), mediaItemType: 'podcastEpisode', podcastId: 'forged', extraData: { forged: true }, createdAt: 1700000000000 }
+    expect((await call('PATCH', `/me/progress/${ids.book1}`, { currentTime: 7, ...forged })).status).toBe(200)
+    expect(book1Row()).toMatchObject({ id: before.id, userId, mediaItemId: before.mediaItemId, mediaItemType: 'book', podcastId: null, createdAt: before.createdAt, extraData: { libraryItemId: ids.book1 }, currentTime: 7 })
+    expect(book1Row()!.extraData).not.toHaveProperty('forged')
+    // A new row takes createdAt from the request time, not the body.
+    expect((await call('PATCH', `/me/progress/${ids.ebookOnly}`, { currentTime: 1, ...forged })).status).toBe(200)
+    const created = (await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.userId, userId))).find((r) => r.extraData?.libraryItemId === ids.ebookOnly)!
+    expect(created.createdAt.valueOf()).toBeGreaterThan(1700000000000)
+    expect(await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.userId, admin.id))).toEqual([])
   })
 
   test('a changed currentTime un-hides the item unless the body hides it; time remaining under 10 s finishes it', async () => {
@@ -130,5 +135,12 @@ describe('progress bodies legacy cannot answer (porting/users-auth.md)', () => {
     const res = await call('PATCH', '/me/progress/batch/update', [null, { episodeId: {} }, { libraryItemId: [1] }, { libraryItemId: ids.book1, currentTime: 12 }])
     expect(res.status).toBe(200)
     expect(userUpdates()).toHaveLength(1)
+  })
+
+  test('a non-array batch body with a numeric length: each index fails like an unknown item, 200, no emit (legacy exits the process)', async () => {
+    const { call, userUpdates } = await setup()
+    const res = await call('PATCH', '/me/progress/batch/update', { length: 2 })
+    expect(res.status).toBe(200)
+    expect(userUpdates()).toHaveLength(0)
   })
 })

@@ -16,14 +16,23 @@ import { logger } from '../lib/logger'
 export function createAuthRateLimiter({ windowMs, max, message }: AppConfig['rateLimitAuth'], routerBasePath = '', key?: (c: Context<AppEnv>) => string): MiddlewareHandler<AppEnv> {
   if (max === 0) return (_c, next) => next()
   const buckets = new Map<string, { hits: number; resetTime: number }>()
+  let nextSweep = Date.now() + windowMs
   return async (c, next) => {
     const now = Date.now()
     const name = key ? key(c) : ''
     let bucket = buckets.get(name)
-    if (!bucket || bucket.resetTime <= now) {
-      // One entry per key ever seen: the password limiter keys by user id, so the map is bounded by the user count.
+    if (!bucket) {
       bucket = { hits: 0, resetTime: now + windowMs }
       buckets.set(name, bucket)
+    } else if (bucket.resetTime <= now) {
+      // express-rate-limit's MemoryStore `resetClient`: in place, so a request still running from the old window gives its hit back here.
+      bucket.hits = 0
+      bucket.resetTime = now + windowMs
+    }
+    // Legacy's store drops idle keys every window; drop expired buckets as lazily (an expired one would be reset on its next hit anyway).
+    if (now >= nextSweep) {
+      for (const [k, b] of buckets) if (b.resetTime <= now) buckets.delete(k)
+      nextSweep = now + windowMs
     }
     bucket.hits++
     const { hits, resetTime } = bucket
@@ -40,7 +49,6 @@ export function createAuthRateLimiter({ windowMs, max, message }: AppConfig['rat
       return json(c, { error: message }, 429)
     }
     await next()
-    // A new window may have replaced this bucket meanwhile; only the one this request counted in gives the hit back.
     if (c.res.status < 400 && bucket.hits > 0) bucket.hits--
   }
 }

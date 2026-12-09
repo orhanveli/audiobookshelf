@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import type { AppEnv } from '../../src/app'
@@ -53,6 +53,34 @@ describe('TokenService.invalidateJwtSessionsForUser (legacy TokenManager.js:467-
   })
 })
 
+describe('invalidateJwtSessionsForUser when the session changes between its read and the rotation', () => {
+  async function racing(during: (deps: Awaited<ReturnType<typeof makeApp>>['deps'], refreshToken: string) => void) {
+    const { app, deps } = await makeApp()
+    const body = (await (await login(app, 'user', { 'x-return-tokens': 'true' })).json()) as { user: { refreshToken: string } }
+    const user = await fixtureUser(deps, 'user')
+    const tokens = deps.tokens as unknown as { generateRefreshToken: (u: unknown) => Promise<string> }
+    const real = tokens.generateRefreshToken.bind(deps.tokens)
+    spyOn(tokens, 'generateRefreshToken').mockImplementation(async (u) => {
+      during(deps, body.user.refreshToken)
+      return real(u)
+    })
+    const result = await deps.tokens.invalidateJwtSessionsForUser(user, user.id, body.user.refreshToken, client)
+    return { result, left: await deps.db.select().from(sessions).where(eq(sessions.userId, user.id)) }
+  }
+
+  test('a concurrent logout deleted it: every session of the user is deleted, null', async () => {
+    const { result, left } = await racing((deps, token) => deps.db.delete(sessions).where(eq(sessions.refreshToken, token)).run())
+    expect(result).toBeNull()
+    expect(left).toEqual([])
+  })
+
+  test('a concurrent refresh rotated it: that token is returned and kept, the other sessions are deleted', async () => {
+    const { result, left } = await racing((deps, token) => deps.db.update(sessions).set({ refreshToken: 'rotated-elsewhere' }).where(eq(sessions.refreshToken, token)).run())
+    expect(result?.refreshToken).toBe('rotated-elsewhere')
+    expect(left.map((s) => s.refreshToken)).toEqual(['rotated-elsewhere'])
+  })
+})
+
 describe('createAuthRateLimiter with a key (legacy getPasswordChangeRateLimiter: one bucket per user)', () => {
   const app = (key?: (c: import('hono').Context<AppEnv>) => string) =>
     new Hono<AppEnv>().patch('/x', createAuthRateLimiter({ windowMs: 60_000, max: 2, message: 'Too many' }, '', key), (c) => c.body('no', 400))
@@ -93,5 +121,28 @@ describe('PATCH /me/password limiter (legacy passwordChangeRateLimiter)', () => 
     for (let i = 0; i < 40; i++) expect((await change(userToken)).status).toBe(400)
     expect((await change(userToken)).status).toBe(429)
     expect((await change(adminToken)).status).toBe(400)
+  })
+
+  test('a window reset keeps the bucket: a request from the old window that succeeds gives its hit back to the new one (express-rate-limit resetClient)', async () => {
+    let now = 1_000_000
+    const clock = spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      let release!: () => void
+      const gate = new Promise<void>((r) => (release = r))
+      const limited = new Hono<AppEnv>().patch(
+        '/x',
+        createAuthRateLimiter({ windowMs: 60_000, max: 2, message: 'Too many' }, ''),
+        async (c) => (c.req.header('x-slow') ? (await gate, c.body('ok', 200)) : c.body('no', 400))
+      )
+      const hit = (slow = false) => limited.request('/x', { method: 'PATCH', headers: slow ? { 'x-slow': '1' } : {} })
+      const slow = hit(true) // counted in the first window
+      now += 61_000 // the window ends while it runs
+      expect((await hit()).headers.get('ratelimit-remaining')).toBe('1') // the reset window: this failure is its first hit
+      release()
+      expect((await slow).status).toBe(200) // gives its hit back to the reset bucket
+      expect((await hit()).headers.get('ratelimit-remaining')).toBe('1')
+    } finally {
+      clock.mockRestore()
+    }
   })
 })

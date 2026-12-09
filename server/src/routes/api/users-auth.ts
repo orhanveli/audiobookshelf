@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AppEnv } from '../../app'
 import type { AppDeps } from '../../deps'
 import { checkCanAccessLibraryItem } from '../../auth/item-access'
@@ -16,7 +17,10 @@ import { loadUserMediaProgress, userToOldJSONForBrowser, userLoginResponse } fro
 import { mediaProgressToOldJSON } from '../../serializers/media-progress'
 import { findOldMediaProgress } from '../../services/users-auth/me'
 import { isUUID, toNumber } from '../../lib/legacy-utils'
-import type { ProgressPayload } from '../../services/users-auth/progress'
+import { createUpdateMediaProgress } from '../../services/media-progress'
+
+/** A progress update body as clients send it (legacy `ProgressUpdatePayload`); any JSON. */
+type ProgressPayload = Record<string, any>
 
 /** Legacy `MeController.getListeningSessions` / `getItemListeningSessions` paging: a slice of the whole list. */
 function sessionsPage(listeningSessions: OpenPlaybackSession[], query: Record<string, unknown>, toJSON: (s: OpenPlaybackSession) => object = playbackSessionToJSON) {
@@ -45,7 +49,7 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
   /** Legacy `SocketAuthority.clientEmitter(req.user.id, 'user_updated', req.user.toOldJSONForBrowser())`. */
   const emitUserUpdated = async (user: UserRow) => deps.ports.realtime.clientEmitter(user.id, 'user_updated', await userJson(user))
   /** `res.status(n).send(text)`. */
-  const sendText = (c: Context<AppEnv>, text: string, status: 400 | 403 | 404) => c.body(text, status, { 'content-type': 'text/html; charset=utf-8' })
+  const sendText = (c: Context<AppEnv>, text: string, status: ContentfulStatusCode) => c.body(text, status, { 'content-type': 'text/html; charset=utf-8' })
   /** Legacy `getPasswordChangeRateLimiter`: the `rateLimitAuth` settings, one bucket per user (UNKNOWN_USER_KEY without one). */
   const passwordChangeLimiter = createAuthRateLimiter(deps.config.rateLimitAuth, `${deps.config.routerBasePath}/api`, (c) => c.get('user')?.id ?? 'unknown-user')
   /** The request's progress row, as legacy's `req.user.mediaProgresses.find((mp) => mp.id === id)`. */
@@ -272,7 +276,7 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
         let hasUpdated = false
         for (const itemProgress of Array.from(itemProgressPayloads)) {
           // Legacy reads fields off a null entry and fails the whole request; here it is one more failed entry.
-          const result = await area().progress.createUpdateFromPayload(user, itemProgress ?? {})
+          const result = await createUpdateMediaProgress(deps.db, user, itemProgress ?? {})
           if ('error' in result) {
             logger.error(`[MeController] batchUpdateMediaProgress: ${result.error}`)
             continue
@@ -285,8 +289,8 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
       .patch('/me/progress/:libraryItemId/:episodeId?', async (c) => {
         const user = c.get('user')!
         const payload: ProgressPayload = { ...c.get('body'), libraryItemId: c.req.param('libraryItemId'), episodeId: c.req.param('episodeId') }
-        const result = await area().progress.createUpdateFromPayload(user, payload)
-        if ('error' in result) return c.body(result.error, result.statusCode as 400 | 403 | 404, { 'content-type': 'text/html; charset=utf-8' })
+        const result = await createUpdateMediaProgress(deps.db, user, payload)
+        if ('error' in result) return sendText(c, result.error, result.statusCode as ContentfulStatusCode)
         await emitUserUpdated(user)
         return sendStatus(c, 200)
       })
@@ -379,7 +383,7 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
         const year = Number(c.req.param('year'))
         if (isNaN(year) || year < 2000 || year > 9999) {
           logger.error(`[MeController] Invalid year "${year}"`)
-          return c.body('Invalid year', 400, { 'content-type': 'text/html; charset=utf-8' })
+          return sendText(c, 'Invalid year', 400)
         }
         return json(c, await area().getStatsForYear(c.get('user')!.id, year))
       })

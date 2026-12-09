@@ -24,7 +24,6 @@ const userSession = sessionOf('user') // the fixture's own session of `user`
 const rootSession = sessionOf('root')
 const rootId = userIdOf('root')
 const userId = userIdOf('user')
-const adminId = userIdOf('admin')
 db.close()
 
 const unknown = '00000000-0000-4000-8000-000000000000'
@@ -41,12 +40,16 @@ const progressAllow = [
   '/mediaProgresses/3/createdAt', // new row: creation time
   '/mediaProgresses/3/updatedAt', // request time
   '/mediaProgresses/3/finishedAt', // Date.now() on each server
-  '/mediaProgresses/3/userId', // security fix: legacy lets the body move the row to another user (porting/users-auth.md)
-  '/mediaProgresses/4/id', // new row: random uuid (its createdAt comes from the body)
+  '/mediaProgresses/3/hideFromContinueListening', // legacy stores the raw text 'yes' in the boolean column, here 1 (porting/users-auth.md)
+  '/mediaProgresses/4/id', // new row: random uuid
+  '/mediaProgresses/4/createdAt', // P2-R20: legacy takes createdAt from the body, here it is the creation time (porting/users-auth.md)
   '/mediaProgresses/4/updatedAt', // request time
   '/mediaProgresses/4/finishedAt' // Date.now() on each server
 ]
 const userUpdated = '/users/2/updatedAt' // written at request time on each server
+// sessions table: rows 0-2 are the fixture's, then one per actor the pair logs in. Deletes shift the indexes, so every row may hold
+// a login's random id and token and its login, rotation and expiry times. userId, userAgent, ipAddress and lastRefreshToken* stay compared.
+const sessionRows = Array.from({ length: 9 }, (_, i) => ['id', 'refreshToken', 'expiresAt', 'createdAt', 'updatedAt'].map((col) => `/sessions/${i}/${col}`)).flat()
 
 const continueListening: Partial<ContractCase> = {
   mutates: true,
@@ -76,8 +79,14 @@ export const cases: ContractCase[] = [
   progressCase('progress for an episode of another item (400)', 'PATCH', `/api/me/progress/${book1}/${episodeOne}`, { currentTime: 1 }),
   progressCase('progress for a hidden item as tagged (403)', 'PATCH', `/api/me/progress/${book1}`, { currentTime: 1 }, 'tagged'),
   progressCase('progress for an episode in another library as restricted (403)', 'PATCH', `/api/me/progress/${podcast}/${episodeOne}`, { currentTime: 1 }, 'restricted'),
-  // Security fix (porting/users-auth.md): legacy's `set(payload)` lets the body move the row to another user; the owner stays here.
-  progressCase('progress body cannot change the owner', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 6, userId: adminId }),
+  // The body's id/userId/mediaItemId/... are ignored (P2-R20): that case is in pending/me-write-progress-allowlist.ts, unit-pinned.
+  // Unusual payloads: a custom time-remaining threshold, an invalid lastUpdate (warned, ignored), a string boolean that is neither 'true' nor 'false'.
+  progressCase('mark finished from a custom time remaining', 'PATCH', `/api/me/progress/${ebookOnly}`, { isFinished: false, currentTime: 15, markAsFinishedTimeRemaining: 6 }),
+  progressCase('progress with an invalid lastUpdate', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 4, lastUpdate: 'not-a-date' }),
+  progressCase('progress with a non-boolean string', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 3, hideFromContinueListening: 'yes' }),
+
+  // Own pair: an invalid finishedAt on finishing a row.
+  { name: 'me: finish with an invalid finishedAt', method: 'PATCH', path: `/api/me/progress/${book1}`, as: 'user', body: { isFinished: true, finishedAt: 'garbage' }, mutates: true, dbTables: ['mediaProgresses'], allow: ['/mediaProgresses/0/updatedAt' /* request time */, '/mediaProgresses/0/finishedAt' /* legacy stores the text 'Invalid date', here the request time (porting/users-auth.md) */] },
 
   progressCase('batch update with two entries', 'PATCH', '/api/me/progress/batch/update', [{ libraryItemId: bookSolo, currentTime: 2 }, { libraryItemId: podcast, episodeId: episodeTwo, currentTime: 4 }]),
   progressCase('batch update where every entry fails', 'PATCH', '/api/me/progress/batch/update', [{ libraryItemId: unknown }, { episodeId: unknown }]),
@@ -147,7 +156,7 @@ export const cases: ContractCase[] = [
       allow: ['/user/accessToken', '/user/refreshToken' /* new random tokens per server */, '/users/2/pash' /* bcrypt salt */, userUpdated]
     },
     { name: 'change password without a refresh token drops every session', as: 'admin' as const, body: { password: 'contract-admin-pw', newPassword: 'contract-admin-pw-2' }, allow: ['/users/1/pash' /* bcrypt salt */, '/users/1/updatedAt' /* request time */, '/users/2/pash', userUpdated] }
-  ].map((c): ContractCase => ({ name: `me: ${c.name}`, method: 'PATCH', path: '/api/me/password', as: c.as, body: c.body, headers: c.headers, allow: c.allow ?? ['/users/2/pash', userUpdated], mutates: true, pairGroup: 'me: password', dbTables: ['users'] })),
+  ].map((c): ContractCase => ({ name: `me: ${c.name}`, method: 'PATCH', path: '/api/me/password', as: c.as, body: c.body, headers: c.headers, allow: [...(c.allow ?? ['/users/2/pash', userUpdated]), ...sessionRows], mutates: true, pairGroup: 'me: password', dbTables: ['users', 'sessions'] })),
   // Read back in the same pair: `user` kept only the rotated session (now current), `admin` has none left.
   { name: 'me: sessions after password change as user', method: 'GET', path: '/api/me/sessions', as: 'user', headers: { 'x-refresh-token': '{{refreshToken}}' }, allow: ['/sessions/0/id', '/sessions/0/createdAt', '/sessions/0/updatedAt'], mutates: true, pairGroup: 'me: password' },
   { name: 'me: sessions after password change as admin', method: 'GET', path: '/api/me/sessions', as: 'admin', mutates: true, pairGroup: 'me: password' },
@@ -168,7 +177,7 @@ export const cases: ContractCase[] = [
     { name: "delete another user's session (404)", as: 'user' as const, id: rootSession },
     { name: 'delete own session', as: 'user' as const, id: userSession },
     { name: 'delete own session again (404)', as: 'user' as const, id: userSession }
-  ].map((c): ContractCase => ({ name: `me: ${c.name}`, method: 'DELETE', path: `/api/me/sessions/${c.id}`, as: c.as, mutates: true, pairGroup: 'me: auth sessions' })),
+  ].map((c): ContractCase => ({ name: `me: ${c.name}`, method: 'DELETE', path: `/api/me/sessions/${c.id}`, as: c.as, mutates: true, pairGroup: 'me: auth sessions', dbTables: ['sessions'], allow: sessionRows })),
   { name: 'me: sessions after deleting one as user', method: 'GET', path: '/api/me/sessions', as: 'user', allow: ['/sessions/0/id', '/sessions/0/createdAt', '/sessions/0/updatedAt'], mutates: true, pairGroup: 'me: auth sessions' },
 
   // E-reader devices (email-settings is settings row 2).
