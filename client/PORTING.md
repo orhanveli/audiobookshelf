@@ -74,7 +74,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 6
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
 | `modals/item/tabs/Cover.tsx` local images | `<img src="/api/items/:id/file/:ino?token=…">`: the access token in the image URL | Loaded with `fetch` + `Authorization` header into an object URL (`useAuthedObjectUrl` in `api/item-edit.ts`), only while the local images are shown, revoked on change and unmount | P4-R18: no credential in URLs |
 | `modals/item/tabs/Cover.tsx` upload preview | `URL.createObjectURL(file)` never revoked | Revoked when replaced or on unmount | Leak only; nothing visible changes |
 | `widgets/BookDetailsEdit.tsx`, `PodcastDetailsEdit.tsx`, `modals/EditSeriesInputInnerModal.tsx` `forceBlur` / `blur()` | `$refs.*.forceBlur()` committed text typed in a chip input but not entered; `newSeriesSelect.blur()` committed the typed series name | Read from the DOM inputs (`input.abs-multi-select-input`, the name input) by `lib/item-edit.ts` helpers, then the inputs are blurred | Frozen MultiSelect, MultiSelectQueryInput and InputDropdown expose no handles (a handle would replace this; see the Task 6 report) |
@@ -84,7 +84,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | `modals/item/EditModal.tsx` arrows | The back arrow is labelled `ButtonNext` ("Next"), the forward arrow `ButtonPrevious` | Kept | Legacy bug (screen readers), ported as is |
 | `modals/item/EditModal.tsx` tab check on open | `availableTabs` on open used the previously shown `libraryItem` (`null` on the first open) | Uses the opened item | No legacy caller opens on a media-specific tab (callers: details, cover, files, match), so nothing visible changes |
 | `api/item-edit.ts` `matchSearchQuery` | `provider` and `id` went into the query string unencoded | `encodeURIComponent` on every value | Same bytes for server ids and provider values; user-chosen values never reach a URL raw |
-| `modals/item/tabs/Match.tsx` `seriesItems`; `Cover.tsx` `getSearchQuery`; `Files.tsx` `tracks`, `showDownload`, `isMissing` (passed as `:is-missing` to `LibraryFilesTable`, which declares no such prop); `Tools.tsx` `chapters`, `encodeTask`, `isEncodeTaskRunning`; `Episodes.tsx` `autoDownloadEpisodes`; `Details.tsx` `resettingProgress`, `isMissing`, `mediaMetadata` | Never read by a template or a method that runs | Dropped: dead | |
+| `modals/item/tabs/Match.tsx` `seriesItems`; `Cover.tsx` `getSearchQuery`; `Files.tsx` `tracks`, `showDownload`, `isMissing` (passed as `:is-missing` to `LibraryFilesTable`, which declares no such prop); `Tools.tsx` `chapters`, `encodeTask`, `isEncodeTaskRunning`; `Episodes.tsx` `autoDownloadEpisodes`; `Details.tsx` `resettingProgress`, `isMissing`, `mediaMetadata` | Never read by a template or a method that runs | Dropped: dead |  |
 
 ### Task 7
 
