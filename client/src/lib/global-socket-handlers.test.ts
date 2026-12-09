@@ -20,12 +20,14 @@ import { refreshAccessToken } from './http'
 
 vi.mock('socket.io-client', () => fakeSocketModule())
 
-const lib1 = makeLibrary('lib1', { displayOrder: 1 })
-const lib2 = makeLibrary('lib2', { displayOrder: 2 })
+// Podcast libraries: the mounted podcast page sends book libraries to the library home (Task 11).
+const lib1 = makeLibrary('lib1', { displayOrder: 1, mediaType: 'podcast' })
+const lib2 = makeLibrary('lib2', { displayOrder: 2, mediaType: 'podcast' })
 
 async function mountApp(path = '/library/lib1/podcast/latest', libraries: Library[] = [lib1, lib2]) {
   sockets.length = 0
   useAppHandlers(libraries)
+  server.use(http.get(routerBasePath + '/api/libraries/:id/recent-episodes', () => HttpResponse.json({ episodes: [], limit: 50, page: 0 })))
   signIn()
   const app = renderApp(path)
   // Not a page element: pages stop being stubs as their tasks land
