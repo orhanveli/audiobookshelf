@@ -61,6 +61,13 @@ describe('token placeholders', () => {
     expect(JSON.parse(r.body)).toEqual({ t: 'refresh-1', a: 'runner-token' })
   })
 
+  test("{{media}} is this server's own media root, in the path and the body", async () => {
+    const r = await sent(kase({ method: 'PATCH', path: '/p?m={{media}}', body: { cover: '{{media}}/books/a/cover.jpg' } }))
+    // The echoed request is normalized like any response: the real root sent comes back as <MEDIA>
+    expect(r.url).toEndWith('/p?m=<MEDIA>')
+    expect(JSON.parse(r.body)).toEqual({ cover: '<MEDIA>/books/a/cover.jpg' })
+  })
+
   test('a placeholder without a token for the actor is an error, not an empty string', async () => {
     await expect(capture(handle, {}, kase({ as: 'anon', headers: { 'x-a': '{{refreshToken}}' } }))).rejects.toThrow('no refreshToken for actor anon')
     await expect(capture(handle, { root: 'runner-token' }, kase({ headers: { 'x-a': '{{refreshToken}}' } }))).rejects.toThrow('no refreshToken for actor root')
