@@ -1,0 +1,14 @@
+/* Port of the parts of legacy assets/draggable.css the dnd-kit lists need (P4-R6). */
+.list-group {
+  min-height: 30px;
+}
+
+.drag-handle {
+  cursor: n-resize;
+  touch-action: none;
+}
+
+.sortable-ghost {
+  opacity: 0.5;
+  background-color: rgba(255, 255, 255, 0.25);
+}

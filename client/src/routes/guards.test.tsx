@@ -45,7 +45,7 @@ test('a library page runs ensureLibrary once, from the library layout route', as
   const { library } = useAppHandlers([makeLibrary('lib1')])
   signIn()
   const { container } = renderApp('/library/lib1/bookshelf/series?filter=all')
-  await waitFor(() => expect(container.querySelector('[data-page-stub="library/_library/bookshelf/_id"]')).toBeInTheDocument())
+  await waitFor(() => expect(container.querySelector('#toolbar[aria-label="Library Toolbar"]')).toBeInTheDocument())
   expect(library).toHaveBeenCalledTimes(1)
   expect(library).toHaveBeenCalledWith('lib1')
 })
