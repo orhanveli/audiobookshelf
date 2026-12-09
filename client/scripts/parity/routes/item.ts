@@ -14,14 +14,23 @@ async function moreMenu(page: Page, item: string) {
   await page.getByRole('menuitem', { name: item, exact: true }).click()
 }
 
+/**
+ * The run turns CSS transitions off, but legacy's Vue `<transition name="slide">` still holds `slide-enter*` (max-height 0)
+ * for a frame after a table opens: wait until no element carries them, so the page has its final height.
+ */
+const tablesSettled = (page: Page) => page.waitForFunction(() => !document.querySelector('[class*="slide-enter"], [class*="slide-leave"]'))
+
+/** Both apps captured at the scroll container's max scroll. */
+const scrollToBottom = (page: Page) => page.locator('#item-page-wrapper').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+
 async function expandTables(page: Page) {
   for (const header of ['Chapters', 'Audio Tracks', 'Ebook Files', 'Library Files']) {
     const bar = page.getByText(header, { exact: true })
     if (await bar.count()) await bar.first().click()
   }
-  // Each click scrolls mid slide transition (legacy: 0.1 s in), so the offset differs per app: let the tables settle, then show the bottom in both.
-  await page.waitForTimeout(300)
-  await page.locator('#item-page-wrapper').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  // Each click scrolls while legacy's table is still opening, so the offset differs per app: show the bottom in both.
+  await tablesSettled(page)
+  await scrollToBottom(page)
 }
 
 export const routes: ParityRoute[] = [
@@ -65,13 +74,13 @@ export const routes: ParityRoute[] = [
     actor: 'root',
     prepare: async (page) => {
       await clickText(page, 'Library Files')
-      // Let legacy's slide transition finish, then scroll to the bottom: legacy's inline menu opens below the row and
-      // would make the menu-item click scroll further than the new app's viewport-bound menu.
-      await page.waitForTimeout(300)
-      await page.locator('#item-page-wrapper').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+      await tablesSettled(page)
       // Legacy keeps the collapsed Audio Tracks rows in the DOM (hidden): pick the first visible .mp3 row.
       await page.locator('tr:visible', { hasText: '.mp3' }).first().getByRole('button', { name: 'More', exact: true }).click()
       await page.getByRole('menuitem', { name: 'More Info', exact: true }).click()
+      // The menu clicks scroll each app differently (legacy stopped short of its max scroll): capture the page behind the modal at max scroll in both.
+      await page.getByRole('button', { name: 'Probe Audio File' }).waitFor()
+      await scrollToBottom(page)
     }
   }
 ]
