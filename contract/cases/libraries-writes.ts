@@ -99,9 +99,9 @@ export const cases: ContractCase[] = [
   post('order, swap', '/api/libraries/order', 'admin', [{ id: books, newOrder: 2 }, { id: podcasts, newOrder: 1 }], { mutates: true, allow: ['/libraries/0/lastUpdate', '/libraries/1/lastUpdate', '/libraries/0/updatedAt', '/libraries/1/updatedAt'], dbTables: ['libraries'] }),
 
   // --- delete: the denied actors and an unknown library never reach the item cleanup (A2); the success paths are in pending/libraries-needs-items.ts ---
-  // `mutates` + `dbTables` so a deny that turned into an allow shows as a diff instead of corrupting the shared server pair
-  ...denied.map((as) => req(`delete as ${as}`, 'DELETE', `/api/libraries/${books}`, as, { mutates: true, dbTables: ['libraries', 'libraryItems'] })),
-  req('delete unknown library', 'DELETE', `/api/libraries/${unknown}`, 'admin', { mutates: true, dbTables: ['libraries', 'libraryItems'] }),
+  // `mutates` + `dbTables` so a deny that turned into an allow shows as a diff instead of corrupting the shared server pair; one `pairGroup` shares a single pair (nothing here writes when the deny holds)
+  ...denied.map((as) => req(`delete as ${as}`, 'DELETE', `/api/libraries/${books}`, as, { mutates: true, pairGroup: 'libraries-delete-denied', dbTables: ['libraries', 'libraryItems'] })),
+  req('delete unknown library', 'DELETE', `/api/libraries/${unknown}`, 'admin', { mutates: true, pairGroup: 'libraries-delete-denied', dbTables: ['libraries', 'libraryItems'] }),
 
   // --- issues (the fixture has none: nothing is removed) ---
   ...actors.map((as) => req(`remove issues as ${as}`, 'DELETE', `/api/libraries/${books}/issues`, as)),

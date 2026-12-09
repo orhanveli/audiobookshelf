@@ -119,6 +119,32 @@ describe('update', () => {
   })
 })
 
+describe('update inputs that crash legacy (P2-R26, porting/libraries.md)', () => {
+  test('a falsy provider that is not a string is ignored: the rename is applied and the answer is 200', async () => {
+    const { deps, book, writes, as } = await setup()
+    for (const provider of [false, 0]) {
+      const result = await writes.update(await as('admin'), book, { name: `Renamed ${provider}`, provider }, fakeItems().items)
+      expect(result.ok).toBe(true)
+    }
+    const row = (await deps.db.select().from(libraries).where(eq(libraries.id, book.id)))[0]!
+    expect([row.name, row.provider]).toEqual(['Renamed 0', book.provider])
+  })
+
+  test.each([[[null]], [[{}]], [[{ path: 5 }]]])('folders %j answers the 500 page and writes nothing', async (folders) => {
+    const { app, deps, book } = await setup()
+    const token = (await (await login(app, 'admin')).json()).user.accessToken
+    const res = await app.request(`/audiobookshelf/api/libraries/${book.id}`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Renamed', folders })
+    })
+    expect(res.status).toBe(500)
+    const row = (await deps.db.select().from(libraries).where(eq(libraries.id, book.id)))[0]!
+    expect(row.name).toBe(book.name)
+    expect(await deps.db.$count(libraryFolders, eq(libraryFolders.libraryId, book.id))).toBe(1)
+  })
+})
+
 describe('delete', () => {
   test('removes the library: watcher, collections, every item through A2, sessions keep a null libraryId, library_removed, filter data dropped', async () => {
     const { deps, rec, book, writes, as, ids } = await setup()
