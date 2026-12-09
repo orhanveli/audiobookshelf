@@ -7,7 +7,7 @@ const EBOOK_ONLY_ID = '5bab53d8-f202-4a23-b4b8-c8c598d90075'
 
 /** Opens the chapter lookup modal (legacy `ui-btn` "Lookup"). */
 async function openLookup(page: Page) {
-  await page.locator('button:visible', { hasText: /^Lookup$/ }).first().click()
+  await page.getByRole('button', { name: 'Lookup', exact: true }).first().click()
   await page.getByText('Find Chapters').locator('visible=true').first().waitFor()
   await page.waitForTimeout(300)
 }
