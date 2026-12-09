@@ -85,6 +85,18 @@ describe('share creation sanitizes like Sequelize', () => {
   })
 })
 
+test('a numeric-string expiresAt (Invalid Date) is created, stored as "Invalid date" and stays open for good, as in legacy', async () => {
+  const { deps, share, open, adminEvents } = await setup()
+  const res = await share({ expiresAt: '4102444800000' })
+  expect([res.status, ((await res.json()) as { expiresAt: unknown }).expiresAt]).toEqual([201, null])
+  const raw = deps.sqlite.query<{ expiresAt: string }, [string]>('SELECT expiresAt FROM mediaItemShares WHERE slug = ?').get('unit-share')!
+  expect(raw.expiresAt).toBe('Invalid date')
+  // LongTimeout(NaN) fires at once, before the share is tracked, so the remove finds nothing and the share stays open.
+  await Bun.sleep(20)
+  expect([(await open('unit-share')).status, adminEvents('share_closed')]).toEqual([200, []])
+  deps.shares.close()
+})
+
 describe('share session cookie', () => {
   const setCookies = (res: Response) => res.headers.getSetCookie()
 
