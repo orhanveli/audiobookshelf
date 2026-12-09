@@ -28,7 +28,9 @@ async function mountApp(path = '/library/lib1/podcast/latest', libraries: Librar
   useAppHandlers(libraries)
   signIn()
   const app = renderApp(path)
-  await waitFor(() => expect(app.container.querySelector('[data-page-stub]')).toBeInTheDocument())
+  // Not a page element: pages stop being stubs as their tasks land
+  await waitFor(() => expect(app.getByRole('toolbar', { name: 'Appbar' })).toBeInTheDocument())
+  await waitFor(() => expect(app.router.state.status).toBe('idle'))
   await waitFor(() => expect(queryClient.getQueryData(qk.libraries())).toBeDefined())
   const socket = sockets.at(-1)!
   socket.trigger('connect')
