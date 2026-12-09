@@ -3,7 +3,8 @@ import { BASE, login, makeApp, useTempDir } from '../auth/helpers'
 
 useTempDir()
 
-// porting/users-auth.md: legacy hands a non-integer LIMIT/OFFSET to SQLite inside an async Express 4 handler and never answers.
+// porting/users-auth.md: legacy hands a non-integer LIMIT/OFFSET to SQLite inside an async Express 4 handler; the rejection reaches
+// `Server.js`'s unhandledRejection handler, which exits the process (DoS fix, P2-R26). Here: the 500 page.
 describe('GET /me/sessions paging (legacy MeController.getSessions)', () => {
   const sessions = async (query: string) => {
     const { app } = await makeApp()
