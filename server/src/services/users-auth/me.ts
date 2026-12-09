@@ -8,8 +8,6 @@ import { mediaProgressToOldJSON, type MediaProgressRow } from '../../serializers
 import { podcastEpisodeToOldJSON } from '../../serializers/podcast'
 import { isPodcastMedia, type LibraryItemService } from '../library-items'
 
-/** Legacy `utils.toNumber`: `isNaN(val)` coerces like `Number(val)`, so query arrays and objects behave as in legacy. */
-export const toNumber = (val: unknown, fallback = 0): number => (val === null || Number.isNaN(Number(val)) ? fallback : Number(val))
 
 /** Legacy `User.getOldMediaProgress(libraryItemId, episodeId)`: the first progress row of the item (of that episode, when given). */
 export function findOldMediaProgress(progress: MediaProgressRow[], libraryItemId: string, episodeId: string | null) {

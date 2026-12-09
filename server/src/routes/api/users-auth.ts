@@ -14,14 +14,15 @@ import { clientOf } from '../auth'
 import { playbackSessionToJSON, type OpenPlaybackSession } from '../../serializers/playback-session'
 import { loadUserMediaProgress, userToOldJSONForBrowser, userLoginResponse } from '../../serializers/user'
 import { mediaProgressToOldJSON } from '../../serializers/media-progress'
-import { findOldMediaProgress, toNumber } from '../../services/users-auth/me'
-import { isUUID } from '../../services/users-auth/account'
+import { findOldMediaProgress } from '../../services/users-auth/me'
+import { isUUID, toNumber } from '../../lib/legacy-utils'
 import type { ProgressPayload } from '../../services/users-auth/progress'
 
 /** Legacy `MeController.getListeningSessions` / `getItemListeningSessions` paging: a slice of the whole list. */
 function sessionsPage(listeningSessions: OpenPlaybackSession[], query: Record<string, unknown>, toJSON: (s: OpenPlaybackSession) => object = playbackSessionToJSON) {
-  const itemsPerPage = toNumber(query.itemsPerPage, 10) || 10
-  const page = toNumber(query.page, 0)
+  // `toNumber` is null only for a null fallback: `!` below is safe.
+  const itemsPerPage = toNumber(query.itemsPerPage, 10)! || 10
+  const page = toNumber(query.page, 0)!
   const start = page * itemsPerPage
   return {
     total: listeningSessions.length,
@@ -193,8 +194,8 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
       .get('/me/sessions', async (c) => {
         const user = c.get('user')!
         const query = qsQuery(c)
-        const page = Math.max(0, toNumber(query.page, 0))
-        const itemsPerPage = Math.max(1, toNumber(query.itemsPerPage, 10))
+        const page = Math.max(0, toNumber(query.page, 0)!)
+        const itemsPerPage = Math.max(1, toNumber(query.itemsPerPage, 10)!)
         if (user.type === 'guest') return json(c, { sessions: [], total: 0, numPages: 0, page, itemsPerPage })
         // Express's `req.headers[...]` holds the raw header; an empty cookie falls back to it like legacy's `||`.
         const refreshToken = readCookie(c, REFRESH_COOKIE) || c.req.header('x-refresh-token')

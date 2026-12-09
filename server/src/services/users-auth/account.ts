@@ -8,9 +8,6 @@ import { logger } from '../../lib/logger'
 import { canUseDevice } from '../../serializers/user'
 import type { SettingsService } from '../settings'
 
-/** Legacy `utils.isUUID` (uuid 8.3.2 `validate`): versions 1-5 and the nil UUID. */
-const UUID_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000)$/i
-export const isUUID = (str: unknown): boolean => !!str && typeof str === 'string' && UUID_RE.test(str)
 
 const AVAILABILITY = ['adminOrUp', 'userOrUp', 'guestOrUp', 'specificUsers']
 
