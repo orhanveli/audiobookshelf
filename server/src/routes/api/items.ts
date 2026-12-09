@@ -9,7 +9,7 @@ import { errorPage } from '../../http/not-found'
 import { qsQuery } from '../../http/query'
 import { sendFile, xAccelResponse, type SendFileError } from '../../http/send-file'
 import { sendStatus } from '../../http/send-status'
-import { receiveUpload, removeUploadTempFiles, requireUploadPermission, type UploadedFile } from '../../http/upload'
+import { receiveUpload, removeUploadTempFiles, requireUploadPermission } from '../../http/upload'
 import { zipResponse } from '../../http/zip'
 import { logger } from '../../lib/logger'
 import { getAudioMimeTypeFromExtname } from '../../lib/mime'
@@ -163,7 +163,7 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       // MiscController.handleUpload, behind requireUploadPermission so a user without `upload` writes nothing to disk.
       .post('/upload', requireUploadPermission, async (c) => {
-        let upload: { fields: Record<string, string>; files: Record<string, UploadedFile[]> } = { fields: {}, files: {} }
+        let upload: Awaited<ReturnType<typeof receiveUpload>> = { fields: {}, files: {} }
         if (isMultipartWithBody(c)) {
           try {
             upload = await receiveUpload(c, { tmpDir: join(deps.config.metadataPath, 'tmp') })
@@ -172,10 +172,12 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
             return errorPage(c, 500, 'Internal Server Error')
           }
         }
-        const result = await deps.areas.items.upload.handleUpload(c.get('user')!, upload.fields, Object.values(upload.files).flat())
-        // Legacy's parser deletes the temp files the handler did not move when the response closes.
-        await removeUploadTempFiles(upload.files)
-        return uploadResponse(c, result)
+        try {
+          return uploadResponse(c, await deps.areas.items.upload.handleUpload(c.get('user')!, upload.fields, Object.values(upload.files).flat()))
+        } finally {
+          // Legacy's parser deletes the temp files the handler did not move when the response closes, a thrown handler included.
+          await removeUploadTempFiles(upload.files)
+        }
       })
   )
 }

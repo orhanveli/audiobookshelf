@@ -16,8 +16,8 @@ const twoFiles: Multipart['files'] = [
   { field: '0', filename: 'a.mp3', content: 'first uploaded file' },
   { field: '1', filename: 'b.mp3', content: 'second uploaded file' }
 ]
-const upload = (fields: Record<string, string>, files: Multipart['files'] = twoFiles): Multipart => ({ fields, files })
-const toBooks = (extra: Record<string, string>) => ({ library: books.library, folder: books.folder, ...extra })
+const upload = (fields: NonNullable<Multipart['fields']>, files: Multipart['files'] = twoFiles): Multipart => ({ fields, files })
+const toBooks = (extra: NonNullable<Multipart['fields']>) => ({ library: books.library, folder: books.folder, ...extra })
 const UPLOADED = ['<MEDIA>/books/Uploaded Author/Uploaded Title/a.mp3', '<MEDIA>/books/Uploaded Author/Uploaded Title/b.mp3']
 
 export const cases: ContractCase[] = [
@@ -63,6 +63,37 @@ export const cases: ContractCase[] = [
     path: '/api/upload',
     as: 'root',
     multipart: upload(toBooks({ title: 'Book Solo', author: 'Author Two', overwrite: '1' }), [{ field: '0', filename: 'book.m4b', content: 'replaced' }]),
+    mutates: true,
+    files: ['<MEDIA>/books/Author Two/Book Solo/book.m4b']
+  },
+  // Path traversal: every name is sanitized (separators stripped, a dots-only part dropped) and busboy keeps only a file
+  // name's base, so each upload lands under the library folder. `files` lists where it lands and where it would have
+  // escaped to (compared for absence); escapes above the media root cannot be listed (the harness confines `files`).
+  ...[
+    { name: "author '../..'", fields: { title: 'Trav A', author: '../..' }, file: 'a.mp3', files: ['<MEDIA>/books/Trav A/a.mp3', '<MEDIA>/Trav A/a.mp3'] },
+    { name: "series '..'", fields: { title: 'Trav B', author: 'Trav Author', series: '..' }, file: 'a.mp3', files: ['<MEDIA>/books/Trav Author/Trav B/a.mp3', '<MEDIA>/books/Trav B/a.mp3'] },
+    { name: "title 'a/../../b'", fields: { title: 'a/../../b' }, file: 'a.mp3', files: ['<MEDIA>/books/a....b/a.mp3', '<MEDIA>/b/a.mp3', '<MEDIA>/books/b/a.mp3'] },
+    { name: "a file named '../../evil.mp3'", fields: { title: 'Trav D' }, file: '../../evil.mp3', files: ['<MEDIA>/books/Trav D/evil.mp3', '<MEDIA>/evil.mp3', '<MEDIA>/books/evil.mp3'] }
+  ].map(
+    (t): ContractCase => ({
+      name: `upload: traversal, ${t.name}, as root`,
+      method: 'POST',
+      path: '/api/upload',
+      as: 'root',
+      multipart: upload(toBooks(t.fields), [{ field: '0', filename: t.file, content: 'traversal' }]),
+      mutates: true,
+      files: t.files
+    })
+  ),
+  // express-fileupload makes a repeated field an array: the handler's typeof checks refuse it, and overwrite stays off.
+  { name: 'upload: title sent twice as admin (400)', method: 'POST', path: '/api/upload', as: 'admin', multipart: upload(toBooks({ title: ['Twice A', 'Twice B'] })) },
+  { name: 'upload: library sent twice as admin (400)', method: 'POST', path: '/api/upload', as: 'admin', multipart: upload({ library: [books.library, books.library], folder: books.folder, title: 'Twice' }) },
+  {
+    name: 'upload: overwrite sent twice as root (409, overwrite off)',
+    method: 'POST',
+    path: '/api/upload',
+    as: 'root',
+    multipart: upload(toBooks({ title: 'Book Solo', author: 'Author Two', overwrite: ['1', '1'] }), [{ field: '0', filename: 'book.m4b', content: 'replaced' }]),
     mutates: true,
     files: ['<MEDIA>/books/Author Two/Book Solo/book.m4b']
   },
