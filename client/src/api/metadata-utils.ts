@@ -1,5 +1,8 @@
 import { api } from '@/lib/http'
 import { encode } from '@/lib/encode'
+import { qk } from './keys'
+import { queryClient } from './query-client'
+import type { CustomMetadataProvider } from './types/config-b'
 
 export type MetadataValueKind = 'genre' | 'tag'
 
@@ -19,4 +22,22 @@ export async function renameValue(kind: MetadataValueKind, from: string, to: str
 /** `DELETE /api/{genres,tags}/:encoded`. */
 export function removeValue(kind: MetadataValueKind, value: string): Promise<{ numItemsUpdated: number }> {
   return api.delete(`/api/${kind}s/${encode(value)}`)
+}
+
+/** `GET /api/custom-metadata-providers`. */
+export async function loadCustomProviders(): Promise<CustomMetadataProvider[]> {
+  return (await api.get<{ providers: CustomMetadataProvider[] }>('/api/custom-metadata-providers')).providers
+}
+
+/** `POST /api/custom-metadata-providers`; the search providers list is refetched. */
+export async function addCustomProvider(body: { name: string; url: string; mediaType: 'book'; authHeaderValue: string }): Promise<CustomMetadataProvider> {
+  const { provider } = await api.post<{ provider: CustomMetadataProvider }>('/api/custom-metadata-providers', body)
+  void queryClient.invalidateQueries({ queryKey: qk.searchProviders() })
+  return provider
+}
+
+/** `DELETE /api/custom-metadata-providers/:id`; the search providers list is refetched. */
+export async function removeCustomProvider(id: string): Promise<void> {
+  await api.delete(`/api/custom-metadata-providers/${id}`)
+  void queryClient.invalidateQueries({ queryKey: qk.searchProviders() })
 }
