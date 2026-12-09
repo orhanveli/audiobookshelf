@@ -1,6 +1,6 @@
-import { PageStub } from '@/components/app/PageStub'
+import { ManageValues } from './manage-values'
 
-/** Legacy `pages/config/item-metadata-utils/tags.vue`; stub until its area task ports it. */
+/** Legacy `pages/config/item-metadata-utils/tags.vue`. Non-admins are redirected by the route. */
 export function Page() {
-  return <PageStub name="config/item-metadata-utils/tags" />
+  return <ManageValues kind="tag" />
 }
