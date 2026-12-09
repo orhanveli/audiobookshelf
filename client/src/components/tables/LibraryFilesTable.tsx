@@ -42,8 +42,7 @@ export function LibraryFilesTable({ libraryItem, expanded, inModal, className }:
   }
 
   return (
-    // Legacy's Files tab passed `:is-missing` to a table with no such prop: Vue 2 put it on the root as an attribute, with no visible change.
-    <div className={cn('w-full my-2', className)} is-missing={inModal && libraryItem.isMissing ? 'true' : undefined}>
+    <div className={cn('w-full my-2', className)}>
       <div
         className="w-full bg-primary px-4 md:px-6 py-2 flex items-center cursor-pointer"
         onClick={(e) => {

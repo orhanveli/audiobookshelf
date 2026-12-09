@@ -72,17 +72,3 @@ test('collapsed by default; inModal hides "More Info"', async () => {
   await openMenu(user, 'a.mp3')
   expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent)).toEqual(['Download', 'Delete'])
 })
-
-test("a missing item's Files tab table carries legacy's is-missing attribute; the item page's does not", async () => {
-  signIn(makeUser('root'))
-  const missing = { ...item, isMissing: true } as ItemPageLibraryItem
-  const modal = renderWithProviders(<LibraryFilesTable libraryItem={missing} expanded inModal />)
-  const root = (await screen.findByText('cover.jpg')).closest('.my-2') as HTMLElement
-  expect(root).toHaveAttribute('is-missing', 'true')
-  // Nothing else changes: the files still list
-  expect(screen.getByText('a.mp3')).toBeInTheDocument()
-  modal.unmount()
-
-  renderWithProviders(<LibraryFilesTable libraryItem={missing} expanded />)
-  expect((await screen.findByText('cover.jpg')).closest('.my-2')).not.toHaveAttribute('is-missing')
-})
