@@ -156,7 +156,10 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
 }
 
 /** Legacy `User.createUpdateMediaProgressFromPayload`: checks the item and the user's access, then updates or creates the progress row. */
-export async function createUpdateMediaProgress(db: Db, user: UserRow, progressPayload: Record<string, unknown>): Promise<ProgressResult> {
+export async function createUpdateMediaProgress(db: Db, user: UserRow, payload: Record<string, unknown>): Promise<ProgressResult> {
+  // An invalid finishedAt is ignored (legacy stores the text 'Invalid date'; porting/users-auth.md): a finish then takes the request time.
+  const { finishedAt, ...withoutFinishedAt } = payload
+  const progressPayload = finishedAt && Number.isNaN(toDate(finishedAt).valueOf()) ? withoutFinishedAt : payload
   let mediaProgress: MediaProgressRow | undefined
   let mediaItemId: string
   let podcastId: string | null = null
