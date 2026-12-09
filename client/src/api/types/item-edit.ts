@@ -71,3 +71,11 @@ export interface MatchResult {
   artistName?: string | null
   [extra: string]: unknown
 }
+
+/** An expanded item's `libraryFiles` entry (the Cover tab reads image files). */
+export interface LibraryFile {
+  ino: string
+  fileType: string
+  metadata: { path: string; filename?: string; [extra: string]: unknown }
+  [extra: string]: unknown
+}
