@@ -240,15 +240,17 @@ describe('book', () => {
     expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent)).toEqual(['Your Playlists'])
   })
 
-  test('socket item_updated for this item (global handler, no page listener) re-renders the title', async () => {
+  test('socket item_updated for this item re-renders the title (through the global handler)', async () => {
     signIn(makeUser('root'))
     serveItem(makeBook())
     renderApp('/item/li1')
     expect(await screen.findByRole('heading', { name: 'Book One' })).toBeInTheDocument()
-    await waitFor(() => expect(sockets.at(-1)?.handlers.get('item_updated')?.size).toBe(1))
     const updated = makeBook({}, { metadata: { ...makeBook().media.metadata, title: 'Book Renamed' } })
-    sockets.at(-1)?.trigger('item_updated', updated)
-    expect(await screen.findByRole('heading', { name: 'Book Renamed' })).toBeInTheDocument()
+    // Other components listen too (the item edit modal); re-send until the global handler is subscribed.
+    await waitFor(() => {
+      sockets.at(-1)?.trigger('item_updated', updated)
+      expect(screen.getByRole('heading', { name: 'Book Renamed' })).toBeInTheDocument()
+    })
   })
 })
 
