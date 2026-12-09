@@ -249,5 +249,17 @@ export function xAccelResponse(c: Context<AppEnv>, absPath: string): Response | 
 export function pipeFile(c: Context<AppEnv>, absPath: string, contentType: string): Response {
   disableIdleTimeout(c)
   c.set('skipEtag', true)
-  return c.body(Bun.file(absPath).stream(), 200, { 'content-type': contentType })
+  // Bun buffers a stream that is done before the response starts (any small file) and sends `Content-Length`; a direct stream
+  // flushed per chunk is sent chunked, like legacy's pipe.
+  const body = new ReadableStream({
+    type: 'direct',
+    async pull(controller: { write(chunk: Uint8Array): void; flush(): unknown; close(): void }) {
+      for await (const chunk of Bun.file(absPath).stream()) {
+        controller.write(chunk)
+        await controller.flush()
+      }
+      controller.close()
+    }
+  } as unknown as UnderlyingDefaultSource<Uint8Array>)
+  return c.body(body, 200, { 'content-type': contentType })
 }
