@@ -57,13 +57,21 @@ function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stub
   return {
     path: fill(c.path),
     headers: Object.fromEntries(Object.entries(c.headers ?? {}).map(([k, v]) => [k, fill(v)])),
-    body: c.body === undefined ? undefined : JSON.parse(fill(JSON.stringify(c.body)))
+    body: c.body === undefined ? undefined : JSON.parse(fill(JSON.stringify(c.body))),
+    multipart: c.multipart && { fields: Object.fromEntries(Object.entries(c.multipart.fields ?? {}).map(([k, v]) => [k, fill(v)])), files: c.multipart.files ?? [] }
   }
+}
+
+function formData(multipart: { fields: Record<string, string>; files: Array<{ field: string; filename: string; content: string }> }): FormData {
+  const form = new FormData()
+  for (const [name, value] of Object.entries(multipart.fields)) form.append(name, value)
+  for (const file of multipart.files) form.append(file.field, new Blob([file.content]), file.filename)
+  return form
 }
 
 /** True when any selected case (its request or its `setup`) uses `{{stubOrigin}}`: then the stub server runs for the whole run. */
 export function needsStub(selected: ContractCase[]): boolean {
-  const uses = (r: ContractRequest) => JSON.stringify([r.path, r.headers, r.body]).includes('{{stubOrigin}}')
+  const uses = (r: ContractRequest) => JSON.stringify([r.path, r.headers, r.body, r.multipart?.fields]).includes('{{stubOrigin}}')
   return selected.some((c) => uses(c) || (c.setup ?? []).some(uses))
 }
 
@@ -74,7 +82,7 @@ export async function startStubIfNeeded(selected: ContractCase[], dir?: string):
 export async function capture(server: ServerHandle, tokens: Tokens, c: ContractRequest, stubOrigin?: string): Promise<Captured> {
   // An actor without a login (S2 adds `tagged` to the fixture) must never go out as anonymous; checked before any placeholder fill.
   if (c.as !== 'anon' && !tokens[c.as]) throw new Error(`no fixture credentials for actor "${c.as}"`)
-  const { path: casePath, headers: caseHeaders, body: caseBody } = fillTokens(tokens, c, stubOrigin)
+  const { path: casePath, headers: caseHeaders, body: caseBody, multipart } = fillTokens(tokens, c, stubOrigin)
   // Header names are case-insensitive: lower-case the case's, then add ours only where the case didn't set one (the case wins).
   const headers: Record<string, string> = Object.fromEntries(Object.entries(caseHeaders).map(([k, v]) => [k.toLowerCase(), v]))
   if (c.as !== 'anon') {
@@ -84,7 +92,7 @@ export async function capture(server: ServerHandle, tokens: Tokens, c: ContractR
   const res = await fetch(`${server.baseUrl}${casePath}`, {
     method: c.method,
     headers,
-    body: caseBody === undefined ? undefined : JSON.stringify(caseBody),
+    body: multipart ? formData(multipart) : caseBody === undefined ? undefined : JSON.stringify(caseBody),
     redirect: 'manual'
   })
   const out: Record<string, string> = {}

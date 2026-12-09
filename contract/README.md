@@ -69,6 +69,7 @@ With `allow` set on a JSON response, if no allowed value actually differs the bo
 - `bodyMasks: ['<lastBuildDate>[^<]*</lastBuildDate>']`: regex sources applied to a non-JSON text body (XML, HTML, plain text) on both sides before comparing; matches become `<MASKED>`. For a value legacy computes per request. Give each entry a reason comment, like `allow`.
 - `capture: { sid: '/id' }`: name to a JSON pointer into this case's response body. Each server's own value is saved and `{{var:sid}}` in the `path`, `headers` or `body` of a later case on the same server pair (a `pairGroup`, or the shared read-only pair) becomes that server's value: for ids a server makes up, such as a playback session id that later cases sync and close. A missing value, or a body that is not JSON, fails the run.
 - `{{stubOrigin}}` in `path`, `headers`, `body` or a `setup` request: the stub server's origin (below).
+- `multipart: { fields: { library: '<id>' }, files: [{ field: '0', filename: 'a.mp3', content: 'bytes' }] }`: sends a `multipart/form-data` body instead of `body` (uploads); `fetch` sets the content type with its own boundary. Field values take the placeholders `body` takes.
 - `repeat: n`: the request is sent n times and only the last response is compared (rate limit cases; pair with `mutates`, since the limiter's counter outlives the case).
 
 ## Request details

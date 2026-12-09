@@ -67,6 +67,19 @@ describe('token placeholders', () => {
   })
 })
 
+describe('multipart bodies', () => {
+  test('fields (with placeholders) and files go out as multipart/form-data with fetch\'s boundary', async () => {
+    const r = await sent(kase({ method: 'POST', multipart: { fields: { library: 'lib-1', t: '{{accessToken}}' }, files: [{ field: '0', filename: 'a.mp3', content: 'AAA' }, { field: '1', filename: 'b.mp3', content: 'BBB' }] } }))
+    const type = Object.fromEntries(r.headers)['content-type']!
+    expect(type).toStartWith('multipart/form-data; boundary=')
+    const form = await new Response(r.body, { headers: { 'content-type': type } }).formData()
+    expect(form.get('library')).toBe('lib-1')
+    expect(form.get('t')).toBe('runner-token')
+    expect([(form.get('0') as File).name, await (form.get('0') as File).text()]).toEqual(['a.mp3', 'AAA'])
+    expect([(form.get('1') as File).name, await (form.get('1') as File).text()]).toEqual(['b.mp3', 'BBB'])
+  })
+})
+
 describe('actors without fixture credentials', () => {
   test('a case whose actor has no token is a harness error, never sent anonymously', async () => {
     let hit = false
