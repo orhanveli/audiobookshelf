@@ -6,7 +6,9 @@ import { canDownload } from '../../auth/item-access'
 import type { UserRow } from '../../db/schema'
 import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
+import { requireAuthor } from '../../http/author'
 import { requireLibraryItem } from '../../http/library-item'
+import { requireSeries } from '../../http/series'
 import { errorPage } from '../../http/not-found'
 import { qsQuery } from '../../http/query'
 import { pipeFile, sendFile, xAccelResponse, type SendFileError } from '../../http/send-file'
@@ -17,7 +19,9 @@ import { existsSync } from 'node:fs'
 import { authors } from '../../db/schema'
 import { eq } from 'drizzle-orm'
 import type { CacheOptions, CacheResult } from '../../services/cache-manager'
+import type { AuthorResult } from '../../services/items/authors'
 import type { CoverResponse } from '../../services/items/covers'
+import type { SeriesResult } from '../../services/items/series'
 import { isUUID } from '../../lib/legacy-utils'
 import { logger } from '../../lib/logger'
 import { getAudioMimeTypeFromExtname } from '../../lib/mime'
@@ -97,6 +101,12 @@ function coverResponse(c: Context<AppEnv>, result: CoverResponse): Response {
 function cacheResponse(c: Context<AppEnv>, result: CacheResult, xAccel: boolean): Response {
   if ('status' in result) return sendStatus(c, result.status)
   return (xAccel ? xAccelResponse(c, result.path) : null) ?? pipeFile(c, result.path, result.contentType)
+}
+
+function authorResponse(c: Context<AppEnv>, result: AuthorResult | SeriesResult): Response {
+  if (result.kind === 'json') return json(c, result.body)
+  if (result.kind === 'status') return sendStatus(c, result.status)
+  return c.body(result.message, result.status, HTML)
 }
 
 function updateResponse(c: Context<AppEnv>, result: UpdateResult): Response {
@@ -352,6 +362,18 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
           await removeUploadTempFiles(upload.files)
         }
       })
+      // AuthorController (ApiRouter.js:218-224 order; `POST /authors/:id/match` is A7's)
+      .get('/authors/:id', requireAuthor, async (c) => {
+        const include = qsQuery(c).include || ''
+        // Legacy calls `.split` on an array or object `include` and the rejection exits the process (porting/items.md).
+        if (typeof include !== 'string') return errorPage(c, 500, 'Internal Server Error')
+        return json(c, await deps.areas.items.authors.findOne(c.get('user')!, c.get('author')!, include.split(',')))
+      })
+      .patch('/authors/:id', requireAuthor, async (c) => authorResponse(c, await deps.areas.items.authors.update(c.get('author')!, c.get('body'))))
+      .delete('/authors/:id', requireAuthor, async (c) => {
+        await deps.areas.items.authors.delete(c.get('author')!)
+        return sendStatus(c, 200)
+      })
       // AuthorController.getImage: public (authMiddleware), no author lookup before the options
       .get('/authors/:id/image', async (c) => {
         const query = qsQuery(c)
@@ -371,6 +393,20 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         return cacheResponse(c, await deps.areas.items.cache.handleAuthorCache(authorId, imageOptions(c, query)), false)
       })
+      .post('/authors/:id/image', requireAuthor, async (c) => authorResponse(c, await deps.areas.items.authors.uploadImage(c.get('user')!, c.get('author')!, c.get('body'))))
+      .delete('/authors/:id/image', requireAuthor, async (c) => authorResponse(c, await deps.areas.items.authors.deleteImage(c.get('author')!)))
+      // SeriesController
+      .get('/series/:id', requireSeries, async (c) => {
+        const include = qsQuery(c).include || ''
+        // Legacy calls `.split` on an array or object `include` and the rejection exits the process (porting/items.md).
+        if (typeof include !== 'string') return errorPage(c, 500, 'Internal Server Error')
+        const includes = include
+          .split(',')
+          .map((v) => v.trim())
+          .filter((v) => !!v)
+        return json(c, await deps.areas.items.series.findOne(c.get('user')!, c.get('series')!, c.get('libraryItemsInSeries')!, includes))
+      })
+      .patch('/series/:id', requireSeries, async (c) => authorResponse(c, await deps.areas.items.series.update(c.get('series')!, c.get('body'))))
       // CacheController: admin and up
       .post('/cache/purge', async (c) => {
         if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)

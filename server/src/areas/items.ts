@@ -1,10 +1,12 @@
 import { eq } from 'drizzle-orm'
-import { authors } from '../db/schema'
+import { authors, type AuthorRow } from '../db/schema'
 import type { BaseDeps } from '../deps'
 import { CacheManager } from '../services/cache-manager'
+import { AuthorService } from '../services/items/authors'
 import { CoverService, type CoverResult } from '../services/items/covers'
 import { ItemDeleteService } from '../services/items/delete'
 import { ItemReadService } from '../services/items/read'
+import { SeriesService } from '../services/items/series'
 import { ItemUpdateService } from '../services/items/update'
 import { UploadService } from '../services/items/upload'
 import type { LibraryItemExpanded } from '../services/library-items'
@@ -24,6 +26,10 @@ export interface ItemsArea extends AreaBag {
   cache: CacheManager
   /** Legacy `CoverManager` and the `LibraryItemController` cover writes. */
   covers: CoverService
+  /** Legacy `AuthorController` (A7's `match` excepted). */
+  authors: AuthorService
+  /** Legacy `SeriesController`. */
+  series: SeriesService
   /** `ApiRouter.handleDeleteLibraryItem` (`:378`). Used by A1. */
   handleDeleteLibraryItem(libraryItemId: string, mediaItemIds: string[], libraryId: string): Promise<void>
   /** `ApiRouter.checkRemoveEmptySeries` (`:419`). Used by A1, A7. */
@@ -36,6 +42,8 @@ export interface ItemsArea extends AreaBag {
   purgeImageCache(authorId: string): Promise<void>
   /** `CoverManager.downloadCoverFromUrlNew(url, item.id, item.isFile ? null : item.path)`. */
   uploadCoverFromUrl(item: LibraryItemExpanded, url: string): Promise<CoverResult>
+  /** `AuthorFinder.saveAuthorImage(author.id, url)`, SSRF-guarded: the saved path or the download error text. Used by A7. */
+  saveAuthorImage(author: AuthorRow, url: string): Promise<{ path: string } | { error: string }>
 }
 
 export function createItemsArea(base: BaseDeps): ItemsArea {
@@ -47,6 +55,7 @@ export function createItemsArea(base: BaseDeps): ItemsArea {
   })
   const covers = new CoverService({ db: base.db, config: base.config, settings: base.settings, cache, ports: base.ports })
   const deleter = new ItemDeleteService({ db: base.db, config: base.config, libraryItems: base.libraryItems, feeds: base.feeds, filterData: base.filterData, cache, ports: base.ports })
+  const authorService = new AuthorService({ db: base.db, config: base.config, libraryItems: base.libraryItems, filterData: base.filterData, cache, covers, ports: base.ports })
   return {
     read: new ItemReadService({ db: base.db, libraryItems: base.libraryItems, feeds: base.feeds, shares: base.shares, ports: base.ports }),
     upload: new UploadService({ db: base.db, libraries: base.libraries, libraryItems: base.libraryItems }),
@@ -54,12 +63,15 @@ export function createItemsArea(base: BaseDeps): ItemsArea {
     deleter,
     cache,
     covers,
+    authors: authorService,
+    series: new SeriesService({ db: base.db, feeds: base.feeds, ports: base.ports }),
     handleDeleteLibraryItem: (libraryItemId, mediaItemIds, libraryId) => deleter.handleDeleteLibraryItem(libraryItemId, mediaItemIds, libraryId),
     checkRemoveEmptySeries: (seriesIds) => deleter.checkRemoveEmptySeries(seriesIds),
     checkRemoveAuthorsWithNoBooks: (authorIds) => deleter.checkRemoveAuthorsWithNoBooks(authorIds),
     purgeCoverCache: (libraryItemId) => cache.purgeCoverCache(libraryItemId),
     purgeImageCache: (authorId) => cache.purgeImageCache(authorId),
     uploadCoverFromUrl: (item, url) => covers.uploadCoverFromUrl(item, url),
+    saveAuthorImage: (author, url) => authorService.saveAuthorImage(author, url),
     // Legacy `CacheManager.init` creates the cache folders at startup.
     init: () => cache.ensureCachePaths()
   }

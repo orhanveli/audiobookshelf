@@ -173,8 +173,8 @@ export class CoverService {
     }
   }
 
-  /** `fileUtils.downloadImageFile`: axios rejects a non-2xx status; the content type must be `image/*` but not svg. */
-  private async downloadImageFile(url: string, path: string): Promise<void> {
+  /** `fileUtils.downloadImageFile`: axios rejects a non-2xx status; the content type must be `image/*` but not svg. Also used by `AuthorService.saveAuthorImage`. */
+  async downloadImageFile(url: string, path: string): Promise<void> {
     logger.debug(`[fileUtils] Downloading file to ${path}`)
     const response = await safeFetch(url, { timeoutMs: 30000, headers: { 'User-Agent': USER_AGENT } }, this.deps.config.ssrf)
     if (!response.ok) throw new Error(`Request failed with status code ${response.status}`)
