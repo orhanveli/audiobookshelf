@@ -155,11 +155,17 @@ describe('sendFile', () => {
     expect(res.headers.get('content-disposition')).toBe(legacyContentDisposition('Ünï code.mp3'))
   })
   test.each(['Ünï code.mp3', 'plain.mp3', 'a "quoted" name.mp3', 'Жук.mp3', '日本語 – 1.m4b', 'a%41.mp3', 'dir/with/slashes.mp3', 'emoji 😀.mp3'])('download name %j is what content-disposition writes', async (name) => {
-    const res = await appFor(() => file, () => ({ download: name })).request('/f')
+    const res = await appFor(
+      () => file,
+      () => ({ download: name })
+    ).request('/f')
     expect(res.headers.get('content-disposition')).toBe(legacyContentDisposition(name))
   })
   test('download with an empty name uses the path, and a Content-Disposition in headers is ignored', async () => {
-    const res = await appFor(() => file, () => ({ download: '', headers: { 'content-disposition': 'inline' } })).request('/f')
+    const res = await appFor(
+      () => file,
+      () => ({ download: '', headers: { 'content-disposition': 'inline' } })
+    ).request('/f')
     expect(res.headers.get('content-disposition')).toBe('attachment; filename="book.mp3"')
   })
 
@@ -189,7 +195,10 @@ describe('sendFile', () => {
   describe('onError: the callback form (`res.download(path, name, cb)`)', () => {
     const seen: SendFileError[] = []
     const answer = (path: string, headers: Record<string, string> = {}) =>
-      appFor(() => path, () => ({ download: 'b.mp3', onError: (e) => (seen.push(e), new Response(`cb ${e.status ?? '-'} ${e.code ?? '-'}`, { status: 599 })) })).request('/f', { headers })
+      appFor(
+        () => path,
+        () => ({ download: 'b.mp3', onError: (e) => (seen.push(e), new Response(`cb ${e.status ?? '-'} ${e.code ?? '-'}`, { status: 599 })) })
+      ).request('/f', { headers })
     test('gets every error send reports, with its status and fs code, and answers the request', async () => {
       seen.length = 0
       expect(await (await answer(join(dir, 'nope.mp3'))).text()).toBe('cb 404 ENOENT')
@@ -247,6 +256,17 @@ describe('pipeFile', () => {
     expect(Buffer.from(await res.arrayBuffer()).equals(body)).toBe(true)
     expect(res.headers.get('content-type')).toBe('audio/mpeg')
     for (const name of ['etag', 'last-modified', 'accept-ranges', 'content-range', 'content-length']) expect([name, res.headers.get(name)]).toEqual([name, null])
+  })
+
+  test('is sent chunked by Bun.serve, without a Content-Length, as Express pipes it', async () => {
+    const server = Bun.serve({ port: 0, fetch: app.fetch })
+    try {
+      const res = await fetch(`http://localhost:${server.port}/p`)
+      expect(Buffer.from(await res.arrayBuffer()).equals(body)).toBe(true)
+      expect([res.headers.get('content-length'), res.headers.get('transfer-encoding')]).toEqual([null, 'chunked'])
+    } finally {
+      server.stop(true)
+    }
   })
 })
 
