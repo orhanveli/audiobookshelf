@@ -1,6 +1,7 @@
 import { count, eq, inArray } from 'drizzle-orm'
 import type { Db } from '../../db'
 import type { UserPermissions } from '../../db/json-types'
+import { parseSequelizeBool } from '../../db/types'
 import { books, playbackSessions, playlists, podcastEpisodes, podcasts, users, type UserRow } from '../../db/schema'
 import { hashPassword } from '../../auth/password'
 import { logger } from '../../lib/logger'
@@ -17,17 +18,6 @@ type Result<T> = T | { status: 400 | 403; error?: string }
 /** Legacy `User.accountTypes`: root is excluded, there can only be one. */
 const ACCOUNT_TYPES = ['admin', 'user', 'guest']
 const KEYS_THAT_CANNOT_BE_UPDATED = ['id', 'pash', 'token', 'extraData', 'bookmarks']
-
-/**
- * What legacy stores for `user.isActive = value`: Sequelize's BOOLEAN `_sanitize` (`'true'`/`'false'`), then SQLite's numeric
- * affinity for numeric text (`'0'` is 0), read back as a boolean.
- */
-function storedBoolean(value: unknown): boolean {
-  if (value === 'true') return true
-  if (value === 'false') return false
-  if (typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value))) return Number(value) !== 0
-  return !!value
-}
 
 /** Legacy `Array.isArray(v) && every string`, else the value is dropped with a warning. */
 function stringList(value: unknown, action: string, name: string): string[] | null {
@@ -245,7 +235,8 @@ export class UsersAdminService {
       hasUpdates = true
     }
     if (body.isActive !== undefined && !!body.isActive !== user.isActive) {
-      next.isActive = storedBoolean(body.isActive)
+      // Sequelize BOOLEAN `_sanitize` on `set`; what the column then stores is the shared `sequelizeBool` writer's (P2-R33).
+      next.isActive = parseSequelizeBool(body.isActive) as boolean
       hasUpdates = true
     }
     if (body.lastSeen && typeof body.lastSeen === 'number') {
@@ -265,9 +256,13 @@ export class UsersAdminService {
         if (tokens) logger.info(`[UserController] Invalidated JWT sessions for user ${next.username} and rotated tokens for current session`)
         else logger.info(`[UserController] Invalidated JWT sessions for user ${next.username}`)
       }
-      next.updatedAt = new Date()
-      const { id, ...fields } = next
-      this.deps.db.transaction((tx) => tx.update(users).set(fields).where(eq(users.id, id)).run(), { behavior: 'immediate' })
+      // Legacy `user.save()` writes, and stamps updatedAt, only when a set value changed (lodash isEqual; DATE._isChanged by time):
+      // e.g. `isActive: 'false'` on an inactive user or an equal `lastSeen` still emits and answers, but writes nothing.
+      if ((Object.keys(next) as Array<keyof UserRow>).some((key) => !Bun.deepEquals(next[key], user[key]))) {
+        next.updatedAt = new Date()
+        const { id, ...fields } = next
+        this.deps.db.transaction((tx) => tx.update(users).set(fields).where(eq(users.id, id)).run(), { behavior: 'immediate' })
+      }
     }
     return { user: next, hasUpdates, tokens }
   }

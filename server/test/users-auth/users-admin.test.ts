@@ -108,20 +108,40 @@ describe('API keys', () => {
   })
 })
 
-describe('PATCH /users/:id isActive (legacy Sequelize BOOLEAN sanitize, then SQLite numeric affinity)', () => {
-  test("'false' and '0' keep an inactive user inactive, 'yes' activates it", async () => {
-    const { deps, call } = await setup()
-    const target = await fixtureUser(deps, 'user')
-    const isActive = async () => (await fixtureUser(deps, 'user')).isActive
-    await call('PATCH', `/users/${target.id}`, { isActive: false })
-    expect(await isActive()).toBe(false)
+describe('PATCH /users/:id isActive (legacy Sequelize BOOLEAN sanitize through the shared parseSequelizeBool)', () => {
+  async function inactiveUser() {
+    const ctx = await setup()
+    const target = await fixtureUser(ctx.deps, 'user')
+    await ctx.call('PATCH', `/users/${target.id}`, { isActive: false })
+    return { ...ctx, target, row: () => fixtureUser(ctx.deps, 'user') }
+  }
+
+  test("'false' on an inactive user: same answer and emit, nothing written, updatedAt not re-stamped (legacy save() sees no change)", async () => {
+    const { call, target, row, emits } = await inactiveUser()
+    const before = await row()
+    expect(before.isActive).toBe(false)
     const res = await call('PATCH', `/users/${target.id}`, { isActive: 'false' })
     expect(((await res.json()) as { user: { isActive: unknown } }).user.isActive).toBe(false)
-    expect(await isActive()).toBe(false)
-    await call('PATCH', `/users/${target.id}`, { isActive: '0' })
-    expect(await isActive()).toBe(false)
-    await call('PATCH', `/users/${target.id}`, { isActive: 'yes' })
-    expect(await isActive()).toBe(true)
+    expect(emits('clientEmitter', 'user_updated').length).toBeGreaterThan(0)
+    expect(await row()).toEqual(before)
+  })
+
+  test('an equal lastSeen is no change either', async () => {
+    const { call, target, row } = await inactiveUser()
+    await call('PATCH', `/users/${target.id}`, { lastSeen: 1700000000000 })
+    const before = await row()
+    expect(before.lastSeen?.valueOf()).toBe(1700000000000)
+    await call('PATCH', `/users/${target.id}`, { lastSeen: 1700000000000 })
+    expect(await row()).toEqual(before)
+  })
+
+  // SQLite's numeric affinity never converts hex, binary or octal text, nor text with a leading Unicode space: legacy keeps
+  // the string, which is truthy. (`'0'` itself is stored as 0 by legacy: that is the shared writer's, P2-R33.)
+  test.each([['0x0'], ['0b0'], ['0o0'], [' 0'], ['yes']])('%p activates an inactive user, as legacy', async (value) => {
+    const { call, target, row } = await inactiveUser()
+    const res = await call('PATCH', `/users/${target.id}`, { isActive: value })
+    expect(((await res.json()) as { user: { isActive: unknown } }).user.isActive).toBe(value) // echoed as given, like legacy
+    expect((await row()).isActive).toBeTruthy()
   })
 })
 
