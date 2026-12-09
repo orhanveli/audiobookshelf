@@ -23,7 +23,7 @@ vi.mock('socket.io-client', () => fakeSocketModule())
 const lib1 = makeLibrary('lib1', { displayOrder: 1 })
 const lib2 = makeLibrary('lib2', { displayOrder: 2 })
 
-async function mountApp(path = '/library/lib1/narrators', libraries: Library[] = [lib1, lib2]) {
+async function mountApp(path = '/library/lib1/podcast/latest', libraries: Library[] = [lib1, lib2]) {
   sockets.length = 0
   useAppHandlers(libraries)
   signIn()
@@ -50,7 +50,7 @@ test('library_updated replaces the library in the cached list', async () => {
 test('library_removed of the current library moves to the next accessible one', async () => {
   const { socket, router } = await mountApp()
   socket.trigger('library_removed', lib1)
-  await waitFor(() => expect(router.state.location.pathname).toBe('/library/lib2/narrators'))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/library/lib2/podcast/latest'))
   // The new route's ensureLibrary must finish before the test ends (clearing the cache would cancel it).
   await waitFor(() => expect(router.state.status).toBe('idle'))
   expect(useLibraryStore.getState().currentLibraryId).toBe('lib2')
