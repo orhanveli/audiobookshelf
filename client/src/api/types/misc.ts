@@ -71,7 +71,8 @@ export interface RssFeed {
 export interface RssFeedEntity {
   id: string
   name: string
-  type: 'libraryItem' | 'collection' | 'series'
+  /** The `/api/feeds/<type>/<id>/open` segment. */
+  type: 'item' | 'collection' | 'series'
   feed?: RssFeed | null
   hasEpisodesWithoutPubDate?: boolean
 }
