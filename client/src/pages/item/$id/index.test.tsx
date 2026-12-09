@@ -202,11 +202,17 @@ describe('book', () => {
 
   test('detail filter links carry the base64 encoded once, as legacy', async () => {
     signIn(makeUser('root'))
-    serveItem(makeBook({}, { metadata: { ...makeBook().media.metadata, narrators: ['Anna'] } }))
+    serveItem(makeBook({}, { metadata: { ...makeBook().media.metadata, narrators: ['Anna', 'a~~~b', 'a???b'] } }))
     renderApp('/item/li1')
 
-    // base64('Anna') = 'QW5uYQ==': legacy's URL had %3D, not %253D
-    expect(await screen.findByRole('link', { name: 'Anna' })).toHaveAttribute('href', `${routerBasePath}/library/lib1/bookshelf?filter=narrators.QW5uYQ%3D%3D`)
+    // Legacy's URLs had %3D, %2B and %2F, not %253D, %252B and %252F
+    const href = (filter: string) => `${routerBasePath}/library/lib1/bookshelf?filter=narrators.${filter}`
+    // base64('Anna') = 'QW5uYQ=='
+    expect(await screen.findByRole('link', { name: 'Anna' })).toHaveAttribute('href', href('QW5uYQ%3D%3D'))
+    // base64('a~~~b') = 'YX5+fmI='
+    expect(screen.getByRole('link', { name: 'a~~~b' })).toHaveAttribute('href', href('YX5%2BfmI%3D'))
+    // base64('a???b') = 'YT8/P2I='
+    expect(screen.getByRole('link', { name: 'a???b' })).toHaveAttribute('href', href('YT8%2FP2I%3D'))
   })
 
   test('root gets the full legacy menu for a book with tracks', async () => {

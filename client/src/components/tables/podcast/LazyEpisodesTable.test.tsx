@@ -1,10 +1,9 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import type { UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw/http'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { PodcastEpisode, PodcastLibraryItem } from '@/api/types/library-item'
 import type { MediaProgress } from '@/api/types/user'
-import type { FilterSelectProps } from '@/components/controls/FilterSelect'
-import type { SortSelectProps } from '@/components/controls/SortSelect'
 import { routerBasePath } from '@/config'
 import { bus } from '@/lib/bus'
 import { useUiStore } from '@/stores/ui'
@@ -12,33 +11,6 @@ import { makeUser, signIn } from '@/test/app'
 import { server } from '@/test/msw'
 import { renderWithProviders } from '@/test/render'
 import { filterSortEpisodes, LazyEpisodesTable } from './LazyEpisodesTable'
-
-// Plain selects stand in for FilterSelect and SortSelect, so these tests drive the table's own filter and sort logic.
-vi.mock('@/components/controls/FilterSelect', () => ({
-  FilterSelect: ({ value, onChange, items }: FilterSelectProps) => (
-    <select aria-label="filter" value={value} onChange={(e) => onChange(e.target.value)}>
-      {items.map((i) => (
-        <option key={i.value} value={i.value}>
-          {i.text}
-        </option>
-      ))}
-    </select>
-  )
-}))
-vi.mock('@/components/controls/SortSelect', () => ({
-  SortSelect: ({ value, onChange, descending, onDescendingChange, items }: SortSelectProps) => (
-    <>
-      <select aria-label="sort" value={value} onChange={(e) => onChange(e.target.value)}>
-        {items.map((i) => (
-          <option key={i.value} value={i.value}>
-            {i.text}
-          </option>
-        ))}
-      </select>
-      <button onClick={() => onDescendingChange(!descending)}>toggle desc</button>
-    </>
-  )
-}))
 
 function episode(n: number, extra: Partial<PodcastEpisode> = {}): PodcastEpisode {
   return { libraryItemId: 'pi1', podcastId: 'p1', id: `e${n}`, index: n, season: null, episode: String(n), episodeType: null, title: `Episode ${n}`, subtitle: null, description: null, enclosure: null, guid: null, pubDate: null, chapters: [], audioFile: null, publishedAt: n * 1000, addedAt: 0, updatedAt: 0, duration: 60, ...extra }
@@ -96,6 +68,14 @@ const progress = (episodeId: string, isFinished: boolean): MediaProgress => ({
   finishedAt: null
 })
 
+/** The real FilterSelect/SortSelect: open the menu from its button (showing `current`), then pick `item` among the open menu's items. */
+async function pick(user: UserEvent, current: string, item: string) {
+  await user.click(screen.getByText(current, { selector: 'button span' }))
+  const menuItem = screen.getAllByRole('menuitem').find((li) => li.textContent?.startsWith(item))
+  if (!menuItem) throw new Error(`no menu item ${item}`)
+  await user.click(menuItem)
+}
+
 const rowTitles = () => screen.queryAllByText(/^Episode \d+$/).map((el) => el.textContent)
 
 function renderTable(episodes: PodcastEpisode[]) {
@@ -122,15 +102,16 @@ describe('LazyEpisodesTable', () => {
     expect(rowTitles()).toEqual(['Episode 3', 'Episode 2'])
     expect(screen.getByText('2 / 3')).toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('filter'), 'complete')
+    await pick(user, 'Incomplete', 'Complete')
     expect(rowTitles()).toEqual(['Episode 1'])
-    await user.selectOptions(screen.getByLabelText('filter'), 'in_progress')
+    await pick(user, 'Complete', 'In Progress')
     expect(rowTitles()).toEqual(['Episode 2'])
-    await user.selectOptions(screen.getByLabelText('filter'), 'all')
+    await pick(user, 'In Progress', 'Show All')
     expect(rowTitles()).toEqual(['Episode 3', 'Episode 2', 'Episode 1'])
     expect(localStorage.getItem('podcastEpisodesFilter')).toBe('all')
 
-    await user.click(screen.getByText('toggle desc'))
+    // Picking the current sort again flips the direction, as legacy
+    await pick(user, 'Pub Date', 'Pub Date')
     expect(rowTitles()).toEqual(['Episode 1', 'Episode 2', 'Episode 3'])
     expect(localStorage.getItem('podcastEpisodesSortBy')).toBe('publishedAt')
 
@@ -155,13 +136,14 @@ describe('LazyEpisodesTable', () => {
     const checkboxes = await screen.findAllByLabelText('Select episode')
     await user.click(checkboxes[0])
     expect(screen.getByRole('button', { name: 'Remove 1 episode(s)' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('filter')).toBeNull()
+    // The batch bar replaces the filter and sort selects
+    expect(screen.queryAllByText('Show All')).toHaveLength(0)
 
     // The batch bar's button comes before the rows' own
     await user.click(screen.getAllByRole('button', { name: 'Mark as Finished' })[0])
     await waitFor(() => expect(batch).toHaveBeenCalledWith([{ libraryItemId: 'pi1', episodeId: 'e2', isFinished: true }]))
     // Cleared after success
-    await waitFor(() => expect(screen.getByLabelText('filter')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Show All', { selector: 'button span' })).toBeInTheDocument())
   })
 
   test('500 episodes render at most 30 row elements', async () => {
