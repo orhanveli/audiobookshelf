@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Server } from 'node:http'
 import { eq } from 'drizzle-orm'
-import { libraryItems, users } from '../../src/db/schema'
+import { libraries, libraryFolders, libraryItems, users } from '../../src/db/schema'
 import { downloadAudioMimeType, isAppleMobileBrowser } from '../../src/services/items/files'
+import { sanitizeFilename } from '../../src/lib/upload-path'
 import { useTempDir } from '../auth/helpers'
 import { signedInApp } from './helpers'
 
@@ -158,8 +159,7 @@ describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
   beforeEach(() => void (consoleDebug = spyOn(console, 'debug').mockImplementation(() => {})))
   afterEach(() => consoleDebug.mockRestore())
 
-  test.each(['a:b:c?.mp3', 'con.mp3', '...', 'tail. . ', 'tab\there  two', 'Ünïcödé.m4b', 'x'.repeat(300) + '.mp3', '😀'.repeat(140) + '.flac', 'line\nbreak', 5, null])('sanitizeFilename(%p) as legacy', async (name) => {
-    const { sanitizeFilename } = await import('../../src/lib/upload-path')
+  test.each(['a:b:c?.mp3', 'con.mp3', '...', 'tail. . ', 'tab\there  two', 'Ünïcödé.m4b', 'x'.repeat(300) + '.mp3', '😀'.repeat(140) + '.flac', 'line\nbreak', '../../evil.mp3', 'a/b.mp3', '..\\x', '/etc/passwd', '. .', 5, null])('sanitizeFilename(%p) as legacy', (name) => {
     expect(sanitizeFilename(name)).toBe(legacyFileUtils.sanitizeFilename(name))
   })
 
@@ -167,7 +167,6 @@ describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
   async function uploadSetup() {
     const { deps } = await signedInApp()
     const root = mkdtempSync(join(media, 'lib-'))
-    const { libraryFolders, libraries } = await import('../../src/db/schema')
     const books = (await deps.db.select().from(libraries).where(eq(libraries.mediaType, 'book')))[0]!
     const folder = (await deps.db.select().from(libraryFolders).where(eq(libraryFolders.libraryId, books.id)))[0]!
     await deps.db.update(libraryFolders).set({ path: root }).where(eq(libraryFolders.id, folder.id))
@@ -189,12 +188,11 @@ describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
   test('a failed move rolls back the folders this request created', async () => {
     const { upload, root, as, fields, file } = await uploadSetup()
     expect(await upload.handleUpload(await as('admin'), fields({ title: 'T', author: 'A' }), [file('a.mp3'), file('b.mp3', '', true)])).toEqual({ kind: 'status', status: 500 })
-    expect((await import('node:fs')).existsSync(join(root, 'A'))).toBe(false)
+    expect(existsSync(join(root, 'A'))).toBe(false)
   })
 
   test('a failed move into an existing folder removes only the files this request created', async () => {
     const { upload, root, as, fields, file } = await uploadSetup()
-    const { mkdirSync, existsSync } = await import('node:fs')
     mkdirSync(join(root, 'A/T'), { recursive: true })
     writeFileSync(join(root, 'A/T/old.mp3'), 'old')
     expect(await upload.handleUpload(await as('admin'), fields({ title: 'T', author: 'A' }), [file('a.mp3'), file('b.mp3', '', true)])).toEqual({ kind: 'status', status: 500 })
@@ -203,7 +201,7 @@ describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
 
   test('an existing folder needs update permission: 403 "Forbidden" as text/plain', async () => {
     const { upload, root, as, fields, file } = await uploadSetup()
-    ;(await import('node:fs')).mkdirSync(join(root, 'A/T'), { recursive: true })
+    mkdirSync(join(root, 'A/T'), { recursive: true })
     expect(await upload.handleUpload(await as('user', { upload: true }), fields({ title: 'T', author: 'A' }), [file('a.mp3')])).toEqual({ kind: 'text', status: 403, message: 'Forbidden' })
   })
 
