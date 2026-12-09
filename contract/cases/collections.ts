@@ -26,8 +26,12 @@ const read = (name: string, urlPath: string, as: Actor): ContractCase => ({ name
 const dbTables = ['collections', 'collectionBooks']
 // A collection's `updatedAt` / `lastUpdate` is the time of the write on each server; once written it differs in every later case.
 const stamps = ['/collections/0/updatedAt', '/collections/1/updatedAt', '/lastUpdate']
-// Rows created by a write: random uuid and the insert time on each server.
-const createdBooks = Array.from({ length: 12 }, (_, i) => [`/collectionBooks/${i}/id`, `/collectionBooks/${i}/createdAt`]).flat()
+function bookRows(columns: string[], from = 2): string[] {
+  return Array.from({ length: 12 }, (_, i) => columns.map((col) => `/collectionBooks/${from + i}/${col}`)).flat()
+}
+// Rows created by a write: random uuid and the insert time on each server. The fixture's own two rows (0 and 1) stay compared
+// until the final delete shifts every row (`from` 0 there).
+const createdBooks = bookRows(['id', 'createdAt'])
 const write = (name: string, method: ContractRequest['method'], urlPath: string, as: Actor, body?: unknown, allow: string[] = []): ContractCase => ({
   name: `collections: ${name}`,
   method,
@@ -43,7 +47,7 @@ const write = (name: string, method: ContractRequest['method'], urlPath: string,
 // The two collections created near the end of the group, as rows 2 and 3 of `collections` (random id, insert time).
 const createdCollections = [2, 3].flatMap((i) => [`/collections/${i}/id`, `/collections/${i}/createdAt`, `/collections/${i}/updatedAt`])
 // Their books carry the new collection id.
-const createdLinks = Array.from({ length: 12 }, (_, i) => `/collectionBooks/${i}/collectionId`)
+const createdLinks = bookRows(['collectionId'])
 const createdResponse = ['/id', '/lastUpdate', '/createdAt']
 
 export const cases: ContractCase[] = [
@@ -91,6 +95,7 @@ export const cases: ContractCase[] = [
   write('add book to unknown collection (404)', 'POST', `/api/collections/${unknown}/book`, 'admin', { id: ebook }),
   write('add unknown book (404)', 'POST', `/api/collections/${empty}/book`, 'admin', { id: unknown }),
   write('add book without an id (404)', 'POST', `/api/collections/${empty}/book`, 'admin', {}),
+  write('add book with a number id (404)', 'POST', `/api/collections/${empty}/book`, 'admin', { id: 5 }),
   write('add book from another library (400)', 'POST', `/api/collections/${empty}/book`, 'admin', { id: podcast }),
   write('add book', 'POST', `/api/collections/${empty}/book`, 'admin', { id: ebook }),
   write('add book already in the collection (400)', 'POST', `/api/collections/${empty}/book`, 'admin', { id: ebook }),
@@ -128,6 +133,9 @@ export const cases: ContractCase[] = [
   write('create with a book twice (400)', 'POST', '/api/collections', 'admin', { name: 'Nope', libraryId: booksLibrary, books: [book1, book1] }),
   write('create with a book of another library (400)', 'POST', '/api/collections', 'admin', { name: 'Nope', libraryId: podcastsLibrary, books: [book1] }),
   write('create in an unknown library (400)', 'POST', '/api/collections', 'root', { name: 'Nope', libraryId: unknown, books: [book1] }),
+  // Sequelize builds `libraryId IN (...)` from an array: the books are found, then the create fails inside legacy's transaction.
+  write('create with an array libraryId (500)', 'POST', '/api/collections', 'admin', { name: 'Nope', libraryId: [booksLibrary], books: [book1] }),
+  write('create with an array libraryId that matches nothing (400)', 'POST', '/api/collections', 'admin', { name: 'Nope', libraryId: [unknown], books: [book1] }),
   write('create', 'POST', '/api/collections', 'admin', { name: 'New &amp; <b>Shiny</b>', libraryId: booksLibrary, description: 'Made by a case', books: [solo, book1, null, 3] }, [...createdResponse, ...createdCollections, ...createdLinks]),
   write('create a second one without description', 'POST', '/api/collections', 'root', { name: 'Second', libraryId: booksLibrary, books: [ebook] }, [...createdResponse, ...createdCollections, ...createdLinks]),
   // Reads inside the group (mutates keeps them on this pair) see the new collections; the order of the list is part of the contract.
@@ -144,5 +152,5 @@ export const cases: ContractCase[] = [
   write('delete as admin without delete permission (403)', 'DELETE', `/api/collections/${fixture}`, 'admin', undefined, [...createdCollections, ...createdLinks]),
   write('delete unknown as root (404)', 'DELETE', `/api/collections/${unknown}`, 'root', undefined, [...createdCollections, ...createdLinks]),
   // The deleted fixture collection was row 0: the created ones are rows 1 and 2 now.
-  write('delete', 'DELETE', `/api/collections/${fixture}`, 'root', undefined, [...createdCollections.map((p) => p.replace(/^\/collections\/(\d)/, (_, i) => `/collections/${Number(i) - 1}`)), ...createdLinks])
+  write('delete', 'DELETE', `/api/collections/${fixture}`, 'root', undefined, [...createdCollections.map((p) => p.replace(/^\/collections\/(\d)/, (_, i) => `/collections/${Number(i) - 1}`)), ...bookRows(['id', 'createdAt', 'collectionId'], 0)])
 ]

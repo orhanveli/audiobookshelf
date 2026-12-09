@@ -30,6 +30,21 @@ function includeOf(c: Context): string[] | null {
   return typeof raw === 'string' ? raw.split(',') : null
 }
 
+/** Legacy's Sequelize `findByPk`: null/undefined find nothing, a string or number is looked up, anything else throws. */
+const isPrimaryKey = (id: unknown): boolean => id === null || id === undefined || typeof id === 'string' || typeof id === 'number'
+
+/** A plain object (not null, not an array): Sequelize throws on one as a `where` value. */
+const isWhereObject = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * Legacy's `create` catch: with an array `libraryId` the items are found through `IN (...)`, then Sequelize's create fails inside the
+ * transaction and the handler answers its 500 text.
+ */
+function failedCreate(c: Context, logPrefix: string, message: string): Response {
+  logger.error(logPrefix, new Error('libraryId is an array'))
+  return text(c, message, 500)
+}
+
 const paging = (raw: unknown): number => (raw === undefined ? 0 : !isNaN(raw as number) ? Number(raw) : 0)
 
 /** Legacy `(req.body.books || []).filter((b) => !!b && typeof b == 'string')`; null where `.filter` throws (a truthy non-array). */
@@ -178,10 +193,11 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
       if (!libraryItemIds) return crash(c)
       if (!libraryItemIds.length) return text(c, 'Invalid collection data. No books', 400)
 
-      // A non-string libraryId matches no item here (porting/collections-feeds.md).
       const libraryId = reqBody.libraryId
-      const libraryItems = typeof libraryId === 'string' ? await collections.findBookItems(libraryItemIds, libraryId) : []
+      if (isWhereObject(libraryId)) return crash(c)
+      const libraryItems = typeof libraryId === 'string' || Array.isArray(libraryId) ? await collections.findBookItems(libraryItemIds, libraryId) : []
       if (libraryItems.length !== libraryItemIds.length) return text(c, 'Invalid collection data. Invalid books', 400)
+      if (Array.isArray(libraryId)) return failedCreate(c, '[CollectionController] create:', 'Failed to create collection')
 
       let newCollection: CollectionRow
       try {
@@ -237,7 +253,11 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
             wasUpdated = true
           }
         }
-        if (wasUpdated) collection = await collections.update(collection, collectionUpdatePayload)
+        if (wasUpdated) {
+          // Sequelize's validation refuses an object or array for the TEXT column and the update throws, before anything is written.
+          if (isWhereObject(collectionUpdatePayload.description) || Array.isArray(collectionUpdatePayload.description)) return crash(c)
+          collection = await collections.update(collection, collectionUpdatePayload)
+        }
 
         // If books array is passed in then update order in collection
         const order = body.books as { length?: unknown } | undefined | null
@@ -277,8 +297,8 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
       withCollection(async (c, collection) => {
         const user = c.get('user')!
         const id = c.get('body').id
-        // A non-string id finds nothing here (porting/collections-feeds.md).
-        const libraryItem = typeof id === 'string' ? await collections.findItem(id) : null
+        if (!isPrimaryKey(id)) return crash(c)
+        const libraryItem = id === null || id === undefined ? null : await collections.findItem(String(id))
         if (!libraryItem) return text(c, 'Book not found', 404)
         if (libraryItem.libraryId !== collection.libraryId) return text(c, 'Book in different library', 400)
 
@@ -402,18 +422,20 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
       if (typeof checked === 'string') return text(c, checked, 400)
       const { items, isPodcast, libraryItemIds } = checked
 
-      // A non-string libraryId matches no item here (porting/collections-feeds.md).
-      const libraryId = reqBody.libraryId as string
-      const libraryItems = typeof libraryId === 'string' ? await playlists.findItems(libraryItemIds, { libraryId, mediaType: isPodcast ? 'podcast' : 'book' }) : []
+      const libraryId = reqBody.libraryId
+      if (isWhereObject(libraryId)) return crash(c)
+      const libraryItems = typeof libraryId === 'string' || Array.isArray(libraryId) ? await playlists.findItems(libraryItemIds, { libraryId, mediaType: isPodcast ? 'podcast' : 'book' }) : []
       if (libraryItems.length !== libraryItemIds.length) return text(c, 'Invalid playlist data. Invalid items', 400)
       if (isPodcast) {
         const podcastEpisodeIds = items.map((i) => i.episodeId!)
         if ((await playlists.countEpisodes(podcastEpisodeIds)) !== podcastEpisodeIds.length) return text(c, 'Invalid playlist data. Invalid podcast episodes', 400)
       }
 
+      if (Array.isArray(libraryId)) return failedCreate(c, '[PlaylistController] create:', 'Failed to create playlist')
       try {
         const newPlaylist = playlists.create({
-          libraryId,
+          // A number or boolean is stored as given, as Sequelize does.
+          libraryId: libraryId as string,
           userId: user.id,
           name: nameCleaned,
           description: (reqBody.description as string) || null,
@@ -506,8 +528,8 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
         const itemToAdd = c.get('body') || {}
         if (!itemToAdd.libraryItemId) return text(c, 'Request body has no libraryItemId', 400)
 
-        // A non-string id finds nothing here (porting/collections-feeds.md).
-        const libraryItem = typeof itemToAdd.libraryItemId === 'string' ? await deps.libraryItems.getExpandedById(itemToAdd.libraryItemId) : null
+        if (!isPrimaryKey(itemToAdd.libraryItemId)) return crash(c)
+        const libraryItem = await deps.libraryItems.getExpandedById(String(itemToAdd.libraryItemId))
         if (!libraryItem) return text(c, 'Library item not found', 400)
         if (libraryItem.libraryId !== playlist.libraryId) return text(c, 'Library item in different library', 400)
         const episodeId = itemToAdd.episodeId as string | undefined

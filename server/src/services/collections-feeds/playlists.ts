@@ -4,6 +4,7 @@ import type { Db } from '../../db'
 import { libraryItems, playlistMediaItems, playlists, podcastEpisodes, type PlaylistRow, type UserRow } from '../../db/schema'
 import { playlistToOldJSONExpanded } from '../../serializers/playlist'
 import { getPlaylistExpanded, type PlaylistExpanded } from '../playlist-core'
+import { libraryIdWhere } from './collections'
 
 export type PlaylistEntry = { mediaItemId: string; mediaItemType: 'book' | 'podcastEpisode' }
 export type PlaylistJsonExpanded = ReturnType<typeof playlistToOldJSONExpanded>
@@ -56,12 +57,12 @@ export class PlaylistService {
   }
 
   /** Library items (id, mediaId) among `ids`, optionally of one library and media type, in rowid order (legacy has no ORDER BY). */
-  findItems(ids: string[], where: { libraryId?: string; mediaType?: string } = {}): Promise<Array<{ id: string; mediaId: string | null }>> {
+  findItems(ids: string[], where: { libraryId?: string | unknown[]; mediaType?: string } = {}): Promise<Array<{ id: string; mediaId: string | null }>> {
     if (!ids.length) return Promise.resolve([])
     return this.db
       .select({ id: libraryItems.id, mediaId: libraryItems.mediaId })
       .from(libraryItems)
-      .where(and(inArray(libraryItems.id, ids), where.libraryId === undefined ? undefined : eq(libraryItems.libraryId, where.libraryId), where.mediaType === undefined ? undefined : eq(libraryItems.mediaType, where.mediaType)))
+      .where(and(inArray(libraryItems.id, ids), where.libraryId === undefined ? undefined : libraryIdWhere(where.libraryId), where.mediaType === undefined ? undefined : eq(libraryItems.mediaType, where.mediaType)))
       .orderBy(asc(rowid(libraryItems)))
   }
 

@@ -89,6 +89,7 @@ export const cases: ContractCase[] = [
   // POST /playlists/:id/item
   write('add item without libraryItemId (400)', 'POST', `/api/playlists/${userPlaylist}/item`, 'user', {}),
   write('add unknown item (400)', 'POST', `/api/playlists/${userPlaylist}/item`, 'user', item(unknown)),
+  write('add item with a number libraryItemId (400)', 'POST', `/api/playlists/${userPlaylist}/item`, 'user', { libraryItemId: 5 }),
   write('add item from another library (400)', 'POST', `/api/playlists/${userPlaylist}/item`, 'user', item(podcast, episode2)),
   write('add book with an episodeId (400)', 'POST', `/api/playlists/${userPlaylist}/item`, 'user', item(book1, episode2)),
   write('add item already in the playlist (400)', 'POST', `/api/playlists/${userPlaylist}/item`, 'user', item(book1)),
@@ -136,6 +137,9 @@ export const cases: ContractCase[] = [
   write('create, unknown item (400)', 'POST', '/api/playlists', 'user', { name: 'Nope', libraryId: booksLibrary, items: [item(book1), item(unknown)] }),
   write('create, unknown episode (400)', 'POST', '/api/playlists', 'user', { name: 'Nope', libraryId: podcastsLibrary, items: [item(podcast, unknown)] }),
   write('create, the same episode twice (400)', 'POST', '/api/playlists', 'user', { name: 'Nope', libraryId: podcastsLibrary, items: [item(podcast, episode1), item(podcast, episode1)] }),
+  // Sequelize builds `libraryId IN (...)` from an array: the items are found, then the create fails inside legacy's transaction.
+  write('create with an array libraryId (500)', 'POST', '/api/playlists', 'user', { name: 'Nope', libraryId: [booksLibrary], items: [item(book1)] }),
+  write('create with an array libraryId and no items (500)', 'POST', '/api/playlists', 'user', { name: 'Nope', libraryId: [booksLibrary] }),
   write('create with books (the same book twice is kept twice)', 'POST', '/api/playlists', 'guest', { name: 'B <i>list</i>', libraryId: booksLibrary, description: 'Made by a case', items: [item(ebook), item(book1), item(ebook)] }, created),
   write('create with episodes', 'POST', '/api/playlists', 'admin', { name: 'Episodes', libraryId: podcastsLibrary, items: [item(podcast, episode2), item(podcast, episode1)] }, created),
   write('create without items', 'POST', '/api/playlists', 'user', { name: 'Alpha', libraryId: booksLibrary }, created),

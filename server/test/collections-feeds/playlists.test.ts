@@ -161,6 +161,17 @@ describe('inputs that make legacy throw (its unhandledRejection handler exits th
   })
 })
 
+describe('id inputs that make legacy throw before anything is written', () => {
+  test('a boolean, array or object libraryItemId in add item; an object libraryId in create', async () => {
+    const t = await setup()
+    const id = await t.playlistId('Fixture Playlist')
+    for (const libraryItemId of [true, [t.ids.ebook], { a: 1 }]) await isErrorPage(await t.request('user', 'POST', `/playlists/${id}/item`, { libraryItemId }))
+    await isErrorPage(await t.request('user', 'POST', '/playlists', { name: 'Nope', libraryId: { a: 1 }, items: [{ libraryItemId: t.ids.ebook }] }))
+    expect(await t.deps.db.select().from(playlistMediaItems)).toHaveLength(3)
+    expect(await t.deps.db.select().from(playlists)).toHaveLength(2)
+  })
+})
+
 describe('playlist reads the fixture actors cannot reach', () => {
   test('the owner, after losing access to the library: 404', async () => {
     const t = await setup()

@@ -11,6 +11,13 @@ export type CollectionJsonExpanded = NonNullable<ReturnType<typeof collectionToO
 
 const rowid = (table: object) => sql<number>`${table}.rowid`
 
+/** Sequelize's `where: { libraryId }`: an array is `IN (...)` (only its strings can match a uuid; an empty one matches nothing). */
+export const libraryIdWhere = (libraryId: string | unknown[]) => {
+  if (!Array.isArray(libraryId)) return eq(libraryItems.libraryId, libraryId)
+  const ids = libraryId.filter((id): id is string => typeof id === 'string')
+  return ids.length ? inArray(libraryItems.libraryId, ids) : sql`0`
+}
+
 /** Legacy `models/Collection.js` and the collection writes of `CollectionController`: queries only, the route does the HTTP. */
 export class CollectionService {
   private readonly db: Db
@@ -80,11 +87,11 @@ export class CollectionService {
    * Library items (id, mediaId) among `ids` that are books of `libraryId` (legacy `findAll` with `mediaType: 'book'`). Legacy has no
    * ORDER BY; with its startup `ANALYZE` the fixture plans through the (libraryId, mediaType) index, i.e. rowid order, kept here (porting/collections-feeds.md).
    */
-  findBookItems(ids: string[], libraryId: string): Promise<Array<{ id: string; mediaId: string | null }>> {
+  findBookItems(ids: string[], libraryId: string | unknown[]): Promise<Array<{ id: string; mediaId: string | null }>> {
     return this.db
       .select({ id: libraryItems.id, mediaId: libraryItems.mediaId })
       .from(libraryItems)
-      .where(and(inArray(libraryItems.id, ids), eq(libraryItems.libraryId, libraryId), eq(libraryItems.mediaType, 'book')))
+      .where(and(inArray(libraryItems.id, ids), libraryIdWhere(libraryId), eq(libraryItems.mediaType, 'book')))
       .orderBy(asc(rowid(libraryItems)))
   }
 

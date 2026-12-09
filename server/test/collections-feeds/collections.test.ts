@@ -183,4 +183,22 @@ describe('inputs that make legacy throw (its unhandledRejection handler exits th
     // A collection without books never reads `li.media`.
     expect((await t.request('admin', 'POST', `/collections/${t.empty}/batch/remove`, { books: [t.ids.podcast] })).status).toBe(200)
   })
+  test('an object or array description in update (Sequelize validation), before anything is written', async () => {
+    const t = await setup()
+    const row = async () => (await t.deps.db.select().from(collections).where(eq(collections.id, t.fixture)))[0]!
+    const before = await row()
+    for (const description of [{ a: 1 }, [1, 2]]) {
+      await isErrorPage(await t.request('admin', 'PATCH', `/collections/${t.fixture}`, { name: 'Renamed', description }))
+    }
+    expect(await row()).toEqual(before)
+    expect(t.realtime()).toHaveLength(0)
+  })
+
+  test('a boolean, array or object book id (findByPk refuses it); an object libraryId in create', async () => {
+    const t = await setup()
+    for (const id of [true, [t.ids.ebook], { a: 1 }]) await isErrorPage(await t.request('admin', 'POST', `/collections/${t.empty}/book`, { id }))
+    await isErrorPage(await t.request('admin', 'POST', '/collections', { name: 'Nope', libraryId: { a: 1 }, books: [t.ids.book1] }))
+    expect(await t.deps.db.select().from(collectionBooks).where(eq(collectionBooks.collectionId, t.empty))).toHaveLength(0)
+    expect(await t.deps.db.select().from(collections)).toHaveLength(2)
+  })
 })
