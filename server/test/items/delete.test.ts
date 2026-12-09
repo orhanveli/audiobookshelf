@@ -1,0 +1,69 @@
+import { describe, expect, test } from 'bun:test'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
+import { authors, feeds, libraryItems, series } from '../../src/db/schema'
+import { useTempDir } from '../auth/helpers'
+import { recordingPorts, type PortCall } from '../helpers/recording-ports'
+import { signedInApp } from './helpers'
+
+useTempDir()
+
+const emitted = (calls: PortCall[], event: string) => calls.filter((c) => c.method === 'emitter' && c.args[0] === event).map((c) => c.args[1])
+
+describe('item deletion (legacy ApiRouter helpers)', () => {
+  test("deleting the last book of a series emits series_removed and closes the series' feed", async () => {
+    const { ports, calls } = recordingPorts()
+    const { request, ids, deps } = await signedInApp(ports)
+    const seriesA = (await deps.db.select().from(series).where(eq(series.name, 'Series A')))[0]!
+    // A second feed, for Series A, copied from the fixture's item feed
+    const cols = deps.sqlite
+      .query<{ name: string }, []>('PRAGMA table_info(feeds)')
+      .all()
+      .map((c) => c.name)
+    const values = cols.map((c) => ({ id: "'series-feed-id'", slug: "'series-feed'", entityType: "'series'", entityId: `'${seriesA.id}'` })[c] ?? c)
+    deps.sqlite.run(`INSERT INTO feeds (${cols.join(', ')}) SELECT ${values.join(', ')} FROM feeds LIMIT 1`)
+
+    expect((await request('root', `/items/${ids.book1}`, { method: 'DELETE' })).status).toBe(200)
+    expect(emitted(calls, 'series_removed')).toEqual([{ id: seriesA.id, libraryId: seriesA.libraryId }])
+    expect(await deps.db.select().from(series).where(eq(series.id, seriesA.id))).toEqual([])
+    expect(await deps.db.select().from(feeds).where(eq(feeds.entityId, seriesA.id))).toEqual([])
+    expect(await deps.db.select().from(feeds).where(eq(feeds.entityId, ids.book1))).toEqual([])
+    expect(emitted(calls, 'item_removed')).toEqual([{ id: ids.book1, libraryId: seriesA.libraryId }])
+    // Author One has an image, so they stay
+    expect(emitted(calls, 'author_removed')).toEqual([])
+  })
+
+  test("deleting an author's last book emits author_removed", async () => {
+    const { ports, calls } = recordingPorts()
+    const { request, ids, deps } = await signedInApp(ports)
+    const authorTwo = (await deps.db.select().from(authors).where(eq(authors.name, 'Author Two')))[0]!
+    expect((await request('root', `/items/${ids.solo}`, { method: 'DELETE' })).status).toBe(200)
+    expect(emitted(calls, 'author_removed')).toEqual([{ id: authorTwo.id, libraryId: authorTwo.libraryId }])
+    expect(await deps.db.select().from(authors).where(eq(authors.id, authorTwo.id))).toEqual([])
+  })
+
+  test("the item's cached covers and metadata folder go, other cache files stay", async () => {
+    const { request, ids, deps } = await signedInApp()
+    const covers = deps.areas.items.cache.coverCachePath
+    mkdirSync(covers, { recursive: true })
+    for (const name of [`${ids.solo}_400.webp`, `${ids.solo}_800.jpeg`, `${ids.book1}_400.webp`]) writeFileSync(join(covers, name), 'x')
+    const itemMetadata = join(deps.config.metadataPath, 'items', ids.solo)
+    mkdirSync(itemMetadata, { recursive: true })
+    writeFileSync(join(itemMetadata, 'metadata.json'), '{}')
+
+    expect((await request('root', `/items/${ids.solo}`, { method: 'DELETE' })).status).toBe(200)
+    expect([`${ids.solo}_400.webp`, `${ids.solo}_800.jpeg`, `${ids.book1}_400.webp`].map((name) => existsSync(join(covers, name)))).toEqual([false, false, true])
+    expect(existsSync(itemMetadata)).toBe(false)
+  })
+
+  test('deleting the last media file of a book marks the item missing', async () => {
+    const { ports, calls } = recordingPorts()
+    const { request, ids, deps } = await signedInApp(ports)
+    const item = (await deps.libraryItems.getExpandedById(ids.solo))!
+    const audio = item.libraryFiles!.find((lf) => lf.metadata.filename === 'book.m4b')!
+    expect((await request('root', `/items/${ids.solo}/file/${audio.ino}`, { method: 'DELETE' })).status).toBe(200)
+    expect((await deps.db.select({ isMissing: libraryItems.isMissing }).from(libraryItems).where(eq(libraryItems.id, ids.solo)))[0]!.isMissing).toBe(true)
+    expect(calls.find((c) => c.method === 'libraryItemEmitter' && c.args[0] === 'item_updated')!.args[1]).toMatchObject({ id: ids.solo, isMissing: true })
+  })
+})

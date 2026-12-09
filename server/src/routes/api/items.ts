@@ -1,7 +1,10 @@
 import { extname, join } from 'node:path'
+import { inArray, sql } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AppEnv } from '../../app'
 import { canDownload } from '../../auth/item-access'
+import { libraryItems, type UserRow } from '../../db/schema'
 import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
 import { requireLibraryItem } from '../../http/library-item'
@@ -13,8 +16,11 @@ import { receiveUpload, removeUploadTempFiles, requireUploadPermission } from '.
 import { zipResponse } from '../../http/zip'
 import { logger } from '../../lib/logger'
 import { getAudioMimeTypeFromExtname } from '../../lib/mime'
+import { bookIncludedAudioFiles } from '../../serializers/book'
 import { downloadAudioMimeType, findEbookFile } from '../../services/items/files'
+import type { UpdateResult } from '../../services/items/update'
 import type { UploadResult } from '../../services/items/upload'
+import { isPodcastMedia } from '../../services/library-items'
 
 const HTML = { 'content-type': 'text/html; charset=utf-8' }
 const TEXT = { 'content-type': 'text/plain; charset=utf-8' }
@@ -57,14 +63,82 @@ function uploadResponse(c: Context<AppEnv>, result: UploadResult): Response {
   }
 }
 
+const isAdminOrUp = (user: UserRow) => user.type === 'root' || user.type === 'admin'
+
+/** Express `req.query.hard == 1`: JavaScript's loose equality on the query value. */
+const looseEqualsOne = (value: unknown) => value !== undefined && Number(String(value)) === 1
+
+/** Legacy `ScanResult` (`utils/constants.js`) by value: `Object.keys(ScanResult).find((key) => ScanResult[key] == result)`. */
+const SCAN_RESULT_NAMES = ['NOTHING', 'ADDED', 'UPDATED', 'REMOVED', 'UPTODATE']
+
+function updateResponse(c: Context<AppEnv>, result: UpdateResult): Response {
+  switch (result.kind) {
+    case 'json':
+      return json(c, result.body)
+    case 'status':
+      return sendStatus(c, result.status as ContentfulStatusCode)
+    case 'html':
+      return c.body(result.message, result.status, HTML)
+    case 'notPorted':
+      logger.error('[LibraryItemController] Cover download for PATCH /items/:id/media with a url is not ported yet (A2.4)')
+      return errorPage(c, 500, 'Internal Server Error')
+    case 'crash':
+      // Legacy throws inside the async handler and its unhandledRejection handler exits the process (porting/items.md)
+      return errorPage(c, 500, 'Internal Server Error')
+  }
+}
+
+/**
+ * `LibraryItemController.batchScan` (`:820`): ids as Sequelize's `id: libraryItemIds` matches them (a string is one id; an object
+ * or array entry makes the query throw, so the process exits in legacy); the rows in table order.
+ */
+async function batchScanItems(deps: AppDeps, libraryItemIds: unknown) {
+  const list = Array.isArray(libraryItemIds) ? libraryItemIds : [libraryItemIds]
+  if (list.some((id) => id !== null && typeof id === 'object')) return 'crash' as const
+  const ids = list.filter((id): id is string => typeof id === 'string')
+  if (!ids.length) return []
+  return deps.db
+    .select({ id: libraryItems.id, libraryId: libraryItems.libraryId, isFile: libraryItems.isFile })
+    .from(libraryItems)
+    .where(inArray(libraryItems.id, ids))
+    .orderBy(sql`rowid`)
+}
+
 /** A2 items: `/items`, `/authors`, `/series`, `/cache`, `/upload` and the item files and covers. Pre-mounted in `routes/api/index.ts` (S4); the area adds its routes here. */
 export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
   return (
     new Hono<AppEnv>()
+      .post('/items/batch/delete', async (c) => {
+        const result = await deps.areas.items.deleter.batchDelete(c.get('user')!, c.get('body')?.libraryItemIds, looseEqualsOne(qsQuery(c).hard))
+        if ('crash' in result) return errorPage(c, 500, 'Internal Server Error')
+        return result.message ? c.body(result.message, result.status as 400, HTML) : sendStatus(c, result.status as ContentfulStatusCode)
+      })
+      .post('/items/batch/update', async (c) => updateResponse(c, await deps.areas.items.update.batchUpdate(c.get('user')!, c.get('body'))))
       .post('/items/batch/get', async (c) => {
         const result = await deps.areas.items.read.batchGet(c.get('user')!, c.get('body').libraryItemIds)
         if (!('status' in result)) return json(c, result)
         return result.message ? c.body(result.message, result.status, HTML) : sendStatus(c, result.status)
+      })
+      .post('/items/batch/scan', async (c) => {
+        const user = c.get('user')!
+        if (!isAdminOrUp(user)) {
+          logger.warn(`Non-admin user "${user.username}" other than admin attempted to batch scan library items`)
+          return sendStatus(c, 403)
+        }
+        const libraryItemIds = c.get('body')?.libraryItemIds as { length?: number } | undefined
+        if (!libraryItemIds?.length) return sendStatus(c, 400)
+        const items = await batchScanItems(deps, libraryItemIds)
+        if (items === 'crash') return errorPage(c, 500, 'Internal Server Error')
+        if (!items.length) return sendStatus(c, 400)
+        // Legacy answers 200 first, then scans one item after the other and recounts the library's issues.
+        void (async () => {
+          for (const item of items) {
+            if (item.isFile) logger.warn(`[LibraryItemController] Re-scanning file library items not yet supported`)
+            else await deps.ports.scan.scanLibraryItem(item.id)
+          }
+          await deps.filterData.resetLibraryIssuesFilterData(items[0]!.libraryId!)
+        })().catch((error) => logger.error(`[LibraryItemController] Batch scan failed`, error))
+        return sendStatus(c, 200)
       })
       .get('/items/:id', requireLibraryItem, async (c) => {
         const { expanded, include, episode } = qsQuery(c)
@@ -72,6 +146,10 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         if (include && typeof include !== 'string') return errorPage(c, 500, 'Internal Server Error')
         const query = { expanded, include: typeof include === 'string' ? include : undefined, episode }
         return json(c, await deps.areas.items.read.findOne(c.get('user')!, c.get('libraryItem')!, query))
+      })
+      .delete('/items/:id', requireLibraryItem, async (c) => {
+        await deps.areas.items.deleter.deleteItem(c.get('libraryItem')!, looseEqualsOne(qsQuery(c).hard))
+        return sendStatus(c, 200)
       })
       // LibraryItemController.download: one file in the library folder root is sent as is, a folder is zipped.
       .get('/items/:id/download', requireLibraryItem, async (c) => {
@@ -104,10 +182,61 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         if (!failed) downloaded()
         return res
       })
+      .patch('/items/:id/media', requireLibraryItem, async (c) => updateResponse(c, await deps.areas.items.update.updateMedia(c.get('user')!, c.get('libraryItem')!, c.get('body'))))
+      .patch('/items/:id/tracks', requireLibraryItem, async (c) => updateResponse(c, await deps.areas.items.update.updateTracks(c.get('libraryItem')!, c.get('body'))))
+      .post('/items/:id/scan', requireLibraryItem, async (c) => {
+        const user = c.get('user')!
+        const item = c.get('libraryItem')!
+        if (!isAdminOrUp(user)) {
+          logger.error(`[LibraryItemController] Non-admin user "${user.username}" attempted to scan library item`)
+          return sendStatus(c, 403)
+        }
+        if (item.isFile) {
+          logger.error(`[LibraryItemController] Re-scanning file library items not yet supported`)
+          return sendStatus(c, 500)
+        }
+        const result = await deps.ports.scan.scanLibraryItem(item.id)
+        await deps.filterData.resetLibraryIssuesFilterData(item.libraryId!)
+        return json(c, { result: SCAN_RESULT_NAMES[result] })
+      })
+      .get('/items/:id/metadata-object', requireLibraryItem, async (c) => {
+        const user = c.get('user')!
+        const item = c.get('libraryItem')!
+        if (!isAdminOrUp(user)) {
+          logger.error(`[LibraryItemController] Non-admin user "${user.username}" attempted to get metadata object`)
+          return sendStatus(c, 403)
+        }
+        if (item.isMissing || isPodcastMedia(item.media) || !bookIncludedAudioFiles(item.media).length) {
+          logger.error(`[LibraryItemController] getMetadataObject: Invalid library item "${item.media.title}"`)
+          return sendStatus(c, 400)
+        }
+        return json(c, await deps.ports.mediaTools.metadataObject(item))
+      })
+      .post('/items/:id/chapters', requireLibraryItem, async (c) => updateResponse(c, await deps.areas.items.update.updateChapters(c.get('user')!, c.get('libraryItem')!, c.get('body'))))
+      .get('/items/:id/ffprobe/:fileid', requireLibraryItem, async (c) => {
+        const user = c.get('user')!
+        const item = c.get('libraryItem')!
+        if (!isAdminOrUp(user)) {
+          logger.error(`[LibraryItemController] Non-admin user "${user.username}" attempted to get ffprobe data`)
+          return sendStatus(c, 403)
+        }
+        const fileId = c.req.param('fileid')
+        // `LibraryItem.getAudioFileWithIno`
+        const audioFile = isPodcastMedia(item.media) ? item.media.podcastEpisodes.find((pe) => pe.audioFile?.ino === fileId)?.audioFile : (item.media.audioFiles ?? []).find((af) => af.ino === fileId)
+        if (!audioFile) {
+          logger.error(`[LibraryItemController] Audio file not found with inode value ${fileId}`)
+          return sendStatus(c, 404)
+        }
+        return json(c, await deps.ports.mediaTools.ffprobe(audioFile.metadata.path))
+      })
       // LibraryItemController.getLibraryFile: res.sendFile without a callback, so errors are the finalhandler pages.
       .get('/items/:id/file/:fileid', requireLibraryItem, async (c) => {
         const path = c.get('libraryFile')!.metadata.path
         return xAccelResponse(c, path) ?? sendFile(c, path, { contentType: getAudioMimeTypeFromExtname(extname(path)) ?? undefined })
+      })
+      .delete('/items/:id/file/:fileid', requireLibraryItem, async (c) => {
+        await deps.areas.items.deleter.deleteLibraryFile(c.get('user')!, c.get('libraryItem')!, c.get('libraryFile')!)
+        return sendStatus(c, 200)
       })
       .get('/items/:id/file/:fileid/download', requireLibraryItem, async (c) => {
         const user = c.get('user')!
@@ -161,6 +290,7 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         if (!failed) logger.info(`[LibraryItemController] Downloaded ebook file "${path}"`)
         return res
       })
+      .patch('/items/:id/ebook/:fileid/status', requireLibraryItem, async (c) => updateResponse(c, await deps.areas.items.update.updateEbookFileStatus(c.get('libraryItem')!, c.get('libraryFile')!)))
       // MiscController.handleUpload, behind requireUploadPermission so a user without `upload` writes nothing to disk.
       .post('/upload', requireUploadPermission, async (c) => {
         let upload: Awaited<ReturnType<typeof receiveUpload>> = { fields: {}, files: {} }
