@@ -94,13 +94,29 @@ export class ShareRegistry {
     this.ports.realtime.adminEmitter('share_closed', mediaItemShareJSONForClient(open.mediaItemShare))
   }
 
+  /** Legacy `addOpenSharePlaybackSession`. */
+  addOpenSharePlaybackSession(session: OpenPlaybackSession): void {
+    logger.info(`[ShareManager] Adding new open share playback session "${session.displayTitle}"`)
+    this.openSharePlaybackSessions.push(session)
+  }
+
+  /** Legacy `closeSharePlaybackSession`. */
+  closeSharePlaybackSession(session: OpenPlaybackSession): void {
+    logger.info(`[ShareManager] Closing share playback session "${session.displayTitle}"`)
+    this.openSharePlaybackSessions = this.openSharePlaybackSessions.filter((s) => s.id !== session.id)
+  }
+
+  /** Legacy `findPlaybackSessionBySessionId`: the open share session whose `share_session_id` cookie is `shareSessionId`. */
+  findPlaybackSessionBySessionId(shareSessionId: string): OpenPlaybackSession | undefined {
+    return this.openSharePlaybackSessions.find((s) => s.shareSessionId === shareSessionId)
+  }
+
   /** Legacy `closeStaleOpenShareSessions`: drop open share sessions not updated in the last 24 hours. */
   closeStaleOpenShareSessions(): void {
     const cutoff = Date.now() - STALE_SESSION_MS
     for (const session of this.openSharePlaybackSessions.filter((s) => s.updatedAt < cutoff)) {
       logger.info(`[PlaybackSessionManager] Closing stale session "${session.displayTitle}" (${session.id}) last updated at ${new Date(session.updatedAt)}`)
-      logger.info(`[ShareManager] Closing share playback session "${session.displayTitle}"`)
-      this.openSharePlaybackSessions = this.openSharePlaybackSessions.filter((s) => s.id !== session.id)
+      this.closeSharePlaybackSession(session)
     }
   }
 

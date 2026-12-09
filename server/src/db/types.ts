@@ -9,6 +9,8 @@ export const uuid = (name: string) => text(name)
 const DATE_RE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s*(Z|[+-]\d{2}:?\d{2})?$/i
 
 export function formatSequelizeDate(date: Date): string {
+  // Sequelize formats through moment, which writes an Invalid Date as the text 'Invalid date' (typeValidation is off).
+  if (Number.isNaN(date.valueOf())) return 'Invalid date'
   return date.toISOString().replace('T', ' ').replace('Z', ' +00:00')
 }
 
@@ -29,8 +31,8 @@ export const sequelizeDate = customType<{ data: Date; driverData: string }>({
   fromDriver: (value: string | number) => parseSequelizeDate(value)
 })
 
-/** Sequelize BOOLEAN.parse (_sanitize): unwrap a 1-byte blob, map 'true'/'false' and 1/0, return anything else unchanged. */
-function parseSequelizeBool(value: unknown): unknown {
+/** Sequelize BOOLEAN.parse (_sanitize, also run on `set`/`create`): unwrap a 1-byte blob, map 'true'/'false' and 1/0, return anything else unchanged. */
+export function parseSequelizeBool(value: unknown): unknown {
   if (value instanceof Uint8Array && value.length === 1) value = value[0]
   if (typeof value === 'string') return value === 'true' ? true : value === 'false' ? false : value
   if (typeof value === 'number') return value === 1 ? true : value === 0 ? false : value
