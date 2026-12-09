@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { eq } from 'drizzle-orm'
 import { mediaProgresses, playbackSessions } from '../../src/db/schema'
-import { isUUID, listSessions } from '../../src/services/playback/session-admin'
+import { isUUID } from '../../src/lib/legacy-utils'
+import { listSessions } from '../../src/services/playback/session-admin'
 import { BASE, FIXTURE_DB, login, logPrefix, logs, makeApp, post, useTempDir } from '../auth/helpers'
 import { recordingPorts } from '../helpers/recording-ports'
 
@@ -14,10 +15,17 @@ const sessionIds = fixture.query<{ id: string }, []>('SELECT id FROM playbackSes
 const itemOf = (title: string) => fixture.query<{ id: string; mediaId: string }, [string]>('SELECT li.id, li.mediaId FROM libraryItems li JOIN books b ON b.id = li.mediaId WHERE b.title = ?').get(title)!
 const solo = itemOf('Book Solo')
 const book1 = itemOf('Book 1')
+const podcastItem = fixture.query<{ id: string }, []>("SELECT li.id FROM libraryItems li JOIN podcasts p ON p.id = li.mediaId").get()!.id
+const episodeId = fixture.query<{ id: string }, []>("SELECT id FROM podcastEpisodes WHERE title = 'Episode One'").get()!.id
 fixture.close()
 
 const startBody = { supportedMimeTypes: ['audio/mp4'], deviceInfo: { deviceId: 'admin-test-device' } }
 const localSession = { id: 'play_local_unit_1', libraryItemId: book1.id, mediaType: 'book', playMethod: 3, timeListening: 30, currentTime: 2, startedAt: Date.now() - 60_000, updatedAt: Date.now(), deviceInfo: { deviceId: 'local-unit-device' } }
+
+type LocalAll = { results: Array<{ id: unknown; success: boolean; progressSynced?: boolean; error?: string }> }
+const notFound = (id: unknown) => ({ id, success: false, error: 'Media item not found' })
+const tokenFor = async (app: Parameters<typeof post>[0], username: string, password: string) =>
+  ({ authorization: `Bearer ${((await (await post(app, '/login', { username, password }, { 'x-return-tokens': 'true' })).json()) as { user: { accessToken: string } }).user.accessToken}` })
 
 async function setup() {
   const { ports, calls } = recordingPorts()
@@ -123,11 +131,69 @@ describe('local session sync (legacy syncLocalSession)', () => {
     expect((await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.id, before.id)))[0]).toEqual(before)
     expect(calls.filter((c) => c.method === 'clientEmitter')).toEqual([])
   })
+
+  // P2-R24 / Important 1: legacy writes another user's stored session (deviations row).
+  test("a session uuid owned by another user is not written: failed result, row and progress unchanged, no event", async () => {
+    const { app, auth, deps, calls } = await setup()
+    const [before] = await deps.db.select().from(playbackSessions).where(eq(playbackSessions.id, sessionIds[0]!))
+    const progressBefore = await deps.db.select().from(mediaProgresses)
+    const body = { ...localSession, id: sessionIds[0], timeListening: 99, currentTime: 3 }
+    expect(((await (await post(app, '/api/session/local-all', { sessions: [body] }, auth.admin)).json()) as LocalAll).results).toEqual([notFound(sessionIds[0])])
+    const res = await post(app, '/api/session/local', body, auth.admin)
+    expect([res.status, await res.text()]).toEqual([500, 'Media item not found'])
+    expect((await deps.db.select().from(playbackSessions).where(eq(playbackSessions.id, sessionIds[0]!)))[0]).toEqual(before)
+    expect(await deps.db.select().from(mediaProgresses)).toEqual(progressBefore)
+    expect(calls.filter((c) => c.method === 'clientEmitter')).toEqual([])
+  })
+
+  test('play_local_ ids are mapped per user: the same id from another user is a new session of their own', async () => {
+    const { app, auth, deps } = await setup()
+    const mine = ((await (await post(app, '/api/session/local-all', { sessions: [localSession] }, auth.user)).json()) as LocalAll).results[0]!
+    const [userRow] = await deps.db.select().from(playbackSessions).where(eq(playbackSessions.id, mine.id as string))
+    const theirs = ((await (await post(app, '/api/session/local-all', { sessions: [{ ...localSession, timeListening: 77 }] }, auth.admin)).json()) as LocalAll).results[0]!
+    expect(theirs.success).toBe(true)
+    expect(theirs.id).not.toBe(mine.id)
+    expect((await deps.db.select().from(playbackSessions).where(eq(playbackSessions.id, mine.id as string)))[0]).toEqual(userRow)
+    expect((await deps.db.select().from(playbackSessions).where(eq(playbackSessions.id, theirs.id as string)))[0]).toMatchObject({ timeListening: 77 })
+  })
+
+  // P2-R24 / Important 2: legacy stores a session (title, author, metadata) for an item the user cannot access.
+  test('tagged (Book 1 has a denied tag) and restricted (podcast library not accessible): not stored, Media item not found', async () => {
+    const { app, deps } = await setup()
+    const before = await deps.db.select().from(playbackSessions)
+    const tagged = await tokenFor(app, 'tagged', 'contract-tagged-pw')
+    const restricted = await tokenFor(app, 'restricted', 'contract-restricted-pw')
+    const ep = { ...localSession, id: 'play_local_unit_ep', libraryItemId: podcastItem, episodeId, mediaType: 'podcast' }
+    expect(((await (await post(app, '/api/session/local-all', { sessions: [localSession] }, tagged)).json()) as LocalAll).results).toEqual([notFound(localSession.id)])
+    expect(((await (await post(app, '/api/session/local-all', { sessions: [ep] }, restricted)).json()) as LocalAll).results).toEqual([notFound(ep.id)])
+    const res = await post(app, '/api/session/local', localSession, tagged)
+    expect([res.status, await res.text()]).toEqual([500, 'Media item not found'])
+    expect(await deps.db.select().from(playbackSessions)).toEqual(before)
+  })
+
+  test('update path: a session sent without updatedAt keeps the stored updatedAt (Sequelize drops undefined, silent)', async () => {
+    const { app, auth, deps } = await setup()
+    const [before] = await deps.db.select().from(playbackSessions).where(eq(playbackSessions.id, sessionIds[0]!))
+    const { updatedAt: _omit, ...noUpdatedAt } = localSession
+    const res = await post(app, '/api/session/local', { ...noUpdatedAt, id: sessionIds[0], timeListening: 12 }, auth.user)
+    expect(res.status).toBe(200)
+    const [after] = await deps.db.select().from(playbackSessions).where(eq(playbackSessions.id, sessionIds[0]!))
+    expect(after!.timeListening).toBe(12)
+    expect(after!.updatedAt).toEqual(before!.updatedAt)
+  })
+
+  test('a non-string session id fails as a 500 (legacy throws on startsWith and the request hangs)', async () => {
+    const { app, auth, deps } = await setup()
+    const before = await deps.db.select().from(playbackSessions)
+    expect((await post(app, '/api/session/local', { ...localSession, id: 5 }, auth.user)).status).toBe(500)
+    expect((await post(app, '/api/session/local-all', { sessions: [{ ...localSession, id: { x: 1 } }] }, auth.user)).status).toBe(500)
+    expect(await deps.db.select().from(playbackSessions)).toEqual(before)
+  })
 })
 
-test('isUUID is uuid@8.3.2 validate: versions 1-5 and the nil uuid', () => {
-  expect(isUUID('00000000-0000-4000-8000-000000000000')).toBe(true)
-  expect(isUUID('00000000-0000-0000-0000-000000000000')).toBe(true)
-  expect(isUUID('00000000-0000-6000-8000-000000000000')).toBe(false)
-  expect(isUUID(['00000000-0000-4000-8000-000000000000'])).toBe(false)
+test('DELETE /sessions/:id as the owner with the delete permission (non-admin branch)', async () => {
+  const { app, auth, deps } = await setup()
+  deps.sqlite.run(`UPDATE users SET permissions = json_set(permissions, '$.delete', json('true')) WHERE id = ?`, [userId])
+  expect((await app.request(`${BASE}/api/sessions/${sessionIds[0]}`, { method: 'DELETE', headers: auth.user })).status).toBe(200)
+  expect(await deps.db.select().from(playbackSessions).where(eq(playbackSessions.id, sessionIds[0]!))).toEqual([])
 })

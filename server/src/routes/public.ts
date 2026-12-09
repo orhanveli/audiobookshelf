@@ -4,9 +4,9 @@ import type { AppEnv } from '../app'
 import type { AppDeps } from '../deps'
 import { sendFile, xAccelResponse } from '../http/send-file'
 import { sendStatus } from '../http/send-status'
+import { toNumber } from '../lib/legacy-utils'
 import { logger } from '../lib/logger'
 import { getAudioMimeTypeFromExtname } from '../lib/mime'
-import { toNumber } from '../services/playback/session-admin'
 import { PlayMethod } from '../services/playback/sessions'
 
 /** A4 `/public/...` (shares), mounted at `<base>/public`. Pre-mounted in `app.ts` (S4); the area adds its routes here. */

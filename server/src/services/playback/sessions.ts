@@ -1,4 +1,5 @@
 import { eq, lte } from 'drizzle-orm'
+import { checkCanAccessLibraryItem } from '../../auth/item-access'
 import type { Db } from '../../db'
 import type { ChapterObject } from '../../db/json-types'
 import { libraries, playbackSessions, type UserRow } from '../../db/schema'
@@ -121,7 +122,7 @@ function sessionRow(session: OpenPlaybackSession) {
     startTime: session.startTime,
     currentTime: session.currentTime,
     serverVersion: session.serverVersion || null,
-    // shortcut: a session without startedAt/updatedAt gets now (Sequelize would fill or reject); clients always send both.
+    // Insert: a missing startedAt/updatedAt is now, as Sequelize's upsert fills them; `updateSessionRow` keeps the stored updatedAt.
     createdAt: session.startedAt ? new Date(session.startedAt) : new Date(),
     updatedAt: session.updatedAt ? new Date(session.updatedAt) : new Date(),
     userId: session.userId,
@@ -187,7 +188,10 @@ export interface PlaybackSessionDeps {
 /** Legacy `PlaybackSessionManager`: the open sessions in memory, their streams and their DB rows. */
 export class PlaybackSessionService {
   sessions: OpenPlaybackSession[] = []
-  /** TODO in legacy: maps old `play_local_` ids to the uuid they were stored under. Remove after updated mobile versions. */
+  /**
+   * TODO in legacy: maps old `play_local_` ids to the uuid they were stored under. Remove after updated mobile versions.
+   * Keyed `<userId>:<id>` (P2-R24): legacy's process-wide map let a second user's same id resolve to the first user's session.
+   */
   private oldPlaybackSessionMap: Record<string, string> = {}
 
   constructor(private readonly deps: PlaybackSessionDeps) {}
@@ -372,7 +376,9 @@ export class PlaybackSessionService {
 
   /** Legacy `Database.updatePlaybackSession` (`updateFromOld`, `silent`). */
   private async updateSessionRow(session: OpenPlaybackSession): Promise<void> {
-    await this.deps.db.update(playbackSessions).set(sessionRow(session)).where(eq(playbackSessions.id, session.id))
+    // `silent` update: Sequelize drops undefined values and sets no timestamp, so a missing updatedAt keeps the stored one.
+    const row = { ...sessionRow(session), updatedAt: session.updatedAt ? new Date(session.updatedAt) : undefined }
+    await this.deps.db.update(playbackSessions).set(row).where(eq(playbackSessions.id, session.id))
   }
 
   /** Legacy `syncLocalSessionsRequest` after `getDeviceInfo`: each session in order, `{ results }`. */
@@ -394,6 +400,11 @@ export class PlaybackSessionService {
       logger.error(`[PlaybackSessionManager] syncLocalSession: Media item not found for session "${sessionJson.displayTitle}" (${sessionJson.id})`)
       return { id: sessionJson.id, success: false, error: 'Media item not found' }
     }
+    // P2-R24: legacy skips the access check the play routes make and stores the hidden item's title and metadata.
+    if (!checkCanAccessLibraryItem(user, libraryItem)) {
+      logger.error(`[PlaybackSessionManager] syncLocalSession: User "${user.username}" cannot access library item "${libraryItem.id}" for session "${sessionJson.displayTitle}" (${sessionJson.id})`)
+      return { id: sessionJson.id, success: false, error: 'Media item not found' }
+    }
     const [library] = await this.deps.db.select().from(libraries).where(eq(libraries.id, libraryItem.libraryId!)).limit(1)
     if (!library) {
       logger.error(`[PlaybackSessionManager] syncLocalSession: Library not found for session "${sessionJson.displayTitle}" (${sessionJson.id})`)
@@ -404,13 +415,16 @@ export class PlaybackSessionService {
     sessionJson.serverVersion = SERVER_VERSION
 
     // TODO: Temp update local playback session id to uuidv4 & library item/book/episode ids
-    if (typeof sessionJson.id === 'string' && sessionJson.id.startsWith('play_local_')) {
-      if (!this.oldPlaybackSessionMap[sessionJson.id]) {
+    const clientSessionId = sessionJson.id
+    // A non-string id throws here, as in legacy (where the request then hangs; here the error handler answers 500).
+    if ((sessionJson.id as string | null | undefined)?.startsWith('play_local_')) {
+      const key = `${user.id}:${sessionJson.id}`
+      if (!this.oldPlaybackSessionMap[key]) {
         const newSessionId = crypto.randomUUID()
-        this.oldPlaybackSessionMap[sessionJson.id] = newSessionId
+        this.oldPlaybackSessionMap[key] = newSessionId
         sessionJson.id = newSessionId
       } else {
-        sessionJson.id = this.oldPlaybackSessionMap[sessionJson.id]
+        sessionJson.id = this.oldPlaybackSessionMap[key]
       }
     }
     if (sessionJson.libraryItemId !== libraryItem.id) {
@@ -426,6 +440,11 @@ export class PlaybackSessionService {
     if (sessionJson.libraryId !== libraryItem.libraryId) sessionJson.libraryId = libraryItem.libraryId
 
     let session = await getStoredSession(this.deps.db, sessionJson.id as string)
+    // P2-R24: legacy updates any user's stored session by id and reports its id and device back to the caller.
+    if (session && session.userId !== user.id) {
+      logger.error(`[PlaybackSessionManager] syncLocalSession: Session "${clientSessionId}" belongs to another user (requested by "${user.username}")`)
+      return { id: clientSessionId, success: false, error: 'Media item not found' }
+    }
     if (!session) {
       // New session from local
       session = playbackSessionFromJSON(sessionJson)

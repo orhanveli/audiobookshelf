@@ -1,16 +1,11 @@
 import { asc, count, desc, eq, inArray } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { devices, playbackSessions, users } from '../../db/schema'
+import { isUUID, toNumber } from '../../lib/legacy-utils'
 import { logger } from '../../lib/logger'
 import { playbackSessionFromRow, playbackSessionToJSON, type OpenPlaybackSession, type PlaybackSessionWithDevice } from '../../serializers/playback-session'
 
 // Legacy `SessionController` reads and deletes of stored sessions (`getAllWithUserData`, `middleware`, `delete`, `batchDelete`).
-
-/** Legacy `toNumber(val, fallback)` (`utils/index.js:168`). */
-export const toNumber = (val: unknown, fallback: number | null = 0): number | null => (Number.isNaN(Number(val)) || val === null ? fallback : Number(val))
-
-/** Legacy `isUUID` (`utils/index.js:249`): uuid@8.3.2 `validate` (versions 1-5 and the nil uuid). */
-export const isUUID = (str: unknown): str is string => typeof str === 'string' && /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000)$/i.test(str)
 
 const SORT_KEYS = ['displayTitle', 'duration', 'playMethod', 'startTime', 'currentTime', 'timeListening', 'updatedAt', 'createdAt'] as const
 type SortKey = (typeof SORT_KEYS)[number]

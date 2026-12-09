@@ -9,11 +9,14 @@ const sessionIds = db.query<{ id: string }, []>('SELECT id FROM playbackSessions
 const itemOf = (title: string) => db.query<{ id: string }, [string]>('SELECT li.id FROM libraryItems li JOIN books b ON b.id = li.mediaId WHERE b.title = ?').get(title)!.id
 const book1 = itemOf('Book 1') // `user` has an unfinished progress on it
 const solo = itemOf('Book Solo')
+const podcast = db.query<{ id: string }, []>('SELECT li.id FROM libraryItems li JOIN podcasts p ON p.id = li.mediaId').get()!.id
+const ep1 = db.query<{ id: string }, []>("SELECT id FROM podcastEpisodes WHERE title = 'Episode One'").get()!.id
 const device = db.query<{ deviceId: string }, []>('SELECT deviceId FROM devices').get()!.deviceId
 db.close()
 
 const unknown = '00000000-0000-4000-8000-000000000000'
 const nonAdmins: Actor[] = ['user', 'restricted', 'guest', 'tagged']
+const admins: Actor[] = ['root', 'apikey']
 
 // A local (offline) session as the mobile apps send it: an old `play_local_` id that the server maps to a new uuid.
 const localSession = {
@@ -66,13 +69,17 @@ export const cases: ContractCase[] = [
 
   // GET /sessions/open
   { name: 'sessions: open as admin, nothing open', method: 'GET', path: '/api/sessions/open', as: 'admin' },
-  { name: 'sessions: open as user (404)', method: 'GET', path: '/api/sessions/open', as: 'user' },
+  ...admins.map((as): ContractCase => ({ name: `sessions: open as ${as}, nothing open`, method: 'GET', path: '/api/sessions/open', as })),
+  ...nonAdmins.map((as): ContractCase => ({ name: `sessions: open as ${as} (404)`, method: 'GET', path: '/api/sessions/open', as })),
+  { name: 'sessions: open as anon (401)', method: 'GET', path: '/api/sessions/open', as: 'anon' },
   { name: 'sessions: open as admin with an open session', method: 'GET', path: '/api/sessions/open', as: 'admin', setup: [startSolo], allow: openSessionAllow('/sessions/0') },
 
   // GET /users/online
   { name: 'sessions: users online as admin, nothing open', method: 'GET', path: '/api/users/online', as: 'admin' },
   { name: 'sessions: users online as admin with an open session', method: 'GET', path: '/api/users/online', as: 'admin', setup: [startSolo], allow: openSessionAllow('/openSessions/0') },
-  { name: 'sessions: users online as user (403)', method: 'GET', path: '/api/users/online', as: 'user' },
+  ...admins.map((as): ContractCase => ({ name: `sessions: users online as ${as}, nothing open`, method: 'GET', path: '/api/users/online', as })),
+  ...nonAdmins.map((as): ContractCase => ({ name: `sessions: users online as ${as} (403)`, method: 'GET', path: '/api/users/online', as })),
+  { name: 'sessions: users online as anon (401)', method: 'GET', path: '/api/users/online', as: 'anon' },
 
   // DELETE /sessions/:id: the session (404), owner or admin (403), then the delete permission (403).
   { name: 'sessions: delete unknown (404)', method: 'DELETE', path: `/api/sessions/${unknown}`, as: 'root' },
@@ -124,6 +131,17 @@ export const cases: ContractCase[] = [
     mutates: true,
     dbTables: ['playbackSessions', 'mediaProgresses']
   },
+  {
+    name: 'sessions: local, new podcast episode session',
+    method: 'POST',
+    path: '/api/session/local',
+    as: 'user',
+    body: { ...localSession, id: 'play_local_contract_ep', libraryItemId: podcast, episodeId: ep1, mediaType: 'podcast', duration: 0 },
+    mutates: true,
+    dbTables: ['playbackSessions', 'devices', 'mediaProgresses'],
+    allow: [...newDeviceAllow, ...newLocalRowAllow]
+  },
+  { name: 'sessions: local, podcast without that episode (500)', method: 'POST', path: '/api/session/local', as: 'user', body: { ...localSession, libraryItemId: podcast, episodeId: unknown, mediaType: 'podcast' }, mutates: true, dbTables: ['playbackSessions', 'mediaProgresses'] },
   { name: 'sessions: local, unknown item (500)', method: 'POST', path: '/api/session/local', as: 'user', body: { ...localSession, libraryItemId: unknown }, mutates: true, dbTables: ['playbackSessions', 'mediaProgresses'] },
   {
     name: 'sessions: local-all, one new session and one unknown item',
