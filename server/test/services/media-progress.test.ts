@@ -137,4 +137,21 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     expect(await createUpdateMediaProgress(deps.db, admin, { libraryItemId: book1.id })).toEqual({ error: 'User does not have access to this library item', statusCode: 403 })
     expect(await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.userId, admin.id))).toEqual([])
   })
+
+  test('an invalid finishedAt is ignored: finishing takes the request time, a new finished row too (porting/users-auth.md)', async () => {
+    const { deps, user, item } = await setup()
+    const u = await user('user')
+    const t0 = Date.now()
+    const res = await createUpdateMediaProgress(deps.db, u, { libraryItemId: item('Book 1').id, isFinished: true, finishedAt: 'garbage' })
+    if (!('mediaProgress' in res)) throw new Error('expected a progress')
+    expect(res.mediaProgress.isFinished).toBe(true)
+    expect(res.mediaProgress.finishedAt!.valueOf()).toBeGreaterThanOrEqual(t0)
+    const created = await createUpdateMediaProgress(deps.db, u, { libraryItemId: item('Ebook Only').id, isFinished: true, finishedAt: 'garbage' })
+    if (!('mediaProgress' in created)) throw new Error('expected a progress')
+    expect(created.mediaProgress.finishedAt!.valueOf()).toBeGreaterThanOrEqual(t0)
+    // Without a finish, an invalid finishedAt changes nothing.
+    const again = await createUpdateMediaProgress(deps.db, u, { libraryItemId: item('Book 1').id, finishedAt: 'garbage' })
+    if (!('mediaProgress' in again)) throw new Error('expected a progress')
+    expect(again.mediaProgress.finishedAt).toEqual(res.mediaProgress.finishedAt)
+  })
 })
