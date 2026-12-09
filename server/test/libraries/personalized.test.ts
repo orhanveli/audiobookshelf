@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { eq } from 'drizzle-orm'
-import { authors, bookSeries, libraries, libraryItems, mediaProgresses, podcastEpisodes, series, users } from '../../src/db/schema'
+import { authors, bookSeries, books, libraries, libraryItems, mediaProgresses, podcastEpisodes, series, users } from '../../src/db/schema'
 import { makeApp, useTempDir } from '../auth/helpers'
 import { fixtureItemIds, fixtureUser } from '../helpers/fixture-items'
 
@@ -166,18 +166,31 @@ describe('PersonalizedService (legacy getPersonalizedShelves)', () => {
     })
 
     test('onlyShowLaterBooksInContinueSeries: only a book after the highest finished sequence', async () => {
-      const { deps, ids, shelves, mediaIdOf, progress, link, seriesA } = await setup()
+      const { deps, ids, library, shelves, mediaIdOf, progress, link, seriesA } = await setup()
       await deps.db.delete(mediaProgresses)
       await deps.db.update(bookSeries).set({ sequence: '3' }).where(eq(bookSeries.seriesId, seriesA.id)) // Book 1 is #3
       await link(await mediaIdOf(ids.solo), '2')
       await progress('user', await mediaIdOf(ids.book1), { isFinished: true, currentTime: 100 })
       const next = async () => (await shelves('book', 'user')).find((s) => s.id === 'continue-series')?.entities.map((e) => e.id)
       expect(await next()).toEqual([ids.solo]) // setting off: any unfinished book, here #2
-      await deps.db.update(libraries).set({ settings: { onlyShowLaterBooksInContinueSeries: true } as never }).where(eq(libraries.mediaType, 'book'))
+      await deps.db.update(libraries).set({ settings: { ...(await library('book')).settings, onlyShowLaterBooksInContinueSeries: true } }).where(eq(libraries.mediaType, 'book'))
       expect(await next()).toBeUndefined() // #2 is not after #3
       await link(await mediaIdOf(ids.ebook), '4')
       expect(await next()).toEqual([ids.ebook])
     })
+  })
+})
+
+describe('series filters on publishers and languages (browse)', () => {
+  test('a series is listed when one of its books has the publisher or language, and not for another value', async () => {
+    const { deps, ids, library, mediaIdOf } = await setup()
+    await deps.db.update(books).set({ publisher: 'Fixture Press', language: 'en' }).where(eq(books.id, await mediaIdOf(ids.book1)))
+    const lib = await library('book')
+    const user = await fixtureUser(deps, 'user')
+    const b64 = (v: string) => encodeURIComponent(Buffer.from(v).toString('base64'))
+    const count = async (filterBy: string) => (await deps.areas.libraries.browse.getSeries(lib, user, { filterBy, sortDesc: false, include: [], limit: 10, offset: 0 })).series.length
+    expect([await count(`publishers.${b64('Fixture Press')}`), await count(`languages.${b64('en')}`)]).toEqual([1, 1])
+    expect([await count(`publishers.${b64('Other Press')}`), await count(`languages.${b64('de')}`)]).toEqual([0, 0])
   })
 })
 

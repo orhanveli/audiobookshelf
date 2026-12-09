@@ -15,6 +15,7 @@ const actors: Actor[] = ['root', 'admin', 'user', 'restricted', 'guest', 'tagged
 const b64 = (v: string) => encodeURIComponent(Buffer.from(v).toString('base64'))
 const get = (name: string, p: string, as: Actor, allow?: string[]): ContractCase => ({ name: `libraries: ${name} as ${as}`, method: 'GET', path: p, as, ...(allow && { allow }) })
 
+// No `publishers` / `languages` series filter here: no Series A book carries either, so both would only show the empty path (unit-tested in personalized.test.ts).
 // `discover` is ORDER BY RANDOM() in legacy: the order of its entities differs per run (membership and size are pinned in
 // test/libraries/personalized.test.ts), so only its `/N/entities` is masked, and only for actors with more than one candidate
 // (`user` and `tagged` have one: "Ebook Only", so their discover is compared whole). N is the shelf's position: recently-added and
@@ -48,7 +49,7 @@ export const cases: ContractCase[] = [
   ...['sort=name', 'sort=name&desc=1', 'sort=numBooks&desc=1', 'sort=addedAt', 'sort=totalDuration&desc=1', 'sort=lastBookAdded', 'sort=lastBookUpdated', 'sort=random&limit=0'].map((q) => get(`series ${q}`, `/api/libraries/${books}/series?limit=10&${q}`, 'user')),
   ...['', '?limit=0', '?limit=1', '?limit=1&page=1', '?limit=abc'].map((q) => get(`series limit ${q || 'none'}`, `/api/libraries/${books}/series${q}`, 'root')),
   get('series include=rssfeed', `/api/libraries/${books}/series?limit=10&include=rssfeed`, 'root'),
-  ...[`genres.${b64('Fiction')}`, `tags.${b64('adult')}`, `authors.${b64(authorId)}`, `narrators.${b64('Narrator Two')}`, `publishers.${b64('Fixture Press')}`, `languages.${b64('en')}`, 'progress.finished', 'progress.not-finished', 'progress.not-started', 'progress.in-progress', 'bogus'].flatMap((f) => (['user', 'tagged'] as Actor[]).map((as) => get(`series filter ${f.slice(0, 24)}`, `/api/libraries/${books}/series?limit=10&filter=${f}`, as))),
+  ...[`genres.${b64('Fiction')}`, `tags.${b64('adult')}`, `authors.${b64(authorId)}`, `narrators.${b64('Narrator Two')}`, 'progress.finished', 'progress.not-finished', 'progress.not-started', 'progress.in-progress', 'bogus'].flatMap((f) => (['user', 'tagged'] as Actor[]).map((as) => get(`series filter ${f.slice(0, 24)}`, `/api/libraries/${books}/series?limit=10&filter=${f}`, as))),
   ...actors.map((as) => get('series by id', `/api/libraries/${books}/series/${seriesId}`, as)),
   get('series by id include=progress,rssfeed', `/api/libraries/${books}/series/${seriesId}?include=progress,rssfeed`, 'user'),
   get('series by id other library (404)', `/api/libraries/${podcasts}/series/${seriesId}`, 'root'),
