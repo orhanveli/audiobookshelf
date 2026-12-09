@@ -1,7 +1,7 @@
-import { configure, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw/http'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ItunesPodcast, PodcastFeed } from '@/api/types/podcasts'
 import { makeFeedEpisode } from '@/components/modals/podcast/test-fixtures'
 import { toast } from '@/lib/toast'
@@ -10,10 +10,6 @@ import { fakeSocketModule } from '@/test/fake-socket'
 import { apiPath, server } from '@/test/msw'
 
 vi.mock('socket.io-client', () => fakeSocketModule())
-
-// The whole app renders (layout, lazy routes); a cold first render in a parallel run can take over the 1s default.
-beforeAll(() => configure({ asyncUtilTimeout: 5000 }))
-afterAll(() => configure({ asyncUtilTimeout: 1000 }))
 
 const itunes = (id: number, title: string, extra: Partial<ItunesPodcast> = {}): ItunesPodcast => ({ id, artistId: 9, title, artistName: 'Artist', description: 'Desc', descriptionPlain: 'Desc', releaseDate: '2024-01-01', genres: ['News', 'Tech'], cover: null, trackCount: 12, feedUrl: `https://feeds.example/${id}.xml`, pageUrl: `https://itunes.example/${id}`, explicit: false, ...extra })
 const feed: PodcastFeed = { metadata: { image: null, categories: ['Comedy'], feedUrl: 'https://feeds.example/rss', description: '<p>x</p>', descriptionPlain: 'Feed description', type: 'serial', title: 'Feed Title', language: 'en', explicit: 'yes', author: 'Feed Author' }, episodes: [makeFeedEpisode('https://cdn.example/1.mp3')] }

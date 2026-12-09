@@ -1,16 +1,12 @@
-import { configure, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { PodcastEpisodeDownload } from '@/api/types/misc'
 import { makeLibrary, renderApp, signIn, useAppHandlers } from '@/test/app'
 import { fakeSocketModule, sockets } from '@/test/fake-socket'
 import { apiPath, server } from '@/test/msw'
 
 vi.mock('socket.io-client', () => fakeSocketModule())
-
-// The whole app renders (layout, lazy routes); a cold first render in a parallel run can take over the 1s default.
-beforeAll(() => configure({ asyncUtilTimeout: 5000 }))
-afterAll(() => configure({ asyncUtilTimeout: 1000 }))
 
 const download = (id: string, extra: Partial<PodcastEpisodeDownload> = {}): PodcastEpisodeDownload => ({
   id,

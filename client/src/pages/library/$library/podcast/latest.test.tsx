@@ -1,7 +1,7 @@
-import { configure, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw/http'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RecentEpisode } from '@/api/types/podcasts'
 import { makeEpisode, makePodcastItem } from '@/components/modals/podcast/test-fixtures'
 import { bus } from '@/lib/bus'
@@ -12,10 +12,6 @@ import { fakeSocketModule } from '@/test/fake-socket'
 import { apiPath, server } from '@/test/msw'
 
 vi.mock('socket.io-client', () => fakeSocketModule())
-
-// The whole app renders (layout, lazy routes); a cold first render in a parallel run can take over the 1s default.
-beforeAll(() => configure({ asyncUtilTimeout: 5000 }))
-afterAll(() => configure({ asyncUtilTimeout: 1000 }))
 
 const podcast = makePodcastItem().media
 const recent = (id: string, publishedAt: number, extra: Partial<RecentEpisode> = {}): RecentEpisode => ({ ...makeEpisode(id, { title: `Title ${id}`, publishedAt, duration: 600, description: `<b>notes ${id}</b>` }), podcast, libraryId: 'lib1', ...extra })
