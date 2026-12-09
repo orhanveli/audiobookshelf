@@ -79,14 +79,15 @@ export const cases: ContractCase[] = [
   progressCase('progress for an episode of another item (400)', 'PATCH', `/api/me/progress/${book1}/${episodeOne}`, { currentTime: 1 }),
   progressCase('progress for a hidden item as tagged (403)', 'PATCH', `/api/me/progress/${book1}`, { currentTime: 1 }, 'tagged'),
   progressCase('progress for an episode in another library as restricted (403)', 'PATCH', `/api/me/progress/${podcast}/${episodeOne}`, { currentTime: 1 }, 'restricted'),
-  // The body's id/userId/mediaItemId/... are ignored (P2-R20): that case is in pending/me-write-progress-allowlist.ts, unit-pinned.
+  // The body's id/userId/mediaItemId/... are ignored (P2-R20): that case is in pending/me-progress-allowlist.ts, unit-pinned.
   // Unusual payloads: a custom time-remaining threshold, an invalid lastUpdate (warned, ignored), a string boolean that is neither 'true' nor 'false'.
-  progressCase('mark finished from a custom time remaining', 'PATCH', `/api/me/progress/${ebookOnly}`, { isFinished: false, currentTime: 15, markAsFinishedTimeRemaining: 6 }),
+  // Book 1 (duration 100) is not finished here: at 92, 8 s left stays unfinished with a threshold of 6, would finish with the default 10.
+  progressCase('mark finished from a custom time remaining', 'PATCH', `/api/me/progress/${book1}`, { currentTime: 92, markAsFinishedTimeRemaining: 6 }),
   progressCase('progress with an invalid lastUpdate', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 4, lastUpdate: 'not-a-date' }),
   progressCase('progress with a non-boolean string', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 3, hideFromContinueListening: 'yes' }),
 
   // Own pair: an invalid finishedAt on finishing a row.
-  { name: 'me: finish with an invalid finishedAt', method: 'PATCH', path: `/api/me/progress/${book1}`, as: 'user', body: { isFinished: true, finishedAt: 'garbage' }, mutates: true, dbTables: ['mediaProgresses'], allow: ['/mediaProgresses/0/updatedAt' /* request time */, '/mediaProgresses/0/finishedAt' /* legacy stores the text 'Invalid date', here the request time (porting/users-auth.md) */] },
+  { name: 'me: finish with an invalid finishedAt', method: 'PATCH', path: `/api/me/progress/${book1}`, as: 'user', body: { isFinished: true, finishedAt: 'garbage' }, mutates: true, dbTables: ['mediaProgresses'], allow: ['/mediaProgresses/0/updatedAt' /* request time */] },
 
   progressCase('batch update with two entries', 'PATCH', '/api/me/progress/batch/update', [{ libraryItemId: bookSolo, currentTime: 2 }, { libraryItemId: podcast, episodeId: episodeTwo, currentTime: 4 }]),
   progressCase('batch update where every entry fails', 'PATCH', '/api/me/progress/batch/update', [{ libraryItemId: unknown }, { episodeId: unknown }]),

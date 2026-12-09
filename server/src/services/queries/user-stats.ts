@@ -81,7 +81,7 @@ export class UserStatsQueries {
     const numBooksFinished = bookProgressesFinished.length
     let longestAudiobookFinished: { id: string; title: string | null; duration: number; finishedAt: Date | null } | null = null
     for (const { progress, book, libraryItemId } of bookProgressesFinished) {
-      // The first 5 that have a cover. A book without an item is skipped: legacy dereferences its missing item and never answers (porting/users-auth.md).
+      // The first 5 that have a cover. A book without an item is skipped: legacy dereferences its missing item and the process exits (porting/users-auth.md).
       if (book.coverPath && libraryItemId && !finishedBooksWithCovers.includes(libraryItemId) && finishedBooksWithCovers.length < 5 && (await pathExists(book.coverPath))) {
         finishedBooksWithCovers.push(libraryItemId)
       }
