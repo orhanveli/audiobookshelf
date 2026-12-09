@@ -41,9 +41,11 @@ export function parseSequelizeBool(value: unknown): unknown {
 
 // Out-of-range stored values (e.g. 2, '1') come back as stored, exactly like legacy, so `data` is only
 // `boolean` for rows written by Sequelize or this server.
-export const sequelizeBool = customType<{ data: boolean; driverData: 0 | 1 }>({
+// Writes what Sequelize writes for a BOOLEAN on SQLite: a boolean as 1/0, any other value the sanitizer left alone as itself
+// (the column's affinity turns '0'/'1' into integers), and an object or array as its `'[object Object]'` text (P2-R33).
+export const sequelizeBool = customType<{ data: boolean; driverData: number | string }>({
   dataType: () => 'TINYINT(1)',
-  toDriver: (value) => (value ? 1 : 0),
+  toDriver: (value: unknown) => (typeof value === 'boolean' ? Number(value) : typeof value === 'object' ? '[object Object]' : (value as number | string)),
   fromDriver: (value: unknown) => parseSequelizeBool(value) as boolean
 })
 
