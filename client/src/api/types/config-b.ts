@@ -35,3 +35,41 @@ export interface BackupsResponse {
   backupLocation?: string
   backupPathEnvSet?: boolean
 }
+
+/** Legacy `Notification.toJSON()`. `urls` are Apprise URLs and may carry service tokens: never logged. */
+export interface AppNotification {
+  id: string
+  libraryId: string | null
+  eventName: string
+  urls: string[]
+  titleTemplate: string
+  bodyTemplate: string
+  enabled: boolean
+  type: string | null
+  lastFiredAt?: number | null
+  lastAttemptFailed?: boolean
+  numConsecutiveFailedAttempts?: number
+}
+
+export interface NotificationSettings {
+  appriseApiUrl: string | null
+  maxNotificationQueue: number
+  maxFailedAttempts: number
+  notifications: AppNotification[]
+}
+
+export interface NotificationEvent {
+  name: string
+  requiresLibrary?: boolean
+  description: string
+  descriptionKey?: string
+  variables?: string[]
+  defaults: { title?: string; body?: string }
+}
+
+export interface NotificationData {
+  events?: NotificationEvent[]
+}
+
+/** The create/update payload (legacy `newNotification`). */
+export type NotificationForm = Pick<AppNotification, 'libraryId' | 'eventName' | 'urls' | 'titleTemplate' | 'bodyTemplate' | 'enabled' | 'type'> & { id?: string }
