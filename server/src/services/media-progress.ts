@@ -53,6 +53,7 @@ function isChanged(key: Column, value: unknown, original: unknown): boolean {
     return !(!original && !value && original === value)
   }
   // `===` first: lodash `isEqual(0, -0)` is true, `Bun.deepEquals(0, -0)` is not.
+  // Not lodash-exact for nested values ([0] vs [-0], {a: undefined} vs {}): unreachable, stored originals are scalars or null.
   return !(value === original || Bun.deepEquals(value, original))
 }
 
