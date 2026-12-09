@@ -22,14 +22,16 @@ const openTab =
     await page.mouse.move(0, 0)
   }
 
-/** The Match tab searches on open; wait until it answers: a result card or the empty message (a failed search shows it too). */
-async function matchResults(page: Page) {
-  await page
-    .getByText('No Results', { exact: true })
-    .or(page.getByText('Book 1 (Other Edition)', { exact: true }))
-    .first()
-    .waitFor({ timeout: 25_000 })
-}
+/** The Match tab searches on open: wait for that answer (the results or the empty message render from it). */
+const openMatch =
+  (then?: (page: Page) => Promise<void>) =>
+  async (page: Page): Promise<void> => {
+    const searched = page.waitForResponse((r) => /\/api\/search\/(books|podcast)\?/.test(r.url()), { timeout: 25_000 })
+    await openTab('Match', async (p) => {
+      await searched
+      if (then) await then(p)
+    })(page)
+  }
 
 // A fixed provider answer (the live providers are not reachable in a test run), served to both apps by the browser.
 const MATCH_RESULTS = [
@@ -63,7 +65,8 @@ async function stubSearch(page: Page) {
 /** Series chip input: its add button opens the inner modal. */
 async function seriesInnerModal(page: Page) {
   await page.getByRole('button', { name: 'Add', exact: true }).first().click()
-  await page.locator('[role="dialog"][aria-modal="true"]').waitFor()
+  // Every legacy modal is a hidden `role="dialog"` in the DOM: the shown one with the series name field (the innermost, last).
+  await page.locator('[role="dialog"][aria-modal="true"]:visible', { hasText: 'Series Name' }).last().waitFor()
 }
 
 export const routes: ParityRoute[] = [
@@ -72,14 +75,14 @@ export const routes: ParityRoute[] = [
   { name: 'book-cover', path: `/item/${BOOK_1}`, actor: 'root', prepare: openTab('Cover') },
   { name: 'book-chapters', path: `/item/${BOOK_1}`, actor: 'root', prepare: openTab('Chapters') },
   { name: 'book-files', path: `/item/${BOOK_1}`, actor: 'root', prepare: openTab('Files') },
-  { name: 'book-match', path: `/item/${BOOK_1}`, actor: 'root', prepare: openTab('Match', matchResults) },
+  { name: 'book-match', path: `/item/${BOOK_1}`, actor: 'root', prepare: openMatch() },
   {
     name: 'book-match-results',
     path: `/item/${BOOK_1}`,
     actor: 'root',
     prepare: async (page) => {
       await stubSearch(page)
-      await openTab('Match', matchResults)(page)
+      await openMatch()(page)
     }
   },
   {
@@ -88,8 +91,7 @@ export const routes: ParityRoute[] = [
     actor: 'root',
     prepare: async (page) => {
       await stubSearch(page)
-      await openTab('Match', async (p) => {
-        await matchResults(p)
+      await openMatch(async (p) => {
         await p.getByText('Book 1 (Other Edition)', { exact: true }).waitFor()
         await p
           .locator('h1', { hasText: /^Book 1$/ })
@@ -103,5 +105,5 @@ export const routes: ParityRoute[] = [
   { name: 'podcast-details', path: `/item/${PODCAST}`, actor: 'root', prepare: openTab('Details') },
   { name: 'podcast-episodes', path: `/item/${PODCAST}`, actor: 'root', prepare: openTab('Episodes') },
   { name: 'podcast-schedule', path: `/item/${PODCAST}`, actor: 'root', prepare: openTab('Schedule') },
-  { name: 'podcast-match', path: `/item/${PODCAST}`, actor: 'root', prepare: openTab('Match', matchResults) }
+  { name: 'podcast-match', path: `/item/${PODCAST}`, actor: 'root', prepare: openMatch() }
 ]
