@@ -1,0 +1,94 @@
+import { describe, expect, test } from 'bun:test'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { OpenPlaybackSession, StreamHandle } from '../../src/ports'
+import { BASE, makeApp, useTempDir } from '../auth/helpers'
+import { recordingPorts } from '../helpers/recording-ports'
+
+useTempDir()
+
+/** A fake live transcode (legacy `Stream`): records the segment numbers it is asked about and answers `resetAt`. */
+function fakeStream(id: string, opts: { isResetting?: boolean; resetAt?: number | null } = {}) {
+  const asked: number[] = []
+  const stream: StreamHandle = {
+    id,
+    isResetting: opts.isResetting ?? false,
+    clientPlaylistUri: `/hls/${id}/output.m3u8`,
+    checkSegmentNumberRequest: async (n) => (asked.push(n), opts.resetAt ?? null)
+  }
+  return { stream, asked }
+}
+
+async function setup(streamOpts?: Parameters<typeof fakeStream>[1]) {
+  const { ports, calls } = recordingPorts()
+  const { app, deps } = await makeApp({ ports })
+  const id = crypto.randomUUID()
+  const { stream, asked } = fakeStream(id, streamOpts)
+  // An open transcode session holding the stream, as `startSession` leaves it once the port has opened one.
+  deps.areas.playback.playbackSessions.sessions.push({ id, stream, displayTitle: 'Book Solo' } as OpenPlaybackSession)
+  const streamDir = join(deps.config.metadataPath, 'streams', id)
+  mkdirSync(streamDir, { recursive: true })
+  writeFileSync(join(streamDir, 'output.m3u8'), '#EXTM3U\n')
+  writeFileSync(join(streamDir, 'output-0.ts'), 'segment-bytes')
+  const get = (file: string) => app.request(`${BASE}/hls/${id}/${file}`)
+  const resets = () => calls.filter((c) => c.port === 'realtime' && c.method === 'emitter' && c.args[0] === 'stream_reset').map((c) => c.args.slice(1))
+  return { get, asked, resets, id }
+}
+
+describe('GET /hls/:stream/:file (legacy HlsRouter.streamFileRequest)', () => {
+  test('a stream that is not open is 404, before any file check', async () => {
+    const { app } = await makeApp({ ports: recordingPorts().ports })
+    const res = await app.request(`${BASE}/hls/${crypto.randomUUID()}/..%2F..%2Fx.mp3`)
+    expect([res.status, await res.text()]).toEqual([404, 'Not Found'])
+  })
+
+  test('a path outside the stream dir is 400 (validateStreamFilePath)', async () => {
+    const { get } = await setup()
+    for (const file of ['..%2F..%2F..%2Fabsdatabase.sqlite', '..%2Fother%2Foutput.m3u8']) {
+      const res = await get(file)
+      expect([file, res.status, await res.text()]).toEqual([file, 400, 'Bad Request'])
+    }
+  })
+
+  test('an extension other than .ts or .m3u8 is 400', async () => {
+    const { get } = await setup()
+    for (const file of ['notes.txt', 'output.mp3', 'output']) expect([file, (await get(file)).status]).toEqual([file, 400])
+  })
+
+  test('an existing playlist and segment are sent with send headers', async () => {
+    const { get } = await setup()
+    const playlist = await get('output.m3u8')
+    expect([playlist.status, await playlist.text()]).toEqual([200, '#EXTM3U\n'])
+    expect(playlist.headers.get('content-type')).toBe('application/vnd.apple.mpegurl')
+    const segment = await get('output-0.ts')
+    expect([segment.status, await segment.text(), segment.headers.get('accept-ranges')]).toEqual([200, 'segment-bytes', 'bytes'])
+    expect(segment.headers.get('content-type')).toBe('video/mp2t')
+    expect(segment.headers.get('last-modified')).not.toBeNull()
+  })
+
+  test('a missing segment asks the stream for its number and emits stream_reset when it answers a time', async () => {
+    const { get, asked, resets, id } = await setup({ resetAt: 42 })
+    const res = await get('output-12.ts')
+    expect([res.status, await res.text()]).toEqual([404, 'Not Found'])
+    expect(asked).toEqual([12])
+    expect(resets()).toEqual([[{ startTime: 42, streamId: id }]])
+  })
+
+  test('a missing segment with no reset time: 404, no event', async () => {
+    const { get, asked, resets } = await setup({ resetAt: null })
+    expect((await get('output-3.ts')).status).toBe(404)
+    expect([asked, resets()]).toEqual([[3], []])
+  })
+
+  test('a missing segment while the stream is resetting does not ask it', async () => {
+    const { get, asked, resets } = await setup({ isResetting: true, resetAt: 42 })
+    expect((await get('output-5.ts')).status).toBe(404)
+    expect([asked, resets()]).toEqual([[], []])
+  })
+
+  test('a missing playlist is 404 without asking the stream', async () => {
+    const { get, asked } = await setup({ resetAt: 42 })
+    expect((await get('other.m3u8')).status).toBe(404)
+    expect(asked).toEqual([])
+  })
+})

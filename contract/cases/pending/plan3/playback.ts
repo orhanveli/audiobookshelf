@@ -22,5 +22,15 @@ export const cases: ContractCase[] = [
     allow: ['/id', '/startedAt', '/updatedAt', '/date', '/dayOfWeek', '/audioTracks/0/contentUrl' /* /hls/<session id>/output.m3u8 */]
   },
   // Transcode sessions redirect the old android track request to the HLS playlist.
-  { name: 'play: public track of a transcode session redirects to hls', method: 'GET', path: '/public/session/{{var:sid}}/track/1', as: 'anon', mutates: true, pairGroup: 'play-transcode', headerMasks: { location: '[0-9a-f-]{36}' /* session id */ } }
+  { name: 'play: public track of a transcode session redirects to hls', method: 'GET', path: '/public/session/{{var:sid}}/track/1', as: 'anon', mutates: true, pairGroup: 'play-transcode', headerMasks: { location: '[0-9a-f-]{36}' /* session id */ } },
+
+  // `/hls/:stream/:file` on the live stream the transcode above opened (A4.4). Segment timing depends on ffmpeg's progress,
+  // so the playlist and segment bodies may need masks once Plan 3 runs them.
+  { name: 'hls: live stream playlist', method: 'GET', path: '/hls/{{var:sid}}/output.m3u8', as: 'anon', mutates: true, pairGroup: 'play-transcode' },
+  { name: 'hls: live stream segment', method: 'GET', path: '/hls/{{var:sid}}/output-0.ts', as: 'anon', mutates: true, pairGroup: 'play-transcode' },
+  // A segment far past what ffmpeg has written: 404, and legacy emits `stream_reset` (not visible to the harness) when the
+  // stream decides to restart at that segment's time.
+  { name: 'hls: live stream missing segment (404)', method: 'GET', path: '/hls/{{var:sid}}/output-999.ts', as: 'anon', mutates: true, pairGroup: 'play-transcode' },
+  { name: 'hls: live stream traversal (400)', method: 'GET', path: '/hls/{{var:sid}}/..%2F..%2Fconfig%2Fabsdatabase.sqlite', as: 'anon', mutates: true, pairGroup: 'play-transcode' },
+  { name: 'hls: live stream bad extension (400)', method: 'GET', path: '/hls/{{var:sid}}/output.mp3', as: 'anon', mutates: true, pairGroup: 'play-transcode' }
 ]
