@@ -1,5 +1,5 @@
-import type { Page } from '@playwright/test'
-import type { ParityRoute } from '../types.ts'
+import type { Locator, Page } from '@playwright/test'
+import type { App, ParityRoute } from '../types.ts'
 
 // Contract fixture items (contract/fixtures/data). Book 1: no cover, `user` progress, open share and RSS feed. Book Solo: cover, explicit.
 const BOOK_1 = '7ae8a326-77b4-473d-910c-7a76794365a2'
@@ -14,22 +14,39 @@ async function moreMenu(page: Page, item: string) {
   await page.getByRole('menuitem', { name: item, exact: true }).click()
 }
 
+type SlideWindow = Window & { slideSeen?: boolean }
+
 /**
- * The run turns CSS transitions off, but legacy's Vue `<transition name="slide">` still holds `slide-enter*` (max-height 0)
- * for a frame after a table opens: wait until no element carries them, so the page has its final height.
+ * Opens a table by its header bar. The run turns CSS transitions off, but legacy's Vue `<transition name="slide">` still
+ * holds `slide-enter*` (max-height 0) for a frame: legacy waits until those classes have appeared and then cleared, so
+ * the page has its final height. An observer set before the click records them, so the wait can neither pass before Vue
+ * applies them nor miss them between polls. The new app has no such transition.
  */
-const tablesSettled = (page: Page) => page.waitForFunction(() => !document.querySelector('[class*="slide-enter"], [class*="slide-leave"]'))
+async function openTable(page: Page, app: App, bar: Locator) {
+  if (app === 'new') return bar.click()
+  await page.evaluate(() => {
+    const w = window as SlideWindow
+    w.slideSeen = false
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('[class*="slide-enter"]')) return
+      w.slideSeen = true
+      observer.disconnect()
+    })
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+  })
+  await bar.click()
+  await page.waitForFunction(() => (window as SlideWindow).slideSeen && !document.querySelector('[class*="slide-enter"], [class*="slide-leave"]'))
+}
 
 /** Both apps captured at the scroll container's max scroll. */
 const scrollToBottom = (page: Page) => page.locator('#item-page-wrapper').evaluate((el) => el.scrollTo(0, el.scrollHeight))
 
-async function expandTables(page: Page) {
+async function expandTables(page: Page, app: App) {
   for (const header of ['Chapters', 'Audio Tracks', 'Ebook Files', 'Library Files']) {
     const bar = page.getByText(header, { exact: true })
-    if (await bar.count()) await bar.first().click()
+    if (await bar.count()) await openTable(page, app, bar.first())
   }
-  // Each click scrolls while legacy's table is still opening, so the offset differs per app: show the bottom in both.
-  await tablesSettled(page)
+  // Each click scrolls the bar into view, which lands differently per app: show the bottom in both.
   await scrollToBottom(page)
 }
 
@@ -63,9 +80,8 @@ export const routes: ParityRoute[] = [
     name: 'audio-file-data-modal',
     path: `/item/${BOOK_1}`,
     actor: 'root',
-    prepare: async (page) => {
-      await clickText(page, 'Library Files')
-      await tablesSettled(page)
+    prepare: async (page, app) => {
+      await openTable(page, app, page.getByText('Library Files', { exact: true }).first())
       // Legacy keeps the collapsed Audio Tracks rows in the DOM (hidden): pick the first visible .mp3 row.
       await page.locator('tr:visible', { hasText: '.mp3' }).first().getByRole('button', { name: 'More', exact: true }).click()
       await page.getByRole('menuitem', { name: 'More Info', exact: true }).click()
