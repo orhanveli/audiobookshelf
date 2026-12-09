@@ -51,8 +51,8 @@ export class FeedCore {
     return { ...feed, feedEpisodes: feedEpisodeRows }
   }
 
-  /** Legacy `handleCloseFeed`: remove the feed, then tell the clients that may access the entity's library. */
-  private async closeFeed(feed: FeedRow): Promise<void> {
+  /** Legacy `handleCloseFeed`: remove the feed, then tell the clients that may access the entity's library (`POST /api/feeds/:id/close`). */
+  async closeFeed(feed: FeedRow): Promise<void> {
     const libraryId = await this.entityLibraryId(feed)
     this.db.transaction(
       (tx) => {
