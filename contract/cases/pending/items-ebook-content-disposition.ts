@@ -1,7 +1,6 @@
-// Pending: Bun adds `Content-Disposition: filename="book.epub"` to a file-backed response body whose type it does not show
-// inline (epub, pdf, octet-stream), which Express's send never sends. Row "Bun-added Content-Disposition" in
-// server/porting/items.md; the fix belongs to the shared `sendFile` (http/send-file.ts). Move these into
-// contract/cases/items-files.ts when it lands.
+// Intended deviation, not a pending port (accepted, P2-R23): Bun adds `Content-Disposition: filename="book.epub"` to a
+// file-backed response body whose type it does not show inline (epub, pdf, octet-stream), which Express's send never sends.
+// Row "Bun-added Content-Disposition" in server/porting/items.md. These cases stay here so the diff stays visible.
 import { Database } from 'bun:sqlite'
 import path from 'node:path'
 import type { ContractCase } from '../../src/types'
