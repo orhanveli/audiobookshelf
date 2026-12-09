@@ -52,15 +52,24 @@ export async function createMediaItemShare({ db, shares }: Pick<ShareDeps, 'db' 
       mediaItemId,
       mediaItemType,
       userId: user.id,
-      // Sequelize's BOOLEAN sanitizer runs on create: 'true'/'false' and 1/0 become booleans (undefined stays unset).
-      isDownloadable: parseSequelizeBool(isDownloadable) as boolean | null | undefined,
+      // Sequelize's BOOLEAN sanitizer runs on create: 'true'/'false' and 1/0 become booleans, anything else stays as sent
+      // ('0', 'yes', 2); undefined stays unset.
+      isDownloadable: parseSequelizeBool(isDownloadable),
       pash: null,
       extraData: null,
       createdAt: now,
       updatedAt: now
     }
-    await db.insert(mediaItemShares).values(share)
-    shares.add(share)
+    // `sequelizeBool` writes an unmapped value as itself, as Sequelize does ('0' is stored as 0).
+    await db.insert(mediaItemShares).values({ ...share, isDownloadable: share.isDownloadable as boolean | null | undefined })
+    // P2-R33 (legacy security bug, fixed): legacy keeps the sent value in memory, so a share created with '0' stays downloadable
+    // until a restart reloads the stored 0. The registry holds what the row stores, so the download is refused at once.
+    let tracked = share
+    if (share.isDownloadable !== undefined) {
+      const [stored] = await db.select({ isDownloadable: mediaItemShares.isDownloadable }).from(mediaItemShares).where(eq(mediaItemShares.id, share.id))
+      tracked = { ...share, isDownloadable: stored!.isDownloadable }
+    }
+    shares.add(tracked)
     return { ok: true, value: mediaItemShareToJSONForClient(share) }
   } catch (error) {
     logger.error(`[ShareController] Failed`, error)

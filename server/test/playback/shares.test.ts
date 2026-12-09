@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import { libraryItems, mediaItemShares } from '../../src/db/schema'
 import { BASE, FIXTURE_DB, login, makeApp, post, useTempDir } from '../auth/helpers'
 import { recordingPorts } from '../helpers/recording-ports'
+import { ShareRegistry } from '../../src/services/share-registry'
 
 useTempDir()
 afterEach(() => setSystemTime())
@@ -71,6 +72,25 @@ describe('share creation sanitizes like Sequelize', () => {
     const res = await share({ isDownloadable: sent })
     expect(((await res.json()) as { isDownloadable: unknown }).isDownloadable).toBe(expected)
     expect((await shareRow('unit-share'))!.isDownloadable).toBe(expected)
+  })
+
+  // P2-R33 (legacy security bug, fixed): legacy answers and keeps '0' (truthy) in memory, so it serves downloads until a restart.
+  test("isDownloadable '0': answered as '0', stored as 0, and the download is refused at once and after a reload", async () => {
+    const { app, deps, share, open, shareRow } = await setup()
+    const res = await share({ isDownloadable: '0' })
+    expect([res.status, ((await res.json()) as { isDownloadable: unknown }).isDownloadable]).toEqual([201, '0'])
+    expect(deps.sqlite.query<{ v: unknown; t: string }, []>("SELECT isDownloadable AS v, typeof(isDownloadable) AS t FROM mediaItemShares WHERE slug = 'unit-share'").get()).toEqual({ v: 0, t: 'integer' })
+    expect((await shareRow('unit-share'))!.isDownloadable).toBe(false)
+    const download = async () => {
+      const sid = ((await (await open('unit-share')).json()) as { playbackSession: { deviceInfo: { deviceId: string } } }).playbackSession.deviceInfo.deviceId
+      return app.request(`${BASE}/public/share/unit-share/download`, { headers: { cookie: `share_session_id=${sid}` } })
+    }
+    expect((await download()).status).toBe(403)
+    // A restart: a fresh registry loads the stored row.
+    const reloaded = new ShareRegistry({ db: deps.db, ports: recordingPorts().ports })
+    await reloaded.init()
+    expect(reloaded.findBySlug('unit-share')!.isDownloadable).toBe(false)
+    reloaded.close()
   })
 
   test('a past expiresAt is accepted (201, share_open), then the row is deleted and the slug answers 404', async () => {
