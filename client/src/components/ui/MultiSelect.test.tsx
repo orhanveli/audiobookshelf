@@ -1,13 +1,14 @@
-import { screen, waitFor, within } from '@testing-library/react'
-import { useState } from 'react'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { createRef, useState, type Ref } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '@/test/render'
-import { MultiSelect } from './MultiSelect'
+import { MultiSelect, type ChipInputHandle } from './MultiSelect'
 
-function Harness({ initial = [], items = [], onChange }: { initial?: string[]; items?: string[]; onChange?: (v: string[]) => void }) {
+function Harness({ initial = [], items = [], onChange, handle }: { initial?: string[]; items?: string[]; onChange?: (v: string[]) => void; handle?: Ref<ChipInputHandle> }) {
   const [value, setValue] = useState<string[]>(initial)
   return (
     <MultiSelect
+      ref={handle}
       label="Genres"
       value={value}
       items={items}
@@ -94,5 +95,24 @@ describe('MultiSelect', () => {
     await user.click(input)
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}')
     expect(chips()).toEqual(['Horror'])
+  })
+
+  it('forceBlur commits the pending text synchronously, once, and blurs the input (legacy forceBlur)', async () => {
+    const onChange = vi.fn()
+    const handle = createRef<ChipInputHandle>()
+    const { user } = renderWithProviders(<Harness onChange={onChange} handle={handle} items={['Horror']} />)
+    const input = await screen.findByLabelText('Genres')
+    await user.type(input, 'Drama')
+    expect(handle.current?.isFocused).toBe(true)
+    act(() => handle.current?.forceBlur())
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenLastCalledWith(['Drama'])
+    expect(handle.current?.isFocused).toBe(false)
+    expect(input).not.toHaveFocus()
+    expect(input).toHaveValue('')
+    // The input's own 50 ms blur commit has nothing left to add.
+    await new Promise((r) => setTimeout(r, 80))
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(chips()).toEqual(['Drama'])
   })
 })

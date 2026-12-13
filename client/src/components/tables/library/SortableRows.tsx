@@ -41,7 +41,7 @@ export function SortableRows<T extends { id: string }>({ items, onReorder, onDra
     onReorder(arrayMove(items, from, to))
   }
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={start} onDragEnd={end}>
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={start} onDragEnd={end} onDragCancel={() => onDragEnd?.()}>
       <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
         <div className={className}>
           {items.map((item) => (

@@ -57,7 +57,7 @@ export function podcastEpisodeToOldJSONExpanded(episode: PodcastEpisodeRow, libr
 }
 
 /** Legacy `Podcast.oldMetadataToJSON`: the old model kept metadata in a separate object. */
-function oldMetadataToJSON(podcast: PodcastRow) {
+export function podcastOldMetadataToJSON(podcast: PodcastRow) {
   return {
     title: podcast.title,
     author: podcast.author,
@@ -76,7 +76,7 @@ function oldMetadataToJSON(podcast: PodcastRow) {
 }
 
 /** Legacy `Podcast.oldMetadataToJSONExpanded`. */
-const oldMetadataToJSONExpanded = (podcast: PodcastRow) => ({ ...oldMetadataToJSON(podcast), titleIgnorePrefix: getTitlePrefixAtEnd(podcast.title, sortingPrefixes()) })
+const oldMetadataToJSONExpanded = (podcast: PodcastRow) => ({ ...podcastOldMetadataToJSON(podcast), titleIgnorePrefix: getTitlePrefixAtEnd(podcast.title, sortingPrefixes()) })
 
 function requireLibraryItemId(libraryItemId: string) {
   if (!libraryItemId) throw new Error('[Podcast] Cannot convert to old JSON because libraryItemId is not provided')
@@ -88,7 +88,7 @@ export function podcastToOldJSON(podcast: PodcastExpanded, libraryItemId: string
   return {
     id: podcast.id,
     libraryItemId,
-    metadata: oldMetadataToJSON(podcast),
+    metadata: podcastOldMetadataToJSON(podcast),
     coverPath: podcast.coverPath,
     tags: [...(podcast.tags || [])],
     episodes: podcast.podcastEpisodes.map((episode) => podcastEpisodeToOldJSON(episode, libraryItemId)),

@@ -8,8 +8,8 @@ import { rootPlaceholders, startServers, type ServerHandle } from './servers'
 import { startStubServer, type StubServer } from '../stubs/index'
 import type { Actor, Captured, ContractCase, ContractRequest, Diff } from './types'
 
-/** Per actor: its access token, and under `refresh:<actor>` the refresh token login returned. */
-export type Tokens = Partial<Record<Actor | `refresh:${Actor}`, string>>
+/** Per actor: its access token, under `refresh:<actor>` the refresh token login returned, under `var:<name>` a value a case's `capture` saved. */
+export type Tokens = Partial<Record<Actor | `refresh:${Actor}` | `var:${string}`, string>>
 
 const apiKeyToken = (): string => JSON.parse(readFileSync(path.resolve(import.meta.dir, '../fixtures/api-key.json'), 'utf8')).token
 
@@ -36,11 +36,17 @@ export async function loginActors(server: ServerHandle, only?: Set<Actor>): Prom
 
 /**
  * Fill `{{accessToken}}` / `{{refreshToken}}` with this server's tokens for the request's actor, `{{stubOrigin}}` with the stub's
- * origin, `{{media}}` with this server's own media root (a path the request names, such as a library file to use as a cover), and
- * `{{setup.<n>.<key>…}}` with a value from the JSON body this server answered to the case's setup request `n`.
+ * origin, `{{media}}` with this server's own media root (a path the request names, such as a library file to use as a cover),
+ * `{{var:<name>}}` with the value an earlier case's `capture` saved on this server, and `{{setup.<n>.<key>…}}` with a value from
+ * the JSON body this server answered to the case's setup request `n`.
  */
 function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stubOrigin?: string, mediaDir?: string, setupBodies: unknown[] = []) {
   const value = (placeholder: string): string => {
+    if (placeholder.startsWith('var:')) {
+      const saved = tokens[placeholder as `var:${string}`]
+      if (saved === undefined) throw new Error(`case "${c.name}": no captured ${placeholder}`)
+      return saved
+    }
     if (placeholder === 'media') {
       if (!mediaDir) throw new Error(`case "${c.name}": {{media}} but no media root`)
       return mediaDir
@@ -70,7 +76,7 @@ function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stub
   }
 }
 
-const PLACEHOLDER = /\{\{(accessToken|refreshToken|stubOrigin|media|setup\.\d+(?:\.[^.{}]+)+)\}\}/g
+const PLACEHOLDER = /\{\{(accessToken|refreshToken|stubOrigin|media|var:\w+|setup\.\d+(?:\.[^.{}]+)+)\}\}/g
 
 /** `setup.<n>.<key>.<key>…`: a string or number at that key path of setup response `n` (array indexes are keys too). Anything else is a broken case. */
 function setupValue(caseName: string | undefined, placeholder: string, setupBodies: unknown[]): string {
@@ -123,6 +129,27 @@ export async function capture(server: ServerHandle, tokens: Tokens, c: ContractR
   if (cookies.length) out['set-cookie'] = cookies.join('\n')
   // R14: each server's own config/metadata roots become <CONFIG>/<METADATA> before comparing.
   return normalizeCaptured({ status: res.status, headers: out, body: new Uint8Array(await res.arrayBuffer()) }, rootPlaceholders(server))
+}
+
+/** A case's `capture`: save each pointer's value from this server's JSON response as `var:<name>`, for `{{var:<name>}}` in later cases. */
+export function saveCaptures(tokens: Tokens, c: ContractCase, res: Captured): void {
+  if (!c.capture) return
+  let body: unknown
+  try {
+    body = JSON.parse(new TextDecoder().decode(res.body))
+  } catch {
+    throw new Error(`case "${c.name}": capture needs a JSON body`)
+  }
+  for (const [name, pointer] of Object.entries(c.capture)) {
+    let value: unknown = body
+    for (const part of pointer
+      .split('/')
+      .slice(1)
+      .map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~')))
+      value = (value as Record<string, unknown> | null)?.[part]
+    if (value === undefined || value === null || typeof value === 'object') throw new Error(`case "${c.name}": capture ${name}: ${pointer} not in the response`)
+    tokens[`var:${name}`] = String(value)
+  }
 }
 
 /**
@@ -239,6 +266,8 @@ async function runCase(legacy: ServerHandle, next: ServerHandle, lt: Tokens, nt:
   for (let i = 1; i < (c.repeat ?? 1); i++) await Promise.all([capture(legacy, lt, c, stubOrigin, la), capture(next, nt, c, stubOrigin, nb)])
   const [a, b] = [await capture(legacy, lt, c, stubOrigin, la), await capture(next, nt, c, stubOrigin, nb)]
   const diffs = compareResponses(a, b, c)
+  saveCaptures(lt, c, a)
+  saveCaptures(nt, c, b)
   if (c.mutates && c.dbTables?.length) {
     const d = diffParsed(readTables(legacy, c.dbTables), readTables(next, c.dbTables), c.allow ?? [])
     if (d) diffs.push({ kind: 'db', ...d })
