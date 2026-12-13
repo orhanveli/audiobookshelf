@@ -5,13 +5,13 @@ import { bus } from '@/lib/bus'
 import { useHotkeys } from '@/lib/hotkeys'
 import { useUiStore } from '@/stores/ui'
 import { renderWithProviders } from '@/test/render'
-import { ebookFormatOf, ebookTypeOf, Reader, type ReaderProps } from './Reader'
+import { ebookFormatOf, ebookTypeOf, Reader, type ReaderProps, type TocChapter } from './Reader'
 import { ebookItem } from './reader-fixtures'
 
-const h = vi.hoisted(() => ({ next: vi.fn(), prev: vi.fn() }))
+const h = vi.hoisted(() => ({ next: vi.fn(), prev: vi.fn(), chapters: vi.fn(() => [] as TocChapter[]) }))
 
 function FakeReader({ ref, onMounted }: ReaderProps) {
-  useImperativeHandle(ref, () => ({ next: h.next, prev: h.prev }))
+  useImperativeHandle(ref, () => ({ next: h.next, prev: h.prev, getChapters: h.chapters }))
   useEffect(() => onMounted?.(), [onMounted])
   return <div data-testid="fake-reader" />
 }
@@ -121,7 +121,8 @@ describe('Reader with the app hotkeys', () => {
     await user.click(screen.getByRole('button', { name: 'Ereader settings' }))
     await screen.findByRole('button', { name: 'Light' })
     ;(document.activeElement as HTMLElement | null)?.blur()
-    await user.keyboard('{Escape}')
+    // useHotkeys reads keyCode, which user-event leaves at 0.
+    fireEvent.keyDown(document.body, { key: 'Escape', keyCode: 27 })
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Light' })).not.toBeInTheDocument())
     expect(useUiStore.getState().reader).not.toBeNull()
   })
@@ -132,29 +133,25 @@ describe('Reader with the app hotkeys', () => {
     await screen.findByTestId('fake-reader')
     await user.click(screen.getByRole('button', { name: 'Ereader settings' }))
     await user.click(await screen.findByRole('button', { name: 'Sepia' }))
-    await user.keyboard('{Escape}')
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape', keyCode: 27 })
     await new Promise((r) => setTimeout(r, 50))
     expect(useUiStore.getState().reader).not.toBeNull()
   })
 })
 
-it('an Escape that reaches the reader after the settings dialog closed itself leaves the reader open', async () => {
-  useUiStore.getState().openReader({ libraryItem: ebookItem('epub'), keepProgress: true, fileId: null })
-  const { user } = renderWithProviders(<Reader />)
+it("a reopened reader shows the previous book's chapters in the TOC until it is toggled (legacy kept them)", async () => {
+  const chapter = (title: string) => ({ title, subitems: [], href: title, cfi: '', start: 0, end: null, id: null, searchResults: [] })
+  h.chapters.mockReturnValue([chapter('First book chapter')])
+  const { user } = openReader()
   await screen.findByTestId('fake-reader')
-  await user.click(screen.getByRole('button', { name: 'Ereader settings' }))
-  await screen.findByRole('button', { name: 'Light' })
-  // The browser order: capture-phase keydown with the dialog open, the dialog closes, then the app's window handler emits.
-  act(() => {
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    bus.emit('reader-hotkey', 'Escape')
-  })
-  expect(useUiStore.getState().reader).not.toBeNull()
-  // The next Escape, with no dialog open, closes the reader.
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Light' })).not.toBeInTheDocument())
-  act(() => {
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    bus.emit('reader-hotkey', 'Escape')
-  })
-  expect(useUiStore.getState().reader).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Table of contents menu' }))
+  expect(screen.getByText('First book chapter')).toBeInTheDocument()
+  act(() => useUiStore.getState().closeReader())
+  h.chapters.mockReturnValue([chapter('Second book chapter')])
+  act(() => useUiStore.getState().openReader({ libraryItem: ebookItem('epub'), keepProgress: true, fileId: null }))
+  await screen.findByTestId('fake-reader')
+  expect(screen.getByText('First book chapter')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Close table of contents' }))
+  await user.click(screen.getByRole('button', { name: 'Table of contents menu' }))
+  expect(screen.getByText('Second book chapter')).toBeInTheDocument()
 })

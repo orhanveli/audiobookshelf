@@ -100,8 +100,10 @@ export function Reader() {
   // Held here, outside the open reader, like legacy's component data, which outlived each open (legacy never reset `tocOpen` on close).
   const [settings, setSettings] = useState<EreaderSettings>(defaultEreaderSettings)
   const [tocOpen, setTocOpen] = useState(false)
+  // Legacy's `chapters` also outlived each open, so a reopened TOC panel shows the previous book's list until toggled.
+  const [chapters, setChapters] = useState<TocChapter[]>([])
   if (!reader) return null
-  return <ReaderShell libraryItem={reader.libraryItem} keepProgress={reader.keepProgress} fileId={reader.fileId} settings={settings} setSettings={setSettings} tocOpen={tocOpen} setTocOpen={setTocOpen} />
+  return <ReaderShell libraryItem={reader.libraryItem} keepProgress={reader.keepProgress} fileId={reader.fileId} settings={settings} setSettings={setSettings} tocOpen={tocOpen} setTocOpen={setTocOpen} chapters={chapters} setChapters={setChapters} />
 }
 
 interface ShellProps {
@@ -112,15 +114,16 @@ interface ShellProps {
   setSettings: Dispatch<SetStateAction<EreaderSettings>>
   tocOpen: boolean
   setTocOpen: Dispatch<SetStateAction<boolean>>
+  chapters: TocChapter[]
+  setChapters: Dispatch<SetStateAction<TocChapter[]>>
 }
 
-function ReaderShell({ libraryItem, keepProgress, fileId, settings, setSettings, tocOpen, setTocOpen }: ShellProps) {
+function ReaderShell({ libraryItem, keepProgress, fileId, settings, setSettings, tocOpen, setTocOpen, chapters, setChapters }: ShellProps) {
   const strings = useStrings()
   const streamLibraryItem = usePlayerStore((s) => s.streamLibraryItem)
   const readerRef = useRef<ReaderHandle | null>(null)
   const settingsRef = useRef(settings)
   settingsRef.current = settings
-  const [chapters, setChapters] = useState<TocChapter[]>([])
   const [isSearching, setIsSearching] = useState(false)
   const [searchResults, setSearchResults] = useState<TocChapter[]>([])
   const [searchQuery, setSearchQuery] = useState('')
@@ -214,28 +217,18 @@ function ReaderShell({ libraryItem, keepProgress, fileId, settings, setSettings,
     if (endX > g.startX) readerRef.current?.prev()
   }, [])
 
-  // The settings dialog closes itself on Escape before the app's window keydown handler runs, which then sees no open
-  // modal and sends the same Escape here. Recorded in the capture phase (before the dialog), so that key leaves the
-  // reader open, as in legacy, where the modal tier took it.
-  const showSettingsRef = useRef(showSettings)
-  showSettingsRef.current = showSettings
-  const keyHitSettings = useRef(false)
-
   useEffect(() => {
-    const keyDownCapture = () => (keyHitSettings.current = showSettingsRef.current)
     const hotkey = (action: HotkeyName) => {
       if (!readerRef.current) return
       if (action === Hotkeys.EReader.NEXT_PAGE) readerRef.current.next()
       else if (action === Hotkeys.EReader.PREV_PAGE) readerRef.current.prev()
-      else if (action === Hotkeys.EReader.CLOSE && !keyHitSettings.current) close()
+      else if (action === Hotkeys.EReader.CLOSE) close()
     }
     const off = bus.on('reader-hotkey', hotkey)
-    window.addEventListener('keydown', keyDownCapture, true)
     document.body.addEventListener('touchstart', touchStart)
     document.body.addEventListener('touchend', touchEnd)
     return () => {
       off()
-      window.removeEventListener('keydown', keyDownCapture, true)
       document.body.removeEventListener('touchstart', touchStart)
       document.body.removeEventListener('touchend', touchEnd)
     }

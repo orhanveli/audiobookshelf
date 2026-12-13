@@ -29,6 +29,9 @@ const basename = (p: string, ext: string) => {
   return ext && base.endsWith(ext) ? base.slice(0, -ext.length) : base
 }
 
+/** Vue's `{{ }}`: a nested value (single-line XML) shows as indented JSON, not `[object Object]`. */
+const metadataText = (v: XmlJson[string] | undefined) => (typeof v === 'object' && v ? JSON.stringify(v, null, 2) : (v ?? ''))
+
 /** Legacy `parseFilenames`: image files ordered by the last number in the name; names without a number last, in archive order. */
 export function orderComicPages(filenames: string[]): string[] {
   const acceptableImages = ['.jpeg', '.jpg', '.png', '.webp']
@@ -236,7 +239,7 @@ export function ComicReader({ libraryItem, keepProgress, fileId, ref }: ReaderPr
         {metadataKeys.map((key) => (
           <div key={key} className="w-full px-2 py-1">
             <p className="text-xs">
-              <strong>{key}</strong>: {String(comicMetadata?.[key] ?? '')}
+              <strong>{key}</strong>: {metadataText(comicMetadata?.[key])}
             </p>
           </div>
         ))}

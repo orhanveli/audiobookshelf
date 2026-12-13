@@ -79,3 +79,13 @@ describe('ComicReader', () => {
     await waitFor(() => expect(bodies).toEqual([{ ebookLocation: 3, ebookProgress: 2 / 3 }]))
   })
 })
+
+it('shows a nested ComicInfo value as JSON, like Vue interpolation', async () => {
+  const { CompressedFile } = await import('libarchive.js/src/compressed-file.js')
+  const Ctor = CompressedFile as unknown as new (name: string, content: string) => unknown
+  h.files = { 'p1.jpg': new Ctor('p1.jpg', 'a'), 'ComicInfo.xml': new Ctor('ComicInfo.xml', '<ComicInfo><Title>Issue one</Title></ComicInfo>') }
+  server.use(http.get(apiPath('/api/items/li1/ebook'), () => HttpResponse.arrayBuffer(new Uint8Array([9]).buffer)))
+  renderWithProviders(<ComicReader libraryItem={ebookItem('cbz')} playerOpen={false} keepProgress={false} fileId={null} />)
+  const key = await screen.findByText('ComicInfo')
+  expect(key.parentElement).toHaveTextContent('ComicInfo: { "Title": "Issue one" }')
+})
