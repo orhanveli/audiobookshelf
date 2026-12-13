@@ -140,6 +140,9 @@ export const cases: ContractCase[] = [
   // Sequelize builds `libraryId IN (...)` from an array: the items are found, then the create fails inside legacy's transaction.
   write('create with an array libraryId (500)', 'POST', '/api/playlists', 'user', { name: 'Nope', libraryId: [booksLibrary], items: [item(book1)] }),
   write('create with an array libraryId and no items (500)', 'POST', '/api/playlists', 'user', { name: 'Nope', libraryId: [booksLibrary] }),
+  // A number or `true` passes legacy's checks for a user with access to every library; the create then fails on the libraryId foreign key (500 `Failed to create playlist`).
+  write('create with a number libraryId and no items (500)', 'POST', '/api/playlists', 'user', { name: 'Nope', libraryId: 5 }),
+  write('create with a true libraryId and no items (500)', 'POST', '/api/playlists', 'user', { name: 'Nope', libraryId: true }),
   write('create with books (the same book twice is kept twice)', 'POST', '/api/playlists', 'guest', { name: 'B <i>list</i>', libraryId: booksLibrary, description: 'Made by a case', items: [item(ebook), item(book1), item(ebook)] }, created),
   write('create with episodes', 'POST', '/api/playlists', 'admin', { name: 'Episodes', libraryId: podcastsLibrary, items: [item(podcast, episode2), item(podcast, episode1)] }, created),
   write('create without items', 'POST', '/api/playlists', 'user', { name: 'Alpha', libraryId: booksLibrary }, created),

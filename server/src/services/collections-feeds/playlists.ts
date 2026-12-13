@@ -1,23 +1,14 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
-import { checkCanAccessLibraryItem } from '../../auth/item-access'
 import type { Db } from '../../db'
 import { libraryItems, playlistMediaItems, playlists, podcastEpisodes, type PlaylistRow, type UserRow } from '../../db/schema'
 import { playlistToOldJSONExpanded } from '../../serializers/playlist'
-import { getPlaylistExpanded, type PlaylistExpanded } from '../playlist-core'
+import { getPlaylistExpanded, playlistJsonForUser, type PlaylistExpanded } from '../playlist-core'
 import { libraryIdWhere } from './collections'
 
 export type PlaylistEntry = { mediaItemId: string; mediaItemType: 'book' | 'podcastEpisode' }
 export type PlaylistJsonExpanded = ReturnType<typeof playlistToOldJSONExpanded>
 
 const rowid = (table: object) => sql<number>`${table}.rowid`
-
-/**
- * Legacy `toOldJSONExpanded` for the user who asked: entries whose library item the user may not access are left out. Legacy shows
- * every entry (create accepts any item of the library, and any episode id), so an item the user cannot open was readable here (porting/collections-feeds.md).
- */
-export function playlistJsonForUser(playlist: PlaylistExpanded, user: UserRow): PlaylistJsonExpanded {
-  return playlistToOldJSONExpanded({ ...playlist, playlistMediaItems: playlist.playlistMediaItems.filter((entry) => checkCanAccessLibraryItem(user, entry.libraryItem)) })
-}
 
 /** Legacy `models/Playlist.js` and the playlist writes of `PlaylistController`: queries only, the route does the HTTP. */
 export class PlaylistService {

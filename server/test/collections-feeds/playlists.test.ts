@@ -159,6 +159,14 @@ describe('inputs that make legacy throw (its unhandledRejection handler exits th
     const res = await t.request('admin', 'POST', `/playlists/${podcastPlaylist}/batch/add`, { items: [{ libraryItemId: t.ids.podcast, episodeId: await t.episodeId('Episode One') }] })
     expect(res.status).toBe(200)
   })
+
+  test('add item without episodeId to a playlist holding an episode entry (checkHasMediaItem reads the entry\'s libraryItem)', async () => {
+    const t = await setup()
+    const id = await t.playlistId('Fixture Playlist') // books library: Book 1, Book Solo
+    await t.deps.db.insert(playlistMediaItems).values({ id: crypto.randomUUID(), mediaItemId: await t.episodeId('Episode One'), mediaItemType: 'podcastEpisode', order: 3, createdAt: new Date(), playlistId: id })
+    await isErrorPage(await t.request('user', 'POST', `/playlists/${id}/item`, { libraryItemId: t.ids.ebook }))
+    expect(await t.deps.db.select().from(playlistMediaItems).where(eq(playlistMediaItems.playlistId, id))).toHaveLength(3)
+  })
 })
 
 describe('id inputs that make legacy throw before anything is written', () => {
@@ -182,5 +190,15 @@ describe('playlist reads the fixture actors cannot reach', () => {
     expect(res.status).toBe(404)
     expect(await res.text()).toBe('Playlist not found')
     expect(((await (await t.request('user', 'GET', '/playlists')).json()) as any).playlists).toEqual([])
+  })
+
+  test('create from a collection in a library the user cannot access: 404 Collection not found, nothing written', async () => {
+    const t = await setup()
+    const collection = (await t.deps.db.select().from(collections).where(eq(collections.name, 'Fixture Collection')))[0]!
+    await t.deps.db.update(collections).set({ libraryId: await t.libraryId('podcast') }).where(eq(collections.id, collection.id))
+    const res = await t.request('restricted', 'POST', `/playlists/collection/${collection.id}`)
+    expect(res.status).toBe(404)
+    expect(await res.text()).toBe('Collection not found')
+    expect(await t.deps.db.select().from(playlists)).toHaveLength(2)
   })
 })
