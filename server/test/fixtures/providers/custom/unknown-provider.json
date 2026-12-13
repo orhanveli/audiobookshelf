@@ -1,0 +1,17 @@
+{
+  "call": {
+    "provider": "BookFinder",
+    "method": "search",
+    "args": [
+      null,
+      "custom-nope",
+      "Elantris",
+      "",
+      null,
+      null,
+      {}
+    ]
+  },
+  "requests": [],
+  "legacyOutput": []
+}

@@ -1,0 +1,19 @@
+{
+  "call": {
+    "provider": "GoogleBooks",
+    "method": "search",
+    "args": [
+      "Pride and Prejudice",
+      "Jane Austen"
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://www.googleapis.com/books/v1/volumes?q=intitle:Pride%20and%20Prejudice+inauthor:Jane%20Austen",
+      "status": 429,
+      "contentType": "application/json; charset=UTF-8",
+      "body": "{\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"Quota exceeded for quota metric 'Queries' and limit 'Queries per day' of service 'books.googleapis.com' for consumer 'project_number:624717413613'.\",\n    \"errors\": [\n      {\n        \"message\": \"Quota exceeded for quota metric 'Queries' and limit 'Queries per day' of service 'books.googleapis.com' for consumer 'project_number:624717413613'.\",\n        \"domain\": \"global\",\n        \"reason\": \"rateLimitExceeded\"\n      }\n    ],\n    \"status\": \"RESOURCE_EXHAUSTED\",\n    \"details\": [\n      {\n        \"@type\": \"type.googleapis.com/google.rpc.ErrorInfo\",\n        \"reason\": \"RATE_LIMIT_EXCEEDED\",\n        \"domain\": \"googleapis.com\",\n        \"metadata\": {\n          \"service\": \"books.googleapis.com\",\n          \"quota_metric\": \"books.googleapis.com/default\",\n          \"quota_location\": \"global\",\n          \"quota_limit\": \"defaultPerDayPerProject\",\n          \"quota_limit_value\": \"0\",\n          \"quota_unit\": \"1/d/{project}\",\n          \"consumer\": \"projects/624717413613\"\n        }\n      },\n      {\n        \"@type\": \"type.googleapis.com/google.rpc.Help\",\n        \"links\": [\n          {\n            \"description\": \"Request a higher quota limit.\",\n            \"url\": \"https://cloud.google.com/docs/quotas/help/request_increase\"\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+    }
+  ],
+  "legacyOutput": []
+}

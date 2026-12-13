@@ -1,0 +1,19 @@
+{
+  "call": {
+    "provider": "FantLab",
+    "method": "search",
+    "args": [
+      "qzxv wprtk blorft",
+      ""
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://api.fantlab.ru/search-works?q=qzxv%20wprtk%20blorft&page=1&onlymatches=1",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8;",
+      "body": "[]"
+    }
+  ],
+  "legacyOutput": []
+}

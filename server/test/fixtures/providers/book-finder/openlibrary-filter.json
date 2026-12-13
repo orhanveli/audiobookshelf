@@ -1,0 +1,75 @@
+{
+  "call": {
+    "provider": "BookFinder",
+    "method": "search",
+    "args": [
+      null,
+      "openlibrary",
+      "Elantris",
+      "Brandon Sanderson",
+      null,
+      null,
+      {
+        "titleDistance": 2,
+        "authorDistance": 3
+      }
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://openlibrary.org//search.json?title=Elantris",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"docs\":[{\"key\":\"/works/OL1W\",\"title\":\"Elantris (Tenth Anniversary)\",\"author_name\":[\"Brandon Sanderson\"],\"first_publish_year\":2005,\"cover_edition_key\":\"OL1M\"},{\"key\":\"/works/OL2W\",\"title\":\"Elantri\",\"author_name\":[\"B. Sanderson\"]},{\"key\":\"/works/OL3W\",\"title\":\"Warbreaker\",\"author_name\":[\"Brandon Sanderson\"]},{\"key\":\"/works/OL4W\",\"title\":\"Elantris\",\"author_name\":[\"Someone Else Entirely\"]}]}"
+    },
+    {
+      "url": "https://openlibrary.org//works/OL1W.json",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"covers\":[123,-1],\"first_publish_date\":\"2005-04-21\",\"description\":{\"value\":\"A city\"}}"
+    },
+    {
+      "url": "https://openlibrary.org//works/OL2W.json",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"first_publish_date\":\"May 2006\",\"description\":\"Plain\"}"
+    },
+    {
+      "url": "https://openlibrary.org//works/OL3W.json",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{}"
+    },
+    {
+      "url": "https://openlibrary.org//works/OL4W.json",
+      "status": 404,
+      "contentType": "application/json",
+      "body": "{\"error\":\"not found\"}"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "title": "Elantris (Tenth Anniversary)",
+      "author": "Brandon Sanderson",
+      "publishedYear": "2005",
+      "edition": "OL1M",
+      "cover": "https://covers.openlibrary.org/b/OLID/OL1M-L.jpg",
+      "id": "OL1W",
+      "key": "/works/OL1W",
+      "covers": [
+        "https://covers.openlibrary.org/b/id/123-L.jpg"
+      ],
+      "first_publish_date": "2005-04-21",
+      "description": "A city",
+      "cleanedTitle": "elantris",
+      "titleDistance": 0,
+      "totalPossibleDistance": 45,
+      "cleanedAuthor": "brandon sanderson",
+      "authorDistance": 0,
+      "includesAuthor": "brandon sanderson",
+      "totalDistance": 0,
+      "includesTitle": "elantris",
+      "descriptionPlain": "A city"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "call": {
+    "provider": "Kitapyurdu",
+    "method": "search",
+    "args": [
+      "qzxv wprtk blorft",
+      ""
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://www.kitapyurdu.com/index.php?route=product/list&filter_name=qzxv%20wprtk%20blorft",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "body": ""
+    }
+  ],
+  "legacyOutput": []
+}
