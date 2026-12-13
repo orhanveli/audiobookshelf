@@ -26,10 +26,10 @@ import type { AuthedUser } from '../../services/tokens'
 const text = (c: Context, body: string, status: ContentfulStatusCode) => c.body(body, status, { 'content-type': 'text/html; charset=utf-8' })
 // Where legacy's async handler throws: its unhandledRejection handler exits the process; here the request fails (porting/admin.md, P2-R26).
 const crash = (c: Context) => errorPage(c, 500, 'Internal Server Error')
-// A legacy manager's failed answer: its status and text, or `sendStatus` when it sends no text.
-const portFailure = (c: Context, result: { status: number; message?: string }) => (result.message === undefined ? sendStatus(c, result.status as ContentfulStatusCode) : text(c, result.message, result.status as ContentfulStatusCode))
+// A legacy answer with a status: its text, or `sendStatus` when there is none (a port's failure, a service's `Answer` / `BatchItems`).
+const answer = (c: Context, result: { status: number; message?: string }) => (result.message === undefined ? sendStatus(c, result.status as ContentfulStatusCode) : text(c, result.message, result.status as ContentfulStatusCode))
 // A legacy manager's own answer (`EmailManager`, `BackupManager.requestApplyBackup`): 200 (`sendStatus`) on success.
-const portResult = (c: Context, result: PortResult) => (result.ok ? sendStatus(c, 200) : portFailure(c, result))
+const portResult = (c: Context, result: PortResult) => (result.ok ? sendStatus(c, 200) : answer(c, result))
 // Legacy `user.isAdminOrUp`.
 const isAdminOrUp = (user: AuthedUser) => user.type === 'admin' || user.type === 'root'
 
@@ -124,7 +124,7 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
       const denied = backupAdmin(c)
       if (denied) return denied
       const result = await deps.ports.backups.create()
-      return result.ok ? json(c, { backups: result.value }) : portFailure(c, result)
+      return result.ok ? json(c, { backups: result.value }) : answer(c, result)
     })
     .post('/backups/upload', async (c) => {
       const denied = backupAdmin(c)
@@ -141,8 +141,9 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         // Two `file` parts: legacy's `uploadBackup` reads `.name` of an array and its async throw exits the process (porting/admin.md, P2-R26).
         if (files.file.length > 1) return crash(c)
+        // CARRY Plan 3: the client's file name is passed as sent; BackupPort.upload must sanitise it (`BackupManager.js:110`, traversal guard).
         const result = await deps.ports.backups.upload(files.file[0]!)
-        return result.ok ? json(c, { backups: result.value }) : portFailure(c, result)
+        return result.ok ? json(c, { backups: result.value }) : answer(c, result)
       } finally {
         await removeUploadTempFiles(files)
       }
@@ -150,8 +151,7 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
     .patch('/backups/path', async (c) => {
       const denied = backupAdmin(c)
       if (denied) return denied
-      const answer = await backups.updatePath(c.get('body').path)
-      return answer.text === undefined ? sendStatus(c, answer.status) : text(c, answer.text, answer.status)
+      return answer(c, await backups.updatePath(c.get('body').path))
     })
     .delete('/backups/:id', async (c) => {
       const backup = backupOf(c, 0)
@@ -195,6 +195,7 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
       }
       const options = qsQuery(c)
       logger.info(`[ToolsController] encodeM4b: Starting audiobook merge for "${item.media.title}" with options: ${JSON.stringify(options)}`)
+      // CARRY Plan 3: the qs-parsed query is passed as legacy passes it; MediaToolsPort.encodeM4b must validate what reaches ffmpeg.
       deps.ports.mediaTools.encodeM4b(c.get('user')!, item, options)
       return sendStatus(c, 200)
     })
@@ -227,7 +228,7 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
       const user = c.get('user')!
       const result = await tools.batchItems(user, (c.get('body') as Record<string, unknown>).libraryItemIds)
       if (!result) return crash(c)
-      if (!('items' in result)) return result.text === undefined ? sendStatus(c, result.status) : text(c, result.text, result.status)
+      if (!('items' in result)) return answer(c, result)
       deps.ports.mediaTools.embedMetadata(user, result.items, embedOptions(c))
       return sendStatus(c, 200)
     })

@@ -30,6 +30,10 @@ export const cases: ContractCase[] = [
   { name: 'backups: delete as admin', method: 'DELETE', path: '/api/backups/<id from setup>', as: 'admin', setup: [{ method: 'POST', path: '/api/backups', as: 'admin' }] },
   // uploadBackup: the extension check (500 text), then the zip check (400 text).
   { name: 'backups: upload a .zip', method: 'POST', path: '/api/backups/upload', multipart: { files: [{ field: 'file', filename: 'x.zip', content: 'zip' }] }, as: 'admin' },
+  // Traversal guard (`sanitizeFilename`, BackupManager.js:110): the upload must land in the backup folder as `....x.audiobookshelf`,
+  // not two levels up; the `{ backups }` answer shows its `fullPath`. Plan 3: send a valid backup zip (a non-zip is removed either
+  // way, so this text body cannot tell the two apart) and mask the dates.
+  { name: 'backups: upload with a traversal name', method: 'POST', path: '/api/backups/upload', multipart: { files: [{ field: 'file', filename: '../../x.audiobookshelf', content: '<a valid backup zip>' }] }, as: 'admin', mutates: true },
   { name: 'backups: upload a file that is not a zip', method: 'POST', path: '/api/backups/upload', multipart: { files: [{ field: 'file', filename: 'x.audiobookshelf', content: 'not a zip' }] }, as: 'admin' },
   // updatePath: the folder is made, the setting saved, then BackupManager.reload().
   { name: 'backups: path change', method: 'PATCH', path: '/api/backups/path', body: { path: '{{media}}/backups-moved' }, as: 'admin', mutates: true, dbTables: ['settings'] },

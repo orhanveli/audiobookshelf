@@ -11,10 +11,10 @@ export interface BackupJSON {
   fullPath: string
 }
 
-/** A route answer: a text body, or legacy's `sendStatus` when `text` is absent. */
+/** A route answer: a text body, or legacy's `sendStatus` when `message` is absent. */
 export interface Answer {
   status: 200 | 400
-  text?: string
+  message?: string
 }
 
 /** Legacy `BackupController` work that is not `BackupManager`'s (that half is Plan 3's `BackupPort`). */
@@ -34,13 +34,13 @@ export class BackupsService {
     const { settings, ports, backupPathOverride } = this.deps
     if (typeof path !== 'string' || !path.trim()) {
       logger.error('[BackupController] Update backup path invalid')
-      return { status: 400, text: 'Invalid request body. Must include path.' }
+      return { status: 400, message: 'Invalid request body. Must include path.' }
     }
     const newBackupPath = resolve(path)
     const current = ports.backups.backupPath()
     if (newBackupPath === current) {
       logger.debug(`[BackupController] Backup path unchanged: ${newBackupPath}`)
-      return { status: 200, text: 'Backup path unchanged' }
+      return { status: 200, message: 'Backup path unchanged' }
     }
     logger.info(`[BackupController] Updating backup path to "${newBackupPath}" from "${current}"`)
     if (backupPathOverride) {
@@ -54,7 +54,7 @@ export class BackupsService {
       if (!exists) await mkdir(newBackupPath)
     } catch (error) {
       logger.error(`[BackupController] updatePath: Failed to ensure backup path "${newBackupPath}"`, error)
-      return { status: 400, text: `Invalid backup path "${path}"` }
+      return { status: 400, message: `Invalid backup path "${path}"` }
     }
     settings.serverSettings.backupPath = newBackupPath
     await settings.save()

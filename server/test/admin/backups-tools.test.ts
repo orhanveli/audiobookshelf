@@ -129,6 +129,30 @@ describe('tools', () => {
     expect([user.id, (item as LibraryItemExpanded).id, options]).toEqual([adminId, id, { bitrate: '64k', codec: 'aac' }])
   })
 
+  test("encode-m4b on a missing or invalid item: legacy's 404 text, checked before the book check (a missing podcast too)", async () => {
+    const { calls, request, itemId, deps } = await app()
+    const podcast = deps.sqlite.query<{ id: string }, []>("SELECT id FROM libraryItems WHERE mediaType = 'podcast'").get()!.id
+    const [solo, book1] = [itemId('Book Solo'), itemId('Book 1')]
+    deps.sqlite.run('UPDATE libraryItems SET isMissing = 1 WHERE id IN (?, ?)', [solo, podcast])
+    deps.sqlite.run('UPDATE libraryItems SET isInvalid = 1 WHERE id = ?', [book1])
+    for (const id of [solo, book1, podcast]) {
+      const res = await request('POST', `/tools/item/${id}/encode-m4b`)
+      expect([res.status, await res.text()]).toEqual([404, 'Audiobook not found'])
+    }
+    expect(calls.filter((c) => c.port === 'mediaTools')).toEqual([])
+  })
+
+  test("embed while the item is queued or processing: legacy's 400 text on the single and batch routes, no embed", async () => {
+    const { ports, request, itemId } = await app()
+    spyOn(ports.mediaTools, 'isEmbedding').mockReturnValue(true)
+    const embed = spyOn(ports.mediaTools, 'embedMetadata')
+    const solo = itemId('Book Solo')
+    for (const res of [await request('POST', `/tools/item/${solo}/embed-metadata`), await request('POST', '/tools/batch/embed-metadata', { body: { libraryItemIds: [solo] } })]) {
+      expect([res.status, await res.text()]).toEqual([400, 'Library item is already in queue or processing'])
+    }
+    expect(embed).not.toHaveBeenCalled()
+  })
+
   test('cancel encode calls the port only for a running encode', async () => {
     const { ports, request, itemId } = await app()
     const id = itemId('Book Solo')

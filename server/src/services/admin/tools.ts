@@ -8,8 +8,8 @@ import { isPodcastMedia, type LibraryItemExpanded, type LibraryItemService } fro
 /** Legacy `isMissing || !hasAudioTracks || !isBook` (`ToolsController`): a book with included audio files. */
 export const canEmbed = (item: LibraryItemExpanded): boolean => !item.isMissing && !isPodcastMedia(item.media) && bookHasAudioTracks(item.media)
 
-/** The batch's items, or the answer that stops it (`text` absent: `sendStatus`), or `null` where legacy's handler throws. */
-export type BatchItems = { items: LibraryItemExpanded[] } | { status: 400 | 403 | 404; text?: string } | null
+/** The batch's items, or the answer that stops it (`message` absent: `sendStatus`), or `null` where legacy's handler throws. */
+export type BatchItems = { items: LibraryItemExpanded[] } | { status: 400 | 403 | 404; message?: string } | null
 
 /** Legacy `ToolsController` checks that do not need the request (the work itself is Plan 3's `MediaToolsPort`). */
 export class ToolsService {
@@ -22,7 +22,7 @@ export class ToolsService {
    */
   async batchItems(user: AuthedUser, libraryItemIds: unknown): Promise<BatchItems> {
     const ids = (libraryItemIds || []) as { length?: unknown }
-    if (!ids.length) return { status: 400, text: 'Invalid request payload' }
+    if (!ids.length) return { status: 400, message: 'Invalid request payload' }
     // `for...of` over a string walks its characters, as in legacy.
     if (typeof ids !== 'string' && !Array.isArray(ids)) return null
     const items: LibraryItemExpanded[] = []
@@ -43,7 +43,7 @@ export class ToolsService {
       }
       if (this.deps.ports.mediaTools.isEmbedding(libraryItem.id)) {
         logger.error(`[ToolsController] Batch embed library item (${libraryItemId}) is already in queue or processing`)
-        return { status: 400, text: 'Library item is already in queue or processing' }
+        return { status: 400, message: 'Library item is already in queue or processing' }
       }
       items.push(libraryItem)
     }
