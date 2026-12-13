@@ -17,6 +17,7 @@ db.close()
 // case that reaches a provider names it in the body, since the fixture libraries use `google`.
 const setup: ContractCase['setup'] = [{ method: 'POST', path: '/api/custom-metadata-providers', as: 'admin', body: { name: 'Stub', url: '{{stubOrigin}}/metadata', mediaType: 'book' } }]
 const provider = 'custom-{{setup.0.provider.id}}'
+const matchAllSetup: ContractCase['setup'] = [...setup!, { method: 'PATCH', path: `/api/libraries/${booksLibrary}`, as: 'admin', body: { provider } }]
 const MATCH_TABLES = ['books', 'authors', 'bookAuthors', 'series', 'bookSeries', 'libraryItems']
 const metadataJson = (id: string) => `<METADATA>/items/${id}/metadata.json`
 
@@ -144,5 +145,8 @@ export const cases: ContractCase[] = [
   // GET /libraries/:id/matchall: the podcast library ends at once ("not supported for podcasts"); the book library would call google
   { name: 'match: match all on the podcast library (200)', method: 'GET', path: `/api/libraries/${podcastsLibrary}/matchall`, as: 'admin', mutates: true },
   ...actorsDenied.map((as): ContractCase => ({ name: `match: match all as ${as}`, method: 'GET', path: `/api/libraries/${booksLibrary}/matchall`, as })),
-  { name: 'match: match all, unknown library (404)', method: 'GET', path: '/api/libraries/nope/matchall', as: 'admin' }
+  { name: 'match: match all, unknown library (404)', method: 'GET', path: '/api/libraries/nope/matchall', as: 'admin' },
+  // The book library uses its own provider (google in the fixture), so setup points it at the stub first. Only the answer is compared: the matching runs after it (its DB writes are unit-tested in server/test/metadata/quick-match.test.ts).
+  { name: 'match: match all on the book library answers 200 at once (admin)', method: 'GET', path: `/api/libraries/${booksLibrary}/matchall`, as: 'admin', setup: matchAllSetup, mutates: true },
+  { name: 'match: match all on the book library (root)', method: 'GET', path: `/api/libraries/${booksLibrary}/matchall`, as: 'root', setup: matchAllSetup, mutates: true }
 ]

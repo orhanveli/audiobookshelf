@@ -5,6 +5,9 @@ import type { Actor, ContractCase } from '../src/types'
 // Ids come from the committed fixture so a rebuilt fixture keeps the cases valid.
 const db = new Database(path.resolve(import.meta.dir, '../fixtures/data/config/absdatabase.sqlite'), { readonly: true })
 const fixtureProviderId = db.query<{ id: string }, []>('SELECT id FROM customMetadataProviders').get()!.id
+const libraryId = (name: string) => db.query<{ id: string }, [string]>('SELECT id FROM libraries WHERE name = ?').get(name)!.id
+const booksLibrary = libraryId('Books')
+const podcastsLibrary = libraryId('Podcasts')
 db.close()
 
 const actors: Actor[] = ['root', 'admin', 'user', 'restricted', 'guest', 'tagged', 'apikey', 'anon']
@@ -47,5 +50,20 @@ export const cases: ContractCase[] = [
   { name: 'providers: delete as user (403)', method: 'DELETE', path: `${PROVIDERS}/${fixtureProviderId}`, as: 'user', mutates: true, dbTables: ['customMetadataProviders'] },
   { name: 'providers: delete unknown id as user (403 before the lookup)', method: 'DELETE', path: `${PROVIDERS}/nope`, as: 'user' },
   { name: 'providers: delete unknown id (404)', method: 'DELETE', path: `${PROVIDERS}/nope`, as: 'admin' },
-  { name: 'providers: delete as anon', method: 'DELETE', path: `${PROVIDERS}/${fixtureProviderId}`, as: 'anon' }
+  { name: 'providers: delete as anon', method: 'DELETE', path: `${PROVIDERS}/${fixtureProviderId}`, as: 'anon' },
+  // Deleting a provider moves the libraries that use it to `google` (books) or `itunes` (podcasts): CustomMetadataProviderController.js:80-93
+  {
+    name: 'providers: delete falls back the libraries using it',
+    method: 'DELETE',
+    path: `${PROVIDERS}/${fixtureProviderId}`,
+    as: 'admin',
+    setup: [
+      { method: 'PATCH', path: `/api/libraries/${booksLibrary}`, as: 'admin', body: { provider: `custom-${fixtureProviderId}` } },
+      { method: 'PATCH', path: `/api/libraries/${podcastsLibrary}`, as: 'admin', body: { provider: `custom-${fixtureProviderId}` } }
+    ],
+    mutates: true,
+    dbTables: ['customMetadataProviders', 'libraries'],
+    // PATCH stamps each library with the time of the request
+    allow: ['/libraries/0/updatedAt', '/libraries/1/updatedAt']
+  }
 ]
