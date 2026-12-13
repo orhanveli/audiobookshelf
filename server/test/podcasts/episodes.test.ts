@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { eq } from 'drizzle-orm'
-import { libraryItems, playlists, podcastEpisodes, podcasts, users } from '../../src/db/schema'
+import { libraryItems, playlistMediaItems, playlists, podcastEpisodes, podcasts, users } from '../../src/db/schema'
 import type { LibraryItemExpanded, PodcastExpanded } from '../../src/services/library-items'
 import { buildEpisodeUpdatePayload, buildEpisodeZipFileEntries, validateEpisodeBatchEntries, type ResolvedEpisode } from '../../src/services/podcasts/episodes'
 import { PODCAST_FEED_XML } from '../../../contract/stubs/podcasts'
@@ -47,9 +47,33 @@ describe('DELETE /podcasts/:id/episode/:episodeId', () => {
     expect(emitted.media.podcastEpisodes.map((ep) => ep.title)).toEqual(['Episode Two'])
     expect(emitted.libraryFiles!.map((f) => f.metadata.filename)).not.toContain('ep1.mp3')
 
+    // the playlist as it was read before its deletion: no entries left
+    expect(realtime[0]!.args[2]).toMatchObject({ id: playlist.id, userId: playlist.userId, name: 'Podcast Playlist', items: [] })
+
     expect(await deps.db.select().from(playlists).where(eq(playlists.id, playlist.id))).toEqual([])
     expect(await deps.db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, ep1.id))).toEqual([])
     expect((await deps.db.select().from(podcasts).where(eq(podcasts.id, item.mediaId!)))[0]!.numEpisodes).toBe(1)
+  })
+
+  test("the owner's playlist_updated leaves out entries the owner may not access (P2-R34)", async () => {
+    const { deps, rec, item, ep1, as } = await setup()
+    const playlist = (await deps.db.select().from(playlists).where(eq(playlists.name, 'Podcast Playlist')))[0]!
+    const ep2 = (await deps.db.select().from(podcastEpisodes).where(eq(podcastEpisodes.title, 'Episode Two')))[0]!
+    await deps.db.insert(playlistMediaItems).values({ id: crypto.randomUUID(), mediaItemId: ep2.id, mediaItemType: 'podcastEpisode', order: 2, createdAt: new Date(), playlistId: playlist.id })
+    // the owner loses access to the podcast: explicit, and no explicit access
+    const owner = (await deps.db.select().from(users).where(eq(users.id, playlist.userId!)))[0]!
+    await deps.db
+      .update(users)
+      .set({ permissions: { ...owner.permissions!, accessExplicitContent: false } })
+      .where(eq(users.id, owner.id))
+    await deps.db.update(podcasts).set({ explicit: true }).where(eq(podcasts.id, item.mediaId!))
+
+    expect((await (await as('root')).send('DELETE', `/podcasts/${item.id}/episode/${ep1.id}`)).status).toBe(200)
+    const sent = rec.calls.filter((c) => c.port === 'realtime' && c.method === 'clientEmitter')
+    expect(sent.map((c) => [c.args[0], c.args[1]])).toEqual([[owner.id, 'playlist_updated']])
+    expect(sent[0]!.args[2]).toMatchObject({ id: playlist.id, items: [] })
+    // the ep2 entry itself stays
+    expect((await deps.db.select().from(playlistMediaItems).where(eq(playlistMediaItems.playlistId, playlist.id))).map((e) => e.mediaItemId)).toEqual([ep2.id])
   })
 
   test('an episode without an audio file fails the request (legacy throws: its process exits) and the server keeps answering', async () => {
