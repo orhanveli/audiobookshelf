@@ -101,7 +101,15 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 7
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `pages/audiobook/$id/chapters.tsx` chapter preview | Played `track.contentUrl?token=<access token>` in its own `<audio>` element (`#chapter-audio`), moving to the next track on `ended`; no session | Same own `<audio>`, fed from a preview session: `POST /api/items/:id/play` with `forceDirectPlay: true` and a separate device id (localStorage `absPreviewDeviceId`, next to `absDeviceId`), `src` = `/public/session/:sid/track/:index` (no token), never synced, closed with a bodiless `POST /api/session/:sid/close` on stop, adjust-start, last track ended and leaving the page. The main player, its session and queue are untouched. The elapsed counter runs from the first `play` (legacy restarted it at each track change, so adjust-start after a track boundary added too little) | P4-R18 (no credential in a media URL), P4-R27 (a bodiless close saves no progress, session or stats: the server's `saveSession` skips a session with no listening time). Not visible in the page; the server registers one extra device per browser and admins see the preview as a live stream while it plays |
+| `pages/audiobook/$id/chapters.tsx` chapter preview, stop while loading | `destroyAudioEl` paused and detached `#chapter-audio` but left its `src` loading; the `loadeddata` listener then seeked and called `play()` on the detached element, so audio played with no control to stop it (stop paths: another chapter's play, the elapsed-time click, leaving the page) | The `loadeddata`, `play` and `ended` listeners return unless their element is still the preview's current one, so a stopped or replaced preview never plays; stopping also removes the element's `src` and calls `load()`, so the browser stops downloading the track | Legacy race, fixed (P4-R29) |
+| `pages/audiobook/$id/chapters.tsx` chapter preview, track boundaries | Each `playTrackAtTime` added another `loadeddata`/`play`/`ended` listener set to the reused element; at the end of the second track two `ended` handlers ran, the second skipping the next track (books with 3+ tracks never played track 3 in a preview) | Listeners are attached once per element, so the preview plays every track in order | Legacy bug a user can hear, fixed |
+| `pages/audiobook/$id/chapters.tsx` `applyChapterData` | A locked chapter takes a slot, so "Apply Chapters" stops after max(current, lookup) chapters and drops the remaining lookup chapters | Same as legacy | Legacy bug a user can see, ported as is |
+| `pages/audiobook/$id/chapters.tsx` | `asyncData` `previousRoute`; `toggleRemoveBranding` on `ui-checkbox` `@click` (the component emits no `click`) | Not ported | Dead: never read / never fires |
+| `pages/audiobook/$id/manage.tsx` | Read-only encoding inputs with `@input` localStorage writers and `$refs.*.blur()`; `init`'s `else selectedToolUpdated()` (m4b is always available) | Not ported | Dead: read-only inputs never emit `input`; the branch is unreachable |
+| `pages/audiobook/$id/chapters.tsx` lookup Region dropdown | `class="w-20 max-w-20"` was added to `ui-dropdown`'s own `w-full`; `w-full` won, so the Region box could shrink below its content on a narrow modal | `className="w-full max-w-20"` (the classes that applied): `cn()`'s tailwind-merge would drop `w-full` for `w-20` and make the lookup row 10 px too wide on mobile | Same look (parity 0.00%) |
+| `pages/audiobook/$id/edit.tsx` | Unused computed `title`, `author`, `tracks`, `audioFiles`, `mediaMetadata`; `includeToggled`'s padding loop for `new_index >= files.length` | Not ported | Dead: never read; the new index is at most the number of excluded files |
 
 ### Task 8
 
@@ -178,7 +186,24 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 13
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| Backup download | `$downloadFile` link to `/api/backups/:id/download?token=<access token>` | Same link with `?token=` (`backupDownloadUrl`) | Credential-in-URL exception: a plain link download cannot send the `Authorization` header |
+| Backup restore | `location.replace('/config/backups?backup=1')` without the base path (server rewrite) | `location.replace(<base>/config/backups?backup=1)` | Base path rule (no unprefixed URLs) |
+| Genres and tags pages | Two near-identical files | One `ManageValues` component with the kind as a prop | Same markup and calls; the only differences are the strings and the endpoint |
+| RSS feeds close | Sets undefined `processing` and `show` | Not ported | Dead assignments with no visible effect |
+| Notification modal | `console.log` of the create/update payload | Not logged | Payload holds Apprise URLs, which can carry service tokens |
+| Notification test failure toast | `` `Failed: ${errorMsg}` \|\| fallback ``: the fallback never shows | Same text, `Failed: <server text>` | Visible legacy behaviour ported as is |
+| Notification card | `rapidFireTestEvents` (button commented out) and `deleting` flag never read | Not ported | Dead code |
+| OpenID auto-populate | `/auth/openid/config?issuer=${issuerUrl}` unencoded | Issuer goes through `searchParams` | Improvement: an issuer URL with `&` or `#` no longer breaks the query; same endpoint |
+| Authentication match-by dropdown | "Do not match" option value `null` | `''` in the dropdown, sent as `null` | The dropdown keys on strings; same payload |
+| Authentication checkboxes | No accessible name (text in a sibling `<p>`) | `aria-label` with the same text | Accessible name only; no visual change |
+| Log page socket wait | Polls `$root.socket` every 250 ms, gives up after 10 tries | Waits for the socket from `useSocket()` | The socket provider is mounted with the authenticated layout |
+| Log level "Trace" option | Listed when `NODE_ENV !== 'production'` | Listed when `!import.meta.env.PROD` | Same rule in Vite terms |
+| Year in review, finished covers | `bookCovers = finishedBooksWithCovers; bookCovers.push(...booksWithCovers)` mutates the finished list, so "Books finished this year" shows any listened book's cover | Same result (every loaded cover counts) | Visible legacy behaviour ported as is |
+| Stats page, failed `GET /api/me/listening-stats` | Sets `[]`; `Object.values([].days)` then throws in render | No stats (`null`): zeros, no heatmap | Uncaught exception fixed by not throwing |
+| Heatmap tooltip | Element appended to `body`, never removed | Removed when the heatmap unmounts | Leak only; no visual change |
+| Year in review canvases | Three components with the drawing helpers copied in each | Helpers in `lib/year-in-review.ts`, load/draw cycle in `stats/use-year-canvas.ts` | Same drawing calls and sizes |
+| Backup restore, reload timing | Brief: wait for the `backup_applied` socket event, then reload | Legacy `BackupsTable.vue` calls `location.replace` as soon as `GET /api/backups/:id/apply` resolves; no socket wait. Port follows legacy | Legacy wins over the brief (Global Constraints) |
 
 ### Task 14
 
