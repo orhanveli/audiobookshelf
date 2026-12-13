@@ -12,7 +12,7 @@ import {
   errorCode,
   isStrictSubPath,
   notWritableUploadError,
-  parentLibraryItemPaths,
+  libraryItemContainingUpload,
   PLAIN_TEXT_UPLOAD_ERRORS,
   reserveUploadFile,
   rollbackFailedUpload,
@@ -158,8 +158,7 @@ export class UploadService {
       seen.add(key)
     }
 
-    const parentPaths = parentLibraryItemPaths(folderPath, outputDirectory)
-    const parent = parentPaths.length ? (await this.db.select({ title: libraryItems.title }).from(libraryItems).where(inArray(libraryItems.path, parentPaths)).limit(1))[0] : undefined
+    const parent = await libraryItemContainingUpload(folderPath, outputDirectory, async (paths) => (await this.db.select({ title: libraryItems.title }).from(libraryItems).where(inArray(libraryItems.path, paths)).limit(1))[0])
     if (parent) {
       const libraryItemTitle = parent.title || ''
       throw new UploadError(409, `${UPLOAD_LIBRARY_ITEM_EXISTS_PREFIX}${libraryItemTitle}`, UPLOAD_ERROR_CODE.libraryItemExists, { libraryItemTitle })
