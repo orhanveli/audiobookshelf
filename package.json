@@ -5,5 +5,8 @@
     "server",
     "contract",
     "client"
-  ]
+  ],
+  "overrides": {
+    "sax": "1.2.4"
+  }
 }
