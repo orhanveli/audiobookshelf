@@ -101,7 +101,15 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 7
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `pages/audiobook/$id/chapters.tsx` chapter preview | Played `track.contentUrl?token=<access token>` in its own `<audio>` element (`#chapter-audio`), moving to the next track on `ended`; no session | Same own `<audio>`, fed from a preview session: `POST /api/items/:id/play` with `forceDirectPlay: true` and a separate device id (localStorage `absPreviewDeviceId`, next to `absDeviceId`), `src` = `/public/session/:sid/track/:index` (no token), never synced, closed with a bodiless `POST /api/session/:sid/close` on stop, adjust-start, last track ended and leaving the page. The main player, its session and queue are untouched. The elapsed counter runs from the first `play` (legacy restarted it at each track change, so adjust-start after a track boundary added too little) | P4-R18 (no credential in a media URL), P4-R27 (a bodiless close saves no progress, session or stats: the server's `saveSession` skips a session with no listening time). Not visible in the page; the server registers one extra device per browser and admins see the preview as a live stream while it plays |
+| `pages/audiobook/$id/chapters.tsx` chapter preview, stop while loading | `destroyAudioEl` paused and detached `#chapter-audio` but left its `src` loading; the `loadeddata` listener then seeked and called `play()` on the detached element, so audio played with no control to stop it (stop paths: another chapter's play, the elapsed-time click, leaving the page) | The `loadeddata`, `play` and `ended` listeners return unless their element is still the preview's current one, so a stopped or replaced preview never plays; stopping also removes the element's `src` and calls `load()`, so the browser stops downloading the track | Legacy race, fixed (P4-R29) |
+| `pages/audiobook/$id/chapters.tsx` chapter preview, track boundaries | Each `playTrackAtTime` added another `loadeddata`/`play`/`ended` listener set to the reused element; at the end of the second track two `ended` handlers ran, the second skipping the next track (books with 3+ tracks never played track 3 in a preview) | Listeners are attached once per element, so the preview plays every track in order | Legacy bug a user can hear, fixed |
+| `pages/audiobook/$id/chapters.tsx` `applyChapterData` | A locked chapter takes a slot, so "Apply Chapters" stops after max(current, lookup) chapters and drops the remaining lookup chapters | Same as legacy | Legacy bug a user can see, ported as is |
+| `pages/audiobook/$id/chapters.tsx` | `asyncData` `previousRoute`; `toggleRemoveBranding` on `ui-checkbox` `@click` (the component emits no `click`) | Not ported | Dead: never read / never fires |
+| `pages/audiobook/$id/manage.tsx` | Read-only encoding inputs with `@input` localStorage writers and `$refs.*.blur()`; `init`'s `else selectedToolUpdated()` (m4b is always available) | Not ported | Dead: read-only inputs never emit `input`; the branch is unreachable |
+| `pages/audiobook/$id/chapters.tsx` lookup Region dropdown | `class="w-20 max-w-20"` was added to `ui-dropdown`'s own `w-full`; `w-full` won, so the Region box could shrink below its content on a narrow modal | `className="w-full max-w-20"` (the classes that applied): `cn()`'s tailwind-merge would drop `w-full` for `w-20` and make the lookup row 10 px too wide on mobile | Same look (parity 0.00%) |
+| `pages/audiobook/$id/edit.tsx` | Unused computed `title`, `author`, `tracks`, `audioFiles`, `mediaMetadata`; `includeToggled`'s padding loop for `new_index >= files.length` | Not ported | Dead: never read; the new index is at most the number of excluded files |
 
 ### Task 8
 
@@ -141,7 +149,20 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 11
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `modals/podcast/EpisodeFeed.tsx` `getCleanEpisodeUrl` | Keeps only an `id` query parameter but appends it to the whole URL, query included (`a.mp3?id=7&ts=1` → `a.mp3?id=7&ts=1?id=7`), so a feed whose timestamp changes is not matched to its downloaded episode by URL (guid matching still works) | Ported as is | Legacy bug a user can see |
+| `modals/podcast/EpisodeFeed.tsx` row checkbox | The checkbox's click also reached the row's toggle | The checkbox stops its click, so one click toggles once (row click unchanged) | Same visible result: one click selects |
+| `pages/library/$library/podcast/latest.tsx` play queue | `playClick` skips `episode.isFinished`, a field recent episodes do not have, so finished episodes are queued too | Ported as is | Legacy bug a user can see |
+| `pages/library/$library/podcast/latest.tsx` load failure | Read `episodes` of `null` after the error toast and threw | Shows the toast and the empty list | Console-only exception |
+| `pages/library/$library/podcast/latest.tsx` divider | `index !== recentEpisodes.length` is always true, so the last episode also gets a divider | Ported as is | Legacy look |
+| `pages/library/$library/podcast/search.tsx` already-in-library | Compares the stored `itunesId` (string) with the iTunes `id` (number) using `===`, so only the lower-cased title matches | Ported as is | Legacy behaviour a user can see |
+| `pages/library/$library/podcast/search.tsx` podcast titles failure | `.catch(() => [])` then read `[].podcasts.map`, which threw before `processing = false`: the page stayed under the loading overlay with the input and buttons disabled until reload | Fixed: logs the error, nothing is flagged as in the library, the page stays usable (`processing` follows the titles request) | Legacy bug a user can see; fixed (P4-R28) |
+| `modals/podcast/ViewEpisode.tsx` `parseDescription` | A `<a href="#h:mm">` whose text has no time threw (`null[0]`) and broke the modal | That link is not turned into a time marker | Uncaught exception |
+| `pages/library/$library/podcast/download-queue.tsx` running download | Shows `episode.subtitle`, which a download never has | Empty paragraph kept for the layout | Same rendering |
+| `tables/podcast/DownloadQueueTable.tsx` | `libraryItemId` prop declared, never used | Not ported | Dead |
+| Episode show notes (`latest.tsx`, `ViewEpisode.tsx`) | `v-html` of `subtitle \|\| description` / parsed description | `dangerouslySetInnerHTML`, same strings; not `sanitizeHtml` (P4-R12). The server sanitizes these fields when it stores them (`htmlSanitizer` in `podcastUtils` and `PodcastController` episode updates) | Parity; P4-R12 |
+| `pages/library/$library/podcast/latest.tsx` paging | Brief says latest loads "with paging"; legacy `loadRecentEpisodes()` is only called without arguments, so it always loads `page=0` and has no paging UI | Same as legacy: `useRecentEpisodes(libraryId)` loads page 0 only | Legacy overrules the plan |
+| Podcast pages credentials | — | No token in any URL: covers use `lib/covers.ts`, search/feed/OPML go through `api` (header auth) | No credential-in-URL exception |
 
 ### Task 12
 

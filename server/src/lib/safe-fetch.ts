@@ -53,6 +53,17 @@ export function isBlockedAddress(ip: string): boolean {
   }
 }
 
+/**
+ * A guarded redirect to the other protocol, with `stopOnProtocolChange`. Legacy hands axios the filter's agent for the first URL's
+ * protocol as both `httpAgent` and `httpsAgent`, so such a hop fails (`ERR_INVALID_PROTOCOL`); `target` is the hop's URL.
+ */
+export class ProtocolChangeError extends Error {
+  constructor(readonly target: URL) {
+    super(`Redirect to ${target.href} changes protocol`)
+    this.name = 'ProtocolChangeError'
+  }
+}
+
 type Lookup = (hostname: string, options: { all: true }) => Promise<Array<{ address: string; family: number }>>
 
 /** Test seams: the DNS resolver, the HTTP client and the address check (so a loopback test server can stand in for a public host). */
@@ -168,10 +179,11 @@ async function bodyBytes(body: RequestInit['body']): Promise<Uint8Array | null> 
  * - `disabled` (DISABLE_SSRF_REQUEST_FILTER=1) and `whitelist` (the first URL's hostname is listed; legacy decides once per request, redirects
  *   included): plain `fetch`, no check.
  * - `expProxySupport` (EXP_PROXY_SUPPORT=1): no check, and only 301/302 are followed (legacy sets axios `maxRedirects: 0` and re-requests those two by hand).
+ * `stopOnProtocolChange`: in guarded mode a redirect from http to https or back throws `ProtocolChangeError`, as legacy's filtered agent fails.
  * Plain `fetch` stays allowed only where legacy's call is unguarded; each such call site names the legacy file:line.
  */
-export async function safeFetch(url: string | URL, init: RequestInit & { timeoutMs?: number }, cfg: AppConfig['ssrf'], hooks: SafeFetchHooks = {}): Promise<Response> {
-  const { timeoutMs, ...rest } = init
+export async function safeFetch(url: string | URL, init: RequestInit & { timeoutMs?: number; stopOnProtocolChange?: boolean }, cfg: AppConfig['ssrf'], hooks: SafeFetchHooks = {}): Promise<Response> {
+  const { timeoutMs, stopOnProtocolChange, ...rest } = init
   const lookup: Lookup = hooks.lookup ?? ((hostname, options) => dns.lookup(hostname, options))
   const isBlocked = hooks.isBlocked ?? isBlockedAddress
 
@@ -213,6 +225,7 @@ export async function safeFetch(url: string | URL, init: RequestInit & { timeout
       }
       await response.body?.cancel()
       const next = new URL(location, current)
+      if (stopOnProtocolChange && !unguarded && next.protocol !== current.protocol) throw new ProtocolChangeError(next)
       // follow-redirects drops credentials when the redirect leaves the host
       if (next.host !== current.host) headers = { ...headers, headers: Object.fromEntries([...new Headers(headers.headers)].filter(([name]) => name !== 'authorization' && name !== 'cookie')) }
       current = next
