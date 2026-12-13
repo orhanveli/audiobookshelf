@@ -1,7 +1,10 @@
-import { describe, expect, test } from 'bun:test'
-import { eq } from 'drizzle-orm'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { mkdirSync } from 'node:fs'
+import path from 'node:path'
+import { eq, sql } from 'drizzle-orm'
 import { FIXTURE_USERS } from '../../../contract/fixtures/users'
-import { books, feeds, series, users } from '../../src/db/schema'
+import { books, collections, feeds, libraries, series, users } from '../../src/db/schema'
+import { logger } from '../../src/lib/logger'
 import { feedToOldJSONMinified } from '../../src/serializers/feed'
 import { BASE, makeApp, post, useTempDir } from '../auth/helpers'
 import { fixtureItemIds } from '../helpers/fixture-items'
@@ -12,21 +15,38 @@ useTempDir()
 async function setup() {
   const { ports, calls } = recordingPorts()
   const { app, deps } = await makeApp({ ports })
-  const token = ((await (await post(app, '/login', FIXTURE_USERS.root)).json()) as any).user.accessToken as string
-  const request = (method: string, path: string, body?: unknown, auth = true) =>
-    app.request(`${BASE}${path}`, {
+  const tokenOf = async (username: keyof typeof FIXTURE_USERS) => ((await (await post(app, '/login', FIXTURE_USERS[username])).json()) as any).user.accessToken as string
+  const token = await tokenOf('root')
+  const send = (bearer: string | null, method: string, urlPath: string, body?: unknown) =>
+    app.request(`${BASE}${urlPath}`, {
       method,
-      headers: { ...(auth ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body)
     })
+  const request = (method: string, urlPath: string, body?: unknown, auth = true) => send(auth ? token : null, method, urlPath, body)
   const userRow = async (username: string) => (await deps.db.select().from(users).where(eq(users.username, username)))[0]!
-  return { deps, calls, request, userRow, ids: fixtureItemIds() }
+  /** `admin`, limited to the podcasts library (the fixture admin may access every library). */
+  const restrictedAdmin = async () => {
+    const admin = await userRow('admin')
+    const podcasts = (await deps.db.select().from(libraries).where(eq(libraries.mediaType, 'podcast')))[0]!.id
+    await deps.db.update(users).set({ permissions: { ...admin.permissions!, accessAllLibraries: false, librariesAccessible: [podcasts] } }).where(eq(users.id, admin.id))
+    const bearer = await tokenOf('admin')
+    return (method: string, urlPath: string, body?: unknown) => send(bearer, method, urlPath, body)
+  }
+  const feedCount = async () => (await deps.db.select().from(feeds)).length
+  return { deps, calls, request, userRow, restrictedAdmin, feedCount, ids: fixtureItemIds() }
 }
 
 const isErrorPage = async (res: Response) => {
   expect(res.status).toBe(500)
   expect(await res.text()).toContain('<pre>Internal Server Error</pre>')
 }
+
+const body = (slug: string, extra: Record<string, unknown> = {}) => ({ serverAddress: 'http://localhost:3333', slug, ...extra })
+const idOf = async (t: Awaited<ReturnType<typeof setup>>) => ({
+  collection: (await t.deps.db.select().from(collections).where(eq(collections.name, 'Fixture Collection')))[0]!.id,
+  series: (await t.deps.db.select().from(series).where(eq(series.name, 'Series A')))[0]!.id
+})
 
 describe('feed socket events (legacy SocketAuthority.emitter, to users who may access the library)', () => {
   test('open emits rss_feed_open with the minified feed; close emits rss_feed_closed', async () => {
@@ -49,6 +69,59 @@ describe('feed socket events (legacy SocketAuthority.emitter, to users who may a
   })
 })
 
+describe('open inputs that make legacy throw (getFeedOptionsFromReqOptions assigns preventIndexing in strict mode): the 500 page here', () => {
+  test('a truthy primitive metadataDetails on all three open routes, nothing written; an array or object still opens', async () => {
+    const t = await setup()
+    const { collection, series: seriesA } = await idOf(t)
+    const routes = [`/api/feeds/item/${t.ids.book1}/open`, `/api/feeds/collection/${collection}/open`, `/api/feeds/series/${seriesA}/open`]
+    const before = await t.feedCount()
+    for (const route of routes) for (const metadataDetails of ['x', 5, true]) await isErrorPage(await t.request('POST', route, body('crash-feed', { metadataDetails })))
+    expect(await t.feedCount()).toBe(before)
+    expect(t.calls.filter((c) => c.port === 'realtime')).toEqual([])
+    const opened = await Promise.all(routes.map(async (route, i) => (await t.request('POST', route, body(`ok-${i}`, { metadataDetails: i ? {} : [] }))).status))
+    expect(opened).toEqual([200, 200, 200])
+  })
+})
+
+describe('P2-R39: an admin opens a collection or series feed only in a library they may access (legacy checks only the admin role)', () => {
+  test('a library-restricted admin gets 403 for a collection or series in another library, nothing written', async () => {
+    const t = await setup()
+    const { collection, series: seriesA } = await idOf(t)
+    const asAdmin = await t.restrictedAdmin()
+    const before = await t.feedCount()
+    for (const route of [`/api/feeds/collection/${collection}/open`, `/api/feeds/series/${seriesA}/open`]) expect((await asAdmin('POST', route, body('denied'))).status).toBe(403)
+    expect(await t.feedCount()).toBe(before)
+    expect(t.calls.filter((c) => c.port === 'realtime')).toEqual([])
+  })
+
+  test('the same admin gets 403 for an item in that library (legacy checkCanAccessLibraryItem, parity)', async () => {
+    const t = await setup()
+    const asAdmin = await t.restrictedAdmin()
+    expect((await asAdmin('POST', `/api/feeds/item/${t.ids.book1}/open`, body('denied'))).status).toBe(403)
+    expect((await asAdmin('POST', `/api/feeds/item/${t.ids.podcast}/open`, body('allowed'))).status).toBe(200)
+  })
+})
+
+describe('feed cover (legacy pipes a read stream and answers 404 when it errors before the headers)', () => {
+  test('a missing cover file or a directory: 404, logged with the stream error message', async () => {
+    const t = await setup()
+    const fixture = (await t.deps.db.select().from(feeds).where(eq(feeds.slug, 'fixture-feed')))[0]!
+    const errors = spyOn(logger, 'error')
+    const missing = path.join(t.deps.config.metadataPath, 'missing-cover.jpg') // the per-test temp dir
+    await t.deps.db.update(feeds).set({ coverPath: missing }).where(eq(feeds.id, fixture.id))
+    expect((await t.request('GET', '/feed/fixture-feed/cover.jpg', undefined, false)).status).toBe(404)
+    const dir = path.join(path.dirname(missing), 'cover-dir.jpg')
+    mkdirSync(dir, { recursive: true })
+    await t.deps.db.update(feeds).set({ coverPath: dir }).where(eq(feeds.id, fixture.id))
+    expect((await t.request('GET', '/feed/fixture-feed/cover.jpg', undefined, false)).status).toBe(404)
+    expect(errors.mock.calls.map((args) => args[0])).toEqual([
+      `[RssFeedManager] Error streaming cover image: ENOENT: no such file or directory, open '${missing}'`,
+      '[RssFeedManager] Error streaming cover image: EISDIR: illegal operation on a directory, read'
+    ])
+    errors.mockRestore()
+  })
+})
+
 describe('feed reads that make legacy throw (its unhandledRejection handler exits the process): the 500 page here', () => {
   test('a feed whose library item is gone, and a playlist feed (no entity type legacy can check)', async () => {
     const t = await setup()
@@ -68,5 +141,19 @@ describe('feed reads that make legacy throw (its unhandledRejection handler exit
     await isErrorPage(await t.request('GET', '/feed/series-feed', undefined, false))
     // Nothing was rewritten.
     expect((await t.deps.db.select().from(feeds).where(eq(feeds.slug, 'series-feed')))[0]!.title).toBe('Series A')
+  })
+
+  test('a rebuild whose write fails (updateFeedForEntity answers null; legacy calls null.buildXml)', async () => {
+    const t = await setup()
+    const before = (await t.deps.db.select().from(feeds).where(eq(feeds.slug, 'fixture-feed')))[0]!
+    // The fixture feed rebuilds on every GET (its item is newer); make the feed row's update fail.
+    t.deps.db.run(sql`CREATE TRIGGER fail_feed_update BEFORE UPDATE ON feeds BEGIN SELECT RAISE(ABORT, 'write failed'); END`)
+    expect(await t.deps.areas.collectionsFeeds.feeds.updateFeedForEntity((await t.deps.feeds.findFeedBySlug('fixture-feed'))!)).toBeNull()
+    const errors = spyOn(logger, 'error')
+    await isErrorPage(await t.request('GET', '/feed/fixture-feed', undefined, false))
+    // The route's own catch answers (not app.onError after a null feed reached the XML builder).
+    expect(errors.mock.calls.map((args) => args[0])).toContain('[RssFeedManager] Failed to update feed fixture-feed')
+    errors.mockRestore()
+    expect((await t.deps.db.select().from(feeds).where(eq(feeds.slug, 'fixture-feed')))[0]!).toEqual(before)
   })
 })

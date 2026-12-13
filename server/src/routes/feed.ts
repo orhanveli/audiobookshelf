@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { closeSync, openSync, readSync } from 'node:fs'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import type { AppEnv } from '../app'
@@ -10,6 +10,24 @@ import { sendStatus } from '../http/send-status'
 import { logger } from '../lib/logger'
 import { getAudioMimeTypeFromExtname } from '../lib/mime'
 import { buildFeedXml } from '../serializers/feed-xml'
+
+/**
+ * The error legacy's `fs.createReadStream` emits before its first byte (open, then the first read: ENOENT, EACCES, EISDIR), or null
+ * when the file can be streamed.
+ */
+function readError(filePath: string): Error | null {
+  try {
+    const fd = openSync(filePath, 'r')
+    try {
+      readSync(fd, Buffer.alloc(1), 0, 1, 0)
+    } finally {
+      closeSync(fd)
+    }
+    return null
+  } catch (error) {
+    return error as Error
+  }
+}
 
 /**
  * The URL's path segments after `<base>/feed/`, decoded as Express decodes route params: a malformed escape is the finalhandler
@@ -70,9 +88,11 @@ export function feedRoutes(deps: AppDeps): Hono<AppEnv> {
           logger.debug(`[RssFeedManager] Feed not found ${slug}`)
           return sendStatus(c, 404)
         }
-        // Legacy streams the file and answers 404 when it cannot be opened.
-        if (!feed.coverPath || !existsSync(feed.coverPath)) {
-          if (feed.coverPath) logger.error(`[RssFeedManager] Error streaming cover image: ENOENT ${feed.coverPath}`)
+        if (!feed.coverPath) return sendStatus(c, 404)
+        // Legacy streams the file and answers 404 when the stream errors before the headers are sent.
+        const error = readError(feed.coverPath)
+        if (error) {
+          logger.error(`[RssFeedManager] Error streaming cover image: ${error.message}`)
           return sendStatus(c, 404)
         }
         return pipeFile(c, feed.coverPath, `image/${path.extname(feed.coverPath).toLowerCase().slice(1)}`)

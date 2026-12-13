@@ -5,7 +5,6 @@ import type { ContractCase, ContractRequest } from '../src/types'
 // Ids come from the committed fixture so a rebuilt fixture keeps the cases valid.
 const db = new Database(path.resolve(import.meta.dir, '../fixtures/data/config/absdatabase.sqlite'), { readonly: true })
 const one = (query: string, ...params: string[]) => db.query<{ id: string }, string[]>(query).get(...params)!.id
-const itemTitled = (title: string) => one('SELECT li.id FROM libraryItems li JOIN books b ON b.id = li.mediaId WHERE b.title = ?', title)
 const podcast = one("SELECT id FROM libraryItems WHERE mediaType = 'podcast'")
 const fixtureCollection = one('SELECT id FROM collections WHERE name = ?', 'Fixture Collection') // Book 1, Book Solo (with a cover)
 const seriesA = one('SELECT id FROM series WHERE name = ?', 'Series A')
@@ -67,6 +66,9 @@ export const cases: ContractCase[] = [
   feed('episode audio, range', `/feed/fixture-feed/item/${episode1}/media.mp3`, { headers: { range: 'bytes=0-99' } }),
   feed('episode audio, open range', `/feed/fixture-feed/item/${episode1}/media.mp3`, { headers: { range: 'bytes=9000-' } }),
   feed('episode audio, unsatisfiable range (416)', `/feed/fixture-feed/item/${episode1}/media.mp3`, { headers: { range: 'bytes=99999-' } }),
+  // Express's `/*` needs a `/` after the episode id: without one no route matches (the server's 404).
+  feed('episode path without a file segment (404)', `/feed/fixture-feed/item/${episode1}`),
+  feed('episode path with an empty file segment', `/feed/fixture-feed/item/${episode1}/`),
   feed('episode audio, unknown episode (404)', '/feed/fixture-feed/item/nope/media.mp3'),
   feed('episode audio, unknown feed (404)', `/feed/nope/item/${episode1}/media.mp3`),
   feed('episode audio, slug with a NUL (400)', `/feed/fix%00ture/item/${episode1}/media.mp3`)

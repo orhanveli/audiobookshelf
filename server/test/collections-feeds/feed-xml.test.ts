@@ -2,10 +2,15 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { FeedEpisodeRow, FeedRow } from '../../src/db/schema'
+import { LEGACY_MIME_TYPES } from '../../src/lib/legacy-mime-types'
+import { mimeLookup } from '../../src/lib/rss'
 import { buildFeedXml } from '../../src/serializers/feed-xml'
 import { makeApp, useTempDir } from '../auth/helpers'
 
 useTempDir()
+
+// @ts-expect-error legacy CommonJS, no types
+const legacyMime = (await import('../../../legacy/node_modules/mime-types')).default as { types: Record<string, string>; lookup(path: string): string | false }
 
 // Legacy's own models are the oracle: `Feed.buildXml` and `FeedEpisode.getRSSData` on plain objects (the models are not initialized,
 // so their prototypes carry no Sequelize attribute accessors).
@@ -86,5 +91,17 @@ describe('buildFeedXml (legacy Feed.buildXml)', () => {
     expect(buildFeedXml(feed, HOST, now)).toBe(legacyXml(feed, now))
     const bare = { ...feed, title: null, description: null, author: null, language: null, podcastType: null, ownerEmail: null, explicit: null, preventIndexing: true, feedEpisodes: [] }
     expect(buildFeedXml(bare, HOST, now)).toBe(legacyXml(bare, now))
+  })
+})
+
+describe("enclosure type fallback (legacy rss: mime.lookup(item.enclosure.url))", () => {
+  test("the table equals legacy mime-types' extension table", () => {
+    expect({ ...LEGACY_MIME_TYPES }).toEqual({ ...legacyMime.types })
+  })
+
+  test('lookup matches legacy for URLs, upper case, no extension and unknown extensions', () => {
+    for (const url of ['https://h/feed/s/item/1/media.mp3', '/feed/s/item/1/media.M4A', 'media.m4b', 'media.flac', 'media.OGG', 'media', 'media.', 'mp3', '.mp3', 'https://h/a.b/media', 'media.nope']) {
+      expect(mimeLookup(url)).toBe(legacyMime.lookup(url))
+    }
   })
 })

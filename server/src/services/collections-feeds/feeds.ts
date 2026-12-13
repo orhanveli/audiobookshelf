@@ -9,10 +9,13 @@ import { bookAuthorName, bookIncludedAudioFiles, bookTracklist } from '../../ser
 import { feedToOldJSONMinified } from '../../serializers/feed'
 import type { FeedCore, FeedWithEpisodes } from '../feed-core'
 import { isPodcastMedia, type BookExpanded, type LibraryItemExpanded, type LibraryItemService, type PodcastExpanded } from '../library-items'
-import type { CollectionService } from './collections'
+import type { CollectionRow, CollectionService } from './collections'
 
 /** A book item of a collection or series feed: the book is `item.media`. */
 type BookItem = LibraryItemExpanded & { media: BookExpanded }
+
+/** The entity of a collection or series feed with its book items. */
+type EntityBooks = { kind: 'collection'; row: CollectionRow; items: BookItem[] } | { kind: 'series'; row: SeriesRow; items: BookItem[] }
 
 export interface FeedOptions {
   serverAddress: string
@@ -315,13 +318,13 @@ export class FeedService {
   }
 
   /** Book items of a collection or series feed's entity; null when the entity is gone. */
-  private async entityBooks(feed: FeedRow): Promise<{ entity: { id: string; updatedAt: Date }; items: BookItem[]; row: unknown } | null> {
+  private async entityBooks(feed: FeedRow): Promise<EntityBooks | null> {
     if (feed.entityType === 'collection') {
       const expanded = await this.collections.getCollectionExpandedById(feed.entityId!)
-      return expanded && { entity: expanded.collection, row: expanded.collection, items: expanded.items.filter((item): item is BookItem => !isPodcastMedia(item.media)) }
+      return expanded && { kind: 'collection', row: expanded.collection, items: expanded.items.filter((item): item is BookItem => !isPodcastMedia(item.media)) }
     }
     const expanded = await this.getSeriesExpandedById(feed.entityId!)
-    return expanded && { entity: expanded.series, row: expanded.series, items: expanded.items }
+    return expanded && { kind: 'series', row: expanded.series, items: expanded.items }
   }
 
   /**
@@ -347,7 +350,7 @@ export class FeedService {
       if (!loaded) throw new Error(`Feed ${feed.id}: ${feed.entityType} ${feed.entityId} not found`)
       const totalBookTracks = loaded.items.reduce((total, item) => total + bookIncludedAudioFiles(item.media).length, 0)
       if (feed.feedEpisodes.length !== totalBookTracks) return true
-      const newEntityUpdatedAt = loaded.items.reduce((mostRecent, item) => later(mostRecent, later(item.media.updatedAt, item.updatedAt)), loaded.entity.updatedAt)
+      const newEntityUpdatedAt = loaded.items.reduce((mostRecent, item) => later(mostRecent, later(item.media.updatedAt, item.updatedAt)), loaded.row.updatedAt)
       return newEntityUpdatedAt > (feed.entityUpdatedAt ?? new Date(0))
     }
     throw new Error('Invalid feed entity type')
@@ -369,10 +372,7 @@ export class FeedService {
     } else if (feed.entityType === 'collection' || feed.entityType === 'series') {
       const loaded = await this.entityBooks(feed)
       if (!loaded) throw new Error(`Feed ${feed.id}: ${feed.entityType} ${feed.entityId} not found`)
-      const built =
-        feed.entityType === 'collection'
-          ? this.feedObjForCollection(feed.userId, loaded.row as Parameters<FeedService['feedObjForCollection']>[1], loaded.items, feed.slug!, feed.serverAddress!)
-          : this.feedObjForSeries(feed.userId, loaded.row as SeriesRow, loaded.items, feed.slug!, feed.serverAddress!)
+      const built = loaded.kind === 'collection' ? this.feedObjForCollection(feed.userId, loaded.row, loaded.items, feed.slug!, feed.serverAddress!) : this.feedObjForSeries(feed.userId, loaded.row, loaded.items, feed.slug!, feed.serverAddress!)
       feedObj = built.feedObj
       entity = { books: built.booksWithTracks }
     } else {

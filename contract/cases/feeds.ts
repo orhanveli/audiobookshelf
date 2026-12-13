@@ -72,6 +72,8 @@ export const cases: ContractCase[] = [
   write('open collection', `/api/feeds/collection/${fixtureCollection}/open`, 'admin', body('collection-feed'), opened),
 
   // POST /api/feeds/series/:seriesId/open
+  write('open series as user (403)', `/api/feeds/series/${seriesA}/open`, 'user', body('nope')),
+  write('open series with a bad body (400)', `/api/feeds/series/${unknown}/open`, 'admin', { serverAddress: 'http://localhost:3333', slug: 5 }),
   write('open unknown series (404)', `/api/feeds/series/${unknown}/open`, 'admin', body('nope')),
   write('open series with a slug in use (400)', `/api/feeds/series/${seriesA}/open`, 'admin', body('collection-feed')),
   write('open series', `/api/feeds/series/${seriesA}/open`, 'admin', body('series-feed'), opened),

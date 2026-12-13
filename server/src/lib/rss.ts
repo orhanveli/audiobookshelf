@@ -1,6 +1,13 @@
 // TypeScript port of legacy `libs/rss` (node-rss) and the part of `libs/xml` (node-xml) it uses: one string, no indent, no stream.
 // Only the options legacy `Feed.buildXml` passes are ported. The output must stay byte-identical to legacy's.
-import { mimeTypeOf } from './mime'
+import path from 'node:path'
+import { LEGACY_MIME_TYPES } from './legacy-mime-types'
+
+/** Legacy `mime-types` `lookup`: the type of the path's extension, `false` when there is none or it is unknown. */
+export function mimeLookup(filePath: string): string | false {
+  const extension = path.extname('x.' + filePath).toLowerCase().slice(1)
+  return (extension && Object.hasOwn(LEGACY_MIME_TYPES, extension) && LEGACY_MIME_TYPES[extension]) || false
+}
 
 /** A node-xml element: `{ name: value }`, where value is a scalar, `{ _attr, _cdata }` or an array of child elements / scalars. */
 export type XmlElement = Record<string, unknown>
@@ -109,10 +116,7 @@ export function buildRssXml(options: RssOptions, items: RssItem[], now: Date): s
     if (item.author) itemValues.push({ 'dc:creator': { _cdata: item.author } })
     if (item.date) itemValues.push({ pubDate: new Date(item.date).toUTCString() })
     if (item.enclosure && item.enclosure.url) {
-      // shortcut: legacy looks a missing type up with mime-types (`false` when unknown); this uses the mime table the server has,
-      // whose unknown is `application/octet-stream`. Every feed episode stores its audio file's type, so the lookup is a fallback.
-      const looked = mimeTypeOf(item.enclosure.url)
-      itemValues.push({ enclosure: { _attr: { url: item.enclosure.url, length: item.enclosure.size || 0, type: item.enclosure.type || (looked === 'application/octet-stream' ? false : looked) } } })
+      itemValues.push({ enclosure: { _attr: { url: item.enclosure.url, length: item.enclosure.size || 0, type: item.enclosure.type || mimeLookup(item.enclosure.url) } } })
     }
     for (const element of item.custom_elements) if (element) itemValues.push(element)
     channel.push({ item: itemValues })
