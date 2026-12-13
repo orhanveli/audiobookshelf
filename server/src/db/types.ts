@@ -39,11 +39,20 @@ export function parseSequelizeBool(value: unknown): unknown {
   return value
 }
 
-// Out-of-range stored values (e.g. 2, '1') come back as stored, exactly like legacy, so `data` is only
-// `boolean` for rows written by Sequelize or this server.
-export const sequelizeBool = customType<{ data: boolean; driverData: 0 | 1 }>({
+// `data` is typed `boolean`, but any value Sequelize's sanitizer leaves ('yes', 2, '[object Object]', ...) is stored and read
+// back as is, exactly like legacy.
+// Writes what Sequelize 6.35.2 writes for a BOOLEAN on SQLite: it sanitizes first ('true'/'false' and a 1-byte Buffer become
+// booleans), then a boolean as 1/0, a Date as its epoch ms, a longer Buffer as a blob, any other object or array as its
+// '[object Object]' text, and any other value as itself (the column's affinity turns '0'/'1' into integers) (P2-R33).
+export const sequelizeBool = customType<{ data: boolean; driverData: number | string | Uint8Array }>({
   dataType: () => 'TINYINT(1)',
-  toDriver: (value) => (value ? 1 : 0),
+  toDriver: (input: unknown) => {
+    const value = parseSequelizeBool(input)
+    if (typeof value === 'boolean') return Number(value)
+    if (value instanceof Date) return value.getTime()
+    if (value instanceof Uint8Array) return value
+    return typeof value === 'object' && value !== null ? '[object Object]' : (value as number | string)
+  },
   fromDriver: (value: unknown) => parseSequelizeBool(value) as boolean
 })
 
