@@ -1,4 +1,4 @@
-import { lstat, mkdir, open, readdir, rm, rmdir, unlink } from 'node:fs/promises'
+import { access, lstat, mkdir, open, readdir, rm, rmdir, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, join, posix, relative } from 'node:path'
 import { logger } from './logger'
 
@@ -94,6 +94,31 @@ export function parentLibraryItemPaths(folderPath: string, outputDirectory: stri
   const paths = [join(folderPath, parent)]
   if (parent.includes('/')) paths.push(join(folderPath, posix.dirname(parent)))
   return paths
+}
+
+/** The caller's database lookup: a library item whose path is one of `paths` (legacy `libraryItemModel.findOne({ where: { path: paths } })`). */
+export type FindLibraryItemByPaths = (paths: string[]) => Promise<{ title: string | null } | undefined>
+
+/** Legacy `libraryItemContainingUpload`: a library item in a parent folder of the upload directory (issue #4146). */
+export async function libraryItemContainingUpload(folderPath: string, outputDirectory: string, findItem: FindLibraryItemByPaths): Promise<{ title: string | null } | undefined> {
+  const paths = parentLibraryItemPaths(folderPath, outputDirectory)
+  return paths.length ? findItem(paths) : undefined
+}
+
+/**
+ * Legacy `lookupUploadDirectory` (`checkUploadDirectory`), shared by the upload handler and `POST /api/filesystem/pathexists`:
+ * the directory itself, then a library item in a parent folder. Throws an `UploadError` (400) when the directory leaves the
+ * library folder.
+ */
+export async function lookupUploadDirectory(folderPath: string, outputDirectory: string, findItem: FindLibraryItemByPaths): Promise<{ exists: boolean; libraryItemTitle?: string }> {
+  if (!isSameOrSubPath(folderPath, outputDirectory)) throw new UploadError(400, UPLOAD_INVALID_PATH_MESSAGE)
+  const exists = await access(outputDirectory).then(
+    () => true,
+    () => false
+  )
+  if (exists) return { exists: true }
+  const item = await libraryItemContainingUpload(folderPath, outputDirectory, findItem)
+  return item ? { exists: true, libraryItemTitle: item.title || '' } : { exists: false }
 }
 
 /** Legacy `createUploadDirectory`: the first parent this call created, or null. The leaf mkdir is not recursive. */

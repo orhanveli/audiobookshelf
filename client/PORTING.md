@@ -42,6 +42,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | `lib/hotkeys.ts` | `modal-hotkey` Escape went to the open modal | Still emitted; Modal does not listen (P4-R8), so only the listeners Task 6+ add see it | Bus contract unchanged |
 | `api/libraries.ts` `useLibrary` | `libraries/fetch` result kept in Vuex until the next `fetch` | `staleTime: Infinity` (`ensureLibrary` refreshes it on library change; socket events patch it) | SideRail and the filter inputs must not refetch per mount |
 | `components/app/Appbar.tsx` `isHttps` | `process.env.NODE_ENV === 'development'` counts as secure | `import.meta.env.DEV` | Same rule |
+| `components/app/SideRail.tsx` Playlists link on a fresh deep link | `numUserPlaylists` comes from `libraries/fetch`, which pages like `/collection/:id` skip when the library is already current, so on a fresh deep link the count stays 0 and Playlists is hidden until a library navigation | Shown: `useLibrary(currentLibraryId)` fetches the library, so the count is the server's | Coordinator ruling P4-R34: legacy hid it only through how its store happened to be filled; parity `collection-user-desktop` (0.06%) accepted |
 
 ### Task 4
 
@@ -114,7 +115,17 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 8
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `pages/collection/$id.tsx` delete failure toast | `$strings.ToastCollectionRemoveFailed` is not a string key, so the error toast has no text | `toast.error('')` | Legacy bug kept (empty error toast) |
+| `pages/author/$id.tsx` author image | Passes `rounded-sm="0"`, which is not the `rounded` prop, so `AuthorImage` keeps its default `rounded-lg` corners | `AuthorImage` with the default `lg` | Legacy bug kept (look parity) |
+| `pages/author/_id.vue` `mounted` `if (!this.author) $router.replace('/')` | `asyncData` already redirected when the author failed to load, so never true | Dropped: dead |  |
+| `modals/collections/EditModal.vue` cover image view (`showImageUploader`), `modals/playlists/EditModal.vue` `showImageUploader` | Never set to true: the "Collection Cover Image" view could not be shown | Dropped: dead |  |
+| `tables/collection/BookTableRow.vue`, `tables/playlist/ItemTableRow.vue` `processingRemove`; `pages/collection/_id.vue` `userCanUpdate`; `modals/collections/AddCreateModal.vue`, `modals/playlists/AddCreateModal.vue` `$refs.container` | Set or defined but never read | Dropped: dead |  |
+| `tables/CollectionBooksTable.vue`, `tables/PlaylistItemsTable.vue`, the add-to modals' lists | `<transition-group>` enter/leave slide and fade of rows | Not ported; the rows keep the legacy `transition: all 0.4s` (`collection-book-item`, `playlist-item-item`) and `list-complete-item` classes | React has no transition-group; the parity run turns transitions off |
+| `modals/authors/EditModal.tsx` re-init | Watches the `selectedAuthor` reference: reopening for the same author object keeps unsaved edits and the image URL | Same: re-initialised only when a different author object is opened | Legacy behaviour kept |
+| `tables/playlist/ItemTableRow.tsx` episode play | Queue item `duration` from `libraryItem.media.duration`, which podcasts do not have, so `null` | Same | Legacy bug kept |
+| `pages/collection/$id.tsx`, `pages/playlist/$id.tsx` page data | Read from `libraries.collections` / `userPlaylists`, which the page's `asyncData` filled (`addUpdateUserPlaylist` also bumped `numUserPlaylists` when the list was not loaded) | Read from the route's own query (`['collections', id]`, `['playlists', id]`), kept current by the page's `collection_updated` / `playlist_updated` listeners with the layout's filters; the library lists stay unloaded until the add-to modals load them, and the page visit does not change `numUserPlaylists` | A one-item list would look complete to the modals and the frozen socket handlers (Task 3 note); the count only decides whether the Playlists link shows, and a user on their own playlist already has one |
+| `modals/playlists/AddCreateModal.tsx` load | `setUserPlaylists` sets `numUserPlaylists` to the loaded list's length | Same: writes `numUserPlaylists` in `qk.library(id)` | Legacy behaviour kept |
 
 ### Task 9
 
@@ -144,7 +155,19 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 10
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| Ebook file requests (`EpubReader`, `PdfReader`, `ComicReader`, `MobiReader`) | `GET /api/items/:id/ebook[/:fileIno]` through axios (epub, comic, mobi) or vue-pdf `httpHeaders` (pdf) | Same routes with the `Authorization` header: `apiFetch` (epub's `requestMethod`, comic, mobi) or react-pdf `options.httpHeaders` | No token in any ebook URL; no credential-in-URL exception |
+| `ComicReader` libarchive worker | `Archive.init({ workerUrl: '/libarchive/worker-bundle.js' })` (the server rewrote unprefixed URLs) | `routerBasePath + '/libarchive/worker-bundle.js'` | Base path rule: no hard-coded root URLs |
+| `PdfReader` pdf.js worker | Bundled by `@teckel/vue-pdf` | Byte-identical copy of `pdfjs-dist` 6.5.438 `build/pdf.worker.min.mjs` (react-pdf's own pin) in `public/pdfjs/`, `workerSrc = routerBasePath + '/pdfjs/pdf.worker.min.mjs'` | Bun's isolated install does not expose `pdfjs-dist` to `client/`, so react-pdf's `new URL('pdfjs-dist/…', import.meta.url)` does not resolve; same pattern as `public/libarchive/`. Replace the copy when react-pdf's `pdfjs-dist` version changes |
+| `MobiReader` iframe | Parsed mobi HTML written into an unsandboxed same-origin iframe; event-handler attributes in the book ran with access to the app | Same rendering in an iframe with `sandbox="allow-same-origin"` (no scripts) | Security: book HTML cannot run script; same look |
+| `MobiReader` iframe lookup | `document.getElementsByTagName('iframe')[0]` (the first iframe on the page) | The reader's own iframe (ref) | Same iframe whenever legacy's lookup was right |
+| `ComicReader` / `MobiReader` load failure | A failed fetch or archive open threw an uncaught promise rejection | Caught and logged to the console | Console-only bug fixed by not throwing |
+| `loadLocations` (`lib/ebook-locations.ts`) | An unparsable `ebookLocations-<id>` entry threw out of `JSON.parse` inside `book.ready.then`: that book's contents panel stayed empty on every open until the browser storage was cleared | The entry is logged and removed like an invalid one; locations are generated again and the contents load | Visible legacy bug fixed (P4-R36) |
+| `EpubReader` chapters | A failure in `getChapters` was an unhandled promise rejection | Caught and logged by the `initEpub` catch | Console-only bug fixed by not throwing |
+| `ComicReader` page extract | A failed page `extract()` was an unhandled rejection: after 150 ms the loading spinner covered the page and never went away | The "Read page file failed" toast (legacy's text for a failed page read) and the spinner hides | Visible legacy bug fixed (P4-R36) |
+| `Reader` table of contents | `tocOpen` was not reset on close, so the next epub opened with the contents panel open (and the previous book's chapters until toggled) | Kept | Visible legacy bug, ported as is |
+| `Reader` settings | The "Font boldness" slider sets `textStroke`; `fontBoldness` is stored but unused | Kept, same `ereaderSettings` JSON shape | Browser state stays compatible |
+| `Reader` readers | Bundled with the app | Loaded on first open (`React.lazy`) | Keeps epubjs, pdf.js and libarchive out of the main chunk; same screens |
 
 ### Task 11
 
@@ -208,7 +231,15 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 14
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `lib/upload-helpers.ts` `getItemsFromDrop` | A dropped item without a file-system entry (`webkitGetAsEntry()` is `null`, e.g. text dragged in with files) threw a `TypeError` inside the traversal: the promise never settled, so the whole drop staged nothing | The `null` entry is skipped; the rest of the drop is staged | Visible legacy bug fixed (P4-R39) |
+| `components/tables/UploadedFilesTable.tsx` type column | `{{ file.filetype }}` prints `false` for a file `checkFileType` did not recognise (shown in the Other Files table) | Same: prints `false` | User-visible legacy quirk, ported as is |
+| `pages/upload/index.tsx` upload cards | Cards are keyed by the item index, so a second drop reuses the cards and keeps text typed into the first drop's #1, #2 … | Same (`key={item.index}`) | User-visible legacy quirk, ported as is |
+| `components/modals/emails/UserEReaderDeviceModal.tsx` submit error | `error.response?.data?.toLowerCase()` threw when the error body was a non-null non-string (a JSON body; a network error has no response and short-circuits): console `TypeError`, no toast | Non-string bodies show `ToastDeviceAddFailed`, as any other failure | Console-only exception fixed by not throwing |
+| `routes/_authed/batch/index.tsx` loader | A failed `POST /api/items/batch/get` left `libraryItems` empty and `asyncData` read `libraryItems[0].mediaType`: Nuxt's error page with that `TypeError` | Same: the loader throws that `TypeError`, the root error screen shows it | User-visible legacy behaviour, ported as is |
+| `pages/batch/index.tsx` leave guard | With unsaved changes `beforeRouteLeave` cancelled the route change and set `window.location = to.path` (without the router base path) | Same full-page load, to the base-prefixed path (`routerBasePath + next.pathname`) | Under a base path the legacy URL missed the app; same page as legacy otherwise |
+| `pages/batch/index.tsx` Apply button | `<ui-btn small class="text-base">`: legacy CSS order let the button's `text-sm` win | `className` dropped: `Btn` merges classes with `tailwind-merge`, which would keep `text-base` and make the button bigger | Same look |
+| `pages/upload/index.tsx` `dragleave` | Reads the non-standard `e.fromElement` (undefined outside Chrome and Safari), so in Firefox the drop overlay hides on any child `dragleave` | Same check | User-visible legacy quirk, ported as is |
 
 ### Task 15
 

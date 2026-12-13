@@ -19,7 +19,11 @@ const dbTables = ['libraries', 'libraryFolders', 'libraryItems', 'books', 'bookA
 const metaOf = (ids: string[]) => ids.map((id) => `<METADATA>/items/${id}/metadata.json`)
 export const cases: ContractCase[] = [
   // removing the only folder removes every item under it, then the authors and series left empty; the library row itself is not written (no `allow` for its time)
-  { name: 'libraries: update, remove a folder and its items', method: 'PATCH', path: `/api/libraries/${books}`, as: 'admin', body: { folders: [] }, mutates: true, dbTables, files: metaOf(bookItems) },
+  // `series` and `authors` are left out of this case on purpose: legacy's `LibraryItem` afterDestroy hook destroys the book WITHOUT awaiting,
+  // so `checkRemoveEmptySeries` / `checkRemoveAuthorsWithNoBooks` can run while the book (and its bookSeries/bookAuthors rows) still exist and
+  // then keep an empty series or author (seen once in CI). The port awaits, so it always removes them. That outcome is pinned in
+  // server/test/libraries/writes.test.ts (real A2 cleanup) and in porting/libraries.md; every other table is still compared.
+  { name: 'libraries: update, remove a folder and its items', method: 'PATCH', path: `/api/libraries/${books}`, as: 'admin', body: { folders: [] }, mutates: true, dbTables: dbTables.filter((t) => t !== 'series' && t !== 'authors'), files: metaOf(bookItems) },
   { name: 'libraries: delete book library', method: 'DELETE', path: `/api/libraries/${books}`, as: 'admin', mutates: true, dbTables, files: metaOf(bookItems), allow: ['/libraries/0/updatedAt', '/playbackSessions/0/updatedAt', '/playbackSessions/1/updatedAt'] },
   { name: 'libraries: delete podcast library', method: 'DELETE', path: `/api/libraries/${podcasts}`, as: 'root', mutates: true, dbTables, files: metaOf(podcastItems), allow: ['/playbackSessions/2/updatedAt'] }
 ]

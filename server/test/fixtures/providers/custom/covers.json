@@ -1,0 +1,23 @@
+{
+  "call": {
+    "provider": "BookFinder",
+    "method": "findCovers",
+    "args": [
+      "custom-6b0f5a6e-3c1d-4c55-9a7e-2f1c4d3b9a01",
+      "Elantris",
+      "",
+      {}
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://custom.provider.test/abs/search?mediaType=book&query=Elantris&isbn=%5Bobject+Object%5D",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"matches\":[{\"title\":\"Elantris\",\"cover\":\"https://img.example/e.jpg\"},{\"cover\":\"https://img.example/e.jpg\"}]}"
+    }
+  ],
+  "legacyOutput": [
+    "https://img.example/e.jpg"
+  ]
+}

@@ -7,6 +7,8 @@ export interface ContractRequest {
    * Without the router base path; the runner prefixes it. `{{accessToken}}` and `{{refreshToken}}` here, in `headers` and in
    * `body` become the tokens this server issued to the `as` actor at login (they differ per server); needs an actor other than `anon`.
    * `{{stubOrigin}}` (same places, and in `setup`) becomes the origin of the stub server, which the run starts when a selected case uses it.
+   * `{{setup.<n>.<key>…}}` (same places, and in a later `setup` request) becomes the string or number at that key path of the JSON
+   * this server answered to the case's setup request `n` (README, Case fields).
    */
   path: string
   as: Actor
@@ -44,6 +46,12 @@ export interface ContractCase extends ContractRequest {
    * The author asserts they compose (later cases see the state earlier ones left). Members must have the same `env`.
    */
   pairGroup?: string
+  /**
+   * Name -> JSON pointer into this case's response body. Each server's value is saved and fills `{{var:<name>}}` in the `path`,
+   * `headers` and `body` of later cases on the same server pair (a `pairGroup`, or the shared read-only pair), for ids a
+   * server makes up (a playback session id). A missing value fails the run.
+   */
+  capture?: Record<string, string>
   /** Paths under `<MEDIA>/` or `<METADATA>/` compared after a mutating case: existence on both servers, then bytes. */
   files?: string[]
   /**

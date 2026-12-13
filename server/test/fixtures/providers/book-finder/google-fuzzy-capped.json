@@ -1,0 +1,68 @@
+{
+  "call": {
+    "provider": "BookFinder",
+    "method": "search",
+    "args": [
+      null,
+      "google",
+      "Mistborn - The Final Empire_Brandon Sanderson",
+      "Brandon Sanderson, Michael Kramer",
+      null,
+      null,
+      {
+        "maxFuzzySearches": 3
+      }
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://www.googleapis.com/books/v1/volumes?q=intitle:Mistborn%20-%20The%20Final%20Empire_Brandon%20Sanderson+inauthor:Brandon%20Sanderson%2C%20Michael%20Kramer",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{}"
+    },
+    {
+      "url": "https://api.audnex.us/authors?name=brandon+sanderson%2C+michael+kramer",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "[{\"asin\":\"B001IGFHW6\",\"name\":\"Brandon Sanderson\"},{\"asin\":\"B000APZOQA\",\"name\":\"Michael Kramer\"}]"
+    },
+    {
+      "url": "https://api.audnex.us/authors?name=mistborn",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "[{\"asin\":\"B001IGFHW6\",\"name\":\"Brandon Sanderson\"},{\"asin\":\"B000APZOQA\",\"name\":\"Michael Kramer\"}]"
+    },
+    {
+      "url": "https://api.audnex.us/authors?name=the+final+empire",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "[{\"asin\":\"B001IGFHW6\",\"name\":\"Brandon Sanderson\"},{\"asin\":\"B000APZOQA\",\"name\":\"Michael Kramer\"}]"
+    },
+    {
+      "url": "https://api.audnex.us/authors?name=brandon+sanderson",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "[{\"asin\":\"B001IGFHW6\",\"name\":\"Brandon Sanderson\"},{\"asin\":\"B000APZOQA\",\"name\":\"Michael Kramer\"}]"
+    },
+    {
+      "url": "https://www.googleapis.com/books/v1/volumes?q=intitle:mistborn+inauthor:brandon%20sanderson",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{}"
+    },
+    {
+      "url": "https://www.googleapis.com/books/v1/volumes?q=intitle:the%20final%20empire+inauthor:brandon%20sanderson",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{}"
+    },
+    {
+      "url": "https://www.googleapis.com/books/v1/volumes?q=intitle:mistborn",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{}"
+    }
+  ],
+  "legacyOutput": []
+}

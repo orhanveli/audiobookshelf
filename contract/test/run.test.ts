@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { capture, compareFiles, runSetup, runGroups } from '../src/run'
+import { capture, compareFiles, runSetup, runGroups, saveCaptures, type Tokens } from '../src/run'
 import type { ServerHandle } from '../src/servers'
 import type { ContractCase } from '../src/types'
 
@@ -132,6 +132,57 @@ describe('{{stubOrigin}}', () => {
   })
 })
 
+describe('{{setup.<n>.<key>…}}', () => {
+  test('is filled from the JSON this server answered to setup request n, in path, headers and body', async () => {
+    const bodies = [{ provider: { id: 'p-1', list: ['a', 7] } }, { quote: 'say "hi"' }]
+    const c = kase({ method: 'POST', path: '/s?provider=custom-{{setup.0.provider.id}}&n={{setup.0.provider.list.1}}', headers: { 'x-a': '{{setup.0.provider.list.0}}' }, body: { q: '{{setup.1.quote}}' } })
+    const r = JSON.parse(new TextDecoder().decode((await capture(handle, { root: 't' }, c, undefined, bodies)).body))
+    expect(r.url).toEndWith('/s?provider=custom-p-1&n=7')
+    expect(Object.fromEntries(r.headers)['x-a']).toBe('a')
+    // Inside the body the value is escaped as a JSON string, so quotes survive
+    expect(JSON.parse(r.body)).toEqual({ q: 'say "hi"' })
+  })
+
+  test('a missing setup request, a missing key or a non-scalar value is a harness error', async () => {
+    const bodies = [{ provider: { id: 'p-1' } }]
+    await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.1.id}}' }), undefined, bodies)).rejects.toThrow('{{setup.1.id}} but setup request 1 has not run')
+    await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.0.provider.nope}}' }), undefined, bodies)).rejects.toThrow('is not a string or number in the setup response')
+    await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.0.provider}}' }), undefined, bodies)).rejects.toThrow('is not a string or number in the setup response')
+    await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.0.constructor}}' }), undefined, bodies)).rejects.toThrow('is not a string or number')
+    // Placeholders outside the grammar fail too, in the path and the body
+    await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.0}}' }), undefined, bodies)).rejects.toThrow('{{setup.0}} is not {{setup.<n>.<key>…}}')
+    await expect(capture(handle, { root: 't' }, kase({ path: '/a', body: { id: '{{setup.x.id}}' } }), undefined, bodies)).rejects.toThrow('{{setup.x.id}} is not {{setup.<n>.<key>…}}')
+  })
+
+  test('a substituted value that looks like a placeholder does not fail the run', async () => {
+    const bodies = [{ v: '{{setup.0}}' }]
+    const r = JSON.parse(new TextDecoder().decode((await capture(handle, { root: 't' }, kase({ path: '/s?v={{setup.0.v}}' }), undefined, bodies)).body))
+    expect(decodeURIComponent(r.url)).toEndWith('/s?v={{setup.0}}')
+  })
+
+  test('runSetup answers each JSON body (undefined for non-JSON), and a later request can use an earlier one', async () => {
+    const seen: string[] = []
+    const server = Bun.serve({
+      port: 0,
+      fetch: (req) => {
+        seen.push(new URL(req.url).pathname)
+        return seen.length === 1 ? Response.json({ provider: { id: 'abc' } }) : new Response('OK')
+      }
+    })
+    try {
+      const h: ServerHandle = { ...handle, baseUrl: `http://127.0.0.1:${server.port}` }
+      const bodies = await runSetup(h, { admin: 't' }, 'c', [
+        { method: 'POST', path: '/create', as: 'admin' },
+        { method: 'DELETE', path: '/item/{{setup.0.provider.id}}', as: 'admin' }
+      ])
+      expect(seen).toEqual(['/create', '/item/abc'])
+      expect(bodies).toEqual([{ provider: { id: 'abc' } }, undefined])
+    } finally {
+      server.stop(true)
+    }
+  })
+})
+
 describe('runGroups (which cases share a server pair)', () => {
   const names = (groups: { cases: ContractCase[] }[]) => groups.map((g) => g.cases.map((c) => c.name))
 
@@ -182,6 +233,18 @@ describe('runSetup', () => {
       server.stop(true)
     }
   })
+
+  test('a JSON setup answer with an empty or invalid body is an error naming the case and the request', async () => {
+    for (const body of ['', '{nope']) {
+      const server = Bun.serve({ port: 0, fetch: () => new Response(body, { headers: { 'content-type': 'application/json' } }) })
+      try {
+        const h: ServerHandle = { ...handle, baseUrl: `http://127.0.0.1:${server.port}` }
+        await expect(runSetup(h, { admin: 'tok' }, 'case x', [{ method: 'POST', path: '/api/a', as: 'admin' }])).rejects.toThrow('case x: setup POST /api/a answered non-JSON on legacy')
+      } finally {
+        server.stop(true)
+      }
+    }
+  })
 })
 
 describe('compareFiles (`files` after a mutating case)', () => {
@@ -212,5 +275,28 @@ describe('compareFiles (`files` after a mutating case)', () => {
     const [a, b] = [side('legacy', {}), side('next', {})]
     expect(() => compareFiles(a, b, c(['/etc/passwd']))).toThrow('must start with <MEDIA>/ or <METADATA>/')
     expect(() => compareFiles(a, b, c(['<MEDIA>/../metadata/m.json']))).toThrow('leaves MEDIA')
+  })
+})
+
+describe('capture (values from a response for later cases)', () => {
+  const res = (body: unknown) => ({ status: 200, headers: {}, body: new TextEncoder().encode(JSON.stringify(body)) })
+
+  test('stores each pointer\'s value as var:<name> in this server\'s tokens; {{var:<name>}} fills path, headers and body', async () => {
+    const tokens: Tokens = { root: 'runner-token' }
+    saveCaptures(tokens, kase({ capture: { sid: '/id', track: '/audioTracks/0/index' } }), res({ id: 'abc', audioTracks: [{ index: 1 }] }))
+    expect(tokens).toEqual({ root: 'runner-token', 'var:sid': 'abc', 'var:track': '1' })
+    const r = JSON.parse(new TextDecoder().decode((await capture(handle, tokens, kase({ method: 'POST', path: '/s/{{var:sid}}/t/{{var:track}}', headers: { 'x-a': '{{var:sid}}' }, body: { id: '{{var:sid}}' } }))).body))
+    expect(r.url).toEndWith('/s/abc/t/1')
+    expect(Object.fromEntries(r.headers)['x-a']).toBe('abc')
+    expect(JSON.parse(r.body)).toEqual({ id: 'abc' })
+  })
+
+  test('a pointer the response does not have, or a body that is not JSON, is a broken case', () => {
+    expect(() => saveCaptures({}, kase({ capture: { sid: '/nope' } }), res({ id: 'abc' }))).toThrow('case "t": capture sid: /nope not in the response')
+    expect(() => saveCaptures({}, kase({ capture: { sid: '/id' } }), { status: 200, headers: {}, body: new TextEncoder().encode('OK') })).toThrow('case "t": capture needs a JSON body')
+  })
+
+  test('an unknown {{var:<name>}} is a broken case', async () => {
+    await expect(capture(handle, { root: 'runner-token' }, kase({ path: '/s/{{var:sid}}' }))).rejects.toThrow('case "t": no captured var:sid')
   })
 })

@@ -7,17 +7,6 @@ import { mediaProgressToOldJSON, type MediaProgressRow } from './media-progress'
 
 type Json = Record<string, any>
 
-// ServerSettings.toJSONForBrowser drops these.
-const HIDDEN_SETTINGS = ['tokenSecret', 'authOpenIDClientID', 'authOpenIDClientSecret', 'authOpenIDMobileRedirectURIs', 'authOpenIDGroupClaim', 'authOpenIDAdvancedPermsClaim'] as const
-
-/** Legacy `ServerSettings.toJSONForBrowser()`: the settings without the secrets, plus the host time zone. */
-export function serverSettingsToJSONForBrowser(settings: object): Json {
-  const json: Json = { ...settings }
-  for (const key of HIDDEN_SETTINGS) delete json[key]
-  json.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-  return json
-}
-
 /**
  * Legacy `User.toOldJSONForBrowser(hideRootToken, minimal)`. `progress` stands for the user's loaded `mediaProgresses`
  * (`loadUserMediaProgress`); minimal drops `mediaProgress` and `bookmarks`.
@@ -95,7 +84,7 @@ export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }
   return {
     user: userToOldJSONForBrowser(user, progress),
     userDefaultLibraryId: libraryIds.find((id) => canAccessLibrary(user, id)) ?? null,
-    serverSettings: serverSettingsToJSONForBrowser(serverSettings.serverSettings),
+    serverSettings: serverSettings.toJSONForBrowser(),
     ereaderDevices: devices.filter((d) => canUseDevice(d, user)),
     Source: config.source
   }

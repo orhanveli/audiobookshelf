@@ -1,0 +1,31 @@
+{
+  "call": {
+    "provider": "Audnexus",
+    "method": "findAuthorByName",
+    "args": [
+      "Jane Austen",
+      null,
+      3
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://api.audnex.us/authors?name=Jane+Austen",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "[{\"asin\":\"B0BTY272ZJ\",\"name\":\"Jane Austen\"},{\"asin\":\"B0HFF5DN8Z\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B0HFF5DN8Z\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B0BTY272ZJ\",\"name\":\"Jane Austen\"},{\"asin\":\"B0BTY272ZJ\",\"name\":\"Jane Austen\"},{\"asin\":\"B0BTY272ZJ\",\"name\":\"Jane Austen\"},{\"asin\":\"B0BTY272ZJ\",\"name\":\"Jane Austen\"},{\"asin\":\"B0BTY272ZJ\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B0HFF5DN8Z\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B0BTY272ZJ\",\"name\":\"Jane Austen\"},{\"asin\":\"B0GVHPJ8NL\",\"name\":\"Джейн Остин / Jane Austen\"}]"
+    },
+    {
+      "url": "https://api.audnex.us/authors/B0BTY272ZJ",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B0BTY272ZJ\",\"description\":\"Jane Austen, a talented author who specializes in producing coloring books that promote relaxation and stress relief. With a deep understanding of the therapeutic benefits of coloring, I have created a collection of books that are designed to soothe the mind and ease tension. My pages feature intricate patterns and mandalas that encourage a meditative state of mind and promote mindfulness. My attention to detail is remarkable, as I carefully selects each design to ensure it offers the greatest potential for stress relief. For anyone seeking a peaceful escape from the chaos of everyday life, My coloring books are the perfect companion.\",\"genres\":[],\"image\":\"https://images-na.ssl-images-amazon.com/images/S/amzn-author-media-prod/7s66sqq6cdbgudmaslc6dtemoj.jpg\",\"name\":\"Jane Austen\",\"region\":\"us\",\"similar\":[{\"asin\":\"B000APYNYE\",\"name\":\"Charles Dickens\"},{\"asin\":\"B0DP7RJ91F\",\"name\":\"Charles Dickens\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWJOK\",\"name\":\"Leo Tolstoy\"},{\"asin\":\"B000APYQLO\",\"name\":\"Louisa May Alcott\"},{\"asin\":\"B000AQ1T7W\",\"name\":\"Virginia Woolf\"},{\"asin\":\"B000APWKO4\",\"name\":\"William Shakespeare\"},{\"asin\":\"B0B1W965PP\",\"name\":\"William Shakespeare\"}]}"
+    }
+  ],
+  "legacyOutput": {
+    "asin": "B0BTY272ZJ",
+    "description": "Jane Austen, a talented author who specializes in producing coloring books that promote relaxation and stress relief. With a deep understanding of the therapeutic benefits of coloring, I have created a collection of books that are designed to soothe the mind and ease tension. My pages feature intricate patterns and mandalas that encourage a meditative state of mind and promote mindfulness. My attention to detail is remarkable, as I carefully selects each design to ensure it offers the greatest potential for stress relief. For anyone seeking a peaceful escape from the chaos of everyday life, My coloring books are the perfect companion.",
+    "image": "https://images-na.ssl-images-amazon.com/images/S/amzn-author-media-prod/7s66sqq6cdbgudmaslc6dtemoj.jpg",
+    "name": "Jane Austen"
+  }
+}

@@ -1,0 +1,319 @@
+{
+  "call": {
+    "provider": "AudiobookCovers",
+    "method": "search",
+    "args": [
+      "Pride and Prejudice"
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://api.audiobookcovers.com/cover/bytext/?q=Pride+and+Prejudice",
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "[{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/c5e09acb-5759-40fc-987e-6bcc91de517f.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/0517cb97-ad8e-44a1-bfd1-33de67ef784e.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/25c39779-b1df-11ee-b049-69c4203ee0c5.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/54b3392c-cafc-46ae-a032-9817a3e461a8.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/cb1eb729-3446-45a5-9ca4-bac71ad5c618.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/a7ce933d-df8a-4e58-8014-02dc47a73f5e.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/88f30a1b-6403-447a-a865-07ab4d41d5aa.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/808a7a7a-b1e1-11ee-90dd-69c4203ee0c5.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/47e16fec-e787-44c9-a39d-d4420f55d582.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/3c4ceb0e-f9b5-4764-b1bf-aca05f99a9c5.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/b4017ecb-5a90-41d7-a843-27417e9bd11c.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/69dc2290-8463-4b47-aa38-06d744247049.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/411751f1-b1e1-11ee-b5b4-69c4203ee0c5.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/7b24dc12-b1e1-11ee-8697-69c4203ee0c5.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/f142fbab-2020-40e9-b539-5179f61510e5.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/20fc0f2a-e295-4a54-aa33-33d435f6427f.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/4de82708-3c5b-4b0f-87fe-37802e69b686.jpeg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/f8fb15e2-f368-4dc4-b2e3-0b495d642aca.jpeg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/c3def275-c6f7-48d7-b7f8-bb9f30a5828b.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/638ec1a1-31a8-492d-9722-54bbc79627ec.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/cf2091f5-b1de-11ee-80bb-69c4203ee0c5.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/29bab265-66b7-4714-9047-f5ac99a539a2.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/25bc7bd5-40cf-40ca-8c21-8af45649afae.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/1782e927-87a3-465f-acae-f93720406b46.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/9a50b2e1-3067-42f3-aec8-7f8d2253b394.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/bcce83b6-0ea9-45d8-9848-9d894ff15e41.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/fa84a87d-0d03-4d16-858f-73c0c86cfc7f.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/40d32bb1-2929-4277-a627-92e1b2f5d83e.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/f79fc1eb-1a8d-4a89-aea7-7ab3d9d254cc.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/009da7b3-b1de-11ee-b14c-69c4203ee0c5.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/25e2722d-b1df-11ee-8b2c-69c4203ee0c5.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/61e6e9b8-b1dc-11ee-8116-db00560e5021.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/3a766abd-d889-4321-9ff5-9cfecc25a780.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/aad315e7-9808-4574-adf3-6e99ad99e00c.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/75faf53e-b9fd-4d2b-bce1-fdaaf46e3db3.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/e5d7354a-b1de-11ee-a670-69c4203ee0c5.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/3340d6cf-9490-413f-a86e-5dc870fbc52f.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/f353e159-ea2f-425a-882d-a8878f842c97.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/300b9fc9-b1d9-11ee-ab0b-8393c6441c13.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/a66058f0-bb27-11ee-9c88-a7c386feb28c.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/da1130a3-b1d9-11ee-9a8b-8393c6441c13.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/eb837236-bfaa-4a92-b847-c19c16426694.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/797398a7-355a-4639-ba35-77cc6a2ac83a.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/a523aa51-1cc3-4a7a-9b74-75296eba7da5.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/a725cff8-ed81-4d1c-8c38-950ae24eb9d6.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/769534ff-cccb-4623-b0c0-efcf488f9801.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/1f36534e-b1d9-11ee-a81c-8393c6441c13.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/02eabeb9-2dec-47f7-b47d-14f3b617d771.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/c25d6820-6332-4149-b722-daf79c847c6c.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/a2424c60-469b-41ef-bf80-4eaae2e5aced.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/db0ea96d-b1d9-11ee-9eb9-8393c6441c13.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/9d4e66f9-dcdc-492e-9bbf-074940405fb4.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/4d9c3931-7bd8-49bd-a3a2-359e1f045118.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/ccd9612a-b1df-11ee-a65b-69c4203ee0c5.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/05b690c5-0383-4ab1-8853-94cc54992050.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/b17adc7c-b1e0-11ee-8de2-69c4203ee0c5.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/ceff72a0-b1de-11ee-a595-69c4203ee0c5.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/d32e3256-a0fe-40bc-aac5-ca41b18855b7.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/255368a5-b1df-11ee-a028-69c4203ee0c5.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/65294dd4-1483-4d20-8472-d16de77e1619.jpeg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/96fe1227-6b5b-48fc-988c-0bf8ccc365dd.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/0c6bc46d-b1de-11ee-bcdf-69c4203ee0c5.jpeg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/a9c748d0-f965-42d1-ac24-a5fe1b75cfec.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/6c6c96bc-5703-41de-82c3-8043b6741e33.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/7a926875-84ca-4403-8116-1d2cfe7a9c41.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/4f6d7cec-b1de-11ee-80db-69c4203ee0c5.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/92d3e303-b1e2-11ee-b8c7-69c4203ee0c5.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/74fe75d0-aea9-4797-8871-2ac302525e99.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/daa36bbc-b1d9-11ee-bdb2-8393c6441c13.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/ca672fa6-70d7-4b65-8a02-a2afedc7bfa1.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/0a4cf543-49ca-4dd1-838e-586932ec714f.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/e0845f36-19b6-4ede-aa7c-79cacfb502a9.jpeg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/f8bf739f-b19a-45db-9e8f-1c733544658d.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/85a846e3-81a7-4dde-873a-c729f65295cd.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/b3008c97-48e4-410e-8320-d83e52326ddd.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/f78208db-b1d9-11ee-a874-8393c6441c13.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/d193730a-5bba-4176-b610-481ff0b80ebd.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/97b12069-9ac0-4b25-806c-092295b02479.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/6b6d6baa-ddbe-42cb-86bc-7601790a130d.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/abc1f20f-09b9-436a-8a67-775c5930ff14.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/3b42c4eb-c888-4924-a350-0b0d19bcc165.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/e7d07fe2-83f8-4d4d-8469-04a8f0505760.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/50751725-689a-4e09-bd93-97bf80702ad0.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/5ef81537-493e-4272-bb24-1df2e9379fd9.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/9603b0cd-23b5-408f-abf8-5c66f63fb553.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/4bca34f9-a142-4aeb-a79f-a026acdb4381.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/a7e0f525-79b5-449b-89d2-dd5bc4944a89.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/e59dac96-da5a-45a4-81ba-d5dd0002695b.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/bbd52562-ce28-4c34-b17c-ab462795ebbe.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/f7fe348c-b1d9-11ee-8dd5-8393c6441c13.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/f993be77-6c0d-4726-b2a3-45bfed302076.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/1be6974d-2613-4ab4-aaf2-7f82cb539aa9.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/e435608e-7391-42e2-a590-421f18e0c787.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/aa2ca532-9bf9-4f4f-b396-ba7c868c5158.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/9eba89f2-a683-4e9f-9a2b-5af7ba8e00e4.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/fb4bb8a7-4291-439d-babf-fb976bee5a94.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/2a0d571e-0162-4346-ad47-4acfabd5a429.png\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/d434fa34-f4b3-4943-81c2-6b1f12cf2bca.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/8df0a38a-96b0-4e66-83dd-11bb71efa851.jpg\"}}},{\"versions\":{\"png\":{\"original\":\"https://images.audiobookcovers.com/original/7b59c423-a6cc-4816-9c92-11822f9a5e1e.png\"}}}]"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "cover": "https://images.audiobookcovers.com/original/c5e09acb-5759-40fc-987e-6bcc91de517f.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/0517cb97-ad8e-44a1-bfd1-33de67ef784e.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/25c39779-b1df-11ee-b049-69c4203ee0c5.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/54b3392c-cafc-46ae-a032-9817a3e461a8.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/cb1eb729-3446-45a5-9ca4-bac71ad5c618.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/a7ce933d-df8a-4e58-8014-02dc47a73f5e.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/88f30a1b-6403-447a-a865-07ab4d41d5aa.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/808a7a7a-b1e1-11ee-90dd-69c4203ee0c5.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/47e16fec-e787-44c9-a39d-d4420f55d582.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/3c4ceb0e-f9b5-4764-b1bf-aca05f99a9c5.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/b4017ecb-5a90-41d7-a843-27417e9bd11c.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/69dc2290-8463-4b47-aa38-06d744247049.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/411751f1-b1e1-11ee-b5b4-69c4203ee0c5.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/7b24dc12-b1e1-11ee-8697-69c4203ee0c5.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/f142fbab-2020-40e9-b539-5179f61510e5.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/20fc0f2a-e295-4a54-aa33-33d435f6427f.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/4de82708-3c5b-4b0f-87fe-37802e69b686.jpeg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/f8fb15e2-f368-4dc4-b2e3-0b495d642aca.jpeg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/c3def275-c6f7-48d7-b7f8-bb9f30a5828b.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/638ec1a1-31a8-492d-9722-54bbc79627ec.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/cf2091f5-b1de-11ee-80bb-69c4203ee0c5.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/29bab265-66b7-4714-9047-f5ac99a539a2.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/25bc7bd5-40cf-40ca-8c21-8af45649afae.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/1782e927-87a3-465f-acae-f93720406b46.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/9a50b2e1-3067-42f3-aec8-7f8d2253b394.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/bcce83b6-0ea9-45d8-9848-9d894ff15e41.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/fa84a87d-0d03-4d16-858f-73c0c86cfc7f.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/40d32bb1-2929-4277-a627-92e1b2f5d83e.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/f79fc1eb-1a8d-4a89-aea7-7ab3d9d254cc.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/009da7b3-b1de-11ee-b14c-69c4203ee0c5.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/25e2722d-b1df-11ee-8b2c-69c4203ee0c5.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/61e6e9b8-b1dc-11ee-8116-db00560e5021.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/3a766abd-d889-4321-9ff5-9cfecc25a780.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/aad315e7-9808-4574-adf3-6e99ad99e00c.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/75faf53e-b9fd-4d2b-bce1-fdaaf46e3db3.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/e5d7354a-b1de-11ee-a670-69c4203ee0c5.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/3340d6cf-9490-413f-a86e-5dc870fbc52f.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/f353e159-ea2f-425a-882d-a8878f842c97.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/300b9fc9-b1d9-11ee-ab0b-8393c6441c13.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/a66058f0-bb27-11ee-9c88-a7c386feb28c.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/da1130a3-b1d9-11ee-9a8b-8393c6441c13.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/eb837236-bfaa-4a92-b847-c19c16426694.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/797398a7-355a-4639-ba35-77cc6a2ac83a.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/a523aa51-1cc3-4a7a-9b74-75296eba7da5.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/a725cff8-ed81-4d1c-8c38-950ae24eb9d6.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/769534ff-cccb-4623-b0c0-efcf488f9801.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/1f36534e-b1d9-11ee-a81c-8393c6441c13.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/02eabeb9-2dec-47f7-b47d-14f3b617d771.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/c25d6820-6332-4149-b722-daf79c847c6c.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/a2424c60-469b-41ef-bf80-4eaae2e5aced.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/db0ea96d-b1d9-11ee-9eb9-8393c6441c13.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/9d4e66f9-dcdc-492e-9bbf-074940405fb4.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/4d9c3931-7bd8-49bd-a3a2-359e1f045118.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/ccd9612a-b1df-11ee-a65b-69c4203ee0c5.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/05b690c5-0383-4ab1-8853-94cc54992050.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/b17adc7c-b1e0-11ee-8de2-69c4203ee0c5.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/ceff72a0-b1de-11ee-a595-69c4203ee0c5.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/d32e3256-a0fe-40bc-aac5-ca41b18855b7.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/255368a5-b1df-11ee-a028-69c4203ee0c5.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/65294dd4-1483-4d20-8472-d16de77e1619.jpeg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/96fe1227-6b5b-48fc-988c-0bf8ccc365dd.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/0c6bc46d-b1de-11ee-bcdf-69c4203ee0c5.jpeg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/a9c748d0-f965-42d1-ac24-a5fe1b75cfec.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/6c6c96bc-5703-41de-82c3-8043b6741e33.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/7a926875-84ca-4403-8116-1d2cfe7a9c41.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/4f6d7cec-b1de-11ee-80db-69c4203ee0c5.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/92d3e303-b1e2-11ee-b8c7-69c4203ee0c5.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/74fe75d0-aea9-4797-8871-2ac302525e99.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/daa36bbc-b1d9-11ee-bdb2-8393c6441c13.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/ca672fa6-70d7-4b65-8a02-a2afedc7bfa1.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/0a4cf543-49ca-4dd1-838e-586932ec714f.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/e0845f36-19b6-4ede-aa7c-79cacfb502a9.jpeg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/f8bf739f-b19a-45db-9e8f-1c733544658d.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/85a846e3-81a7-4dde-873a-c729f65295cd.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/b3008c97-48e4-410e-8320-d83e52326ddd.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/f78208db-b1d9-11ee-a874-8393c6441c13.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/d193730a-5bba-4176-b610-481ff0b80ebd.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/97b12069-9ac0-4b25-806c-092295b02479.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/6b6d6baa-ddbe-42cb-86bc-7601790a130d.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/abc1f20f-09b9-436a-8a67-775c5930ff14.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/3b42c4eb-c888-4924-a350-0b0d19bcc165.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/e7d07fe2-83f8-4d4d-8469-04a8f0505760.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/50751725-689a-4e09-bd93-97bf80702ad0.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/5ef81537-493e-4272-bb24-1df2e9379fd9.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/9603b0cd-23b5-408f-abf8-5c66f63fb553.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/4bca34f9-a142-4aeb-a79f-a026acdb4381.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/a7e0f525-79b5-449b-89d2-dd5bc4944a89.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/e59dac96-da5a-45a4-81ba-d5dd0002695b.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/bbd52562-ce28-4c34-b17c-ab462795ebbe.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/f7fe348c-b1d9-11ee-8dd5-8393c6441c13.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/f993be77-6c0d-4726-b2a3-45bfed302076.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/1be6974d-2613-4ab4-aaf2-7f82cb539aa9.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/e435608e-7391-42e2-a590-421f18e0c787.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/aa2ca532-9bf9-4f4f-b396-ba7c868c5158.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/9eba89f2-a683-4e9f-9a2b-5af7ba8e00e4.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/fb4bb8a7-4291-439d-babf-fb976bee5a94.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/2a0d571e-0162-4346-ad47-4acfabd5a429.png"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/d434fa34-f4b3-4943-81c2-6b1f12cf2bca.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/8df0a38a-96b0-4e66-83dd-11bb71efa851.jpg"
+    },
+    {
+      "cover": "https://images.audiobookcovers.com/original/7b59c423-a6cc-4816-9c92-11822f9a5e1e.png"
+    }
+  ]
+}

@@ -30,6 +30,8 @@ const itemStamp = ['/libraryItem/updatedAt']
 const stamped = (table: string, row: number) => [`/${table}/${row}/updatedAt`]
 const fresh = (table: string, row: number, cols = ['id', 'createdAt', 'updatedAt']) => cols.map((col) => `/${table}/${row}/${col}`)
 const deleteTables = ['libraryItems', 'books', 'podcasts', 'podcastEpisodes', 'authors', 'bookAuthors', 'series', 'bookSeries', 'feeds', 'feedEpisodes', 'mediaProgresses', 'playlistMediaItems']
+// P2-R47: legacy destroys the book without awaiting, so its author check can race and keep an author left with no book; the port always removes it (test/items/delete.test.ts)
+const deleteTablesLastAuthor = deleteTables.filter((t) => t !== 'authors')
 
 export const cases: ContractCase[] = [
   // PATCH /items/:id/media: permission and validation paths (nothing written)
@@ -168,7 +170,7 @@ export const cases: ContractCase[] = [
     path: `/api/items/${solo}?hard=1`,
     as: 'root',
     mutates: true,
-    dbTables: deleteTables,
+    dbTables: deleteTablesLastAuthor,
     files: ['<MEDIA>/books/Author Two/Book Solo/book.m4b', '<MEDIA>/books/Author Two/Book Solo/cover.jpg']
   },
 
@@ -296,7 +298,7 @@ export const cases: ContractCase[] = [
     as: 'root',
     body: { libraryItemIds: [ebook, podcast, unknown] },
     mutates: true,
-    dbTables: deleteTables,
+    dbTables: deleteTablesLastAuthor,
     files: ['<MEDIA>/books/Author Three/Ebook Only/book.epub', '<MEDIA>/podcasts/Fixture Podcast/ep2.mp3']
   },
 

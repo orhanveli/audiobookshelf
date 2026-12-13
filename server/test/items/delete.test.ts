@@ -43,6 +43,17 @@ describe('item deletion (legacy ApiRouter helpers)', () => {
     expect(await deps.db.select().from(authors).where(eq(authors.id, authorTwo.id))).toEqual([])
   })
 
+  // P2-R47: legacy can keep the author (un-awaited media destroy races the check); the port always removes it
+  test("batch delete of an author's last book removes the author", async () => {
+    const { ports, calls } = recordingPorts()
+    const { request, ids, deps } = await signedInApp(ports)
+    const authorThree = (await deps.db.select().from(authors).where(eq(authors.name, 'Author Three')))[0]!
+    const res = await request('root', '/items/batch/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ libraryItemIds: [ids.ebook] }) })
+    expect(res.status).toBe(200)
+    expect(emitted(calls, 'author_removed')).toEqual([{ id: authorThree.id, libraryId: authorThree.libraryId }])
+    expect(await deps.db.select().from(authors).where(eq(authors.id, authorThree.id))).toEqual([])
+  })
+
   test("the item's cached covers and metadata folder go, other cache files stay", async () => {
     const { request, ids, deps } = await signedInApp()
     const covers = deps.areas.items.cache.coverCachePath

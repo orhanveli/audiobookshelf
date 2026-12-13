@@ -1,4 +1,3 @@
-import { serverSettingsToJSONForBrowser } from '../../serializers/user'
 import { sanitize } from '../../lib/sanitize'
 import { logger } from '../../lib/logger'
 import type { ServerSettings, SettingsService } from '../settings'
@@ -146,6 +145,6 @@ export class AuthSettingsService {
         else if (!originalMethods.includes(method) && active) logger.info(`[MiscController] Enabling active auth method "${method}"`)
       }
     }
-    return { updated: hasUpdates, serverSettings: serverSettingsToJSONForBrowser(settings) }
+    return { updated: hasUpdates, serverSettings: this.deps.settings.toJSONForBrowser() }
   }
 }
