@@ -1,4 +1,11 @@
+import { Database } from 'bun:sqlite'
+import path from 'node:path'
 import type { Actor, ContractCase } from '../src/types'
+
+// `restricted` may only open the Books library.
+const db = new Database(path.resolve(import.meta.dir, '../fixtures/data/config/absdatabase.sqlite'), { readonly: true })
+const restrictedId = db.query<{ id: string }, [string]>('SELECT id FROM users WHERE username = ?').get('restricted')!.id
+db.close()
 
 // Library folders are `<media>/books` and `<media>/podcasts`; `{{media}}` is the media root both servers share in the read-only pair.
 
@@ -29,5 +36,13 @@ export const cases: ContractCase[] = [
   { ...exists({ directory: ['x'], folderPath: books }), name: 'filesystem: pathexists directory not a string (400)' },
   { ...exists({ directory: 'x' }), name: 'filesystem: pathexists missing folderPath (400)' },
   { ...exists({ directory: 'x', folderPath: books }, 'user'), name: 'filesystem: pathexists without upload permission (403)' },
-  { ...exists({ directory: 'x', folderPath: books }, 'apikey'), name: 'filesystem: pathexists as apikey' }
+  { ...exists({ directory: 'x', folderPath: books }, 'apikey'), name: 'filesystem: pathexists as apikey' },
+  // Upload permission but no access to the Podcasts library: 403 after the folder lookup.
+  {
+    ...exists({ directory: 'x', folderPath: '{{media}}/podcasts' }, 'restricted'),
+    name: 'filesystem: pathexists in a library the user cannot open (403)',
+    setup: [{ method: 'PATCH', path: `/api/users/${restrictedId}`, body: { permissions: { upload: true } }, as: 'admin' }],
+    pairGroup: 'filesystem: restricted uploader'
+  },
+  { ...exists({ directory: 'Author Two/Book Solo', folderPath: books }, 'restricted'), name: 'filesystem: pathexists in an open library as a restricted uploader', pairGroup: 'filesystem: restricted uploader' }
 ]

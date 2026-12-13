@@ -2,11 +2,12 @@ import { Database } from 'bun:sqlite'
 import path from 'node:path'
 import type { Actor, ContractCase } from '../src/types'
 
-// Fixture: Book Solo and Book 1 have audio files, Ebook Only none; no item is missing. The admin can see every item, so the
-// hidden-item 403 is a unit test (server/test/admin/backups-tools.test.ts).
+// Fixture: Book Solo and Book 1 have audio files, Ebook Only none; no item is missing. Book Solo is explicit: the hidden-item
+// cases turn the admin's explicit-content access off first.
 const db = new Database(path.resolve(import.meta.dir, '../fixtures/data/config/absdatabase.sqlite'), { readonly: true })
 const itemIdOf = (title: string) => db.query<{ id: string }, [string]>('SELECT li.id FROM libraryItems li LEFT JOIN books b ON b.id = li.mediaId LEFT JOIN podcasts p ON p.id = li.mediaId WHERE coalesce(b.title, p.title) = ?').get(title)!.id
-const [bookSolo, ebookOnly, podcast] = [itemIdOf('Book Solo'), itemIdOf('Ebook Only'), itemIdOf('Fixture Podcast')]
+const [bookSolo, ebookOnly, podcast, book1] = [itemIdOf('Book Solo'), itemIdOf('Ebook Only'), itemIdOf('Fixture Podcast'), itemIdOf('Book 1')]
+const adminId = db.query<{ id: string }, [string]>('SELECT id FROM users WHERE username = ?').get('admin')!.id
 db.close()
 
 const unknown = '00000000-0000-4000-8000-000000000000'
@@ -42,5 +43,17 @@ export const cases: ContractCase[] = [
   batch('with a book without audio', { libraryItemIds: [ebookOnly] }),
   // Book Solo passes; the podcast stops the batch before any work starts.
   batch('with a valid book then a podcast', { libraryItemIds: [bookSolo, podcast] }),
-  batch('with a valid book then an unknown id', { libraryItemIds: [bookSolo, unknown] })
+  batch('with a valid book then an unknown id', { libraryItemIds: [bookSolo, unknown] }),
+
+  // The admin may not see explicit content: Book Solo is hidden. 403 before any work starts.
+  ...[
+    { name: 'tools: embed a hidden item (403)', method: 'POST' as const, path: `/api/tools/item/${bookSolo}/embed-metadata`, body: undefined },
+    { name: 'tools: encode a hidden item (403)', method: 'POST' as const, path: `/api/tools/item/${bookSolo}/encode-m4b`, body: undefined },
+    { name: 'tools: batch embed with a hidden item (403)', method: 'POST' as const, path: '/api/tools/batch/embed-metadata', body: { libraryItemIds: [book1, bookSolo] } }
+  ].map((c): ContractCase => ({
+    ...c,
+    as: 'admin',
+    setup: [{ method: 'PATCH', path: `/api/users/${adminId}`, body: { permissions: { accessExplicitContent: false } }, as: 'root' }],
+    pairGroup: 'tools: admin without explicit content'
+  }))
 ]
