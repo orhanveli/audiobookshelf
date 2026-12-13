@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { asc, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { bookSeries, books, feedEpisodes, feeds, libraryItems, podcastEpisodes, series, users, type FeedEpisodeRow, type FeedRow, type SeriesRow } from '../../db/schema'
 import { checkCanAccessLibraryItem } from '../../auth/item-access'
@@ -15,8 +15,8 @@ import type { CollectionRow, CollectionService } from './collections'
 /** A book item of a collection or series feed: the book is `item.media`. */
 type BookItem = LibraryItemExpanded & { media: BookExpanded }
 
-/** The entity of a collection or series feed with its book items. */
-type EntityBooks = { kind: 'collection'; row: CollectionRow; items: BookItem[] } | { kind: 'series'; row: SeriesRow; items: BookItem[] }
+/** The entity of a collection or series feed with its book items the owner may open, and those it may not (`hidden`). */
+type EntityBooks = ({ kind: 'collection'; row: CollectionRow } | { kind: 'series'; row: SeriesRow }) & { items: BookItem[]; hidden: BookItem[] }
 
 export interface FeedOptions {
   serverAddress: string
@@ -318,24 +318,48 @@ export class FeedService {
     return this.opened(this.createFeed(feedObj, { books: booksWithTracks }, options), entity.series.libraryId)
   }
 
+  private async feedOwner(feed: FeedRow) {
+    return feed.userId ? await this.db.select().from(users).where(eq(users.id, feed.userId)).get() : undefined
+  }
+
   /**
-   * Book items of a collection or series feed's entity, limited to the books the feed's owner may open (P2-R41: legacy published every
-   * book; a feed whose owner is gone holds none); null when the entity is gone.
+   * Book items of a collection or series feed's entity, split into the books the feed's owner may open and the others (P2-R41: legacy
+   * published every book; a feed whose owner is gone holds none); null when the entity is gone.
    */
   private async entityBooks(feed: FeedRow): Promise<EntityBooks | null> {
-    const owner = feed.userId ? await this.db.select().from(users).where(eq(users.id, feed.userId)).get() : undefined
-    const visible = (items: BookItem[]) => (owner ? items.filter((item) => checkCanAccessLibraryItem(owner, item)) : [])
+    const owner = await this.feedOwner(feed)
+    const split = (all: BookItem[]) => {
+      const items = owner ? all.filter((item) => checkCanAccessLibraryItem(owner, item)) : []
+      return { items, hidden: all.filter((item) => !items.includes(item)) }
+    }
     if (feed.entityType === 'collection') {
       const expanded = await this.collections.getCollectionExpandedById(feed.entityId!)
-      return expanded && { kind: 'collection', row: expanded.collection, items: visible(expanded.items.filter((item): item is BookItem => !isPodcastMedia(item.media))) }
+      return expanded && { kind: 'collection', row: expanded.collection, ...split(expanded.items.filter((item): item is BookItem => !isPodcastMedia(item.media))) }
     }
     const expanded = await this.getSeriesExpandedById(feed.entityId!)
-    return expanded && { kind: 'series', row: expanded.series, items: visible(expanded.items) }
+    return expanded && { kind: 'series', row: expanded.series, ...split(expanded.items) }
+  }
+
+  /**
+   * P2-R42: whether a collection or series feed's episode file belongs to a book the feed's owner may not open (every book when the
+   * owner is gone). The book is found by its library item path, which holds the file (or is the file, for a single-file item), so a
+   * range request does not load the entity. False for an item feed, and when no book holds the file (legacy serves it).
+   */
+  async episodeHidden(feed: FeedRow, filePath: string): Promise<boolean> {
+    if (feed.entityType !== 'collection' && feed.entityType !== 'series') return false
+    const owner = await this.feedOwner(feed)
+    const holders = await this.db
+      .select({ libraryId: libraryItems.libraryId, explicit: books.explicit, tags: books.tags })
+      .from(libraryItems)
+      .innerJoin(books, eq(books.id, libraryItems.mediaId))
+      .where(and(eq(libraryItems.mediaType, 'book'), sql`(${libraryItems.path} = ${filePath} OR substr(${filePath}, 1, length(${libraryItems.path}) + 1) = ${libraryItems.path} || '/')`))
+    return holders.some(({ libraryId, explicit, tags }) => !owner || !checkCanAccessLibraryItem(owner, { libraryId, media: { explicit, tags } }))
   }
 
   /**
    * Legacy `RssFeedManager.checkFeedRequiresUpdate`: the entity (or one of its books) changed since the feed was built, or the number
-   * of tracks differs. Throws, as legacy does, for another entity type or an entity that is gone.
+   * of tracks differs; also when an episode belongs to a book the owner may no longer open (P2-R41). Throws, as legacy does, for
+   * another entity type or an entity that is gone.
    */
   async checkFeedRequiresUpdate(feed: FeedWithEpisodes): Promise<boolean> {
     if (feed.entityType === 'libraryItem') {
@@ -356,6 +380,9 @@ export class FeedService {
       if (!loaded) throw new Error(`Feed ${feed.id}: ${feed.entityType} ${feed.entityId} not found`)
       const totalBookTracks = loaded.items.reduce((total, item) => total + bookIncludedAudioFiles(item.media).length, 0)
       if (feed.feedEpisodes.length !== totalBookTracks) return true
+      // P2-R41: an episode of a book the owner may no longer open (a swap of books with equal track counts would not change the count).
+      const hiddenPaths = new Set(loaded.hidden.flatMap((item) => bookTracklist(item.media, item.id).map((track) => track.metadata.path)))
+      if (feed.feedEpisodes.some((ep) => ep.filePath !== null && hiddenPaths.has(ep.filePath))) return true
       const newEntityUpdatedAt = loaded.items.reduce((mostRecent, item) => later(mostRecent, later(item.media.updatedAt, item.updatedAt)), loaded.row.updatedAt)
       return newEntityUpdatedAt > (feed.entityUpdatedAt ?? new Date(0))
     }

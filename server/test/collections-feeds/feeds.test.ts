@@ -180,6 +180,59 @@ describe("P2-R41: a collection or series feed holds only the books its owner may
     const state = await feedState(t, 'orphan-feed')
     expect([state.items, state.linked]).toEqual([[], []])
   })
+
+  test('a permission change that hides one book and reveals another with the same track count: the next GET swaps them', async () => {
+    const t = await setup()
+    const { collection } = await idOf(t)
+    // One track each, and Book Solo untouched since long before the feed was built: neither legacy check would fire.
+    const [book1] = await t.deps.db.select().from(books).where(eq(books.title, 'Book 1'))
+    await t.deps.db.update(books).set({ audioFiles: book1!.audioFiles!.slice(0, 1) }).where(eq(books.id, book1!.id))
+    const old = new Date('2001-01-01T00:00:00.000Z')
+    await t.deps.db.update(books).set({ updatedAt: old }).where(eq(books.title, 'Book Solo'))
+    await t.deps.db.update(libraryItems).set({ updatedAt: old }).where(eq(libraryItems.id, t.ids.solo))
+    const admin = await t.asAdmin(explicitOff)
+    expect((await admin('POST', `/api/feeds/collection/${collection}/open`, body('swap-feed'))).status).toBe(200)
+    expect((await feedState(t, 'swap-feed')).items).toEqual([t.ids.book1])
+    await t.limitAdmin({ accessExplicitContent: true, ...tagLimit })
+    const swapped = await feedState(t, 'swap-feed')
+    expect([swapped.before, swapped.items]).toEqual([1, [t.ids.solo]])
+    expect(swapped.linked).toEqual(swapped.ids)
+  })
+})
+
+describe('P2-R42: the episode route of a collection or series feed serves only books its owner may open, without a rebuild', () => {
+  test('owner loses access: the episode is "not found" (404) with no prior feed GET; an unrestricted owner is served as before', async () => {
+    const t = await setup()
+    const { collection } = await idOf(t)
+    const admin = await t.asAdmin()
+    expect((await admin('POST', `/api/feeds/collection/${collection}/open`, body('ep-feed'))).status).toBe(200)
+    const feed = (await t.deps.db.select().from(feeds).where(eq(feeds.slug, 'ep-feed')))[0]!
+    const rows = await t.deps.db.select().from(feedEpisodes).where(eq(feedEpisodes.feedId, feed.id))
+    const [soloItem] = await t.deps.db.select().from(libraryItems).where(eq(libraryItems.id, t.ids.solo))
+    const solo = rows.find((ep) => ep.filePath!.startsWith(soloItem!.path! + '/'))!
+    const other = rows.find((ep) => ep !== solo)!
+    const errors = spyOn(logger, 'error')
+    /** GETs the episode; true when the route answered it as a missing episode. */
+    const notFound = async (episodeId: string) => {
+      errors.mockClear()
+      const res = await t.request('GET', `/feed/ep-feed/item/${episodeId}/media.m4b`, undefined, false)
+      const missing = errors.mock.calls.some((args) => args[0] === `[RssFeedManager] Feed episode not found ${episodeId}`)
+      if (missing) expect(res.status).toBe(404)
+      return missing
+    }
+    expect([await notFound(solo.id), await notFound(other.id)]).toEqual([false, false])
+    await t.limitAdmin({ accessExplicitContent: false }) // hides Book Solo
+    expect([await notFound(solo.id), await notFound(other.id)]).toEqual([true, false])
+    // A single-file item (its path is the file itself) is found too.
+    await t.deps.db.update(libraryItems).set({ path: solo.filePath, isFile: true }).where(eq(libraryItems.id, t.ids.solo))
+    expect(await notFound(solo.id)).toBe(true)
+    // A feed whose owner is gone serves no book.
+    await t.deps.db.update(feeds).set({ userId: null }).where(eq(feeds.id, feed.id))
+    expect(await notFound(other.id)).toBe(true)
+    errors.mockRestore()
+    // No rebuild: the rows are as the open wrote them.
+    expect((await t.deps.db.select().from(feedEpisodes).where(eq(feedEpisodes.feedId, feed.id))).map((ep) => ep.id).sort()).toEqual(rows.map((ep) => ep.id).sort())
+  })
 })
 
 describe('feed cover (legacy pipes a read stream and answers 404 when it errors before the headers)', () => {

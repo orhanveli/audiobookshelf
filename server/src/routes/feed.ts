@@ -111,7 +111,8 @@ export function feedRoutes(deps: AppDeps): Hono<AppEnv> {
           return sendStatus(c, 404)
         }
         const episodePath = feed.feedEpisodes.find((ep) => ep.id === episodeId)?.filePath
-        if (!episodePath) {
+        // P2-R42: a book the feed's owner may not open answers as a missing episode (legacy serves it until the feed is rebuilt).
+        if (!episodePath || (await feeds.episodeHidden(feed, episodePath))) {
           logger.error(`[RssFeedManager] Feed episode not found ${episodeId}`)
           return sendStatus(c, 404)
         }
