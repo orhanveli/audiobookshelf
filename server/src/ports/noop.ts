@@ -4,7 +4,6 @@ import type { SettingsService } from '../services/settings'
 
 const nothing = (): void => {}
 const notReady = (port: keyof Plan3Ports, method: string) => () => Promise.reject(new PortNotReadyError(port, method))
-const noopTask: TaskHandle = { setFinished: nothing, setFailed: nothing }
 
 /**
  * Production ports until Plan 3 replaces each one: fire-and-forget methods do nothing, reads answer what legacy answers at
@@ -22,14 +21,18 @@ export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports
     },
     tasks: {
       tasksJSON: () => [],
-      createAndAddTask: () => noopTask,
+      createAndAddTask: (_action, _title, _description, _showSuccess, data = {}): TaskHandle => ({ data: { ...data }, setFinished: nothing, setFailed: nothing }),
+      taskFinished: nothing,
       queuedEmbedMetadata: () => []
     },
     scan: {
       // Nothing runs, so the scan is over at once.
       scan: () => Promise.resolve(),
       isScanning: () => false,
-      scanLibraryItem: notReady('scan', 'scanLibraryItem')
+      scanLibraryItem: notReady('scan', 'scanLibraryItem'),
+      addScanning: nothing,
+      isScanCanceled: () => false,
+      removeScanning: nothing
     },
     watcher: {
       addLibrary: nothing,

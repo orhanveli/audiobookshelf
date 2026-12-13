@@ -33,7 +33,10 @@ export interface RealtimePort {
 
 /** A task created through `TaskPort.createAndAddTask` (legacy `Task`). */
 export interface TaskHandle {
-  setFinished(desc?: TaskString): void
+  /** `task.data`: a copy of the `data` given at creation, which the caller may extend before finishing (`Scanner.js:557` sets `scanResults`). */
+  data: Record<string, unknown>
+  /** `task.setFinished(newDescriptionString = null, clearDescription = false)`. */
+  setFinished(desc?: TaskString | null, clearDescription?: boolean): void
   setFailed(msg: TaskString): void
 }
 
@@ -41,6 +44,8 @@ export interface TaskHandle {
 export interface TaskPort {
   tasksJSON(): unknown[]
   createAndAddTask(action: string, title: TaskString, description: TaskString | null, showSuccess: boolean, data?: Record<string, unknown>): TaskHandle
+  /** `TaskManager.taskFinished(task)`: drops a task still listed and emits `task_finished` with its JSON. */
+  taskFinished(task: TaskHandle): void
   queuedEmbedMetadata(): unknown
 }
 
@@ -50,6 +55,12 @@ export interface LibraryScanPort {
   scan(library: LibraryWithFolders, forceRescan: boolean): Promise<void>
   isScanning(libraryId: string): boolean
   scanLibraryItem(libraryItemId: string): Promise<number>
+  /** `LibraryScanner.librariesScanning.push(libraryId)`: a match-all (`Scanner.matchLibraryItems`) marks its library as scanning. */
+  addScanning(libraryId: string): void
+  /** `LibraryScanner.cancelLibraryScan[libraryId]`: the user canceled the library's scan or match-all. */
+  isScanCanceled(libraryId: string): boolean
+  /** `delete LibraryScanner.cancelLibraryScan[libraryId]`, then drop the library from `librariesScanning` (`Scanner.js:568-569`). */
+  removeScanning(libraryId: string): void
 }
 
 /** Legacy `Watcher`. */
