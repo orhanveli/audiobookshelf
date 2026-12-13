@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { asc, eq } from 'drizzle-orm'
 import { FIXTURE_USERS } from '../../../contract/fixtures/users'
 import { collectionBooks, collections, feeds, libraries, users } from '../../src/db/schema'
@@ -187,9 +187,13 @@ describe('inputs that make legacy throw (its unhandledRejection handler exits th
     const t = await setup()
     const row = async () => (await t.deps.db.select().from(collections).where(eq(collections.id, t.fixture)))[0]!
     const before = await row()
+    // The guard answers before the update: without it bun:sqlite's bind error gives the same page, so pin that nothing reaches the write.
+    const update = spyOn(t.deps.areas.collectionsFeeds.collections, 'update')
     for (const description of [{ a: 1 }, [1, 2]]) {
       await isErrorPage(await t.request('admin', 'PATCH', `/collections/${t.fixture}`, { name: 'Renamed', description }))
     }
+    expect(update).not.toHaveBeenCalled()
+    update.mockRestore()
     expect(await row()).toEqual(before)
     expect(t.realtime()).toHaveLength(0)
   })

@@ -36,8 +36,8 @@ function includeOf(c: Context): string[] | null {
 /** Legacy's Sequelize `findByPk`: null/undefined find nothing, a string or number is looked up, anything else throws. */
 const isPrimaryKey = (id: unknown): boolean => id === null || id === undefined || typeof id === 'string' || typeof id === 'number'
 
-/** A plain object (not null, not an array): Sequelize throws on one as a `where` value. */
-const isWhereObject = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value)
+/** A plain object (not null, not an array): Sequelize throws on one as a `where` value, and its validation refuses one for a TEXT column. */
+const isPlainObject = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * Legacy's `create` catch: with an array `libraryId` the items are found through `IN (...)`, then Sequelize's create fails inside the
@@ -227,7 +227,7 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
       if (!libraryItemIds.length) return text(c, 'Invalid collection data. No books', 400)
 
       const libraryId = reqBody.libraryId
-      if (isWhereObject(libraryId)) return crash(c)
+      if (isPlainObject(libraryId)) return crash(c)
       const libraryItems = typeof libraryId === 'string' || Array.isArray(libraryId) ? await collections.findBookItems(libraryItemIds, libraryId) : []
       if (libraryItems.length !== libraryItemIds.length) return text(c, 'Invalid collection data. Invalid books', 400)
       if (Array.isArray(libraryId)) return failedCreate(c, '[CollectionController] create:', 'Failed to create collection')
@@ -288,7 +288,7 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         if (wasUpdated) {
           // Sequelize's validation refuses an object or array for the TEXT column and the update throws, before anything is written.
-          if (isWhereObject(collectionUpdatePayload.description) || Array.isArray(collectionUpdatePayload.description)) return crash(c)
+          if (isPlainObject(collectionUpdatePayload.description) || Array.isArray(collectionUpdatePayload.description)) return crash(c)
           collection = await collections.update(collection, collectionUpdatePayload)
         }
 
@@ -456,7 +456,7 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
       const { items, isPodcast, libraryItemIds } = checked
 
       const libraryId = reqBody.libraryId
-      if (isWhereObject(libraryId)) return crash(c)
+      if (isPlainObject(libraryId)) return crash(c)
       const libraryItems = typeof libraryId === 'string' || Array.isArray(libraryId) ? await playlists.findItems(libraryItemIds, { libraryId, mediaType: isPodcast ? 'podcast' : 'book' }) : []
       if (libraryItems.length !== libraryItemIds.length) return text(c, 'Invalid playlist data. Invalid items', 400)
       if (isPodcast) {
