@@ -106,7 +106,17 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 8
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `pages/collection/$id.tsx` delete failure toast | `$strings.ToastCollectionRemoveFailed` is not a string key, so the error toast has no text | `toast.error('')` | Legacy bug kept (empty error toast) |
+| `pages/author/$id.tsx` author image | Passes `rounded-sm="0"`, which is not the `rounded` prop, so `AuthorImage` keeps its default `rounded-lg` corners | `AuthorImage` with the default `lg` | Legacy bug kept (look parity) |
+| `pages/author/_id.vue` `mounted` `if (!this.author) $router.replace('/')` | `asyncData` already redirected when the author failed to load, so never true | Dropped: dead |  |
+| `modals/collections/EditModal.vue` cover image view (`showImageUploader`), `modals/playlists/EditModal.vue` `showImageUploader` | Never set to true: the "Collection Cover Image" view could not be shown | Dropped: dead |  |
+| `tables/collection/BookTableRow.vue`, `tables/playlist/ItemTableRow.vue` `processingRemove`; `pages/collection/_id.vue` `userCanUpdate`; `modals/collections/AddCreateModal.vue`, `modals/playlists/AddCreateModal.vue` `$refs.container` | Set or defined but never read | Dropped: dead |  |
+| `tables/CollectionBooksTable.vue`, `tables/PlaylistItemsTable.vue`, the add-to modals' lists | `<transition-group>` enter/leave slide and fade of rows | Not ported; the rows keep the legacy `transition: all 0.4s` (`collection-book-item`, `playlist-item-item`) and `list-complete-item` classes | React has no transition-group; the parity run turns transitions off |
+| `modals/authors/EditModal.tsx` re-init | Watches the `selectedAuthor` reference: reopening for the same author object keeps unsaved edits and the image URL | Same: re-initialised only when a different author object is opened | Legacy behaviour kept |
+| `tables/playlist/ItemTableRow.tsx` episode play | Queue item `duration` from `libraryItem.media.duration`, which podcasts do not have, so `null` | Same | Legacy bug kept |
+| `pages/collection/$id.tsx`, `pages/playlist/$id.tsx` page data | Read from `libraries.collections` / `userPlaylists`, which the page's `asyncData` filled (`addUpdateUserPlaylist` also bumped `numUserPlaylists` when the list was not loaded) | Read from the route's own query (`['collections', id]`, `['playlists', id]`), kept current by the page's `collection_updated` / `playlist_updated` listeners with the layout's filters; the library lists stay unloaded until the add-to modals load them, and the page visit does not change `numUserPlaylists` | A one-item list would look complete to the modals and the frozen socket handlers (Task 3 note); the count only decides whether the Playlists link shows, and a user on their own playlist already has one |
+| `modals/playlists/AddCreateModal.tsx` load | `setUserPlaylists` sets `numUserPlaylists` to the loaded list's length | Same: writes `numUserPlaylists` in `qk.library(id)` | Legacy behaviour kept |
 
 ### Task 9
 

@@ -1,0 +1,4 @@
+/* Legacy `tables/CollectionBooksTable.vue` <style> (the transition-group enter/leave classes have no React counterpart). */
+.collection-book-item {
+  transition: all 0.4s ease;
+}

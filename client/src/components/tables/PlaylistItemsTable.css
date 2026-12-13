@@ -1,0 +1,4 @@
+/* Legacy `tables/PlaylistItemsTable.vue` <style> (the transition-group enter/leave classes have no React counterpart). */
+.playlist-item-item {
+  transition: all 0.4s ease;
+}
