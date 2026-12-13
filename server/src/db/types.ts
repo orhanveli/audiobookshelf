@@ -9,6 +9,8 @@ export const uuid = (name: string) => text(name)
 const DATE_RE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s*(Z|[+-]\d{2}:?\d{2})?$/i
 
 export function formatSequelizeDate(date: Date): string {
+  // Sequelize formats through moment, which writes an Invalid Date as the text 'Invalid date' (typeValidation is off).
+  if (Number.isNaN(date.valueOf())) return 'Invalid date'
   return date.toISOString().replace('T', ' ').replace('Z', ' +00:00')
 }
 
@@ -29,19 +31,28 @@ export const sequelizeDate = customType<{ data: Date; driverData: string }>({
   fromDriver: (value: string | number) => parseSequelizeDate(value)
 })
 
-/** Sequelize BOOLEAN.parse (_sanitize): unwrap a 1-byte blob, map 'true'/'false' and 1/0, return anything else unchanged. */
-function parseSequelizeBool(value: unknown): unknown {
+/** Sequelize BOOLEAN.parse (_sanitize, also run on `set`/`create`): unwrap a 1-byte blob, map 'true'/'false' and 1/0, return anything else unchanged. */
+export function parseSequelizeBool(value: unknown): unknown {
   if (value instanceof Uint8Array && value.length === 1) value = value[0]
   if (typeof value === 'string') return value === 'true' ? true : value === 'false' ? false : value
   if (typeof value === 'number') return value === 1 ? true : value === 0 ? false : value
   return value
 }
 
-// Out-of-range stored values (e.g. 2, '1') come back as stored, exactly like legacy, so `data` is only
-// `boolean` for rows written by Sequelize or this server.
-export const sequelizeBool = customType<{ data: boolean; driverData: 0 | 1 }>({
+// `data` is typed `boolean`, but any value Sequelize's sanitizer leaves ('yes', 2, '[object Object]', ...) is stored and read
+// back as is, exactly like legacy.
+// Writes what Sequelize 6.35.2 writes for a BOOLEAN on SQLite: it sanitizes first ('true'/'false' and a 1-byte Buffer become
+// booleans), then a boolean as 1/0, a Date as its epoch ms, a longer Buffer as a blob, any other object or array as its
+// '[object Object]' text, and any other value as itself (the column's affinity turns '0'/'1' into integers) (P2-R33).
+export const sequelizeBool = customType<{ data: boolean; driverData: number | string | Uint8Array }>({
   dataType: () => 'TINYINT(1)',
-  toDriver: (value) => (value ? 1 : 0),
+  toDriver: (input: unknown) => {
+    const value = parseSequelizeBool(input)
+    if (typeof value === 'boolean') return Number(value)
+    if (value instanceof Date) return value.getTime()
+    if (value instanceof Uint8Array) return value
+    return typeof value === 'object' && value !== null ? '[object Object]' : (value as number | string)
+  },
   fromDriver: (value: unknown) => parseSequelizeBool(value) as boolean
 })
 

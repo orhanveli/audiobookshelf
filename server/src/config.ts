@@ -1,4 +1,5 @@
 import { join, normalize, resolve } from 'node:path'
+import { toNumber } from './lib/legacy-utils'
 
 export class ConfigError extends Error {
   constructor(
@@ -96,9 +97,6 @@ function parseSsrf(env: Env): AppConfig['ssrf'] {
   return { disabled: false, whitelist, expProxySupport: false }
 }
 
-// Legacy `toNumber` (utils/index.js:168): not a number (or unset) is the fallback; an empty string is 0.
-const toNumber = (raw: string | undefined, fallback: number): number => (isNaN(raw as unknown as number) ? fallback : Number(raw))
-
 const UNIX_SOCKET_PREFIX = 'unix/'
 
 function parseUnixSocketPath(host: string | undefined): string | undefined {
@@ -112,7 +110,7 @@ const DEFAULT_DOWNLOAD_TIMEOUT = 30000
 
 /** Legacy `toNumber(..., 30000)`, but a value that cannot be a timeout (not positive, not finite, such as `''`, `0`, `-1`) is the default too: it would abort every request or never time out. */
 function parseDownloadTimeout(raw: string | undefined): number {
-  const value = toNumber(raw, DEFAULT_DOWNLOAD_TIMEOUT)
+  const value = toNumber(raw, DEFAULT_DOWNLOAD_TIMEOUT)! // never null: the fallback is a number
   return Number.isFinite(value) && value > 0 ? value : DEFAULT_DOWNLOAD_TIMEOUT
 }
 

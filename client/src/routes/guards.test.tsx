@@ -1,7 +1,10 @@
 import { screen, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw/http'
 import { describe, expect, test, vi } from 'vitest'
+import { routerBasePath } from '@/config'
 import { makeLibrary, renderApp, signIn, useAppHandlers } from '@/test/app'
 import { fakeSocketModule } from '@/test/fake-socket'
+import { server } from '@/test/msw'
 
 vi.mock('socket.io-client', () => fakeSocketModule())
 
@@ -28,8 +31,11 @@ describe.each([
   test('with a session the page renders inside the app layout', async () => {
     useAppHandlers()
     signIn()
-    const { router, container } = renderApp('/item/abc?x=1', { basepath })
-    await waitFor(() => expect(container.querySelector('[data-page-stub="item/_id/index"]')).toBeInTheDocument())
+    // The item page (Task 5) loads its item in the route (API URLs use the build-time base path).
+    server.use(http.get(`${routerBasePath}/api/items/abc`, () => HttpResponse.json({ id: 'abc', libraryId: 'lib1', mediaType: 'book', isMissing: false, isInvalid: false, media: { id: 'b1', tags: [], metadata: { title: 'Deep Link Book', authors: [], series: [] } } })))
+    const { router } = renderApp('/item/abc?x=1', { basepath })
+    // Boot, item fetch and library load take longer than the default 1 s under a parallel run.
+    expect(await screen.findByRole('heading', { name: 'Deep Link Book' }, { timeout: 5000 })).toBeInTheDocument()
     expect(router.state.location.href).toBe('/item/abc?x=1')
     expect(screen.getByRole('toolbar', { name: 'Appbar' })).toBeInTheDocument()
   })
@@ -39,7 +45,7 @@ test('a library page runs ensureLibrary once, from the library layout route', as
   const { library } = useAppHandlers([makeLibrary('lib1')])
   signIn()
   const { container } = renderApp('/library/lib1/bookshelf/series?filter=all')
-  await waitFor(() => expect(container.querySelector('[data-page-stub="library/_library/bookshelf/_id"]')).toBeInTheDocument())
+  await waitFor(() => expect(container.querySelector('#toolbar[aria-label="Library Toolbar"]')).toBeInTheDocument())
   expect(library).toHaveBeenCalledTimes(1)
   expect(library).toHaveBeenCalledWith('lib1')
 })

@@ -61,6 +61,13 @@ describe('token placeholders', () => {
     expect(JSON.parse(r.body)).toEqual({ t: 'refresh-1', a: 'runner-token' })
   })
 
+  test("{{media}} is this server's own media root, in the path and the body", async () => {
+    const r = await sent(kase({ method: 'PATCH', path: '/p?m={{media}}', body: { cover: '{{media}}/books/a/cover.jpg' } }))
+    // The echoed request is normalized like any response: the real root sent comes back as <MEDIA>
+    expect(r.url).toEndWith('/p?m=<MEDIA>')
+    expect(JSON.parse(r.body)).toEqual({ cover: '<MEDIA>/books/a/cover.jpg' })
+  })
+
   test('a placeholder without a token for the actor is an error, not an empty string', async () => {
     await expect(capture(handle, {}, kase({ as: 'anon', headers: { 'x-a': '{{refreshToken}}' } }))).rejects.toThrow('no refreshToken for actor anon')
     await expect(capture(handle, { root: 'runner-token' }, kase({ headers: { 'x-a': '{{refreshToken}}' } }))).rejects.toThrow('no refreshToken for actor root')
@@ -69,12 +76,13 @@ describe('token placeholders', () => {
 
 describe('multipart bodies', () => {
   test('fields (with placeholders) and files go out as multipart/form-data with fetch\'s boundary', async () => {
-    const r = await sent(kase({ method: 'POST', multipart: { fields: { library: 'lib-1', t: '{{accessToken}}' }, files: [{ field: '0', filename: 'a.mp3', content: 'AAA' }, { field: '1', filename: 'b.mp3', content: 'BBB' }] } }))
+    const r = await sent(kase({ method: 'POST', multipart: { fields: { library: 'lib-1', t: '{{accessToken}}', twice: ['a', '{{accessToken}}'] }, files: [{ field: '0', filename: 'a.mp3', content: 'AAA' }, { field: '1', filename: 'b.mp3', content: 'BBB' }] } }))
     const type = Object.fromEntries(r.headers)['content-type']!
     expect(type).toStartWith('multipart/form-data; boundary=')
     const form = await new Response(r.body, { headers: { 'content-type': type } }).formData()
     expect(form.get('library')).toBe('lib-1')
     expect(form.get('t')).toBe('runner-token')
+    expect(form.getAll('twice')).toEqual(['a', 'runner-token'])
     expect([(form.get('0') as File).name, await (form.get('0') as File).text()]).toEqual(['a.mp3', 'AAA'])
     expect([(form.get('1') as File).name, await (form.get('1') as File).text()]).toEqual(['b.mp3', 'BBB'])
   })

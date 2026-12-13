@@ -34,10 +34,17 @@ export async function loginActors(server: ServerHandle, only?: Set<Actor>): Prom
   return tokens
 }
 
-/** Fill `{{accessToken}}` / `{{refreshToken}}` with this server's tokens for the request's actor, and `{{stubOrigin}}` with the stub's origin. */
-function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stubOrigin?: string) {
+/**
+ * Fill `{{accessToken}}` / `{{refreshToken}}` with this server's tokens for the request's actor, `{{stubOrigin}}` with the stub's origin,
+ * and `{{media}}` with this server's own media root (a path the request names, such as a library file to use as a cover).
+ */
+function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stubOrigin?: string, mediaDir?: string) {
   const fill = (text: string): string =>
-    text.replace(/\{\{(accessToken|refreshToken|stubOrigin)\}\}/g, (_m, kind: 'accessToken' | 'refreshToken' | 'stubOrigin') => {
+    text.replace(/\{\{(accessToken|refreshToken|stubOrigin|media)\}\}/g, (_m, kind: 'accessToken' | 'refreshToken' | 'stubOrigin' | 'media') => {
+      if (kind === 'media') {
+        if (!mediaDir) throw new Error(`case "${c.name}": {{media}} but no media root`)
+        return mediaDir
+      }
       if (kind === 'stubOrigin') {
         if (!stubOrigin) throw new Error(`case "${c.name}": {{stubOrigin}} but no stub server is running`)
         return stubOrigin
@@ -50,13 +57,13 @@ function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stub
     path: fill(c.path),
     headers: Object.fromEntries(Object.entries(c.headers ?? {}).map(([k, v]) => [k, fill(v)])),
     body: c.body === undefined ? undefined : JSON.parse(fill(JSON.stringify(c.body))),
-    multipart: c.multipart && { fields: Object.fromEntries(Object.entries(c.multipart.fields ?? {}).map(([k, v]) => [k, fill(v)])), files: c.multipart.files ?? [] }
+    multipart: c.multipart && { fields: Object.fromEntries(Object.entries(c.multipart.fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.map(fill) : fill(v)])), files: c.multipart.files ?? [] }
   }
 }
 
-function formData(multipart: { fields: Record<string, string>; files: Array<{ field: string; filename: string; content: string }> }): FormData {
+function formData(multipart: { fields: Record<string, string | string[]>; files: Array<{ field: string; filename: string; content: string }> }): FormData {
   const form = new FormData()
-  for (const [name, value] of Object.entries(multipart.fields)) form.append(name, value)
+  for (const [name, value] of Object.entries(multipart.fields)) for (const v of [value].flat()) form.append(name, v)
   for (const file of multipart.files) form.append(file.field, new Blob([file.content]), file.filename)
   return form
 }
@@ -74,7 +81,7 @@ export async function startStubIfNeeded(selected: ContractCase[], dir?: string):
 export async function capture(server: ServerHandle, tokens: Tokens, c: ContractRequest, stubOrigin?: string): Promise<Captured> {
   // An actor without a login (S2 adds `tagged` to the fixture) must never go out as anonymous; checked before any placeholder fill.
   if (c.as !== 'anon' && !tokens[c.as]) throw new Error(`no fixture credentials for actor "${c.as}"`)
-  const { path: casePath, headers: caseHeaders, body: caseBody, multipart } = fillTokens(tokens, c, stubOrigin)
+  const { path: casePath, headers: caseHeaders, body: caseBody, multipart } = fillTokens(tokens, c, stubOrigin, server.mediaDir)
   // Header names are case-insensitive: lower-case the case's, then add ours only where the case didn't set one (the case wins).
   const headers: Record<string, string> = Object.fromEntries(Object.entries(caseHeaders).map(([k, v]) => [k.toLowerCase(), v]))
   if (c.as !== 'anon') {
