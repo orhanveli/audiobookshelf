@@ -50,6 +50,9 @@ cases.push(
 // download queue (not observable over HTTP; the port call is pinned in server/test/podcasts/check-new.test.ts) and writes
 // `lastEpisodeCheck` and both `updatedAt`s at request time. The fixture podcast's episodes have no guid or enclosure URL, so every
 // dated stub episode is new; the undated one never is.
+// When these go live: the queued downloads run after the answer, so their outcome races the DB snapshot, and the stub feed's
+// enclosures (`https://example.com/stub/episode-*.mp3`) leave the stub. Either serve them from the stub (feed enclosures on
+// `{{stubOrigin}}`) or confirm the runner has no outbound access and both sides fail the same way.
 const itemRow = (() => {
   const d = new Database(path.resolve(import.meta.dir, '../../fixtures/data/config/absdatabase.sqlite'), { readonly: true })
   const n = d.query<{ n: number }, [string]>('SELECT COUNT(*) AS n FROM libraryItems WHERE rowid < (SELECT rowid FROM libraryItems WHERE id = ?)').get(podcastItem)!.n

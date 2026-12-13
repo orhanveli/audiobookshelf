@@ -53,6 +53,7 @@ describe('GET /podcasts/:id/checknew', () => {
     const podcast = (await deps.db.select().from(podcasts).where(eq(podcasts.id, item.mediaId!)))[0]!
     const row = (await deps.db.select().from(libraryItems).where(eq(libraryItems.id, item.id)))[0]!
     expect(podcast.lastEpisodeCheck!.valueOf()).toBeGreaterThanOrEqual(before)
+    expect(podcast.updatedAt.valueOf()).toBeGreaterThanOrEqual(before)
     expect(row.updatedAt.valueOf()).toBeGreaterThanOrEqual(before)
 
     const realtime = portCalls(rec, 'realtime')
@@ -74,6 +75,12 @@ describe('GET /podcasts/:id/checknew', () => {
     expect(await titles('?limit=')).toEqual(['Episode One: The Beginning', 'Episode Two'])
     await never()
     expect(await titles('?limit=x')).toEqual(['Episode One: The Beginning', 'Episode Two'])
+    // a date before 1970: the undated episode (legacy's `null > n` is `0 > n`) is new too
+    await deps.db
+      .update(podcasts)
+      .set({ lastEpisodeCheck: new Date(-1000) })
+      .where(eq(podcasts.id, item.mediaId!))
+    expect(await titles('?limit=')).toEqual(['Episode One: The Beginning', 'Episode Two', 'Episode Three & Friends'])
 
     // Episode One by guid, Episode Two by enclosure URL
     const [one, two] = await deps.db.select().from(podcastEpisodes)
@@ -85,15 +92,17 @@ describe('GET /podcasts/:id/checknew', () => {
     await never()
     expect(await titles('')).toEqual([])
     // nothing new: no download
-    expect(portCalls(rec, 'podcastDownloads')).toHaveLength(3)
+    expect(portCalls(rec, 'podcastDownloads')).toHaveLength(4)
   })
 
-  test('a feed that cannot be fetched (here: refused by the SSRF filter): an empty list, lastEpisodeCheck still saved', async () => {
-    const { deps, item, admin } = await setup()
+  test('a feed that cannot be fetched (here: refused by the SSRF filter): an empty list, no download, lastEpisodeCheck still saved and emitted', async () => {
+    const { deps, rec, item, admin } = await setup()
     await deps.db.update(podcasts).set({ feedURL: 'http://127.0.0.2/feed.xml' }).where(eq(podcasts.id, item.mediaId!))
     const res = await admin.get(`/podcasts/${item.id}/checknew`)
     expect([res.status, await res.json()]).toEqual([200, { episodes: [] }])
     expect((await deps.db.select().from(podcasts).where(eq(podcasts.id, item.mediaId!)))[0]!.lastEpisodeCheck!.valueOf()).toBeGreaterThan(0)
+    expect(portCalls(rec, 'podcastDownloads')).toEqual([])
+    expect(portCalls(rec, 'realtime').map((c) => [c.method, c.args[0]])).toEqual([['libraryItemEmitter', 'item_updated']])
   })
 })
 

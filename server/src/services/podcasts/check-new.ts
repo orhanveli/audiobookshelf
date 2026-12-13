@@ -57,8 +57,8 @@ export class PodcastCheckNewService {
       return null
     }
 
-    // Filter new and not already has (a null `publishedAt` is never newer, as in legacy's `null > n`)
-    let newEpisodes = feed.episodes.filter((ep) => ep.publishedAt !== null && ep.publishedAt > dateToCheckForEpisodesAfter && !hasFeedEpisode(item, ep))
+    // Filter new and not already has (legacy's `null > n` coerces a null `publishedAt` to 0: newer only than a negative date)
+    let newEpisodes = feed.episodes.filter((ep) => (ep.publishedAt ?? 0) > dateToCheckForEpisodesAfter && !hasFeedEpisode(item, ep))
     if (maxNewEpisodes > 0) newEpisodes = newEpisodes.slice(0, maxNewEpisodes)
     return newEpisodes
   }
