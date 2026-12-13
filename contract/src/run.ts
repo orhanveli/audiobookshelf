@@ -55,11 +55,10 @@ function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stub
     return token
   }
   const fill = (text: string, escape: (v: string) => string = (v) => v): string => {
-    const filled = text.replace(PLACEHOLDER, (_m, placeholder: string) => escape(value(placeholder)))
-    // `{{setup.0}}` or `{{setup.x.id}}` do not match PLACEHOLDER: a broken case, not a literal
-    const broken = /\{\{setup[.}][^}]*\}?\}?/.exec(filled)
+    // `{{setup.0}}` or `{{setup.x.id}}` do not match PLACEHOLDER: a broken case, not a literal. Scanned on the template, so a substituted value cannot fail it.
+    const broken = /\{\{setup[.}][^}]*\}?\}?/.exec(text.replace(PLACEHOLDER, ''))
     if (broken) throw new Error(`case "${c.name}": ${broken[0]} is not {{setup.<n>.<key>…}}`)
-    return filled
+    return text.replace(PLACEHOLDER, (_m, placeholder: string) => escape(value(placeholder)))
   }
   // In the body the value lands inside a JSON string: escape it as one.
   const inJson = (v: string) => JSON.stringify(v).slice(1, -1)

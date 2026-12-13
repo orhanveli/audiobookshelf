@@ -154,6 +154,12 @@ describe('{{setup.<n>.<key>…}}', () => {
     await expect(capture(handle, { root: 't' }, kase({ path: '/a', body: { id: '{{setup.x.id}}' } }), undefined, bodies)).rejects.toThrow('{{setup.x.id}} is not {{setup.<n>.<key>…}}')
   })
 
+  test('a substituted value that looks like a placeholder does not fail the run', async () => {
+    const bodies = [{ v: '{{setup.0}}' }]
+    const r = JSON.parse(new TextDecoder().decode((await capture(handle, { root: 't' }, kase({ path: '/s?v={{setup.0.v}}' }), undefined, bodies)).body))
+    expect(decodeURIComponent(r.url)).toEndWith('/s?v={{setup.0}}')
+  })
+
   test('runSetup answers each JSON body (undefined for non-JSON), and a later request can use an earlier one', async () => {
     const seen: string[] = []
     const server = Bun.serve({
