@@ -54,7 +54,13 @@ function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stub
     if (!token) throw new Error(`case "${c.name}": no ${placeholder} for actor ${c.as}`)
     return token
   }
-  const fill = (text: string, escape: (v: string) => string = (v) => v): string => text.replace(PLACEHOLDER, (_m, placeholder: string) => escape(value(placeholder)))
+  const fill = (text: string, escape: (v: string) => string = (v) => v): string => {
+    const filled = text.replace(PLACEHOLDER, (_m, placeholder: string) => escape(value(placeholder)))
+    // `{{setup.0}}` or `{{setup.x.id}}` do not match PLACEHOLDER: a broken case, not a literal
+    const broken = /\{\{setup[.}][^}]*\}?\}?/.exec(filled)
+    if (broken) throw new Error(`case "${c.name}": ${broken[0]} is not {{setup.<n>.<key>…}}`)
+    return filled
+  }
   // In the body the value lands inside a JSON string: escape it as one.
   const inJson = (v: string) => JSON.stringify(v).slice(1, -1)
   return {
@@ -130,7 +136,15 @@ export async function runSetup(server: ServerHandle, tokens: Tokens, caseName: s
     const res = await capture(server, tokens, { ...request, name: caseName } as ContractRequest, stubOrigin, bodies)
     if (res.status >= 400) throw new Error(`${caseName}: setup ${request.method} ${request.path} as ${request.as} answered ${res.status} on ${server.name}`)
     const isJson = (res.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')
-    bodies.push(isJson ? JSON.parse(new TextDecoder().decode(res.body)) : undefined)
+    if (!isJson) {
+      bodies.push(undefined)
+      continue
+    }
+    try {
+      bodies.push(JSON.parse(new TextDecoder().decode(res.body)))
+    } catch {
+      throw new Error(`${caseName}: setup ${request.method} ${request.path} answered non-JSON on ${server.name}`)
+    }
   }
   return bodies
 }

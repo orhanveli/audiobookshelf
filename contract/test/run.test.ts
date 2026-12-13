@@ -149,6 +149,9 @@ describe('{{setup.<n>.<key>…}}', () => {
     await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.0.provider.nope}}' }), undefined, bodies)).rejects.toThrow('is not a string or number in the setup response')
     await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.0.provider}}' }), undefined, bodies)).rejects.toThrow('is not a string or number in the setup response')
     await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.0.constructor}}' }), undefined, bodies)).rejects.toThrow('is not a string or number')
+    // Placeholders outside the grammar fail too, in the path and the body
+    await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.0}}' }), undefined, bodies)).rejects.toThrow('{{setup.0}} is not {{setup.<n>.<key>…}}')
+    await expect(capture(handle, { root: 't' }, kase({ path: '/a', body: { id: '{{setup.x.id}}' } }), undefined, bodies)).rejects.toThrow('{{setup.x.id}} is not {{setup.<n>.<key>…}}')
   })
 
   test('runSetup answers each JSON body (undefined for non-JSON), and a later request can use an earlier one', async () => {
@@ -222,6 +225,18 @@ describe('runSetup', () => {
       await expect(runSetup(h, { admin: 'tok' }, 'case x', [{ method: 'PATCH', path: '/api/a', as: 'admin' }])).rejects.toThrow('case x: setup PATCH /api/a as admin answered 403 on legacy')
     } finally {
       server.stop(true)
+    }
+  })
+
+  test('a JSON setup answer with an empty or invalid body is an error naming the case and the request', async () => {
+    for (const body of ['', '{nope']) {
+      const server = Bun.serve({ port: 0, fetch: () => new Response(body, { headers: { 'content-type': 'application/json' } }) })
+      try {
+        const h: ServerHandle = { ...handle, baseUrl: `http://127.0.0.1:${server.port}` }
+        await expect(runSetup(h, { admin: 'tok' }, 'case x', [{ method: 'POST', path: '/api/a', as: 'admin' }])).rejects.toThrow('case x: setup POST /api/a answered non-JSON on legacy')
+      } finally {
+        server.stop(true)
+      }
     }
   })
 })
