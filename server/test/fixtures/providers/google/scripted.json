@@ -1,0 +1,55 @@
+{
+  "call": {
+    "provider": "GoogleBooks",
+    "method": "search",
+    "args": [
+      "Pride & Prejudice",
+      "Jane Austen"
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://www.googleapis.com/books/v1/volumes?q=intitle:Pride%20%26%20Prejudice+inauthor:Jane%20Austen",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"items\":[{\"id\":\"g-Pride and Prejudice\",\"volumeInfo\":{\"title\":\"Pride and Prejudice\",\"authors\":[\"Jane Austen\"],\"publisher\":\"Pub\",\"publisherDate\":\"2010-01-01\",\"description\":\"<p>About <b>it</b><script>x</script></p>\",\"industryIdentifiers\":[{\"type\":\"ISBN_10\",\"identifier\":\"0000000000\"}],\"categories\":[\"Fiction\"],\"imageLinks\":{\"smallThumbnail\":\"http://books.example/s.jpg\",\"thumbnail\":\"http://books.example/t.jpg\"}}},{\"id\":\"v2\",\"volumeInfo\":{\"title\":\"Pride and Prejudice\",\"subtitle\":\"Annotated\",\"authors\":[\"Jane Austen\",\"Editor Name\"],\"publisherDate\":\"1813\",\"industryIdentifiers\":[{\"type\":\"OTHER\",\"identifier\":\"x\"},{\"type\":\"ISBN_10\",\"identifier\":\"1\"},{\"type\":\"ISBN_13\",\"identifier\":\"13\"}],\"categories\":\"not-an-array\",\"imageLinks\":{\"thumbnail\":\"https://books.example/t2.jpg\"}}},{\"id\":\"v3\",\"volumeInfo\":{\"title\":\"No extras\",\"imageLinks\":{}}},{\"id\":\"v4\"}]}"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "id": "g-Pride and Prejudice",
+      "title": "Pride and Prejudice",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "publisher": "Pub",
+      "publishedYear": "2010",
+      "description": "<p>About <b>it</b><script>x</script></p>",
+      "cover": "https://books.example/t.jpg",
+      "genres": [
+        "Fiction"
+      ],
+      "isbn": "0000000000"
+    },
+    {
+      "id": "v2",
+      "title": "Pride and Prejudice",
+      "subtitle": "Annotated",
+      "author": "Jane Austen, Editor Name",
+      "publishedYear": "1813",
+      "cover": "https://books.example/t2.jpg",
+      "genres": null,
+      "isbn": "13"
+    },
+    {
+      "id": "v3",
+      "title": "No extras",
+      "subtitle": null,
+      "author": null,
+      "publishedYear": null,
+      "cover": null,
+      "genres": null,
+      "isbn": null
+    },
+    null
+  ]
+}

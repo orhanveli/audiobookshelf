@@ -16,8 +16,8 @@ import { libraryItemToOldJSON, libraryItemToOldJSONExpanded } from '../../serial
 import { podcastEpisodeToOldJSON, podcastEpisodeToOldJSONExpanded } from '../../serializers/podcast'
 import { isPodcastMedia, type LibraryItemExpanded, type PodcastExpanded } from '../../services/library-items'
 import { userPermissionPodcastWhere } from '../../services/permission-filters'
-import { validateUrl, type PodcastCoverDownloader } from '../../services/podcasts/create'
-import type { PodcastEpisodeMatcher } from '../../services/podcasts/check-new'
+import { validateUrl } from '../../lib/validate-url'
+import type { PodcastCoverDownloader } from '../../services/podcasts/create'
 import { buildEpisodeZipFileEntries, type EpisodeBatchError } from '../../services/podcasts/episodes'
 import { canDelete, canDownload, canUpdate } from '../../auth/item-access'
 
@@ -203,9 +203,7 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         const overrideDetails = qsQuery(c).override === '1'
         const item = podcastItem(c)
-        // shortcut: typed against the interface A7 is to provide; once A7 merges, type against its bag and drop the cast
-        const matcher = deps.areas.metadata as unknown as PodcastEpisodeMatcher
-        const episodesUpdated = await matcher.quickMatchPodcastEpisodes(item, { overrideDetails })
+        const episodesUpdated = await deps.areas.metadata.quickMatchPodcastEpisodes(item, { overrideDetails })
         if (episodesUpdated) deps.ports.realtime.libraryItemEmitter('item_updated', item)
         return json(c, { numEpisodesUpdated: episodesUpdated })
       })

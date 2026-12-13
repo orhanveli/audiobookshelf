@@ -1,0 +1,959 @@
+{
+  "call": {
+    "provider": "iTunes",
+    "method": "searchPodcasts",
+    "args": [
+      "history",
+      {
+        "country": "us"
+      }
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://itunes.apple.com/search?term=history&media=podcast&entity=podcast&country=us",
+      "status": 200,
+      "contentType": "text/javascript; charset=utf-8",
+      "body": "\n\n\n{\n \"resultCount\":50,\n \"results\": [\n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1291579828, \"trackId\":1291579828, \"artistName\":\"Prof. Greg Jackson\", \"collectionName\":\"History That Doesn't Suck\", \"trackName\":\"History That Doesn't Suck\", \"collectionCensoredName\":\"History That Doesn't Suck\", \"trackCensoredName\":\"History That Doesn't Suck\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/history-that-doesnt-suck/id1291579828?uo=4\", \"feedUrl\":\"https://rss.amperwave.net/v2/feed/audacynetwork/e69da14a26973f1dc761432876205254\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/history-that-doesnt-suck/id1291579828?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/73/50/1f/73501fd7-de66-cdfe-d316-334eae92b855/mza_17847109988024788034.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/73/50/1f/73501fd7-de66-cdfe-d316-334eae92b855/mza_17847109988024788034.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/73/50/1f/73501fd7-de66-cdfe-d316-334eae92b855/mza_17847109988024788034.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-07T04:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":240, \"trackTimeMillis\":1191, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/73/50/1f/73501fd7-de66-cdfe-d316-334eae92b855/mza_17847109988024788034.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1304\"], \"genres\":[\"History\", \"Podcasts\", \"Education\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":1561421475, \"collectionId\":1537788786, \"trackId\":1537788786, \"artistName\":\"Goalhanger\", \"collectionName\":\"The Rest Is History\", \"trackName\":\"The Rest Is History\", \"collectionCensoredName\":\"The Rest Is History\", \"trackCensoredName\":\"The Rest Is History\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/goalhanger-films/1561421475?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/the-rest-is-history/id1537788786?uo=4\", \"feedUrl\":\"https://feeds.megaphone.fm/GLT4787413333\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/the-rest-is-history/id1537788786?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/12/e4/4e/12e44e6e-f250-0621-75c4-668fda6c48a3/mza_9347628783012573828.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/12/e4/4e/12e44e6e-f250-0621-75c4-668fda6c48a3/mza_9347628783012573828.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/12/e4/4e/12e44e6e-f250-0621-75c4-668fda6c48a3/mza_9347628783012573828.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-31T00:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":1033, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/12/e4/4e/12e44e6e-f250-0621-75c4-668fda6c48a3/mza_9347628783012573828.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":1536821782, \"collectionId\":1493453604, \"trackId\":1493453604, \"artistName\":\"The HISTORY® Channel | Back Pocket Studios\", \"collectionName\":\"HISTORY This Week\", \"trackName\":\"HISTORY This Week\", \"collectionCensoredName\":\"HISTORY This Week\", \"trackCensoredName\":\"HISTORY This Week\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/history/1536821782?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/history-this-week/id1493453604?uo=4\", \"feedUrl\":\"https://rss.amperwave.net/v2/feed/audacynetwork/history-this-week\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/history-this-week/id1493453604?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/d5/74/b9/d574b9f9-b3b2-cd64-efca-d0dec3167c9d/mza_5796559868151247610.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/d5/74/b9/d574b9f9-b3b2-cd64-efca-d0dec3167c9d/mza_5796559868151247610.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/d5/74/b9/d574b9f9-b3b2-cd64-efca-d0dec3167c9d/mza_5796559868151247610.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-07T09:31:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":372, \"trackTimeMillis\":1726, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/d5/74/b9/d574b9f9-b3b2-cd64-efca-d0dec3167c9d/mza_5796559868151247610.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":284341002, \"collectionId\":283605519, \"trackId\":283605519, \"artistName\":\"iHeartPodcasts\", \"collectionName\":\"Stuff You Missed in History Class\", \"trackName\":\"Stuff You Missed in History Class\", \"collectionCensoredName\":\"Stuff You Missed in History Class\", \"trackCensoredName\":\"Stuff You Missed in History Class\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/iheartradio/284341002?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/stuff-you-missed-in-history-class/id283605519?uo=4\", \n\"feedUrl\":\"https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/cfb428ef-eafc-44d0-9d09-ae2701747e6f/fb626e1f-112c-4246-a40d-ae2701747e7d/podcast.rss\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/stuff-you-missed-in-history-class/id283605519?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/91/6b/89/916b8925-278d-0d3f-4968-ce8112e372be/mza_11125061227071811319.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/91/6b/89/916b8925-278d-0d3f-4968-ce8112e372be/mza_11125061227071811319.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/91/6b/89/916b8925-278d-0d3f-4968-ce8112e372be/mza_11125061227071811319.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-11T14:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":2010, \"trackTimeMillis\":793, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/91/6b/89/916b8925-278d-0d3f-4968-ce8112e372be/mza_11125061227071811319.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":256201037, \"collectionId\":173001861, \"trackId\":173001861, \"artistName\":\"Dan Carlin\", \"collectionName\":\"Dan Carlin's Hardcore History\", \"trackName\":\"Dan Carlin's Hardcore History\", \"collectionCensoredName\":\"Dan Carlin's Hardcore History\", \"trackCensoredName\":\"Dan Carlin's Hardcore History\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/wizzard-media/256201037?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/dan-carlins-hardcore-history/id173001861?uo=4\", \"feedUrl\":\"https://feeds.feedburner.com/dancarlin/history?format=xml\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/dan-carlins-hardcore-history/id173001861?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/49/b7/eb/49b7eb32-8f08-6fac-aadb-2f002131fe5f/mza_15196161972010256532.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/49/b7/eb/49b7eb32-8f08-6fac-aadb-2f002131fe5f/mza_15196161972010256532.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/49/b7/eb/49b7eb32-8f08-6fac-aadb-2f002131fe5f/mza_15196161972010256532.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-07-31T18:02:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":13, \"trackTimeMillis\":14480, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/49/b7/eb/49b7eb32-8f08-6fac-aadb-2f002131fe5f/mza_15196161972010256532.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":1134742667, \"collectionId\":1313596069, \"trackId\":1313596069, \"artistName\":\"Audible Original\", \"collectionName\":\"American History Tellers\", \"trackName\":\"American History Tellers\", \"collectionCensoredName\":\"American History Tellers\", \"trackCensoredName\":\"American History Tellers\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/wondery/1134742667?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/american-history-tellers/id1313596069?uo=4\", \"feedUrl\":\"https://rss.art19.com/american-history-tellers\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/american-history-tellers/id1313596069?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/93/37/d8/9337d89a-95d3-8df3-c08a-15408017e408/mza_18105168834619059515.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/93/37/d8/9337d89a-95d3-8df3-c08a-15408017e408/mza_18105168834619059515.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/93/37/d8/9337d89a-95d3-8df3-c08a-15408017e408/mza_18105168834619059515.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-16T06:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":520, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/93/37/d8/9337d89a-95d3-8df3-c08a-15408017e408/mza_18105168834619059515.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1305\", \"1519\"], \"genres\":[\"History\", \"Podcasts\", \"Kids & Family\", \"Education for Kids\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":1540187564, \"collectionId\":1237796990, \"trackId\":1237796990, \"artistName\":\"History Unplugged\", \"collectionName\":\"History Unplugged Podcast\", \"trackName\":\"History Unplugged Podcast\", \"collectionCensoredName\":\"History Unplugged Podcast\", \"trackCensoredName\":\"History Unplugged Podcast\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/scott-rank-phd/1540187564?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/history-unplugged-podcast/id1237796990?uo=4\", \n\"feedUrl\":\"https://www.omnycontent.com/d/playlist/5e27a451-e6e6-4c51-aa03-a7370003783c/f29261d0-2b21-4ca3-8530-b192014643e7/f2485583-8f85-4713-b316-b19201465f8d/podcast.rss\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/history-unplugged-podcast/id1237796990?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ab/9e/67/ab9e6750-9610-d24b-0234-df61d09ed798/mza_16497568433485281290.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ab/9e/67/ab9e6750-9610-d24b-0234-df61d09ed798/mza_16497568433485281290.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ab/9e/67/ab9e6750-9610-d24b-0234-df61d09ed798/mza_16497568433485281290.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-10T09:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":1145, \"trackTimeMillis\":3207, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ab/9e/67/ab9e6750-9610-d24b-0234-df61d09ed798/mza_16497568433485281290.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1896760409, \"trackId\":1896760409, \"artistName\":\"The HISTORY Channel | Back Pocket Studios | Audacy\", \"collectionName\":\"World War II with Tom Hanks\", \"trackName\":\"World War II with Tom Hanks\", \"collectionCensoredName\":\"World War II with Tom Hanks\", \"trackCensoredName\":\"World War II with Tom Hanks\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/world-war-ii-with-tom-hanks/id1896760409?uo=4\", \"feedUrl\":\"https://rss.amperwave.net/v2/feed/audacynetwork/cc2b59fa44d0151fa8987e1b01e424bc\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/world-war-ii-with-tom-hanks/id1896760409?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ca/de/71/cade7141-30ec-5437-99aa-4b43a10564f0/mza_7246282932912745813.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ca/de/71/cade7141-30ec-5437-99aa-4b43a10564f0/mza_7246282932912745813.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ca/de/71/cade7141-30ec-5437-99aa-4b43a10564f0/mza_7246282932912745813.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-07T09:15:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":24, \"trackTimeMillis\":1728, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ca/de/71/cade7141-30ec-5437-99aa-4b43a10564f0/mza_7246282932912745813.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":6801242598, \"trackId\":6801242598, \"artistName\":\"The HISTORY Channel | Rewind Studios\", \"collectionName\":\"History's Greatest Mysteries\", \"trackName\":\"History's Greatest Mysteries\", \"collectionCensoredName\":\"History's Greatest Mysteries\", \"trackCensoredName\":\"History's Greatest Mysteries\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/historys-greatest-mysteries/id6801242598?uo=4\", \"feedUrl\":\"https://rss.art19.com/historys-greatest-mysteries\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/historys-greatest-mysteries/id6801242598?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/12/6f/c8/126fc8cc-1af0-a80b-a285-ec876388aa98/mza_2490395106914128943.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/12/6f/c8/126fc8cc-1af0-a80b-a285-ec876388aa98/mza_2490395106914128943.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/12/6f/c8/126fc8cc-1af0-a80b-a285-ec876388aa98/mza_2490395106914128943.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-02T08:01:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":19, \"trackTimeMillis\":2475, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/12/6f/c8/126fc8cc-1af0-a80b-a285-ec876388aa98/mza_2490395106914128943.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1488\"], \"genres\":[\"History\", \"Podcasts\", \"True Crime\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":1063888074, \"collectionId\":1520403988, \"trackId\":1520403988, \"artistName\":\"History Hit\", \"collectionName\":\"The Ancients\", \"trackName\":\"The Ancients\", \"collectionCensoredName\":\"The Ancients\", \"trackCensoredName\":\"The Ancients\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/history-hit-network/1063888074?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/the-ancients/id1520403988?uo=4\", \"feedUrl\":\"https://access.acast.com/rss/f2925f7a-eb08-471a-9958-387cb5ee6353\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/the-ancients/id1520403988?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/6c/94/31/6c943113-5484-a41d-5cb7-bf606ff289ef/mza_6401313720037127611.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/6c/94/31/6c943113-5484-a41d-5cb7-bf606ff289ef/mza_6401313720037127611.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/6c/94/31/6c943113-5484-a41d-5cb7-bf606ff289ef/mza_6401313720037127611.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-13T03:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":798, \"trackTimeMillis\":3984, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/6c/94/31/6c943113-5484-a41d-5cb7-bf606ff289ef/mza_6401313720037127611.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1779133177, \"trackId\":1779133177, \"artistName\":\"Slumber Studios\", \"collectionName\":\"Sleepy History\", \"trackName\":\"Sleepy History\", \"collectionCensoredName\":\"Sleepy History\", \"trackCensoredName\":\"Sleepy History\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/sleepy-history/id1779133177?uo=4\", \"feedUrl\":\"https://feeds.megaphone.fm/sleepyhistory\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/sleepy-history/id1779133177?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/09/40/e9/0940e9b3-42ff-bdc2-807b-cdd888503f75/mza_10975884687951750557.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/09/40/e9/0940e9b3-42ff-bdc2-807b-cdd888503f75/mza_10975884687951750557.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/09/40/e9/0940e9b3-42ff-bdc2-807b-cdd888503f75/mza_10975884687951750557.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-31T07:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":165, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/09/40/e9/0940e9b3-42ff-bdc2-807b-cdd888503f75/mza_10975884687951750557.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\", \"1543\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\", \"Documentary\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1638918169, \"trackId\":1638918169, \"artistName\":\"History Hit\", \"collectionName\":\"American History Hit\", \"trackName\":\"American History Hit\", \"collectionCensoredName\":\"American History Hit\", \"trackCensoredName\":\"American History Hit\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/american-history-hit/id1638918169?uo=4\", \"feedUrl\":\"https://access.acast.com/rss/62c7fb2a7acf3900129dffa7\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/american-history-hit/id1638918169?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts122/v4/27/22/e5/2722e5a8-4e84-0930-3035-c61a608e640a/mza_14402837744013083305.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts122/v4/27/22/e5/2722e5a8-4e84-0930-3035-c61a608e640a/mza_14402837744013083305.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts122/v4/27/22/e5/2722e5a8-4e84-0930-3035-c61a608e640a/mza_14402837744013083305.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-13T00:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":456, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts122/v4/27/22/e5/2722e5a8-4e84-0930-3035-c61a608e640a/mza_14402837744013083305.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1741298468, \"trackId\":1741298468, \"artistName\":\"History Channel\", \"collectionName\":\"History Channel Podcast\", \"trackName\":\"History Channel Podcast\", \"collectionCensoredName\":\"History Channel Podcast\", \"trackCensoredName\":\"History Channel Podcast\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/history-channel-podcast/id1741298468?uo=4\", \"feedUrl\":\"https://feeds.megaphone.fm/historypodcastit\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/history-channel-podcast/id1741298468?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/64/c2/57/64c25770-3777-ad25-0c9c-7e65d0890c4a/mza_8274667260393532567.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/64/c2/57/64c25770-3777-ad25-0c9c-7e65d0890c4a/mza_8274667260393532567.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/64/c2/57/64c25770-3777-ad25-0c9c-7e65d0890c4a/mza_8274667260393532567.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2025-01-07T03:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":37, \"trackTimeMillis\":1088, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/64/c2/57/64c25770-3777-ad25-0c9c-7e65d0890c4a/mza_8274667260393532567.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\", \"1543\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\", \"Documentary\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1568505888, \"trackId\":1568505888, \"artistName\":\"Audioboom Studios\", \"collectionName\":\"Dark History\", \"trackName\":\"Dark History\", \"collectionCensoredName\":\"Dark History\", \"trackCensoredName\":\"Dark History\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/dark-history/id1568505888?uo=4\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/dark-history/id1568505888?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/4e/40/cc/4e40cc34-0684-8dc2-5b34-deabfd0750fb/mza_16349822071093463697.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/4e/40/cc/4e40cc34-0684-8dc2-5b34-deabfd0750fb/mza_16349822071093463697.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/4e/40/cc/4e40cc34-0684-8dc2-5b34-deabfd0750fb/mza_16349822071093463697.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-01-14T08:15:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"explicit\", \"trackCount\":196, \"trackTimeMillis\":12196, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Explicit\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/4e/40/cc/4e40cc34-0684-8dc2-5b34-deabfd0750fb/mza_16349822071093463697.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1591095413, \"trackId\":1591095413, \"artistName\":\"History Daily\", \"collectionName\":\"History Daily\", \"trackName\":\"History Daily\", \"collectionCensoredName\":\"History Daily\", \"trackCensoredName\":\"History Daily\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/history-daily/id1591095413?uo=4\", \"feedUrl\":\"https://rss.libsyn.com/shows/636099/destinations/5621104.xml\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/history-daily/id1591095413?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/d5/68/41/d56841ce-7de9-418f-00d7-65cd13ff46e9/mza_11563891843324810278.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/d5/68/41/d56841ce-7de9-418f-00d7-65cd13ff46e9/mza_11563891843324810278.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/d5/68/41/d56841ce-7de9-418f-00d7-65cd13ff46e9/mza_11563891843324810278.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2027-01-04T07:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":1569, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/d5/68/41/d56841ce-7de9-418f-00d7-65cd13ff46e9/mza_11563891843324810278.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":1311492560, \"collectionId\":1337195586, \"trackId\":1337195586, \"artistName\":\"Spotify Studios\", \"collectionName\":\"Conspiracy Theories\", \"trackName\":\"Conspiracy Theories\", \"collectionCensoredName\":\"Conspiracy Theories\", \"trackCensoredName\":\"Conspiracy Theories\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/parcast/1311492560?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/conspiracy-theories/id1337195586?uo=4\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/conspiracy-theories/id1337195586?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/97/a6/ee/97a6eee7-f122-29f2-64ef-d3266c19fabd/mza_16933982100645847650.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/97/a6/ee/97a6eee7-f122-29f2-64ef-d3266c19fabd/mza_16933982100645847650.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/97/a6/ee/97a6eee7-f122-29f2-64ef-d3266c19fabd/mza_16933982100645847650.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-09T08:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":597, \"trackTimeMillis\":3617, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/97/a6/ee/97a6eee7-f122-29f2-64ef-d3266c19fabd/mza_16933982100645847650.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1488\"], \"genres\":[\"History\", \"Podcasts\", \"True Crime\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1485610570, \"trackId\":1485610570, \"artistName\":\"All That's Interesting\", \"collectionName\":\"History Uncovered\", \"trackName\":\"History Uncovered\", \"collectionCensoredName\":\"History Uncovered\", \"trackCensoredName\":\"History Uncovered\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/history-uncovered/id1485610570?uo=4\", \"feedUrl\":\"https://feeds.megaphone.fm/PBH9965924039\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/history-uncovered/id1485610570?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/f9/d1/4c/f9d14cc2-3966-d8f6-971f-d0e947b464e8/mza_7287472364909348952.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/f9/d1/4c/f9d14cc2-3966-d8f6-971f-d0e947b464e8/mza_7287472364909348952.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/f9/d1/4c/f9d14cc2-3966-d8f6-971f-d0e947b464e8/mza_7287472364909348952.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-11-11T19:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":183, \"trackTimeMillis\":1726, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/f9/d1/4c/f9d14cc2-3966-d8f6-971f-d0e947b464e8/mza_7287472364909348952.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1488\"], \"genres\":[\"History\", \"Podcasts\", \"True Crime\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1449884495, \"trackId\":1449884495, \"artistName\":\"Fall of Civilizations Podcast\", \"collectionName\":\"Fall of Civilizations Podcast\", \"trackName\":\"Fall of Civilizations Podcast\", \"collectionCensoredName\":\"Fall of Civilizations Podcast\", \"trackCensoredName\":\"Fall of Civilizations Podcast\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/fall-of-civilizations-podcast/id1449884495?uo=4\", \"feedUrl\":\"https://anchor.fm/s/101adcf44/podcast/rss\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/fall-of-civilizations-podcast/id1449884495?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/0a/06/85/0a0685c1-86d4-6f5d-27e4-75e1771d0bae/mza_3060333100547218575.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/0a/06/85/0a0685c1-86d4-6f5d-27e4-75e1771d0bae/mza_3060333100547218575.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/0a/06/85/0a0685c1-86d4-6f5d-27e4-75e1771d0bae/mza_3060333100547218575.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-07-31T16:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":23, \"trackTimeMillis\":16270, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/0a/06/85/0a0685c1-86d4-6f5d-27e4-75e1771d0bae/mza_3060333100547218575.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1564113746, \"trackId\":1564113746, \"artistName\":\"History Hit\", \"collectionName\":\"Gone Medieval\", \"trackName\":\"Gone Medieval\", \"collectionCensoredName\":\"Gone Medieval\", \"trackCensoredName\":\"Gone Medieval\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/gone-medieval/id1564113746?uo=4\", \"feedUrl\":\"https://access.acast.com/rss/11c1773b-6d50-4dbb-b543-483046bdc241\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/gone-medieval/id1564113746?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/18/62/70/18627080-b4ef-27c7-096e-2f3bbb562de5/mza_655839232776231048.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/18/62/70/18627080-b4ef-27c7-096e-2f3bbb562de5/mza_655839232776231048.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/18/62/70/18627080-b4ef-27c7-096e-2f3bbb562de5/mza_655839232776231048.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2027-01-01T00:59:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":591, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/18/62/70/18627080-b4ef-27c7-096e-2f3bbb562de5/mza_655839232776231048.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1496055021, \"trackId\":1496055021, \"artistName\":\"Andrew & Stephanie\", \"collectionName\":\"History For Weirdos\", \"trackName\":\"History For Weirdos\", \"collectionCensoredName\":\"History For Weirdos\", \"trackCensoredName\":\"History For Weirdos\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/history-for-weirdos/id1496055021?uo=4\", \"feedUrl\":\"https://feeds.megaphone.fm/historyforweirdos\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/history-for-weirdos/id1496055021?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/36/59/58/3659580a-bf64-521c-74f6-120103657277/mza_3401557015794218062.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/36/59/58/3659580a-bf64-521c-74f6-120103657277/mza_3401557015794218062.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/36/59/58/3659580a-bf64-521c-74f6-120103657277/mza_3401557015794218062.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-07-27T08:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":174, \"trackTimeMillis\":4869, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/36/59/58/3659580a-bf64-521c-74f6-120103657277/mza_3401557015794218062.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1579040306, \"trackId\":1579040306, \"artistName\":\"NOISER\", \"collectionName\":\"Short History Of...\", \"trackName\":\"Short History Of...\", \"collectionCensoredName\":\"Short History Of...\", \"trackCensoredName\":\"Short History Of...\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/short-history-of/id1579040306?uo=4\", \"feedUrl\":\"https://feeds.megaphone.fm/NSR8236478683\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/short-history-of/id1579040306?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts112/v4/57/9e/e8/579ee81e-be15-4b29-1d13-26abd9296e88/mza_9274260941010613844.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts112/v4/57/9e/e8/579ee81e-be15-4b29-1d13-26abd9296e88/mza_9274260941010613844.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts112/v4/57/9e/e8/579ee81e-be15-4b29-1d13-26abd9296e88/mza_9274260941010613844.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2027-02-01T00:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":313, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts112/v4/57/9e/e8/579ee81e-be15-4b29-1d13-26abd9296e88/mza_9274260941010613844.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":1063888074, \"collectionId\":1042631089, \"trackId\":1042631089, \"artistName\":\"History Hit\", \"collectionName\":\"Dan Snow's History Hit\", \"trackName\":\"Dan Snow's History Hit\", \"collectionCensoredName\":\"Dan Snow's History Hit\", \"trackCensoredName\":\"Dan Snow's History Hit\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/history-hit-network/1063888074?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/dan-snows-history-hit/id1042631089?uo=4\", \"feedUrl\":\"https://access.acast.com/rss/c939f8d1-c4bc-478e-8bb9-e5343f9a7ab5\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/dan-snows-history-hit/id1042631089?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/0c/d7/01/0cd701da-de4f-9a76-b8bc-eaf886cacb51/mza_5440014230451480464.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/0c/d7/01/0cd701da-de4f-9a76-b8bc-eaf886cacb51/mza_5440014230451480464.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/0c/d7/01/0cd701da-de4f-9a76-b8bc-eaf886cacb51/mza_5440014230451480464.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-15T23:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":1684, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/0c/d7/01/0cd701da-de4f-9a76-b8bc-eaf886cacb51/mza_5440014230451480464.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":1134742667, \"collectionId\":1435516849, \"trackId\":1435516849, \"artistName\":\"Audible Original\", \"collectionName\":\"American Scandal\", \"trackName\":\"American Scandal\", \"collectionCensoredName\":\"American Scandal\", \"trackCensoredName\":\"American Scandal\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/wondery/1134742667?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/american-scandal/id1435516849?uo=4\", \"feedUrl\":\"https://rss.art19.com/american-scandal\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/american-scandal/id1435516849?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f7/91/9a/f7919a02-8948-7812-3c35-4c78ceea4815/mza_17740823854183495101.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f7/91/9a/f7919a02-8948-7812-3c35-4c78ceea4815/mza_17740823854183495101.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f7/91/9a/f7919a02-8948-7812-3c35-4c78ceea4815/mza_17740823854183495101.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-22T05:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":382, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f7/91/9a/f7919a02-8948-7812-3c35-4c78ceea4815/mza_17740823854183495101.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\", \"1543\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\", \"Documentary\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":125443881, \"collectionId\":1451109634, \"trackId\":1451109634, \"artistName\":\"NPR\", \"collectionName\":\"Throughline\", \"trackName\":\"Throughline\", \"collectionCensoredName\":\"Throughline\", \"trackCensoredName\":\"Throughline\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/npr/125443881?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/throughline/id1451109634?uo=4\", \"feedUrl\":\"https://feeds.npr.org/510333/podcast.xml\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/throughline/id1451109634?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/da/c1/8e/dac18e58-b4c2-525a-2322-b4ec96ee5008/mza_3318470252564262999.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/da/c1/8e/dac18e58-b4c2-525a-2322-b4ec96ee5008/mza_3318470252564262999.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/da/c1/8e/dac18e58-b4c2-525a-2322-b4ec96ee5008/mza_3318470252564262999.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-10T08:05:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"notExplicit\", \"trackCount\":522, \"trackTimeMillis\":1504, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/da/c1/8e/dac18e58-b4c2-525a-2322-b4ec96ee5008/mza_3318470252564262999.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\", \"1543\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\", \"Documentary\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1895066656, \"trackId\":1895066656, \"artistName\":\"Rewind Studios\", \"collectionName\":\"Hidden History with Dr. Harini Bhat\", \"trackName\":\"Hidden History with Dr. Harini Bhat\", \"collectionCensoredName\":\"Hidden History with Dr. Harini Bhat\", \"trackCensoredName\":\"Hidden History with Dr. Harini Bhat\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/hidden-history-with-dr-harini-bhat/id1895066656?uo=4\", \"feedUrl\":\"https://rss.amperwave.net/v2/feed/audacynetwork/9aee7d7eb8876a2f6880dceccf4955f6\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/hidden-history-with-dr-harini-bhat/id1895066656?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/50/5e/a6/505ea6d1-7ead-9877-22ea-5dc0b6642a49/mza_14229330381885096858.png/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/50/5e/a6/505ea6d1-7ead-9877-22ea-5dc0b6642a49/mza_14229330381885096858.png/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/50/5e/a6/505ea6d1-7ead-9877-22ea-5dc0b6642a49/mza_14229330381885096858.png/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-14T08:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":34, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/50/5e/a6/505ea6d1-7ead-9877-22ea-5dc0b6642a49/mza_14229330381885096858.png/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1533\"], \"genres\":[\"History\", \"Podcasts\", \"Science\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":121676617, \"collectionId\":73330895, \"trackId\":73330895, \"artistName\":\"BBC Radio 4\", \"collectionName\":\"In Our Time\", \"trackName\":\"In Our Time\", \"collectionCensoredName\":\"In Our Time\", \"trackCensoredName\":\"In Our Time\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/bbc/121676617?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/in-our-time/id73330895?uo=4\", \"feedUrl\":\"https://podcasts.files.bbci.co.uk/b006qykl.rss\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/in-our-time/id73330895?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f3/12/e7/f312e703-b626-0091-5bdf-73d79cce25c5/mza_16900938594910783199.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f3/12/e7/f312e703-b626-0091-5bdf-73d79cce25c5/mza_16900938594910783199.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f3/12/e7/f312e703-b626-0091-5bdf-73d79cce25c5/mza_16900938594910783199.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2027-01-07T00:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":1192, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f3/12/e7/f312e703-b626-0091-5bdf-73d79cce25c5/mza_16900938594910783199.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1712427139, \"trackId\":1712427139, \"artistName\":\"Hot History Production\", \"collectionName\":\"Hot History\", \"trackName\":\"Hot History\", \"collectionCensoredName\":\"Hot History\", \"trackCensoredName\":\"Hot History\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/hot-history/id1712427139?uo=4\", \"feedUrl\":\"https://anchor.fm/s/e8098060/podcast/rss\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/hot-history/id1712427139?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/87/fa/74/87fa745a-86dd-bdfa-3454-4359d6eb7b1d/mza_1248522666890218091.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/87/fa/74/87fa745a-86dd-bdfa-3454-4359d6eb7b1d/mza_1248522666890218091.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/87/fa/74/87fa745a-86dd-bdfa-3454-4359d6eb7b1d/mza_1248522666890218091.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-11-30T19:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":78, \"trackTimeMillis\":4315, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/87/fa/74/87fa745a-86dd-bdfa-3454-4359d6eb7b1d/mza_1248522666890218091.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1620275436, \"trackId\":1620275436, \"artistName\":\"Harris | ASMR & Insomnia Network\", \"collectionName\":\"Calm History (not A.I. & no loud ads) - Bedtime Sleep Stories for Education & Relaxation\", \"trackName\":\"Calm History (not A.I. & no loud ads) - Bedtime Sleep Stories for Education & Relaxation\", \"collectionCensoredName\":\"Calm History (not A.I. & no loud ads) - Bedtime Sleep Stories for Education & Relaxation\", \"trackCensoredName\":\"Calm History (not A.I. & no loud ads) - Bedtime Sleep Stories for Education & Relaxation\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/calm-history-not-a-i-no-loud-ads-bedtime-sleep/id1620275436?uo=4\", \"feedUrl\":\"https://feeds.redcircle.com/7b1abe25-db9c-4224-a98b-d2bb424c430d\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/calm-history-not-a-i-no-loud-ads-bedtime-sleep/id1620275436?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/a9/20/dc/a920dcd1-5480-081b-00b2-21f84f7f5d9c/mza_18282846652988937881.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/a9/20/dc/a920dcd1-5480-081b-00b2-21f84f7f5d9c/mza_18282846652988937881.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/a9/20/dc/a920dcd1-5480-081b-00b2-21f84f7f5d9c/mza_18282846652988937881.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-11-23T01:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":251, \"trackTimeMillis\":2848, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/a9/20/dc/a920dcd1-5480-081b-00b2-21f84f7f5d9c/mza_18282846652988937881.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1512\", \"1517\"], \"genres\":[\"History\", \"Podcasts\", \"Health & Fitness\", \"Mental Health\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":1536821782, \"collectionId\":1472870897, \"trackId\":1472870897, \"artistName\":\"HISTORY\", \"collectionName\":\"Not What You Thought You Knew\", \"trackName\":\"Not What You Thought You Knew\", \"collectionCensoredName\":\"Not What You Thought You Knew\", \"trackCensoredName\":\"Not What You Thought You Knew\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/history/1536821782?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/not-what-you-thought-you-knew/id1472870897?uo=4\", \"feedUrl\":\"https://feeds.acast.com/public/shows/7db8dbf2-4b79-4d64-892a-d0d87f255834\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/not-what-you-thought-you-knew/id1472870897?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/62/92/f0/6292f01c-33ec-050b-ca6d-e354043dff81/mza_2179690576932208710.png/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/62/92/f0/6292f01c-33ec-050b-ca6d-e354043dff81/mza_2179690576932208710.png/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/62/92/f0/6292f01c-33ec-050b-ca6d-e354043dff81/mza_2179690576932208710.png/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2020-11-10T04:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":14, \"trackTimeMillis\":3408, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/62/92/f0/6292f01c-33ec-050b-ca6d-e354043dff81/mza_2179690576932208710.png/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1304\"], \"genres\":[\"History\", \"Podcasts\", \"Education\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1639561921, \"trackId\":1639561921, \"artistName\":\"Goalhanger\", \"collectionName\":\"Empire: World History\", \"trackName\":\"Empire: World History\", \"collectionCensoredName\":\"Empire: World History\", \"trackCensoredName\":\"Empire: World History\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/empire-world-history/id1639561921?uo=4\", \"feedUrl\":\"https://feeds.megaphone.fm/empirepodcast\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/empire-world-history/id1639561921?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/4e/14/2a/4e142a60-af0d-3f39-8cd3-5bf1ae485c77/mza_2027185649371574312.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/4e/14/2a/4e142a60-af0d-3f39-8cd3-5bf1ae485c77/mza_2027185649371574312.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/4e/14/2a/4e142a60-af0d-3f39-8cd3-5bf1ae485c77/mza_2027185649371574312.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-17T00:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"notExplicit\", \"trackCount\":522, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/4e/14/2a/4e142a60-af0d-3f39-8cd3-5bf1ae485c77/mza_2027185649371574312.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1780384916, \"trackId\":1780384916, \"artistName\":\"Goalhanger\", \"collectionName\":\"The Rest Is Classified\", \"trackName\":\"The Rest Is Classified\", \"collectionCensoredName\":\"The Rest Is Classified\", \"trackCensoredName\":\"The Rest Is Classified\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/the-rest-is-classified/id1780384916?uo=4\", \"feedUrl\":\"https://feeds.megaphone.fm/therestisclassified\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/the-rest-is-classified/id1780384916?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f4/09/a7/f409a749-1c83-ddb6-26ca-3edb6deee0f9/mza_6566356699697291626.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f4/09/a7/f409a749-1c83-ddb6-26ca-3edb6deee0f9/mza_6566356699697291626.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f4/09/a7/f409a749-1c83-ddb6-26ca-3edb6deee0f9/mza_6566356699697291626.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-21T01:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"notExplicit\", \"trackCount\":330, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f4/09/a7/f409a749-1c83-ddb6-26ca-3edb6deee0f9/mza_6566356699697291626.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1896582655, \"trackId\":1896582655, \"artistName\":\"Dan Carlin\", \"collectionName\":\"Dan Carlin\", \"trackName\":\"Dan Carlin\", \"collectionCensoredName\":\"Dan Carlin\", \"trackCensoredName\":\"Dan Carlin\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/dan-carlin/id1896582655?uo=4\", \"feedUrl\":\"https://media.rss.com/dark-crime-files/feed.xml\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/dan-carlin/id1896582655?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/78/bb/2c/78bb2c0a-76de-9715-ef13-e7df89c96f84/mza_14005950543292384959.png/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/78/bb/2c/78bb2c0a-76de-9715-ef13-e7df89c96f84/mza_14005950543292384959.png/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/78/bb/2c/78bb2c0a-76de-9715-ef13-e7df89c96f84/mza_14005950543292384959.png/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-05-20T22:48:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":6, \"trackTimeMillis\":3431, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/78/bb/2c/78bb2c0a-76de-9715-ef13-e7df89c96f84/mza_14005950543292384959.png/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1728948939, \"trackId\":1728948939, \"artistName\":\"Audible Original\", \"collectionName\":\"The Spy Who\", \"trackName\":\"The Spy Who\", \"collectionCensoredName\":\"The Spy Who\", \"trackCensoredName\":\"The Spy Who\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/the-spy-who/id1728948939?uo=4\", \"feedUrl\":\"https://rss.art19.com/the-spy-who\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/the-spy-who/id1728948939?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/ee/5b/ca/ee5bca67-2a63-6d92-b771-c8b98bb4a442/mza_14417377421598768699.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/ee/5b/ca/ee5bca67-2a63-6d92-b771-c8b98bb4a442/mza_14417377421598768699.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/ee/5b/ca/ee5bca67-2a63-6d92-b771-c8b98bb4a442/mza_14417377421598768699.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-22T05:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":152, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/ee/5b/ca/ee5bca67-2a63-6d92-b771-c8b98bb4a442/mza_14417377421598768699.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\", \"1543\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\", \"Documentary\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1790824401, \"trackId\":1790824401, \"artistName\":\"NOISER\", \"collectionName\":\"Ancient Civilisations\", \"trackName\":\"Ancient Civilisations\", \"collectionCensoredName\":\"Ancient Civilisations\", \"trackCensoredName\":\"Ancient Civilisations\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/ancient-civilisations/id1790824401?uo=4\", \"feedUrl\":\"https://feeds.megaphone.fm/ancientcivilisations\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/ancient-civilisations/id1790824401?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/72/62/c3/7262c33f-6e10-6d53-6450-6fd607e91e4d/mza_10778202752750068401.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/72/62/c3/7262c33f-6e10-6d53-6450-6fd607e91e4d/mza_10778202752750068401.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/72/62/c3/7262c33f-6e10-6d53-6450-6fd607e91e4d/mza_10778202752750068401.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-05-14T23:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":46, \"trackTimeMillis\":3078, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/72/62/c3/7262c33f-6e10-6d53-6450-6fd607e91e4d/mza_10778202752750068401.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1564113869, \"trackId\":1564113869, \"artistName\":\"History Hit\", \"collectionName\":\"Not Just the Tudors\", \"trackName\":\"Not Just the Tudors\", \"collectionCensoredName\":\"Not Just the Tudors\", \"trackCensoredName\":\"Not Just the Tudors\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/not-just-the-tudors/id1564113869?uo=4\", \"feedUrl\":\"https://access.acast.com/rss/b0ed85cc-f4ed-49e9-b860-0ba48481ae25\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/not-just-the-tudors/id1564113869?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/0f/19/17/0f191786-19eb-52f1-0606-e457bc28a57d/mza_5528472837959313121.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/0f/19/17/0f191786-19eb-52f1-0606-e457bc28a57d/mza_5528472837959313121.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/0f/19/17/0f191786-19eb-52f1-0606-e457bc28a57d/mza_5528472837959313121.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-30T00:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":595, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/0f/19/17/0f191786-19eb-52f1-0606-e457bc28a57d/mza_5528472837959313121.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1896938110, \"trackId\":1896938110, \"artistName\":\"Rewind Studios\", \"collectionName\":\"Government That Doesn't Suck\", \"trackName\":\"Government That Doesn't Suck\", \"collectionCensoredName\":\"Government That Doesn't Suck\", \"trackCensoredName\":\"Government That Doesn't Suck\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/government-that-doesnt-suck/id1896938110?uo=4\", \"feedUrl\":\"https://rss.amperwave.net/v2/feed/audacynetwork/a2cf8df9a1457bb7d9fb951044a07c48\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/government-that-doesnt-suck/id1896938110?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/9a/4f/03/9a4f03b7-cb1e-d26a-b75e-1eb593656e25/mza_8459212496858366357.png/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/9a/4f/03/9a4f03b7-cb1e-d26a-b75e-1eb593656e25/mza_8459212496858366357.png/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/9a/4f/03/9a4f03b7-cb1e-d26a-b75e-1eb593656e25/mza_8459212496858366357.png/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-07T08:01:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":14, \"trackTimeMillis\":2658, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/9a/4f/03/9a4f03b7-cb1e-d26a-b75e-1eb593656e25/mza_8459212496858366357.png/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1511\"], \"genres\":[\"History\", \"Podcasts\", \"Government\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":284341002, \"collectionId\":1299826850, \"trackId\":1299826850, \"artistName\":\"iHeartPodcasts\", \"collectionName\":\"Ridiculous History\", \"trackName\":\"Ridiculous History\", \"collectionCensoredName\":\"Ridiculous History\", \"trackCensoredName\":\"Ridiculous History\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/iheartradio/284341002?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/ridiculous-history/id1299826850?uo=4\", \n\"feedUrl\":\"https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/dca0d8ad-e0b8-4a52-a2a8-ae300188d1e2/fe9400d8-dd2a-489f-82d9-ae300188d1eb/podcast.rss\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/ridiculous-history/id1299826850?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/31/8f/42/318f4278-eea2-4af7-a303-d14d151400aa/mza_12100951565916647440.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/31/8f/42/318f4278-eea2-4af7-a303-d14d151400aa/mza_12100951565916647440.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/31/8f/42/318f4278-eea2-4af7-a303-d14d151400aa/mza_12100951565916647440.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-12T12:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":1117, \"trackTimeMillis\":5574, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/31/8f/42/318f4278-eea2-4af7-a303-d14d151400aa/mza_12100951565916647440.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":256201037, \"collectionId\":1326393257, \"trackId\":1326393257, \"artistName\":\"Dan Carlin\", \"collectionName\":\"Dan Carlin's Hardcore History: Addendum\", \"trackName\":\"Dan Carlin's Hardcore History: Addendum\", \"collectionCensoredName\":\"Dan Carlin's Hardcore History: Addendum\", \"trackCensoredName\":\"Dan Carlin's Hardcore History: Addendum\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/wizzard-media/256201037?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/dan-carlins-hardcore-history-addendum/id1326393257?uo=4\", \"feedUrl\":\"https://rss.libsyn.com/shows/109255/destinations/596146.xml\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/dan-carlins-hardcore-history-addendum/id1326393257?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts123/v4/66/bc/13/66bc131e-714c-9e8c-b9cb-b1987ace11fb/mza_4614970630895343493.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts123/v4/66/bc/13/66bc131e-714c-9e8c-b9cb-b1987ace11fb/mza_4614970630895343493.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts123/v4/66/bc/13/66bc131e-714c-9e8c-b9cb-b1987ace11fb/mza_4614970630895343493.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2025-11-28T21:50:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":34, \"trackTimeMillis\":4994, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts123/v4/66/bc/13/66bc131e-714c-9e8c-b9cb-b1987ace11fb/mza_4614970630895343493.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":712379884, \"collectionId\":261654474, \"trackId\":261654474, \"artistName\":\"Mike Duncan\", \"collectionName\":\"The History of Rome\", \"trackName\":\"The History of Rome\", \"collectionCensoredName\":\"The History of Rome\", \"trackCensoredName\":\"The History of Rome\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/mike-duncan/712379884?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/the-history-of-rome/id261654474?uo=4\", \"feedUrl\":\"https://rss.libsyn.com/shows/17332/destinations/5627.xml\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/the-history-of-rome/id261654474?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts125/v4/ec/d6/60/ecd660d3-f7d4-b92f-4043-7671b3459b25/mza_16584089291257984575.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts125/v4/ec/d6/60/ecd660d3-f7d4-b92f-4043-7671b3459b25/mza_16584089291257984575.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts125/v4/ec/d6/60/ecd660d3-f7d4-b92f-4043-7671b3459b25/mza_16584089291257984575.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2024-11-05T02:35:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":193, \"trackTimeMillis\":72, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts125/v4/ec/d6/60/ecd660d3-f7d4-b92f-4043-7671b3459b25/mza_16584089291257984575.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1304\"], \"genres\":[\"History\", \"Podcasts\", \"Education\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":6829849234, \"trackId\":6829849234, \"artistName\":\"The HISTORY Channel | Rewind Studios\", \"collectionName\":\"The UnXplained\", \"trackName\":\"The UnXplained\", \"collectionCensoredName\":\"The UnXplained\", \"trackCensoredName\":\"The UnXplained\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/the-unxplained/id6829849234?uo=4\", \"feedUrl\":\"https://rss.art19.com/the-unxplained\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/the-unxplained/id6829849234?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/57/29/2b/57292ba1-a75f-ab3b-1647-7c82507ee3d6/mza_14721650110227351464.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/57/29/2b/57292ba1-a75f-ab3b-1647-7c82507ee3d6/mza_14721650110227351464.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/57/29/2b/57292ba1-a75f-ab3b-1647-7c82507ee3d6/mza_14721650110227351464.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-07T08:01:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":6, \"trackTimeMillis\":2376, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/57/29/2b/57292ba1-a75f-ab3b-1647-7c82507ee3d6/mza_14721650110227351464.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1309\"], \"genres\":[\"History\", \"Podcasts\", \"TV & Film\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":712379884, \"collectionId\":703889772, \"trackId\":703889772, \"artistName\":\"Mike Duncan\", \"collectionName\":\"Revolutions\", \"trackName\":\"Revolutions\", \"collectionCensoredName\":\"Revolutions\", \"trackCensoredName\":\"Revolutions\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/mike-duncan/712379884?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/revolutions/id703889772?uo=4\", \"feedUrl\":\"https://rss.libsyn.com/shows/47475/destinations/159998.xml\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/revolutions/id703889772?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts/v4/fc/90/04/fc9004c7-afd6-4b5e-5033-0fb3dfd6c3a3/mza_7623711418780898276.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts/v4/fc/90/04/fc9004c7-afd6-4b5e-5033-0fb3dfd6c3a3/mza_7623711418780898276.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts/v4/fc/90/04/fc9004c7-afd6-4b5e-5033-0fb3dfd6c3a3/mza_7623711418780898276.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2025-06-30T01:34:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":400, \"trackTimeMillis\":70, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts/v4/fc/90/04/fc9004c7-afd6-4b5e-5033-0fb3dfd6c3a3/mza_7623711418780898276.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1304\"], \"genres\":[\"History\", \"Podcasts\", \"Education\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":155753899, \"collectionId\":1315040130, \"trackId\":1315040130, \"artistName\":\"Slate Podcasts\", \"collectionName\":\"Slow Burn\", \"trackName\":\"Slow Burn\", \"collectionCensoredName\":\"Slow Burn\", \"trackCensoredName\":\"Slow Burn\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/slate-magazine/155753899?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/slow-burn/id1315040130?uo=4\", \"feedUrl\":\"https://feeds.acast.com/public/shows/6965759d79fe7d554545528a\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/slow-burn/id1315040130?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/69/45/94/694594b5-d4bb-0ee7-23d0-2232143bb8d1/mza_17570105754115212548.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/69/45/94/694594b5-d4bb-0ee7-23d0-2232143bb8d1/mza_17570105754115212548.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/69/45/94/694594b5-d4bb-0ee7-23d0-2232143bb8d1/mza_17570105754115212548.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-02T08:50:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":337, \"trackTimeMillis\":3067, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/69/45/94/694594b5-d4bb-0ee7-23d0-2232143bb8d1/mza_17570105754115212548.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\", \"1543\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\", \"Documentary\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":121676617, \"collectionId\":1479973402, \"trackId\":1479973402, \"artistName\":\"BBC Radio 4\", \"collectionName\":\"You're Dead to Me\", \"trackName\":\"You're Dead to Me\", \"collectionCensoredName\":\"You're Dead to Me\", \"trackCensoredName\":\"You're Dead to Me\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/bbc/121676617?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/youre-dead-to-me/id1479973402?uo=4\", \"feedUrl\":\"https://podcasts.files.bbci.co.uk/p07mdbhg.rss\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/youre-dead-to-me/id1479973402?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/25/69/73/256973d0-879a-fd30-a99b-6db8d46b4dfc/mza_4030724364882202752.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/25/69/73/256973d0-879a-fd30-a99b-6db8d46b4dfc/mza_4030724364882202752.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/25/69/73/256973d0-879a-fd30-a99b-6db8d46b4dfc/mza_4030724364882202752.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-11T06:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":318, \"trackTimeMillis\":1690, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/25/69/73/256973d0-879a-fd30-a99b-6db8d46b4dfc/mza_4030724364882202752.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1303\"], \"genres\":[\"History\", \"Podcasts\", \"Comedy\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":982003188, \"trackId\":982003188, \"artistName\":\"Angus Wallace\", \"collectionName\":\"The WW2 Podcast\", \"trackName\":\"The WW2 Podcast\", \"collectionCensoredName\":\"The WW2 Podcast\", \"trackCensoredName\":\"The WW2 Podcast\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/the-ww2-podcast/id982003188?uo=4\", \"feedUrl\":\"https://rss.libsyn.com/shows/65366/destinations/260446.xml\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/the-ww2-podcast/id982003188?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/25/14/38/25143808-eade-9e30-d4c8-9df96c596d74/mza_2298612887058808847.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/25/14/38/25143808-eade-9e30-d4c8-9df96c596d74/mza_2298612887058808847.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/25/14/38/25143808-eade-9e30-d4c8-9df96c596d74/mza_2298612887058808847.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-08T06:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":333, \"trackTimeMillis\":2482, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/25/14/38/25143808-eade-9e30-d4c8-9df96c596d74/mza_2298612887058808847.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":121676617, \"collectionId\":634849197, \"trackId\":634849197, \"artistName\":\"BBC World Service\", \"collectionName\":\"The History Hour\", \"trackName\":\"The History Hour\", \"collectionCensoredName\":\"The History Hour\", \"trackCensoredName\":\"The History Hour\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/bbc/121676617?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/the-history-hour/id634849197?uo=4\", \"feedUrl\":\"https://podcasts.files.bbci.co.uk/p016tmg1.rss\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/the-history-hour/id634849197?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/e7/a1/a0/e7a1a033-8d25-b13e-932f-51d601d7020b/mza_11329919168108699974.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/e7/a1/a0/e7a1a033-8d25-b13e-932f-51d601d7020b/mza_11329919168108699974.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/e7/a1/a0/e7a1a033-8d25-b13e-932f-51d601d7020b/mza_11329919168108699974.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-12T07:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":527, \"trackTimeMillis\":3631, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/e7/a1/a0/e7a1a033-8d25-b13e-932f-51d601d7020b/mza_11329919168108699974.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\", \"1302\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\", \"Personal Journals\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1717345209, \"trackId\":1717345209, \"artistName\":\"History Shorts Network\", \"collectionName\":\"History Shorts\", \"trackName\":\"History Shorts\", \"collectionCensoredName\":\"History Shorts\", \"trackCensoredName\":\"History Shorts\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/history-shorts/id1717345209?uo=4\", \"feedUrl\":\"https://rss.libsyn.com/shows/571725/destinations/4947215.xml\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/history-shorts/id1717345209?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/6c/82/25/6c8225eb-bd9c-795d-c003-cd77ff45e7e1/mza_5738782640326627903.png/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/6c/82/25/6c8225eb-bd9c-795d-c003-cd77ff45e7e1/mza_5738782640326627903.png/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/6c/82/25/6c8225eb-bd9c-795d-c003-cd77ff45e7e1/mza_5738782640326627903.png/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-12T05:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":1016, \"trackTimeMillis\":903, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/6c/82/25/6c8225eb-bd9c-795d-c003-cd77ff45e7e1/mza_5738782640326627903.png/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"artistId\":1460594792, \"collectionId\":256580326, \"trackId\":256580326, \"artistName\":\"HistoryExtra\", \"collectionName\":\"HistoryExtra podcast\", \"trackName\":\"HistoryExtra podcast\", \"collectionCensoredName\":\"HistoryExtra podcast\", \"trackCensoredName\":\"HistoryExtra podcast\", \"artistViewUrl\":\"https://podcasts.apple.com/us/artist/immediate-media/1460594792?uo=4\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/historyextra-podcast/id256580326?uo=4\", \"feedUrl\":\"https://feeds.megaphone.fm/GLT5697813216\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/historyextra-podcast/id256580326?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/14/49/57/1449577c-a92b-616c-233b-cb32c106f68b/mza_8534184238404570521.jpeg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/14/49/57/1449577c-a92b-616c-233b-cb32c106f68b/mza_8534184238404570521.jpeg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/14/49/57/1449577c-a92b-616c-233b-cb32c106f68b/mza_8534184238404570521.jpeg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-16T01:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":2060, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/14/49/57/1449577c-a92b-616c-233b-cb32c106f68b/mza_8534184238404570521.jpeg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1816055557, \"trackId\":1816055557, \"artistName\":\"Drowsy Historian\", \"collectionName\":\"History For Sleep with the Drowsy Historian\", \"trackName\":\"History For Sleep with the Drowsy Historian\", \"collectionCensoredName\":\"History For Sleep with the Drowsy Historian\", \"trackCensoredName\":\"History For Sleep with the Drowsy Historian\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/history-for-sleep-with-the-drowsy-historian/id1816055557?uo=4\", \"feedUrl\":\"https://anchor.fm/s/1053d961c/podcast/rss\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/history-for-sleep-with-the-drowsy-historian/id1816055557?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/1f/37/6c/1f376cad-0885-7614-0024-6aa42262cea1/mza_7775185885855543475.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/1f/37/6c/1f376cad-0885-7614-0024-6aa42262cea1/mza_7775185885855543475.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/1f/37/6c/1f376cad-0885-7614-0024-6aa42262cea1/mza_7775185885855543475.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-12-12T01:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":646, \"trackTimeMillis\":6869, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/1f/37/6c/1f376cad-0885-7614-0024-6aa42262cea1/mza_7775185885855543475.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1811206832, \"trackId\":1811206832, \"artistName\":\"Ballen Studios\", \"collectionName\":\"A Twist of History\", \"trackName\":\"A Twist of History\", \"collectionCensoredName\":\"A Twist of History\", \"trackCensoredName\":\"A Twist of History\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/a-twist-of-history/id1811206832?uo=4\", \"feedUrl\":\"https://feeds.simplecast.com/ONmLf8_c\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/a-twist-of-history/id1811206832?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/7b/11/89/7b118999-0111-1db0-ff0d-a59090fd40bf/mza_2283937017546790353.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/7b/11/89/7b118999-0111-1db0-ff0d-a59090fd40bf/mza_2283937017546790353.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/7b/11/89/7b118999-0111-1db0-ff0d-a59090fd40bf/mza_2283937017546790353.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2025-09-24T07:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":21, \"trackTimeMillis\":2637, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/7b/11/89/7b118999-0111-1db0-ff0d-a59090fd40bf/mza_2283937017546790353.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\"], \"genres\":[\"History\", \"Podcasts\"]}, \n{\"wrapperType\":\"track\", \"kind\":\"podcast\", \"collectionId\":1811207803, \"trackId\":1811207803, \"artistName\":\"Nick Monk\", \"collectionName\":\"The Mysteries Of History\", \"trackName\":\"The Mysteries Of History\", \"collectionCensoredName\":\"The Mysteries Of History\", \"trackCensoredName\":\"The Mysteries Of History\", \"collectionViewUrl\":\"https://podcasts.apple.com/us/podcast/the-mysteries-of-history/id1811207803?uo=4\", \"feedUrl\":\"https://rss.buzzsprout.com/2488414.rss\", \"trackViewUrl\":\"https://podcasts.apple.com/us/podcast/the-mysteries-of-history/id1811207803?uo=4\", \"artworkUrl30\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/c5/be/17/c5be1725-9b43-4f1f-4c21-e83369458218/mza_3357488813395192930.jpg/30x30bb.jpg\", \"artworkUrl60\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/c5/be/17/c5be1725-9b43-4f1f-4c21-e83369458218/mza_3357488813395192930.jpg/60x60bb.jpg\", \"artworkUrl100\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/c5/be/17/c5be1725-9b43-4f1f-4c21-e83369458218/mza_3357488813395192930.jpg/100x100bb.jpg\", \"collectionPrice\":0.00, \"trackPrice\":0.00, \"collectionHdPrice\":0, \"releaseDate\":\"2026-10-07T19:00:00Z\", \"collectionExplicitness\":\"notExplicit\", \"trackExplicitness\":\"cleaned\", \"trackCount\":16, \"trackTimeMillis\":2411, \"country\":\"USA\", \"currency\":\"USD\", \"primaryGenreName\":\"History\", \"contentAdvisoryRating\":\"Clean\", \"artworkUrl600\":\"https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/c5/be/17/c5be1725-9b43-4f1f-4c21-e83369458218/mza_3357488813395192930.jpg/600x600bb.jpg\", \"genreIds\":[\"1487\", \"26\", \"1324\", \"1543\"], \"genres\":[\"History\", \"Podcasts\", \"Society & Culture\", \"Documentary\"]}]\n}\n\n\n"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "id": 1291579828,
+      "artistId": null,
+      "title": "History That Doesn't Suck",
+      "artistName": "Prof. Greg Jackson",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-07T04:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Education"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/73/50/1f/73501fd7-de66-cdfe-d316-334eae92b855/mza_17847109988024788034.jpg/600x600bb.jpg",
+      "trackCount": 240,
+      "feedUrl": "https://rss.amperwave.net/v2/feed/audacynetwork/e69da14a26973f1dc761432876205254",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/history-that-doesnt-suck/id1291579828?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1537788786,
+      "artistId": 1561421475,
+      "title": "The Rest Is History",
+      "artistName": "Goalhanger",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-31T00:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/12/e4/4e/12e44e6e-f250-0621-75c4-668fda6c48a3/mza_9347628783012573828.jpg/600x600bb.jpg",
+      "trackCount": 1033,
+      "feedUrl": "https://feeds.megaphone.fm/GLT4787413333",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/the-rest-is-history/id1537788786?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1493453604,
+      "artistId": 1536821782,
+      "title": "HISTORY This Week",
+      "artistName": "The HISTORY® Channel | Back Pocket Studios",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-07T09:31:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/d5/74/b9/d574b9f9-b3b2-cd64-efca-d0dec3167c9d/mza_5796559868151247610.jpg/600x600bb.jpg",
+      "trackCount": 372,
+      "feedUrl": "https://rss.amperwave.net/v2/feed/audacynetwork/history-this-week",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/history-this-week/id1493453604?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 283605519,
+      "artistId": 284341002,
+      "title": "Stuff You Missed in History Class",
+      "artistName": "iHeartPodcasts",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-11T14:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/91/6b/89/916b8925-278d-0d3f-4968-ce8112e372be/mza_11125061227071811319.jpg/600x600bb.jpg",
+      "trackCount": 2010,
+      "feedUrl": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/cfb428ef-eafc-44d0-9d09-ae2701747e6f/fb626e1f-112c-4246-a40d-ae2701747e7d/podcast.rss",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/stuff-you-missed-in-history-class/id283605519?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 173001861,
+      "artistId": 256201037,
+      "title": "Dan Carlin's Hardcore History",
+      "artistName": "Dan Carlin",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-07-31T18:02:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/49/b7/eb/49b7eb32-8f08-6fac-aadb-2f002131fe5f/mza_15196161972010256532.jpg/600x600bb.jpg",
+      "trackCount": 13,
+      "feedUrl": "https://feeds.feedburner.com/dancarlin/history?format=xml",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/dan-carlins-hardcore-history/id173001861?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1313596069,
+      "artistId": 1134742667,
+      "title": "American History Tellers",
+      "artistName": "Audible Original",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-16T06:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Kids & Family",
+        "Education for Kids"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/93/37/d8/9337d89a-95d3-8df3-c08a-15408017e408/mza_18105168834619059515.jpeg/600x600bb.jpg",
+      "trackCount": 520,
+      "feedUrl": "https://rss.art19.com/american-history-tellers",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/american-history-tellers/id1313596069?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1237796990,
+      "artistId": 1540187564,
+      "title": "History Unplugged Podcast",
+      "artistName": "History Unplugged",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-10T09:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ab/9e/67/ab9e6750-9610-d24b-0234-df61d09ed798/mza_16497568433485281290.jpg/600x600bb.jpg",
+      "trackCount": 1145,
+      "feedUrl": "https://www.omnycontent.com/d/playlist/5e27a451-e6e6-4c51-aa03-a7370003783c/f29261d0-2b21-4ca3-8530-b192014643e7/f2485583-8f85-4713-b316-b19201465f8d/podcast.rss",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/history-unplugged-podcast/id1237796990?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1896760409,
+      "artistId": null,
+      "title": "World War II with Tom Hanks",
+      "artistName": "The HISTORY Channel | Back Pocket Studios | Audacy",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-07T09:15:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ca/de/71/cade7141-30ec-5437-99aa-4b43a10564f0/mza_7246282932912745813.jpg/600x600bb.jpg",
+      "trackCount": 24,
+      "feedUrl": "https://rss.amperwave.net/v2/feed/audacynetwork/cc2b59fa44d0151fa8987e1b01e424bc",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/world-war-ii-with-tom-hanks/id1896760409?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 6801242598,
+      "artistId": null,
+      "title": "History's Greatest Mysteries",
+      "artistName": "The HISTORY Channel | Rewind Studios",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-02T08:01:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "True Crime"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/12/6f/c8/126fc8cc-1af0-a80b-a285-ec876388aa98/mza_2490395106914128943.jpeg/600x600bb.jpg",
+      "trackCount": 19,
+      "feedUrl": "https://rss.art19.com/historys-greatest-mysteries",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/historys-greatest-mysteries/id6801242598?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1520403988,
+      "artistId": 1063888074,
+      "title": "The Ancients",
+      "artistName": "History Hit",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-13T03:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/6c/94/31/6c943113-5484-a41d-5cb7-bf606ff289ef/mza_6401313720037127611.jpeg/600x600bb.jpg",
+      "trackCount": 798,
+      "feedUrl": "https://access.acast.com/rss/f2925f7a-eb08-471a-9958-387cb5ee6353",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/the-ancients/id1520403988?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1779133177,
+      "artistId": null,
+      "title": "Sleepy History",
+      "artistName": "Slumber Studios",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-31T07:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture",
+        "Documentary"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/09/40/e9/0940e9b3-42ff-bdc2-807b-cdd888503f75/mza_10975884687951750557.jpg/600x600bb.jpg",
+      "trackCount": 165,
+      "feedUrl": "https://feeds.megaphone.fm/sleepyhistory",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/sleepy-history/id1779133177?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1638918169,
+      "artistId": null,
+      "title": "American History Hit",
+      "artistName": "History Hit",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-13T00:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts122/v4/27/22/e5/2722e5a8-4e84-0930-3035-c61a608e640a/mza_14402837744013083305.jpeg/600x600bb.jpg",
+      "trackCount": 456,
+      "feedUrl": "https://access.acast.com/rss/62c7fb2a7acf3900129dffa7",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/american-history-hit/id1638918169?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1741298468,
+      "artistId": null,
+      "title": "History Channel Podcast",
+      "artistName": "History Channel",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2025-01-07T03:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture",
+        "Documentary"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/64/c2/57/64c25770-3777-ad25-0c9c-7e65d0890c4a/mza_8274667260393532567.jpg/600x600bb.jpg",
+      "trackCount": 37,
+      "feedUrl": "https://feeds.megaphone.fm/historypodcastit",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/history-channel-podcast/id1741298468?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1568505888,
+      "artistId": null,
+      "title": "Dark History",
+      "artistName": "Audioboom Studios",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-01-14T08:15:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/4e/40/cc/4e40cc34-0684-8dc2-5b34-deabfd0750fb/mza_16349822071093463697.jpg/600x600bb.jpg",
+      "trackCount": 196,
+      "pageUrl": "https://podcasts.apple.com/us/podcast/dark-history/id1568505888?uo=4",
+      "explicit": true
+    },
+    {
+      "id": 1591095413,
+      "artistId": null,
+      "title": "History Daily",
+      "artistName": "History Daily",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2027-01-04T07:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/d5/68/41/d56841ce-7de9-418f-00d7-65cd13ff46e9/mza_11563891843324810278.jpg/600x600bb.jpg",
+      "trackCount": 1569,
+      "feedUrl": "https://rss.libsyn.com/shows/636099/destinations/5621104.xml",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/history-daily/id1591095413?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1337195586,
+      "artistId": 1311492560,
+      "title": "Conspiracy Theories",
+      "artistName": "Spotify Studios",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-09T08:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "True Crime"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/97/a6/ee/97a6eee7-f122-29f2-64ef-d3266c19fabd/mza_16933982100645847650.jpg/600x600bb.jpg",
+      "trackCount": 597,
+      "pageUrl": "https://podcasts.apple.com/us/podcast/conspiracy-theories/id1337195586?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1485610570,
+      "artistId": null,
+      "title": "History Uncovered",
+      "artistName": "All That's Interesting",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-11-11T19:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "True Crime"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/f9/d1/4c/f9d14cc2-3966-d8f6-971f-d0e947b464e8/mza_7287472364909348952.jpeg/600x600bb.jpg",
+      "trackCount": 183,
+      "feedUrl": "https://feeds.megaphone.fm/PBH9965924039",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/history-uncovered/id1485610570?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1449884495,
+      "artistId": null,
+      "title": "Fall of Civilizations Podcast",
+      "artistName": "Fall of Civilizations Podcast",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-07-31T16:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/0a/06/85/0a0685c1-86d4-6f5d-27e4-75e1771d0bae/mza_3060333100547218575.jpg/600x600bb.jpg",
+      "trackCount": 23,
+      "feedUrl": "https://anchor.fm/s/101adcf44/podcast/rss",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/fall-of-civilizations-podcast/id1449884495?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1564113746,
+      "artistId": null,
+      "title": "Gone Medieval",
+      "artistName": "History Hit",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2027-01-01T00:59:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/18/62/70/18627080-b4ef-27c7-096e-2f3bbb562de5/mza_655839232776231048.jpeg/600x600bb.jpg",
+      "trackCount": 591,
+      "feedUrl": "https://access.acast.com/rss/11c1773b-6d50-4dbb-b543-483046bdc241",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/gone-medieval/id1564113746?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1496055021,
+      "artistId": null,
+      "title": "History For Weirdos",
+      "artistName": "Andrew & Stephanie",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-07-27T08:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/36/59/58/3659580a-bf64-521c-74f6-120103657277/mza_3401557015794218062.jpg/600x600bb.jpg",
+      "trackCount": 174,
+      "feedUrl": "https://feeds.megaphone.fm/historyforweirdos",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/history-for-weirdos/id1496055021?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1579040306,
+      "artistId": null,
+      "title": "Short History Of...",
+      "artistName": "NOISER",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2027-02-01T00:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts112/v4/57/9e/e8/579ee81e-be15-4b29-1d13-26abd9296e88/mza_9274260941010613844.jpeg/600x600bb.jpg",
+      "trackCount": 313,
+      "feedUrl": "https://feeds.megaphone.fm/NSR8236478683",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/short-history-of/id1579040306?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1042631089,
+      "artistId": 1063888074,
+      "title": "Dan Snow's History Hit",
+      "artistName": "History Hit",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-15T23:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/0c/d7/01/0cd701da-de4f-9a76-b8bc-eaf886cacb51/mza_5440014230451480464.jpeg/600x600bb.jpg",
+      "trackCount": 1684,
+      "feedUrl": "https://access.acast.com/rss/c939f8d1-c4bc-478e-8bb9-e5343f9a7ab5",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/dan-snows-history-hit/id1042631089?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1435516849,
+      "artistId": 1134742667,
+      "title": "American Scandal",
+      "artistName": "Audible Original",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-22T05:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture",
+        "Documentary"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f7/91/9a/f7919a02-8948-7812-3c35-4c78ceea4815/mza_17740823854183495101.jpeg/600x600bb.jpg",
+      "trackCount": 382,
+      "feedUrl": "https://rss.art19.com/american-scandal",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/american-scandal/id1435516849?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1451109634,
+      "artistId": 125443881,
+      "title": "Throughline",
+      "artistName": "NPR",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-10T08:05:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture",
+        "Documentary"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/da/c1/8e/dac18e58-b4c2-525a-2322-b4ec96ee5008/mza_3318470252564262999.jpg/600x600bb.jpg",
+      "trackCount": 522,
+      "feedUrl": "https://feeds.npr.org/510333/podcast.xml",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/throughline/id1451109634?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1895066656,
+      "artistId": null,
+      "title": "Hidden History with Dr. Harini Bhat",
+      "artistName": "Rewind Studios",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-14T08:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Science"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/50/5e/a6/505ea6d1-7ead-9877-22ea-5dc0b6642a49/mza_14229330381885096858.png/600x600bb.jpg",
+      "trackCount": 34,
+      "feedUrl": "https://rss.amperwave.net/v2/feed/audacynetwork/9aee7d7eb8876a2f6880dceccf4955f6",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/hidden-history-with-dr-harini-bhat/id1895066656?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 73330895,
+      "artistId": 121676617,
+      "title": "In Our Time",
+      "artistName": "BBC Radio 4",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2027-01-07T00:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f3/12/e7/f312e703-b626-0091-5bdf-73d79cce25c5/mza_16900938594910783199.jpg/600x600bb.jpg",
+      "trackCount": 1192,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b006qykl.rss",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/in-our-time/id73330895?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1712427139,
+      "artistId": null,
+      "title": "Hot History",
+      "artistName": "Hot History Production",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-11-30T19:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/87/fa/74/87fa745a-86dd-bdfa-3454-4359d6eb7b1d/mza_1248522666890218091.jpg/600x600bb.jpg",
+      "trackCount": 78,
+      "feedUrl": "https://anchor.fm/s/e8098060/podcast/rss",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/hot-history/id1712427139?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1620275436,
+      "artistId": null,
+      "title": "Calm History (not A.I. & no loud ads) - Bedtime Sleep Stories for Education & Relaxation",
+      "artistName": "Harris | ASMR & Insomnia Network",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-11-23T01:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Health & Fitness",
+        "Mental Health"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/a9/20/dc/a920dcd1-5480-081b-00b2-21f84f7f5d9c/mza_18282846652988937881.jpg/600x600bb.jpg",
+      "trackCount": 251,
+      "feedUrl": "https://feeds.redcircle.com/7b1abe25-db9c-4224-a98b-d2bb424c430d",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/calm-history-not-a-i-no-loud-ads-bedtime-sleep/id1620275436?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1472870897,
+      "artistId": 1536821782,
+      "title": "Not What You Thought You Knew",
+      "artistName": "HISTORY",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2020-11-10T04:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Education"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/62/92/f0/6292f01c-33ec-050b-ca6d-e354043dff81/mza_2179690576932208710.png/600x600bb.jpg",
+      "trackCount": 14,
+      "feedUrl": "https://feeds.acast.com/public/shows/7db8dbf2-4b79-4d64-892a-d0d87f255834",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/not-what-you-thought-you-knew/id1472870897?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1639561921,
+      "artistId": null,
+      "title": "Empire: World History",
+      "artistName": "Goalhanger",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-17T00:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/4e/14/2a/4e142a60-af0d-3f39-8cd3-5bf1ae485c77/mza_2027185649371574312.jpg/600x600bb.jpg",
+      "trackCount": 522,
+      "feedUrl": "https://feeds.megaphone.fm/empirepodcast",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/empire-world-history/id1639561921?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1780384916,
+      "artistId": null,
+      "title": "The Rest Is Classified",
+      "artistName": "Goalhanger",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-21T01:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f4/09/a7/f409a749-1c83-ddb6-26ca-3edb6deee0f9/mza_6566356699697291626.jpg/600x600bb.jpg",
+      "trackCount": 330,
+      "feedUrl": "https://feeds.megaphone.fm/therestisclassified",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/the-rest-is-classified/id1780384916?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1896582655,
+      "artistId": null,
+      "title": "Dan Carlin",
+      "artistName": "Dan Carlin",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-05-20T22:48:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/78/bb/2c/78bb2c0a-76de-9715-ef13-e7df89c96f84/mza_14005950543292384959.png/600x600bb.jpg",
+      "trackCount": 6,
+      "feedUrl": "https://media.rss.com/dark-crime-files/feed.xml",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/dan-carlin/id1896582655?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1728948939,
+      "artistId": null,
+      "title": "The Spy Who",
+      "artistName": "Audible Original",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-22T05:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture",
+        "Documentary"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/ee/5b/ca/ee5bca67-2a63-6d92-b771-c8b98bb4a442/mza_14417377421598768699.jpeg/600x600bb.jpg",
+      "trackCount": 152,
+      "feedUrl": "https://rss.art19.com/the-spy-who",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/the-spy-who/id1728948939?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1790824401,
+      "artistId": null,
+      "title": "Ancient Civilisations",
+      "artistName": "NOISER",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-05-14T23:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/72/62/c3/7262c33f-6e10-6d53-6450-6fd607e91e4d/mza_10778202752750068401.jpeg/600x600bb.jpg",
+      "trackCount": 46,
+      "feedUrl": "https://feeds.megaphone.fm/ancientcivilisations",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/ancient-civilisations/id1790824401?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1564113869,
+      "artistId": null,
+      "title": "Not Just the Tudors",
+      "artistName": "History Hit",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-30T00:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/0f/19/17/0f191786-19eb-52f1-0606-e457bc28a57d/mza_5528472837959313121.jpeg/600x600bb.jpg",
+      "trackCount": 595,
+      "feedUrl": "https://access.acast.com/rss/b0ed85cc-f4ed-49e9-b860-0ba48481ae25",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/not-just-the-tudors/id1564113869?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1896938110,
+      "artistId": null,
+      "title": "Government That Doesn't Suck",
+      "artistName": "Rewind Studios",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-07T08:01:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Government"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/9a/4f/03/9a4f03b7-cb1e-d26a-b75e-1eb593656e25/mza_8459212496858366357.png/600x600bb.jpg",
+      "trackCount": 14,
+      "feedUrl": "https://rss.amperwave.net/v2/feed/audacynetwork/a2cf8df9a1457bb7d9fb951044a07c48",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/government-that-doesnt-suck/id1896938110?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1299826850,
+      "artistId": 284341002,
+      "title": "Ridiculous History",
+      "artistName": "iHeartPodcasts",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-12T12:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/31/8f/42/318f4278-eea2-4af7-a303-d14d151400aa/mza_12100951565916647440.jpg/600x600bb.jpg",
+      "trackCount": 1117,
+      "feedUrl": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/dca0d8ad-e0b8-4a52-a2a8-ae300188d1e2/fe9400d8-dd2a-489f-82d9-ae300188d1eb/podcast.rss",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/ridiculous-history/id1299826850?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1326393257,
+      "artistId": 256201037,
+      "title": "Dan Carlin's Hardcore History: Addendum",
+      "artistName": "Dan Carlin",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2025-11-28T21:50:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts123/v4/66/bc/13/66bc131e-714c-9e8c-b9cb-b1987ace11fb/mza_4614970630895343493.jpg/600x600bb.jpg",
+      "trackCount": 34,
+      "feedUrl": "https://rss.libsyn.com/shows/109255/destinations/596146.xml",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/dan-carlins-hardcore-history-addendum/id1326393257?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 261654474,
+      "artistId": 712379884,
+      "title": "The History of Rome",
+      "artistName": "Mike Duncan",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2024-11-05T02:35:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Education"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts125/v4/ec/d6/60/ecd660d3-f7d4-b92f-4043-7671b3459b25/mza_16584089291257984575.jpg/600x600bb.jpg",
+      "trackCount": 193,
+      "feedUrl": "https://rss.libsyn.com/shows/17332/destinations/5627.xml",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/the-history-of-rome/id261654474?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 6829849234,
+      "artistId": null,
+      "title": "The UnXplained",
+      "artistName": "The HISTORY Channel | Rewind Studios",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-07T08:01:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "TV & Film"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/57/29/2b/57292ba1-a75f-ab3b-1647-7c82507ee3d6/mza_14721650110227351464.jpeg/600x600bb.jpg",
+      "trackCount": 6,
+      "feedUrl": "https://rss.art19.com/the-unxplained",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/the-unxplained/id6829849234?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 703889772,
+      "artistId": 712379884,
+      "title": "Revolutions",
+      "artistName": "Mike Duncan",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2025-06-30T01:34:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Education"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts/v4/fc/90/04/fc9004c7-afd6-4b5e-5033-0fb3dfd6c3a3/mza_7623711418780898276.jpg/600x600bb.jpg",
+      "trackCount": 400,
+      "feedUrl": "https://rss.libsyn.com/shows/47475/destinations/159998.xml",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/revolutions/id703889772?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1315040130,
+      "artistId": 155753899,
+      "title": "Slow Burn",
+      "artistName": "Slate Podcasts",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-02T08:50:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture",
+        "Documentary"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/69/45/94/694594b5-d4bb-0ee7-23d0-2232143bb8d1/mza_17570105754115212548.jpeg/600x600bb.jpg",
+      "trackCount": 337,
+      "feedUrl": "https://feeds.acast.com/public/shows/6965759d79fe7d554545528a",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/slow-burn/id1315040130?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1479973402,
+      "artistId": 121676617,
+      "title": "You're Dead to Me",
+      "artistName": "BBC Radio 4",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-11T06:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Comedy"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/25/69/73/256973d0-879a-fd30-a99b-6db8d46b4dfc/mza_4030724364882202752.jpg/600x600bb.jpg",
+      "trackCount": 318,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/p07mdbhg.rss",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/youre-dead-to-me/id1479973402?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 982003188,
+      "artistId": null,
+      "title": "The WW2 Podcast",
+      "artistName": "Angus Wallace",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-08T06:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/25/14/38/25143808-eade-9e30-d4c8-9df96c596d74/mza_2298612887058808847.jpg/600x600bb.jpg",
+      "trackCount": 333,
+      "feedUrl": "https://rss.libsyn.com/shows/65366/destinations/260446.xml",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/the-ww2-podcast/id982003188?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 634849197,
+      "artistId": 121676617,
+      "title": "The History Hour",
+      "artistName": "BBC World Service",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-12T07:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture",
+        "Personal Journals"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/e7/a1/a0/e7a1a033-8d25-b13e-932f-51d601d7020b/mza_11329919168108699974.jpg/600x600bb.jpg",
+      "trackCount": 527,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/p016tmg1.rss",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/the-history-hour/id634849197?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1717345209,
+      "artistId": null,
+      "title": "History Shorts",
+      "artistName": "History Shorts Network",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-12T05:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/6c/82/25/6c8225eb-bd9c-795d-c003-cd77ff45e7e1/mza_5738782640326627903.png/600x600bb.jpg",
+      "trackCount": 1016,
+      "feedUrl": "https://rss.libsyn.com/shows/571725/destinations/4947215.xml",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/history-shorts/id1717345209?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 256580326,
+      "artistId": 1460594792,
+      "title": "HistoryExtra podcast",
+      "artistName": "HistoryExtra",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-16T01:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/14/49/57/1449577c-a92b-616c-233b-cb32c106f68b/mza_8534184238404570521.jpeg/600x600bb.jpg",
+      "trackCount": 2060,
+      "feedUrl": "https://feeds.megaphone.fm/GLT5697813216",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/historyextra-podcast/id256580326?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1816055557,
+      "artistId": null,
+      "title": "History For Sleep with the Drowsy Historian",
+      "artistName": "Drowsy Historian",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-12-12T01:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/1f/37/6c/1f376cad-0885-7614-0024-6aa42262cea1/mza_7775185885855543475.jpg/600x600bb.jpg",
+      "trackCount": 646,
+      "feedUrl": "https://anchor.fm/s/1053d961c/podcast/rss",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/history-for-sleep-with-the-drowsy-historian/id1816055557?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1811206832,
+      "artistId": null,
+      "title": "A Twist of History",
+      "artistName": "Ballen Studios",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2025-09-24T07:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/7b/11/89/7b118999-0111-1db0-ff0d-a59090fd40bf/mza_2283937017546790353.jpg/600x600bb.jpg",
+      "trackCount": 21,
+      "feedUrl": "https://feeds.simplecast.com/ONmLf8_c",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/a-twist-of-history/id1811206832?uo=4",
+      "explicit": false
+    },
+    {
+      "id": 1811207803,
+      "artistId": null,
+      "title": "The Mysteries Of History",
+      "artistName": "Nick Monk",
+      "description": "",
+      "descriptionPlain": "",
+      "releaseDate": "2026-10-07T19:00:00Z",
+      "genres": [
+        "History",
+        "Podcasts",
+        "Society & Culture",
+        "Documentary"
+      ],
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/c5/be/17/c5be1725-9b43-4f1f-4c21-e83369458218/mza_3357488813395192930.jpg/600x600bb.jpg",
+      "trackCount": 16,
+      "feedUrl": "https://rss.buzzsprout.com/2488414.rss",
+      "pageUrl": "https://podcasts.apple.com/us/podcast/the-mysteries-of-history/id1811207803?uo=4",
+      "explicit": false
+    }
+  ]
+}

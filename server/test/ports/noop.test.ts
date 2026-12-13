@@ -17,6 +17,14 @@ test('no-op ports answer legacy idle values and reject awaited work with PortNot
   expect(ports.tasks.tasksJSON()).toEqual([])
   expect(ports.tasks.queuedEmbedMetadata()).toEqual([])
   expect(() => ports.tasks.createAndAddTask('a', { text: 't', key: 'k' }, null, true).setFinished()).not.toThrow()
+  // Legacy `Task.setData` copies `data`, and each task has its own
+  const data = { libraryId: 'L1' }
+  const task = ports.tasks.createAndAddTask('a', { text: 't', key: 'k' }, null, true, data)
+  task.data.scanResults = { updated: 1 }
+  expect([data, task.data, ports.tasks.createAndAddTask('a', { text: 't', key: 'k' }, null, true).data]).toEqual([{ libraryId: 'L1' }, { libraryId: 'L1', scanResults: { updated: 1 } }, {}])
+  expect(() => ports.tasks.taskFinished(task)).not.toThrow()
+  expect(ports.scan.isScanCanceled('L1')).toBe(false)
+  expect(() => (ports.scan.addScanning('L1'), ports.scan.removeScanning('L1'))).not.toThrow()
   expect(ports.scan.isScanning('L1')).toBe(false)
   await expect(ports.scan.scan({} as never, false)).resolves.toBeUndefined()
   expect(ports.podcastDownloads.getEpisodeDownloadsInQueue('i1')).toEqual([])

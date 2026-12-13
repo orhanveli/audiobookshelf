@@ -14,8 +14,7 @@ const actors: Actor[] = ['root', 'admin', 'user', 'restricted', 'guest', 'tagged
 const get = (name: string, urlPath: string, as: Actor): ContractCase => ({ name: `podcasts: ${name}`, method: 'GET', path: urlPath, as })
 const post = (name: string, urlPath: string, as: Actor, body?: unknown): ContractCase => ({ name: `podcasts: ${name}`, method: 'POST', path: urlPath, as, ...(body === undefined ? {} : { body }) })
 
-// Success paths elsewhere: match-episodes (A7's matcher) in pending/podcasts-needs-metadata.ts, download-episodes (Plan 3's queue)
-// in pending/plan3/podcasts.ts.
+// Success paths elsewhere: download-episodes (Plan 3's queue) in pending/plan3/podcasts.ts.
 export const cases: ContractCase[] = [
   // --- GET /podcasts/:id/checknew: the podcast middleware, admin only, then the feed URL (the fixture podcast has none: 400) ---
   ...actors.map((as) => get(`checknew without a feed URL as ${as}`, `/api/podcasts/${podcastItem}/checknew`, as)),
@@ -58,3 +57,18 @@ const checkNew = (name: string, query: string): ContractCase => ({
   allow: ['/podcasts/0/lastEpisodeCheck', '/podcasts/0/updatedAt', `/libraryItems/${itemRow}/updatedAt`]
 })
 cases.push(checkNew('in the stub feed', ''), checkNew('with limit 1', '?limit=1'), checkNew('with an empty limit (no limit)', '?limit='), checkNew('with a non-numeric limit (3)', '?limit=x'))
+
+// POST /podcasts/:id/match-episodes past its checks: A7's matcher against the stub feed (the feed URL is set with PATCH /items/:id/media).
+// Not a case: a podcast without a feed URL whose episodes lack an enclosure URL stops legacy (`getPodcastFeed(null)` throws, porting/podcasts.md).
+const matchEpisodes = (name: string, query: string): ContractCase => ({
+  name: `podcasts: match episodes ${name}`,
+  method: 'POST',
+  path: `/api/podcasts/${podcastItem}/match-episodes${query}`,
+  as: 'admin',
+  env: { SSRF_REQUEST_FILTER_WHITELIST: '127.0.0.1' },
+  setup: [{ method: 'PATCH', path: `/api/items/${podcastItem}/media`, as: 'root', body: { metadata: { feedUrl: '{{stubOrigin}}/podcasts/feed.xml' } } }],
+  mutates: true,
+  dbTables: ['podcastEpisodes', 'podcasts', 'libraryItems'],
+  allow: ['/podcastEpisodes/0/updatedAt', '/podcastEpisodes/1/updatedAt', '/podcasts/0/updatedAt', `/libraryItems/${itemRow}/updatedAt`]
+})
+cases.push(matchEpisodes('against the stub feed', ''), matchEpisodes('against the stub feed with override', '?override=1'))

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { Db } from '../db'
 import { mediaItemShares, type MediaItemShareRow } from '../db/schema'
+import { elapsedPretty } from '../lib/elapsed-pretty'
 import { LongTimeout } from '../lib/long-timeout'
 import { logger } from '../lib/logger'
 import type { OpenPlaybackSession, Plan3Ports } from '../ports'
@@ -15,23 +16,6 @@ export interface OpenMediaItemShare {
 }
 
 const STALE_SESSION_MS = 1000 * 60 * 60 * 24
-
-/** Legacy `utils/index.js` `elapsedPretty`, for the schedule log line. */
-function elapsedPretty(seconds: number): string {
-  if (seconds > 0 && seconds < 1) return `${Math.floor(seconds * 1000)} ms`
-  if (seconds < 60) return `${Math.floor(seconds)} sec`
-  let minutes = Math.floor(seconds / 60)
-  if (minutes < 70) return `${minutes} min`
-  let hours = Math.floor(minutes / 60)
-  minutes -= hours * 60
-  const days = Math.floor(hours / 24)
-  hours -= days * 24
-  const parts: string[] = []
-  if (days) parts.push(`${days} d`)
-  if (hours || (days && minutes)) parts.push(`${hours} hr`)
-  if (minutes) parts.push(`${minutes} min`)
-  return parts.join(' ')
-}
 
 /**
  * Legacy `managers/ShareManager.js`: the open media item shares (kept in memory, expiry timers included) and the open share

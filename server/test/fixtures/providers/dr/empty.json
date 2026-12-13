@@ -1,0 +1,19 @@
+{
+  "call": {
+    "provider": "DR",
+    "method": "search",
+    "args": [
+      "qzxv wprtk blorft",
+      ""
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://www.dr.com.tr/search?q=qzxv%20wprtk%20blorft",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "body": ""
+    }
+  ],
+  "legacyOutput": []
+}

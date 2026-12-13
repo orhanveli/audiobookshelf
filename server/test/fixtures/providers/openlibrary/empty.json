@@ -1,0 +1,18 @@
+{
+  "call": {
+    "provider": "OpenLibrary",
+    "method": "searchTitle",
+    "args": [
+      "qzxv wprtk blorft"
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://openlibrary.org//search.json?title=qzxv%20wprtk%20blorft",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"numFound\":0,\"start\":0,\"numFoundExact\":true,\"num_found\":0,\"documentation_url\":\"https://openlibrary.org/dev/docs/api/search\",\"q\":\"\",\"offset\":null,\"docs\":[]}"
+    }
+  ],
+  "legacyOutput": []
+}

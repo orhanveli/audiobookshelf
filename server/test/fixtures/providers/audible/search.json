@@ -1,0 +1,366 @@
+{
+  "call": {
+    "provider": "Audible",
+    "method": "search",
+    "args": [
+      "Pride and Prejudice",
+      "Jane Austen",
+      null,
+      ""
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://api.audible.com/1.0/catalog/products?num_results=10&products_sort_by=Relevance&title=Pride+and+Prejudice&author=Jane+Austen",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"product_filters\":[],\"products\":[{\"asin\":\"B016LN23CC\"},{\"asin\":\"B0FBS2CPR7\"},{\"asin\":\"B0036JWYQ0\"},{\"asin\":\"B072WWRBQT\"},{\"asin\":\"B077K4VD4D\"},{\"asin\":\"B0HPJNCQD8\"},{\"asin\":\"B003ACK4MO\"},{\"asin\":\"B009KSQRGO\"},{\"asin\":\"B0DD7X9Y6D\"},{\"asin\":\"B002V01ILM\"}],\"response_groups\":[\"always-returned\"],\"total_results\":169}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B016LN23CC",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B016LN23CC\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"description\":\"One of Jane Austen’s most beloved works, Pride and Prejudice, is vividly brought to life by Academy Award nominee Rosamund Pike (Gone Girl)....\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"18574426011\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"18580518011\",\"name\":\"Romance\",\"type\":\"genre\"},{\"asin\":\"18574449011\",\"name\":\"Classics\",\"type\":\"tag\"},{\"asin\":\"18574482011\",\"name\":\"Historical Fiction\",\"type\":\"tag\"},{\"asin\":\"18580524011\",\"name\":\"Historical\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/91qW00x+vWL.jpg\",\"isAdult\":false,\"isbn\":\"9781603932493\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Rosamund Pike\"}],\"publisherName\":\"Audible Studios\",\"ratings\":{\"value\":\"4.8\",\"numRatings\":43928,\"numReviews\":3171,\"distribution\":{\"five\":38492,\"four\":3863,\"three\":1004,\"two\":306,\"one\":263},\"performanceDistribution\":{\"five\":34757,\"four\":3573,\"three\":837,\"two\":215,\"one\":188},\"storyDistribution\":{\"five\":34699,\"four\":3252,\"three\":960,\"two\":277,\"one\":212}},\"rating\":\"4.8\",\"region\":\"us\",\"releaseDate\":\"2015-12-08T00:00:00.000Z\",\"runtimeLengthMin\":695,\"seriesPrimary\":{\"asin\":\"B07GX32LCW\",\"name\":\"Jane Austen's Novels\"},\"summary\":\"<p>One of Jane Austen’s most beloved works, <i>Pride and Prejudice</i>, is vividly brought to life by Academy Award nominee Rosamund Pike (<i>Gone Girl</i>). In her bright and energetic performance of this British classic, she expertly captures Austen’s signature wit and tone. Her attention to detail, her literary background, and her performance in the 2005 feature film version of the novel provide the perfect foundation from which to convey the story of Elizabeth Bennet, her four sisters, and the inimitable Mr. Darcy. </p> <p>In <i>Pride and Prejudice</i>, the Bennet sisters try to find their way in the repressive strictures of 19th-century society. Austen shows the folly of judging by first impressions and the experience of falling in love, and she superbly describes a world which, despite being more than two centuries old, still resonates with modern concerns. </p>\",\"title\":\"Pride and Prejudice\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B0FBS2CPR7",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B0FBS2CPR7\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B0BXCRQTY8\",\"name\":\"Lulu Raczka\"}],\"description\":\"Grab your sisters and cinch those corsets! This is Pride & Prejudice like you’ve never heard it before. Performed by a remarkable new cast with an original score by Grammy-nominated composer Morgan Kibby....\",\"formatType\":\"original_recording\",\"genres\":[{\"asin\":\"18574426011\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"18580518011\",\"name\":\"Romance\",\"type\":\"genre\"},{\"asin\":\"18574449011\",\"name\":\"Classics\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/91NMgQ9iwNL.jpg\",\"isAdult\":false,\"isbn\":\"\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Marisa Abela\"},{\"name\":\"Harris Dickinson\"},{\"name\":\"Glenn Close\"},{\"name\":\"Marianne Jean-Baptiste\"},{\"name\":\"Bill Nighy\"},{\"name\":\"Sophie Wilde\"},{\"name\":\"Will Poulter\"},{\"name\":\"Jessie Buckley\"},{\"name\":\"Toheeb Jimoh\"},{\"name\":\"Patricia Allison\"},{\"name\":\"Bertie Carvel\"},{\"name\":\"Leah Harvey\"},{\"name\":\"David Gyasi\"},{\"name\":\"Rosalind Eleazar\"},{\"name\":\"full cast\"}],\"publisherName\":\"Audible Originals\",\"ratings\":{\"value\":\"4.8\",\"numRatings\":6982,\"numReviews\":1555,\"distribution\":{\"five\":6169,\"four\":562,\"three\":155,\"two\":57,\"one\":39},\"performanceDistribution\":{\"five\":6203,\"four\":405,\"three\":131,\"two\":34,\"one\":35},\"storyDistribution\":{\"five\":6089,\"four\":485,\"three\":147,\"two\":40,\"one\":47}},\"rating\":\"4.8\",\"region\":\"us\",\"releaseDate\":\"2025-09-09T00:00:00.000Z\",\"runtimeLengthMin\":274,\"summary\":\"<p>Grab your sisters and cinch those corsets! This is a retelling of Jane Austen’s beloved <i>Pride and Prejudice </i>like no other, performed by a remarkable new cast with an original score by Grammy-nominated composer, Morgan Kibby.</p> <p>Elizabeth Bennet has no intention of settling for any man, or frankly any life, that isn’t lived entirely on her terms. She will marry for love, dance when she wants to dance, and—if at all possible—find a quiet spot to read without being interrupted. But when she’s introduced to the wealthy and completely insufferable Mr. Darcy, everything she thought she knew comes into question.</p> <p>Get an intimate glimpse inside Elizabeth’s mind as she reckons with what it means to stay true to oneself while opening your heart to new possibilities.</p> <p>Starring Marisa Abela as Elizabeth Bennet, Harris Dickinson as Mr. Darcy, Marianne Jean-Baptiste and Bill Nighy as Mrs. and Mr. Bennet, and Glenn Close as Lady Catherine de Bourgh.</p> <p><b>Available in Dolby Atmos on Audible.</b></p>\",\"title\":\"Pride and Prejudice\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B0036JWYQ0",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B0036JWYQ0\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"copyright\":2003,\"description\":\"Pride and Prejudice has delighted generations of readers with its unforgettable cast of characters....\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"18574426011\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"18580518011\",\"name\":\"Romance\",\"type\":\"genre\"},{\"asin\":\"18574449011\",\"name\":\"Classics\",\"type\":\"tag\"},{\"asin\":\"18574482011\",\"name\":\"Historical Fiction\",\"type\":\"tag\"},{\"asin\":\"18580524011\",\"name\":\"Historical\",\"type\":\"tag\"},{\"asin\":\"18580528011\",\"name\":\"Regency\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/91bdi4YdErL.jpg\",\"isAdult\":false,\"isbn\":\"9781408402078\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"asin\":\"B0C9M7VH2B\",\"name\":\"Lindsay Duncan\"}],\"publisherName\":\"Audible Studios\",\"ratings\":{\"value\":\"4.7\",\"numRatings\":5136,\"numReviews\":463,\"distribution\":{\"five\":4205,\"four\":643,\"three\":160,\"two\":55,\"one\":73},\"performanceDistribution\":{\"five\":3549,\"four\":580,\"three\":141,\"two\":37,\"one\":36},\"storyDistribution\":{\"five\":3741,\"four\":403,\"three\":123,\"two\":42,\"one\":51}},\"rating\":\"4.7\",\"region\":\"us\",\"releaseDate\":\"2006-02-28T00:00:00.000Z\",\"runtimeLengthMin\":723,\"summary\":\"\\\"His perfect indifference, and your pointed dislike, make it so delightfully absurd!\\\" <p><i>Pride and Prejudice</i> has delighted generations of readers with its unforgettable cast of characters, carefully choreographed plot, and a hugely entertaining view of the world and its absurdities. With the arrival of eligible young men in their neighbourhood, the lives of Mr and Mrs Bennet and their five daughters are turned inside out and upside down. Pride encounters prejudice, upward-mobility confronts social disdain, and quick-wittedness challenges sagacity, as misconceptions and hasty judgements lead to heartache and scandal, but eventually to true understanding, self-knowledge, and love. In this supremely satisfying story, Jane Austen balances comedy with seriousness, and witty observation with profound insight. If Elizabeth Bennet returns again and again to her letter from Mr Darcy, readers of the novel are drawn even more irresistibly by its captivating wisdom.</p>\",\"title\":\"Pride and Prejudice [Audible Studios]\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B072WWRBQT",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B072WWRBQT\",\"authors\":[{\"name\":\"Jane Austen\"}],\"description\":\"Love is in the air when five sisters discover that a wealthy and eligible bachelor is suddenly within reach. But it is his friend, the haughty Mr. Darcy, who becomes smitten. Unfortunately for him, the object of his affection is not so easily swayed. One of the most popular characters in English...\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"18574426011\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"18580518011\",\"name\":\"Romance\",\"type\":\"genre\"},{\"asin\":\"18574449011\",\"name\":\"Classics\",\"type\":\"tag\"},{\"asin\":\"18574482011\",\"name\":\"Historical Fiction\",\"type\":\"tag\"},{\"asin\":\"18580524011\",\"name\":\"Historical\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/81vWn48mtdL.jpg\",\"isAdult\":false,\"isbn\":\"9781543630930\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Sharon Williams\"}],\"publisherName\":\"Brilliance Audio\",\"ratings\":{\"value\":\"4.5\",\"numRatings\":245,\"numReviews\":15,\"distribution\":{\"five\":174,\"four\":39,\"three\":20,\"two\":6,\"one\":6},\"performanceDistribution\":{\"five\":121,\"four\":54,\"three\":12,\"two\":8,\"one\":3},\"storyDistribution\":{\"five\":152,\"four\":29,\"three\":10,\"two\":4,\"one\":2}},\"rating\":\"4.5\",\"region\":\"us\",\"releaseDate\":\"2017-06-28T00:00:00.000Z\",\"runtimeLengthMin\":667,\"summary\":\"<p>Love is in the air when five sisters discover that a wealthy and eligible bachelor is suddenly within reach. But it is his friend, the haughty Mr. Darcy, who becomes smitten. Unfortunately for him, the object of his affection is not so easily swayed. </p> <p>One of the most popular characters in English literature, Elizabeth Bennet is intelligent, witty, well-spoken and ahead of her time. If the terrible rumors about Mr. Darcy are true, he doesn't stand a chance. Yet not all gossip is to be believed when marriage, money, and reputations are on the line. Will Elizabeth and Mr. Darcy circumvent her haste, his ego, and society's expectations to find love? </p> <p>Written more than two centuries ago, Jane Austen's enduring story of manners, family, and love continues to delight new generations of listeners. </p> <p>AmazonClassics brings you timeless works from the masters of storytelling. Ideal for anyone who wants to hear a great work for the first time or rediscover an old favorite, these new editions open the door to literature's most unforgettable characters and beloved worlds. </p> <p><b>Revised edition: Previously published as <i>Pride and Prejudice</i>, this edition of <i>Pride and Prejudice (AmazonClassics Edition)</i> includes editorial revisions.</b> </p>\",\"title\":\"Pride and Prejudice (AmazonClassics Edition)\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B077K4VD4D",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B077K4VD4D\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"description\":\"Ever since Colin Firth's Mr Darcy emerged from the lake in the BBC adaptation of Pride and Prejudice, the novels of Jane Austen have become more popular than ever, delighting millions of fans all over the world....\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"18574426011\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"18580518011\",\"name\":\"Romance\",\"type\":\"genre\"},{\"asin\":\"18574449011\",\"name\":\"Classics\",\"type\":\"tag\"},{\"asin\":\"18574482011\",\"name\":\"Historical Fiction\",\"type\":\"tag\"},{\"asin\":\"18574521011\",\"name\":\"World Literature\",\"type\":\"tag\"},{\"asin\":\"18574530011\",\"name\":\"European\",\"type\":\"tag\"},{\"asin\":\"18580524011\",\"name\":\"Historical\",\"type\":\"tag\"},{\"asin\":\"18580528011\",\"name\":\"Regency\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/816XnAKPE+L.jpg\",\"isAdult\":false,\"isbn\":\"\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Alison Larkin\"}],\"publisherName\":\"Alison Larkin Presents\",\"ratings\":{\"value\":\"4.6\",\"numRatings\":1067,\"numReviews\":143,\"distribution\":{\"five\":839,\"four\":119,\"three\":51,\"two\":17,\"one\":41},\"performanceDistribution\":{\"five\":716,\"four\":110,\"three\":39,\"two\":21,\"one\":35},\"storyDistribution\":{\"five\":781,\"four\":88,\"three\":24,\"two\":7,\"one\":11}},\"rating\":\"4.6\",\"region\":\"us\",\"releaseDate\":\"2017-12-04T00:00:00.000Z\",\"runtimeLengthMin\":4862,\"summary\":\"<p>“…narrating the novels of Jane Austen reminded me that no matter how much the world changes, human nature never does.” (Alison Larkin)</p> <p>Ever since Colin Firth's Mr. Darcy emerged from the lake in the BBC adaptation of <i>Pride and Prejudice</i>, the novels of Jane Austen have become more popular than ever, delighting millions of fans all over the world. Now, Alison Larkin's critically acclaimed narrations of Austen's six completed novels are brought together in this very special 200th anniversary audio edition. \\\"Alison Larkin's narration will captivate listeners from the first sentence\\\", raves <i>AudioFile</i> magazine about the Earphones Award-winning recording of <i>Sense and Sensibility</i>, which starts the collection. </p> <p>Hailed by <i>The Times</i> as \\\"marvelously light footed...hugely entertaining,\\\" Alison Larkin is the perfect vessel to bring the deft, satirical novels of Jane Austen to sparkling new life.</p> <p>Alison Larkin is the best-selling author of <i>The English American</i>, a comedienne and the award-winning narrator of over 150 audiobooks. In addition to <i>Sense and Sensibility</i>, <i>Pride and Prejudice with Songs from Regency England</i>, <i>Mansfield Park</i>, <i>Persuasion & Poems, Emma</i> and <i>Northanger Abbey</i> and the <i>History of England</i> by Jane Austen, other classic narrations include Lewis Carroll's <i>Alice in Wonderland</i> and <i>Through the Looking Glass</i>;<i> Fairytales of the Fiercer Sex</i> by the Brothers Grimm, et al; Oscar Wilde's <i>The Importance of Being Earnest </i>(with James Warwick); <i>Peter Pan & the Inconsiderate Waiter</i>; and Agatha Christie's <i>The Secret Adversary</i>.</p> <p>Title and end music: \\\"The Lonely Ash Grove\\\", sung by Alison Larkin.</p>\",\"title\":\"The Complete Novels : Sense and Sensibility, Pride and Prejudice, Mansfield Park, Emma, Northanger Abbey and Persuasion\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B0HPJNCQD8",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B0HPJNCQD8\",\"authors\":[{\"asin\":\"B0HFF5DN8Z\",\"name\":\"Jane Austen\"}],\"description\":\"This audiobook is narrated by an AI Voice. When the eligible Mr. Bingley arrives in Hertfordshire, the Bennet family sees its fortune made -- until his proud friend Mr. Darcy dismisses the lively Elizabeth Bennet as merely \\\"tolerable.\\\" Across drawing rooms and deer parks, letter-writing and...\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"18574426011\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"18574456011\",\"name\":\"Genre Fiction\",\"type\":\"tag\"},{\"asin\":\"18574905011\",\"name\":\"Christian Fiction\",\"type\":\"tag\"},{\"asin\":\"18574910011\",\"name\":\"Romance\",\"type\":\"tag\"},{\"asin\":\"18574521011\",\"name\":\"World Literature\",\"type\":\"tag\"},{\"asin\":\"18574541011\",\"name\":\"United States\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/91wyrkwj3tL.jpg\",\"isAdult\":false,\"isbn\":\"9798179303633\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"AI Voice Alex Mercer\"}],\"publisherName\":\"Independently Published\",\"rating\":\"0.0\",\"region\":\"us\",\"releaseDate\":\"2026-10-28T00:00:00.000Z\",\"runtimeLengthMin\":662,\"summary\":\"This audiobook is narrated by an AI Voice. <br />When the eligible Mr. Bingley arrives in Hertfordshire, the Bennet family sees its fortune made -- until his proud friend Mr. Darcy dismisses the lively Elizabeth Bennet as merely \\\"tolerable.\\\" Across drawing rooms and deer parks, letter-writing and misunderstandings, Jane Austen's most beloved novel turns a marriage plot into a duel of wits: two people too clever for their own happiness, too honest to pretend, and too proud to say so. Lydia elopes, Darcy intervenes, Lady Catherine fumes, and love arrives quietly at dawn. Narrated by Alex Mercer.\",\"title\":\"Pride and Prejudice\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B003ACK4MO",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B003ACK4MO\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"description\":\"Charles Bingley, a wealthy young gentleman, has moved into Netherfield Park manor, which causes much excitement among the five unmarried daughters of the Bennet household.....\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"18574426011\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"18574449011\",\"name\":\"Classics\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/81Y3W2fuxTL.jpg\",\"isAdult\":false,\"isbn\":\"9780984375950\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Helen Lisanti\"}],\"publisherName\":\"Cherry Hill Publishing, LLC\",\"ratings\":{\"value\":\"4.5\",\"numRatings\":485,\"numReviews\":34,\"distribution\":{\"five\":318,\"four\":106,\"three\":35,\"two\":15,\"one\":11},\"performanceDistribution\":{\"five\":191,\"four\":89,\"three\":23,\"two\":12,\"one\":14},\"storyDistribution\":{\"five\":263,\"four\":44,\"three\":17,\"two\":4,\"one\":7}},\"rating\":\"4.5\",\"region\":\"us\",\"releaseDate\":\"2010-02-27T00:00:00.000Z\",\"runtimeLengthMin\":780,\"summary\":\"<p>Charles Bingley, a wealthy young gentleman, has moved into Netherfield Park manor, which causes much excitement in the village of Longbourn, especially among the five unmarried daughters of the Bennet household. Despite many romatic complications, the overall tone of this classic novel is, as Jane Austen described it, “light and bright, and sparkling”.</p>\",\"title\":\"Pride and Prejudice\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B009KSQRGO",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B009KSQRGO\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"description\":\"Austen’s classic tale of love and values in the class-conscious England of the late 18th century.\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"18574426011\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"18580518011\",\"name\":\"Romance\",\"type\":\"genre\"},{\"asin\":\"18574449011\",\"name\":\"Classics\",\"type\":\"tag\"},{\"asin\":\"18574482011\",\"name\":\"Historical Fiction\",\"type\":\"tag\"},{\"asin\":\"18580524011\",\"name\":\"Historical\",\"type\":\"tag\"},{\"asin\":\"18580528011\",\"name\":\"Regency\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/81HTGFf6ppL.jpg\",\"isAdult\":false,\"isbn\":\"9781927038918\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Victoria Mcgee\"}],\"publisherName\":\"Trout Lake Media\",\"ratings\":{\"value\":\"4.4\",\"numRatings\":575,\"numReviews\":54,\"distribution\":{\"five\":381,\"four\":96,\"three\":51,\"two\":17,\"one\":30},\"performanceDistribution\":{\"five\":248,\"four\":113,\"three\":68,\"two\":33,\"one\":38},\"storyDistribution\":{\"five\":412,\"four\":54,\"three\":23,\"two\":6,\"one\":10}},\"rating\":\"4.4\",\"region\":\"us\",\"releaseDate\":\"2012-10-03T00:00:00.000Z\",\"runtimeLengthMin\":737,\"summary\":\"<p>Austen’s classic tale of love and values in the class-conscious England of the late 18th century is her most beloved. The story follows Elizabeth Bennet, one of five sisters, as she deals with issues of manners, upbringing, morality, education, and marriage in landed-gentry society. One of the most popular novels of all time. Has been adapted to countless variations for the screen.</p>\",\"title\":\"Pride and Prejudice\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B0DD7X9Y6D",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B0DD7X9Y6D\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"},{\"asin\":\"B000APWO72\",\"name\":\"Charlotte Brontë\"},{\"asin\":\"B08G1XGYJJ\",\"name\":\"Anne Brontë\"},{\"asin\":\"B000APRKSA\",\"name\":\"Emily Brontë\"}],\"copyright\":2026,\"description\":\"The Complete Brontë Sisters and Jane Austen Collection brings together four of the most influential female authors of the 19th century.\",\"formatType\":\"highlights\",\"genres\":[{\"asin\":\"18574426011\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"18574449011\",\"name\":\"Classics\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/81OQDCt9NPL.jpg\",\"isAdult\":false,\"isbn\":\"9781805363354\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Joanne Froggatt\"},{\"name\":\"Kristin Atherton\"},{\"name\":\"Adjoa Andoh\"},{\"name\":\"Rachel Atkins\"},{\"name\":\"Jonathan Keeble\"},{\"name\":\"Emma Gregory\"},{\"name\":\"Ben Allen\"},{\"name\":\"Fenella Woolgar\"},{\"name\":\"Karen Cass\"}],\"publisherName\":\"SNR Audio\",\"ratings\":{\"value\":\"4.9\",\"numRatings\":16,\"numReviews\":9,\"distribution\":{\"five\":15,\"four\":1,\"three\":0,\"two\":0,\"one\":0},\"performanceDistribution\":{\"five\":15,\"four\":1,\"three\":0,\"two\":0,\"one\":0},\"storyDistribution\":{\"five\":16,\"four\":0,\"three\":0,\"two\":0,\"one\":0}},\"rating\":\"4.8\",\"region\":\"us\",\"releaseDate\":\"2025-03-24T00:00:00.000Z\",\"runtimeLengthMin\":12313,\"subtitle\":\"Jane Eyre, Wuthering Heights, Agnes Grey, Pride and Prejudice, Emma, & More\",\"summary\":\"<p></p><p><b><i>The Complete Brontë Sisters and Jane Austen Collection</i></b> brings together four of the most influential female authors of the 19th century. The collection includes Austen's 7 novels, selected short fiction, and a selection of her letters; alongside all 7 of the Brontë sisters' completed novels, as-well as a selection of the poetry which all three sisters published. Read by an outstanding cast including Joanne Froggatt and Adjoa Andoh, this collection is the perfect opportunity to delve beyond <i>Pride and Prejudice</i>, <i>Wuthering Heights</i> and <i>Jane Eyre</i> (although outstanding versions of all are here if you want to start with their most prominent works) and discover the rest of the work published by Jane Austen and Charlotte, Emily, and Anne Brontë.</p><p>The stories included here, in chronological order, are:</p><p><b>Emily Brontë</b><br /></p><ul><li><i>Wuthering Heights</i>, read by Adjoa Andoh</li></ul><p><br /><b>Charlotte Brontë</b><br /></p><ul><li><i>Jane Eyre</i>, read by Rachel Atkins</li><li><i>Villette</i>, read by Kristin Atherton</li><li><i>Shirley</i>, read by Emma Gregory</li><li><i>The Professor</i>, read by Ben Allen</li></ul><p><br /><b>Anne Brontë</b><br /></p><ul><li><i>Agnes Grey</i>, read by Kristin Atherton</li><li><i>The Tenant of Wildfell Hall</i>, read by Jonathan Keeble and Emma Gregory</li></ul><p><br /><b>Brontë Sisters</b><br /></p><ul><li><i>Selected Poems</i>, read by Emma Gregory</li></ul><p><br /><b>Jane Austen</b><br /></p><ul><li><i>Pride and Prejudice</i>, read by Joanne Froggatt</li><li><i>Sense and Sensibility</i>, read by Rachel Atkins</li><li><i>Mansfield Park</i>, read by Fenella Woolgar</li><li><i>Emma</i>, read by Rachel Atkins</li><li><i>Northanger Abbey</i>, read by Karen Cass</li><li><i>Persuasion</i>, read by Emma Gregory</li><li><i>Sanditon</i>, read by Kritstin Atherton</li><li><i>Lady Susan</i>, read by Kritstin Atherton</li><li><i>Fredric and Elfrida</i>, read by Kritstin Atherton</li><li><i>The Watsons</i>, read by Kritstin Atherton</li><li><i>Love and Friendship</i>, read by Kritstin Atherton</li><li><i>The History of England</i>, read by Kritstin Atherton</li><li><i>Lesley Castle</i>, read by Kritstin Atherton</li><li><i>Juvenile Letters</i>, read by Kritstin Atherton</li></ul><p><br />The full cast includes: Joanne Froggatt, Kristin Atherton; Adjoa Andoh; Rachel Atkins; Jonathan Keeble; Emma Gregory; and Ben Allen.</p><p><b>This audiobook is fully indexed. Once downloaded, each book and chapter will be listed so you can easily navigate to the individual section.</b></p><p></p>\",\"title\":\"The Complete Brontë Sisters and Jane Austen Collection: 14 Novels, Short Stories, Letters, & Poetry\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B002V01ILM",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B002V01ILM\",\"authors\":[{\"name\":\"Jane Austen\"}],\"description\":\"SPECIAL OFFER: Get the full text of this classic novel as an eBook when you purchase the audio. You'll receive an e-mail with a link to download the eBook after your purchase is confirmed. Having the novel in convenient Adobe Acrobat (PDF) format will allow you to read along with the audio...\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"18574426011\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"18580518011\",\"name\":\"Romance\",\"type\":\"genre\"},{\"asin\":\"18574449011\",\"name\":\"Classics\",\"type\":\"tag\"},{\"asin\":\"18574482011\",\"name\":\"Historical Fiction\",\"type\":\"tag\"},{\"asin\":\"18580524011\",\"name\":\"Historical\",\"type\":\"tag\"},{\"asin\":\"18580528011\",\"name\":\"Regency\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/91t0vgpD3PL.jpg\",\"isAdult\":false,\"isbn\":\"9781400176335\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Josephine Bailey\"}],\"publisherName\":\"Tantor Audio\",\"ratings\":{\"value\":\"4.6\",\"numRatings\":439,\"numReviews\":24,\"distribution\":{\"five\":315,\"four\":83,\"three\":24,\"two\":11,\"one\":6},\"performanceDistribution\":{\"five\":187,\"four\":69,\"three\":17,\"two\":6,\"one\":2},\"storyDistribution\":{\"five\":228,\"four\":41,\"three\":11,\"two\":2,\"one\":3}},\"rating\":\"4.6\",\"region\":\"us\",\"releaseDate\":\"2008-03-12T00:00:00.000Z\",\"runtimeLengthMin\":680,\"summary\":\"<p><b>SPECIAL OFFER: Get the full text of this classic novel as an eBook when you purchase the audio. You'll receive an e-mail with a link to download the eBook after your purchase is confirmed. Having the novel in convenient Adobe Acrobat (PDF) format will allow you to read along with the audio, perform a \\\"cover to cover\\\" search for your favorite passages, and more.</b> </p> <p><i>Pride and Prejudice</i> captures the affections of class-conscious 18th-century English families with matrimonial aims and rivalries. This story of the Bennet family and the novel's two protagonists, Elizabeth Bennet and Mr. Darcy, is told with a wit that author Jane Austen feared might prove \\\"rather too light and bright, and sparkling\\\".</p> <p>The romantic clash between the opinionated Elizabeth and her proud beau, Mr. Darcy, is a splendid performance of civilized sparring. Austen's artistry is also apparent in the delineation of the minor characters: the ill-matched Mr. and Mrs. Bennet, Charles Bingley and his sisters, and particularly the fatuous Mr. Collins, whose proposal to Elizabeth is one of the finest comic passages in English literature.</p> <p>Austen's radiant wit sparkles as her characters dance a delicate quadrille of flirtation and intrigue, making this book the most superb comedy of manners of Regency England.</p> <p><b>PLEASE NOTE: When you purchase this title, the accompanying PDF will be available in your Audible Library along with the audio. </b></p>\",\"title\":\"Pride and Prejudice\"}"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "title": "Pride and Prejudice",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Rosamund Pike",
+      "publisher": "Audible Studios",
+      "publishedYear": "2015",
+      "description": "<p>One of Jane Austen’s most beloved works, <i>Pride and Prejudice</i>, is vividly brought to life by Academy Award nominee Rosamund Pike (<i>Gone Girl</i>). In her bright and energetic performance of this British classic, she expertly captures Austen’s signature wit and tone. Her attention to detail, her literary background, and her performance in the 2005 feature film version of the novel provide the perfect foundation from which to convey the story of Elizabeth Bennet, her four sisters, and the inimitable Mr. Darcy. </p> <p>In <i>Pride and Prejudice</i>, the Bennet sisters try to find their way in the repressive strictures of 19th-century society. Austen shows the folly of judging by first impressions and the experience of falling in love, and she superbly describes a world which, despite being more than two centuries old, still resonates with modern concerns. </p>",
+      "cover": "https://m.media-amazon.com/images/I/91qW00x+vWL.jpg",
+      "asin": "B016LN23CC",
+      "isbn": "9781603932493",
+      "genres": [
+        "Literature & Fiction",
+        "Romance"
+      ],
+      "tags": [
+        "Classics",
+        "Historical Fiction",
+        "Historical"
+      ],
+      "series": [
+        {
+          "series": "Jane Austen's Novels",
+          "sequence": ""
+        }
+      ],
+      "language": "English",
+      "duration": 695,
+      "region": "us",
+      "rating": "4.8",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Pride and Prejudice",
+      "subtitle": null,
+      "author": "Jane Austen, Lulu Raczka",
+      "narrator": "Marisa Abela, Harris Dickinson, Glenn Close, Marianne Jean-Baptiste, Bill Nighy, Sophie Wilde, Will Poulter, Jessie Buckley, Toheeb Jimoh, Patricia Allison, Bertie Carvel, Leah Harvey, David Gyasi, Rosalind Eleazar, full cast",
+      "publisher": "Audible Originals",
+      "publishedYear": "2025",
+      "description": "<p>Grab your sisters and cinch those corsets! This is a retelling of Jane Austen’s beloved <i>Pride and Prejudice </i>like no other, performed by a remarkable new cast with an original score by Grammy-nominated composer, Morgan Kibby.</p> <p>Elizabeth Bennet has no intention of settling for any man, or frankly any life, that isn’t lived entirely on her terms. She will marry for love, dance when she wants to dance, and—if at all possible—find a quiet spot to read without being interrupted. But when she’s introduced to the wealthy and completely insufferable Mr. Darcy, everything she thought she knew comes into question.</p> <p>Get an intimate glimpse inside Elizabeth’s mind as she reckons with what it means to stay true to oneself while opening your heart to new possibilities.</p> <p>Starring Marisa Abela as Elizabeth Bennet, Harris Dickinson as Mr. Darcy, Marianne Jean-Baptiste and Bill Nighy as Mrs. and Mr. Bennet, and Glenn Close as Lady Catherine de Bourgh.</p> <p><b>Available in Dolby Atmos on Audible.</b></p>",
+      "cover": "https://m.media-amazon.com/images/I/91NMgQ9iwNL.jpg",
+      "asin": "B0FBS2CPR7",
+      "isbn": "",
+      "genres": [
+        "Literature & Fiction",
+        "Romance"
+      ],
+      "tags": [
+        "Classics"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 274,
+      "region": "us",
+      "rating": "4.8",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Pride and Prejudice [Audible Studios]",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Lindsay Duncan",
+      "publisher": "Audible Studios",
+      "publishedYear": "2006",
+      "description": "\"His perfect indifference, and your pointed dislike, make it so delightfully absurd!\" <p><i>Pride and Prejudice</i> has delighted generations of readers with its unforgettable cast of characters, carefully choreographed plot, and a hugely entertaining view of the world and its absurdities. With the arrival of eligible young men in their neighbourhood, the lives of Mr and Mrs Bennet and their five daughters are turned inside out and upside down. Pride encounters prejudice, upward-mobility confronts social disdain, and quick-wittedness challenges sagacity, as misconceptions and hasty judgements lead to heartache and scandal, but eventually to true understanding, self-knowledge, and love. In this supremely satisfying story, Jane Austen balances comedy with seriousness, and witty observation with profound insight. If Elizabeth Bennet returns again and again to her letter from Mr Darcy, readers of the novel are drawn even more irresistibly by its captivating wisdom.</p>",
+      "cover": "https://m.media-amazon.com/images/I/91bdi4YdErL.jpg",
+      "asin": "B0036JWYQ0",
+      "isbn": "9781408402078",
+      "genres": [
+        "Literature & Fiction",
+        "Romance"
+      ],
+      "tags": [
+        "Classics",
+        "Historical Fiction",
+        "Historical",
+        "Regency"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 723,
+      "region": "us",
+      "rating": "4.7",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Pride and Prejudice (AmazonClassics Edition)",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Sharon Williams",
+      "publisher": "Brilliance Audio",
+      "publishedYear": "2017",
+      "description": "<p>Love is in the air when five sisters discover that a wealthy and eligible bachelor is suddenly within reach. But it is his friend, the haughty Mr. Darcy, who becomes smitten. Unfortunately for him, the object of his affection is not so easily swayed. </p> <p>One of the most popular characters in English literature, Elizabeth Bennet is intelligent, witty, well-spoken and ahead of her time. If the terrible rumors about Mr. Darcy are true, he doesn't stand a chance. Yet not all gossip is to be believed when marriage, money, and reputations are on the line. Will Elizabeth and Mr. Darcy circumvent her haste, his ego, and society's expectations to find love? </p> <p>Written more than two centuries ago, Jane Austen's enduring story of manners, family, and love continues to delight new generations of listeners. </p> <p>AmazonClassics brings you timeless works from the masters of storytelling. Ideal for anyone who wants to hear a great work for the first time or rediscover an old favorite, these new editions open the door to literature's most unforgettable characters and beloved worlds. </p> <p><b>Revised edition: Previously published as <i>Pride and Prejudice</i>, this edition of <i>Pride and Prejudice (AmazonClassics Edition)</i> includes editorial revisions.</b> </p>",
+      "cover": "https://m.media-amazon.com/images/I/81vWn48mtdL.jpg",
+      "asin": "B072WWRBQT",
+      "isbn": "9781543630930",
+      "genres": [
+        "Literature & Fiction",
+        "Romance"
+      ],
+      "tags": [
+        "Classics",
+        "Historical Fiction",
+        "Historical"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 667,
+      "region": "us",
+      "rating": "4.5",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "The Complete Novels : Sense and Sensibility, Pride and Prejudice, Mansfield Park, Emma, Northanger Abbey and Persuasion",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Alison Larkin",
+      "publisher": "Alison Larkin Presents",
+      "publishedYear": "2017",
+      "description": "<p>“…narrating the novels of Jane Austen reminded me that no matter how much the world changes, human nature never does.” (Alison Larkin)</p> <p>Ever since Colin Firth's Mr. Darcy emerged from the lake in the BBC adaptation of <i>Pride and Prejudice</i>, the novels of Jane Austen have become more popular than ever, delighting millions of fans all over the world. Now, Alison Larkin's critically acclaimed narrations of Austen's six completed novels are brought together in this very special 200th anniversary audio edition. \"Alison Larkin's narration will captivate listeners from the first sentence\", raves <i>AudioFile</i> magazine about the Earphones Award-winning recording of <i>Sense and Sensibility</i>, which starts the collection. </p> <p>Hailed by <i>The Times</i> as \"marvelously light footed...hugely entertaining,\" Alison Larkin is the perfect vessel to bring the deft, satirical novels of Jane Austen to sparkling new life.</p> <p>Alison Larkin is the best-selling author of <i>The English American</i>, a comedienne and the award-winning narrator of over 150 audiobooks. In addition to <i>Sense and Sensibility</i>, <i>Pride and Prejudice with Songs from Regency England</i>, <i>Mansfield Park</i>, <i>Persuasion & Poems, Emma</i> and <i>Northanger Abbey</i> and the <i>History of England</i> by Jane Austen, other classic narrations include Lewis Carroll's <i>Alice in Wonderland</i> and <i>Through the Looking Glass</i>;<i> Fairytales of the Fiercer Sex</i> by the Brothers Grimm, et al; Oscar Wilde's <i>The Importance of Being Earnest </i>(with James Warwick); <i>Peter Pan & the Inconsiderate Waiter</i>; and Agatha Christie's <i>The Secret Adversary</i>.</p> <p>Title and end music: \"The Lonely Ash Grove\", sung by Alison Larkin.</p>",
+      "cover": "https://m.media-amazon.com/images/I/816XnAKPE+L.jpg",
+      "asin": "B077K4VD4D",
+      "isbn": "",
+      "genres": [
+        "Literature & Fiction",
+        "Romance"
+      ],
+      "tags": [
+        "Classics",
+        "Historical Fiction",
+        "World Literature",
+        "European",
+        "Historical",
+        "Regency"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 4862,
+      "region": "us",
+      "rating": "4.6",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Pride and Prejudice",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "AI Voice Alex Mercer",
+      "publisher": "Independently Published",
+      "publishedYear": "2026",
+      "description": "This audiobook is narrated by an AI Voice. <br />When the eligible Mr. Bingley arrives in Hertfordshire, the Bennet family sees its fortune made -- until his proud friend Mr. Darcy dismisses the lively Elizabeth Bennet as merely \"tolerable.\" Across drawing rooms and deer parks, letter-writing and misunderstandings, Jane Austen's most beloved novel turns a marriage plot into a duel of wits: two people too clever for their own happiness, too honest to pretend, and too proud to say so. Lydia elopes, Darcy intervenes, Lady Catherine fumes, and love arrives quietly at dawn. Narrated by Alex Mercer.",
+      "cover": "https://m.media-amazon.com/images/I/91wyrkwj3tL.jpg",
+      "asin": "B0HPJNCQD8",
+      "isbn": "9798179303633",
+      "genres": [
+        "Literature & Fiction"
+      ],
+      "tags": [
+        "Genre Fiction",
+        "Christian Fiction",
+        "Romance",
+        "World Literature",
+        "United States"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 662,
+      "region": "us",
+      "rating": "0.0",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Pride and Prejudice",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Helen Lisanti",
+      "publisher": "Cherry Hill Publishing, LLC",
+      "publishedYear": "2010",
+      "description": "<p>Charles Bingley, a wealthy young gentleman, has moved into Netherfield Park manor, which causes much excitement in the village of Longbourn, especially among the five unmarried daughters of the Bennet household. Despite many romatic complications, the overall tone of this classic novel is, as Jane Austen described it, “light and bright, and sparkling”.</p>",
+      "cover": "https://m.media-amazon.com/images/I/81Y3W2fuxTL.jpg",
+      "asin": "B003ACK4MO",
+      "isbn": "9780984375950",
+      "genres": [
+        "Literature & Fiction"
+      ],
+      "tags": [
+        "Classics"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 780,
+      "region": "us",
+      "rating": "4.5",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Pride and Prejudice",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Victoria Mcgee",
+      "publisher": "Trout Lake Media",
+      "publishedYear": "2012",
+      "description": "<p>Austen’s classic tale of love and values in the class-conscious England of the late 18th century is her most beloved. The story follows Elizabeth Bennet, one of five sisters, as she deals with issues of manners, upbringing, morality, education, and marriage in landed-gentry society. One of the most popular novels of all time. Has been adapted to countless variations for the screen.</p>",
+      "cover": "https://m.media-amazon.com/images/I/81HTGFf6ppL.jpg",
+      "asin": "B009KSQRGO",
+      "isbn": "9781927038918",
+      "genres": [
+        "Literature & Fiction",
+        "Romance"
+      ],
+      "tags": [
+        "Classics",
+        "Historical Fiction",
+        "Historical",
+        "Regency"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 737,
+      "region": "us",
+      "rating": "4.4",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "The Complete Brontë Sisters and Jane Austen Collection: 14 Novels, Short Stories, Letters, & Poetry",
+      "subtitle": "Jane Eyre, Wuthering Heights, Agnes Grey, Pride and Prejudice, Emma, & More",
+      "author": "Jane Austen, Charlotte Brontë, Anne Brontë, Emily Brontë",
+      "narrator": "Joanne Froggatt, Kristin Atherton, Adjoa Andoh, Rachel Atkins, Jonathan Keeble, Emma Gregory, Ben Allen, Fenella Woolgar, Karen Cass",
+      "publisher": "SNR Audio",
+      "publishedYear": "2025",
+      "description": "<p></p><p><b><i>The Complete Brontë Sisters and Jane Austen Collection</i></b> brings together four of the most influential female authors of the 19th century. The collection includes Austen's 7 novels, selected short fiction, and a selection of her letters; alongside all 7 of the Brontë sisters' completed novels, as-well as a selection of the poetry which all three sisters published. Read by an outstanding cast including Joanne Froggatt and Adjoa Andoh, this collection is the perfect opportunity to delve beyond <i>Pride and Prejudice</i>, <i>Wuthering Heights</i> and <i>Jane Eyre</i> (although outstanding versions of all are here if you want to start with their most prominent works) and discover the rest of the work published by Jane Austen and Charlotte, Emily, and Anne Brontë.</p><p>The stories included here, in chronological order, are:</p><p><b>Emily Brontë</b><br /></p><ul><li><i>Wuthering Heights</i>, read by Adjoa Andoh</li></ul><p><br /><b>Charlotte Brontë</b><br /></p><ul><li><i>Jane Eyre</i>, read by Rachel Atkins</li><li><i>Villette</i>, read by Kristin Atherton</li><li><i>Shirley</i>, read by Emma Gregory</li><li><i>The Professor</i>, read by Ben Allen</li></ul><p><br /><b>Anne Brontë</b><br /></p><ul><li><i>Agnes Grey</i>, read by Kristin Atherton</li><li><i>The Tenant of Wildfell Hall</i>, read by Jonathan Keeble and Emma Gregory</li></ul><p><br /><b>Brontë Sisters</b><br /></p><ul><li><i>Selected Poems</i>, read by Emma Gregory</li></ul><p><br /><b>Jane Austen</b><br /></p><ul><li><i>Pride and Prejudice</i>, read by Joanne Froggatt</li><li><i>Sense and Sensibility</i>, read by Rachel Atkins</li><li><i>Mansfield Park</i>, read by Fenella Woolgar</li><li><i>Emma</i>, read by Rachel Atkins</li><li><i>Northanger Abbey</i>, read by Karen Cass</li><li><i>Persuasion</i>, read by Emma Gregory</li><li><i>Sanditon</i>, read by Kritstin Atherton</li><li><i>Lady Susan</i>, read by Kritstin Atherton</li><li><i>Fredric and Elfrida</i>, read by Kritstin Atherton</li><li><i>The Watsons</i>, read by Kritstin Atherton</li><li><i>Love and Friendship</i>, read by Kritstin Atherton</li><li><i>The History of England</i>, read by Kritstin Atherton</li><li><i>Lesley Castle</i>, read by Kritstin Atherton</li><li><i>Juvenile Letters</i>, read by Kritstin Atherton</li></ul><p><br />The full cast includes: Joanne Froggatt, Kristin Atherton; Adjoa Andoh; Rachel Atkins; Jonathan Keeble; Emma Gregory; and Ben Allen.</p><p><b>This audiobook is fully indexed. Once downloaded, each book and chapter will be listed so you can easily navigate to the individual section.</b></p><p></p>",
+      "cover": "https://m.media-amazon.com/images/I/81OQDCt9NPL.jpg",
+      "asin": "B0DD7X9Y6D",
+      "isbn": "9781805363354",
+      "genres": [
+        "Literature & Fiction"
+      ],
+      "tags": [
+        "Classics"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 12313,
+      "region": "us",
+      "rating": "4.8",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Pride and Prejudice",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Josephine Bailey",
+      "publisher": "Tantor Audio",
+      "publishedYear": "2008",
+      "description": "<p><b>SPECIAL OFFER: Get the full text of this classic novel as an eBook when you purchase the audio. You'll receive an e-mail with a link to download the eBook after your purchase is confirmed. Having the novel in convenient Adobe Acrobat (PDF) format will allow you to read along with the audio, perform a \"cover to cover\" search for your favorite passages, and more.</b> </p> <p><i>Pride and Prejudice</i> captures the affections of class-conscious 18th-century English families with matrimonial aims and rivalries. This story of the Bennet family and the novel's two protagonists, Elizabeth Bennet and Mr. Darcy, is told with a wit that author Jane Austen feared might prove \"rather too light and bright, and sparkling\".</p> <p>The romantic clash between the opinionated Elizabeth and her proud beau, Mr. Darcy, is a splendid performance of civilized sparring. Austen's artistry is also apparent in the delineation of the minor characters: the ill-matched Mr. and Mrs. Bennet, Charles Bingley and his sisters, and particularly the fatuous Mr. Collins, whose proposal to Elizabeth is one of the finest comic passages in English literature.</p> <p>Austen's radiant wit sparkles as her characters dance a delicate quadrille of flirtation and intrigue, making this book the most superb comedy of manners of Regency England.</p> <p><b>PLEASE NOTE: When you purchase this title, the accompanying PDF will be available in your Audible Library along with the audio. </b></p>",
+      "cover": "https://m.media-amazon.com/images/I/91t0vgpD3PL.jpg",
+      "asin": "B002V01ILM",
+      "isbn": "9781400176335",
+      "genres": [
+        "Literature & Fiction",
+        "Romance"
+      ],
+      "tags": [
+        "Classics",
+        "Historical Fiction",
+        "Historical",
+        "Regency"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 680,
+      "region": "us",
+      "rating": "4.6",
+      "abridged": false,
+      "explicit": false
+    }
+  ]
+}
