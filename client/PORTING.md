@@ -231,7 +231,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 14
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
 | `lib/upload-helpers.ts` `getItemsFromDrop` | A dropped item without a file-system entry (`webkitGetAsEntry()` is `null`, e.g. text dragged in with files) threw a `TypeError` inside the traversal: the promise never settled, so the whole drop staged nothing | The `null` entry is skipped; the rest of the drop is staged | Visible legacy bug fixed (P4-R39) |
 | `components/tables/UploadedFilesTable.tsx` type column | `{{ file.filetype }}` prints `false` for a file `checkFileType` did not recognise (shown in the Other Files table) | Same: prints `false` | User-visible legacy quirk, ported as is |
 | `pages/upload/index.tsx` upload cards | Cards are keyed by the item index, so a second drop reuses the cards and keeps text typed into the first drop's #1, #2 … | Same (`key={item.index}`) | User-visible legacy quirk, ported as is |
