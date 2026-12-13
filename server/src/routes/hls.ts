@@ -1,8 +1,75 @@
+import { access } from 'node:fs/promises'
+import { basename, extname, isAbsolute, join, relative } from 'node:path'
 import { Hono } from 'hono'
 import type { AppEnv } from '../app'
 import type { AppDeps } from '../deps'
+import { sendFile } from '../http/send-file'
+import { sendStatus } from '../http/send-status'
+import { logger } from '../lib/logger'
+
+// Legacy `routers/HlsRouter.js`. No auth: the open stream id is the credential, as in legacy.
+
+/** Legacy `parseSegmentFilename`: the number after the first `-` of the basename (`output-12.ts` → 12). */
+const parseSegmentFilename = (filename: string): number => Number(basename(filename, extname(filename)).split('-')[1])
+
+/** Legacy `validateStreamFilePath`: the file must be inside the stream dir (prevents arbitrary file reads). */
+const validateStreamFilePath = (streamDir: string, filepath: string): boolean => {
+  const rel = relative(streamDir, filepath)
+  return !!rel && !rel.startsWith('..') && !isAbsolute(rel)
+}
+
+/** Legacy `fs.pathExists` (fs-extra): true for anything that exists, file or directory. */
+const pathExists = (path: string) => access(path).then(() => true, () => false)
 
 /** A4 `/hls/:stream/:file`, mounted at `<base>/hls`. Pre-mounted in `app.ts` (S4); the area adds its routes here. */
 export function hlsRoutes(deps: AppDeps): Hono<AppEnv> {
-  return new Hono<AppEnv>()
+  const router = new Hono<AppEnv>()
+  const streamsPath = join(deps.config.metadataPath, 'streams')
+
+  // Legacy `streamFileRequest`: file must have extname .ts or .m3u8.
+  router.get('/:stream/:file', async (c) => {
+    const { stream: streamId, file } = c.req.param()
+    // Ensure stream is open (legacy `PlaybackSessionManager.getStream`: the open session's stream)
+    const stream = deps.areas.playback.playbackSessions.getStream(streamId)
+    if (!stream) {
+      logger.error(`[HlsRouter] Stream "${streamId}" does not exist`)
+      return sendStatus(c, 404)
+    }
+
+    // Ensure stream filepath is valid
+    const streamDir = join(streamsPath, streamId)
+    const fullFilePath = join(streamDir, file)
+    if (!validateStreamFilePath(streamDir, fullFilePath)) {
+      logger.error(`[HlsRouter] Invalid file parameter "${file}"`)
+      return sendStatus(c, 400)
+    }
+
+    const fileExt = extname(file)
+    if (fileExt !== '.ts' && fileExt !== '.m3u8') {
+      logger.error(`[HlsRouter] Invalid file parameter "${file}" extname. Must be .ts or .m3u8`)
+      return sendStatus(c, 400)
+    }
+
+    if (!(await pathExists(fullFilePath))) {
+      logger.warn('File path does not exist', fullFilePath)
+      if (fileExt === '.ts') {
+        const segNum = parseSegmentFilename(file)
+        if (stream.isResetting) {
+          logger.info(`[HlsRouter] Stream ${streamId} is currently resetting`)
+        } else {
+          const startTimeForReset = await stream.checkSegmentNumberRequest(segNum)
+          if (startTimeForReset) {
+            // HLS.js will restart the stream at the new time
+            logger.info(`[HlsRouter] Resetting Stream - notify client @${startTimeForReset}s`)
+            deps.ports.realtime.emitter('stream_reset', { startTime: startTimeForReset, streamId: stream.id })
+          }
+        }
+      }
+      return sendStatus(c, 404)
+    }
+
+    return sendFile(c, fullFilePath)
+  })
+
+  return router
 }

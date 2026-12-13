@@ -49,7 +49,7 @@ export const bookHasAudioTracks = (book: Pick<BookExpanded, 'audioFiles'>): bool
 export const bookHasMediaFiles = (book: Pick<BookExpanded, 'audioFiles' | 'ebookFile'>): boolean => bookHasAudioTracks(book) || !!book.ebookFile
 
 /** Legacy `Book.oldMetadataToJSON`: the old model kept metadata in a separate object. */
-function oldMetadataToJSON(book: BookExpanded) {
+export function bookOldMetadataToJSON(book: BookExpanded) {
   return {
     title: book.title,
     subtitle: book.subtitle,
@@ -95,7 +95,7 @@ function oldMetadataToJSONMinified(book: BookExpanded) {
 /** Legacy `Book.oldMetadataToJSONExpanded`: `oldMetadataToJSON` plus the derived names, in this order. */
 function oldMetadataToJSONExpanded(book: BookExpanded) {
   return {
-    ...oldMetadataToJSON(book),
+    ...bookOldMetadataToJSON(book),
     titleIgnorePrefix: getTitlePrefixAtEnd(book.title, sortingPrefixes()),
     authorName: bookAuthorName(book),
     authorNameLF: bookAuthorNameLF(book),
@@ -115,7 +115,7 @@ export function bookToOldJSON(book: BookExpanded, libraryItemId: string) {
   return {
     id: book.id,
     libraryItemId,
-    metadata: oldMetadataToJSON(book),
+    metadata: bookOldMetadataToJSON(book),
     coverPath: book.coverPath,
     tags: [...(book.tags || [])],
     audioFiles: structuredClone(book.audioFiles),
