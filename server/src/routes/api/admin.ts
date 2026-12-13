@@ -150,6 +150,14 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
       if (genre instanceof Response) return genre
       return json(c, { numItemsUpdated: await tagsGenres.deleteGenre(genre) })
     })
+    .get('/logger-data', (c) => {
+      const user = c.get('user')!
+      if (!isAdminOrUp(user)) {
+        logger.error(`[MiscController] Non-admin user "${user.username}" attempted to get logger data`)
+        return sendStatus(c, 403)
+      }
+      return json(c, { currentDailyLogs: deps.areas.admin.dailyLogs.getMostRecentCurrentDailyLogs() })
+    })
     .post('/validate-cron', (c) => {
       const expression = c.get('body').expression
       if (!expression) return sendStatus(c, 400)

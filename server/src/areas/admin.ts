@@ -1,4 +1,6 @@
 import type { BaseDeps } from '../deps'
+import { logSinks, type LogSinks } from '../lib/log-sinks'
+import { DailyLogManager } from '../services/admin/daily-log'
 import { AdminSettingsService } from '../services/admin/settings'
 import { TagsGenresService } from '../services/admin/tags-genres'
 import type { AreaBag } from '.'
@@ -9,11 +11,23 @@ export interface AdminArea extends AreaBag {
   settings: AdminSettingsService
   /** Legacy `MiscController` tag and genre routes. */
   tagsGenres: TagsGenresService
+  /** Legacy `LogManager`: daily log files, crash log, `GET /logger-data`. */
+  dailyLogs: DailyLogManager
+  /** Admin socket log listeners (Plan 3's `set_log_listener` / `remove_log_listener`). */
+  logSinks: LogSinks
+  /** Startup (legacy `Server.js:198`): `dailyLogs.init()`. */
+  init(): Promise<void>
 }
 
 export function createAdminArea(base: BaseDeps): AdminArea {
+  const dailyLogs = new DailyLogManager({ metadataPath: base.config.metadataPath, settings: base.settings })
+  // Like legacy `Logger.logManager = new LogManager()` (Server.js:146): lines are buffered until `init`.
+  logSinks.useFile((entry) => dailyLogs.logToFile(entry))
   return {
     settings: new AdminSettingsService({ db: base.db, settings: base.settings, ports: base.ports }),
-    tagsGenres: new TagsGenresService({ db: base.db, libraryItems: base.libraryItems, filterData: base.filterData, ports: base.ports })
+    tagsGenres: new TagsGenresService({ db: base.db, libraryItems: base.libraryItems, filterData: base.filterData, ports: base.ports }),
+    dailyLogs,
+    logSinks,
+    init: () => dailyLogs.init()
   }
 }
