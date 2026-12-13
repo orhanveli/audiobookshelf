@@ -100,6 +100,8 @@ export const cases: ContractCase[] = [
     // Legacy's BOOLEAN sanitizer makes 'false' false: the user stays inactive and save() writes nothing. That no-write is not visible
     // here (the deactivation above already left a different updatedAt on each server, hence updated(4)); test/users-auth/users-admin.test.ts pins it.
     { name: "update inactive guest with isActive 'false'", id: guestId, body: { isActive: 'false' } },
+    // A kept '0' is stored as 0 by the column's affinity (P2-R33): still inactive; the answer echoes '0'.
+    { name: "update inactive guest with isActive '0'", id: guestId, body: { isActive: '0' } },
     { name: 'update root as admin (403)', id: rootId, body: { email: 'x@example.com' } },
     { name: 'update self as user (403)', id: userId, body: { email: 'x@example.com' }, as: 'user' as const },
     { name: 'update other as user (403)', id: adminId, body: { email: 'x@example.com' }, as: 'user' as const },

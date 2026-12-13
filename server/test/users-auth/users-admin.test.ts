@@ -135,13 +135,21 @@ describe('PATCH /users/:id isActive (legacy Sequelize BOOLEAN sanitize through t
     expect(await row()).toEqual(before)
   })
 
-  // SQLite's numeric affinity never converts hex, binary or octal text, nor text with a leading Unicode space: legacy keeps
-  // the string, which is truthy. (`'0'` itself is stored as 0 by legacy: that is the shared writer's, P2-R33.)
-  test.each([['0x0'], ['0b0'], ['0o0'], [' 0'], ['yes']])('%p activates an inactive user, as legacy', async (value) => {
+  // SQLite's numeric affinity never converts hex, binary or octal text, nor text with a leading non-ASCII space: legacy keeps
+  // the string, which is truthy.
+  test.each([['0x0'], ['0b0'], ['0o0'], ['\u00a00'], ['yes']])('%p activates an inactive user, as legacy', async (value) => {
     const { call, target, row } = await inactiveUser()
     const res = await call('PATCH', `/users/${target.id}`, { isActive: value })
     expect(((await res.json()) as { user: { isActive: unknown } }).user.isActive).toBe(value) // echoed as given, like legacy
-    expect((await row()).isActive).toBeTruthy()
+    expect((await row()).isActive).toBe(value as unknown as boolean) // stored as given (P2-R33)
+  })
+
+  // The column's affinity stores numeric text, ASCII whitespace trimmed, as a number.
+  test.each([['0'], [' 0']])("%p is stored as 0: the user stays inactive, as legacy (P2-R33)", async (value) => {
+    const { call, target, row } = await inactiveUser()
+    const res = await call('PATCH', `/users/${target.id}`, { isActive: value })
+    expect(((await res.json()) as { user: { isActive: unknown } }).user.isActive).toBe(value)
+    expect((await row()).isActive).toBe(false)
   })
 })
 

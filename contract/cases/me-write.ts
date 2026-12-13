@@ -40,7 +40,6 @@ const progressAllow = [
   '/mediaProgresses/3/createdAt', // new row: creation time
   '/mediaProgresses/3/updatedAt', // request time
   '/mediaProgresses/3/finishedAt', // Date.now() on each server
-  '/mediaProgresses/3/hideFromContinueListening', // legacy stores the raw text 'yes' in the boolean column, here 1 (porting/users-auth.md)
   '/mediaProgresses/4/id', // new row: random uuid
   '/mediaProgresses/4/createdAt', // P2-R20: legacy takes createdAt from the body, here it is the creation time (porting/users-auth.md)
   '/mediaProgresses/4/updatedAt', // request time
