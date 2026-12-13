@@ -116,6 +116,9 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
     p.run++
     if (p.audio) {
       p.audio.pause()
+      // Drop the source and reload so the browser stops downloading the track.
+      p.audio.removeAttribute('src')
+      p.audio.load()
       p.audio.remove()
       p.audio = null
     }

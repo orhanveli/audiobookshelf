@@ -335,6 +335,20 @@ describe('audiobook chapters', () => {
       expect(calls.close).toEqual(['ps1:'])
     })
 
+    test('a stopped preview drops its src and reloads, so the browser stops downloading the track', async () => {
+      const media = installFakeMedia()
+      previewServer()
+      const { user } = await setup()
+      await user.click(screen.getAllByRole('button', { name: 'Listen to beginning of chapter' })[0])
+      await waitFor(() => expect(audio()?.getAttribute('src')).toBe(apiPath('/public/session/ps1/track/1')))
+      const stale = audio()!
+      media.load.mockClear()
+      await user.click(screen.getAllByRole('button', { name: 'Listen to beginning of chapter' })[1])
+      await waitFor(() => expect(audio()).not.toBe(stale))
+      expect(stale.hasAttribute('src')).toBe(false)
+      expect(media.load.mock.contexts).toContain(stale)
+    })
+
     test('leaving the page closes the preview, also a session that arrives after leaving', async () => {
       installFakeMedia()
       let release!: () => void
