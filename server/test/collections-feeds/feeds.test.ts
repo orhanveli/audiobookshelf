@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { eq, sql } from 'drizzle-orm'
@@ -11,6 +11,8 @@ import { fixtureItemIds } from '../helpers/fixture-items'
 import { recordingPorts } from '../helpers/recording-ports'
 
 useTempDir()
+// A spy is restored even when its test fails partway (a failure would also break the next test that spies on the logger).
+afterEach(() => mock.restore())
 
 async function setup() {
   const { ports, calls } = recordingPorts()
@@ -229,7 +231,6 @@ describe('P2-R42: the episode route of a collection or series feed serves only b
     // A feed whose owner is gone serves no book.
     await t.deps.db.update(feeds).set({ userId: null }).where(eq(feeds.id, feed.id))
     expect(await notFound(other.id)).toBe(true)
-    errors.mockRestore()
     // No rebuild: the rows are as the open wrote them.
     expect((await t.deps.db.select().from(feedEpisodes).where(eq(feedEpisodes.feedId, feed.id))).map((ep) => ep.id).sort()).toEqual(rows.map((ep) => ep.id).sort())
   })
@@ -251,7 +252,6 @@ describe('feed cover (legacy pipes a read stream and answers 404 when it errors 
       `[RssFeedManager] Error streaming cover image: ENOENT: no such file or directory, open '${missing}'`,
       '[RssFeedManager] Error streaming cover image: EISDIR: illegal operation on a directory, read'
     ])
-    errors.mockRestore()
   })
 })
 
@@ -286,7 +286,6 @@ describe('feed reads that make legacy throw (its unhandledRejection handler exit
     await isErrorPage(await t.request('GET', '/feed/fixture-feed', undefined, false))
     // The route's own catch answers (not app.onError after a null feed reached the XML builder).
     expect(errors.mock.calls.map((args) => args[0])).toContain('[RssFeedManager] Failed to update feed fixture-feed')
-    errors.mockRestore()
     expect((await t.deps.db.select().from(feeds).where(eq(feeds.slug, 'fixture-feed')))[0]!).toEqual(before)
   })
 })
