@@ -5,14 +5,20 @@ import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
 import { errorPage } from '../../http/not-found'
 import { qsQuery } from '../../http/query'
+import { sendFile, xAccelResponse } from '../../http/send-file'
 import { sendStatus } from '../../http/send-status'
+import { receiveUpload, removeUploadTempFiles } from '../../http/upload'
 import type { PortResult } from '../../ports'
 import { notificationData } from '../../services/admin/notifications'
+import { canEmbed } from '../../services/admin/tools'
+import { isPodcastMedia, type LibraryItemExpanded } from '../../services/library-items'
+import { bookHasAudioTracks } from '../../serializers/book'
 import { canAccessLibrary } from '../../auth/library-access'
 import { canUpload, checkCanAccessLibraryItem } from '../../auth/item-access'
 import { cronValidate } from '../../lib/cron-validate'
 import { logger } from '../../lib/logger'
 import { UploadError } from '../../lib/upload-path'
+import { join } from 'node:path'
 import { canUseDevice } from '../../serializers/user'
 import type { AuthedUser } from '../../services/tokens'
 
@@ -20,8 +26,10 @@ import type { AuthedUser } from '../../services/tokens'
 const text = (c: Context, body: string, status: ContentfulStatusCode) => c.body(body, status, { 'content-type': 'text/html; charset=utf-8' })
 // Where legacy's async handler throws: its unhandledRejection handler exits the process; here the request fails (porting/admin.md, P2-R26).
 const crash = (c: Context) => errorPage(c, 500, 'Internal Server Error')
-// A legacy manager's own answer (`EmailManager`): 200 (`sendStatus`) on success, else its status and text.
-const portResult = (c: Context, result: PortResult) => (result.ok ? sendStatus(c, 200) : text(c, result.message ?? '', result.status as ContentfulStatusCode))
+// A legacy manager's failed answer: its status and text, or `sendStatus` when it sends no text.
+const portFailure = (c: Context, result: { status: number; message?: string }) => (result.message === undefined ? sendStatus(c, result.status as ContentfulStatusCode) : text(c, result.message, result.status as ContentfulStatusCode))
+// A legacy manager's own answer (`EmailManager`, `BackupManager.requestApplyBackup`): 200 (`sendStatus`) on success.
+const portResult = (c: Context, result: PortResult) => (result.ok ? sendStatus(c, 200) : portFailure(c, result))
 // Legacy `user.isAdminOrUp`.
 const isAdminOrUp = (user: AuthedUser) => user.type === 'admin' || user.type === 'root'
 
@@ -55,12 +63,12 @@ function base64Param(c: Context): string | Response {
 
 /** A8 admin: settings, tags/genres, logger, backups, filesystem, notifications, emails, stats, tools, tasks. Pre-mounted in `routes/api/index.ts` (S4); legacy `MiscController` (ApiRouter.js:352-366). */
 export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
-  const { settings: settingsService, tagsGenres, notifications, emails, stats, filesystem } = deps.areas.admin
-  // Legacy `NotificationController.middleware`: admin or up (403), then the `:id` notification (404).
+  const { settings: settingsService, tagsGenres, notifications, emails, stats, filesystem, backups, tools } = deps.areas.admin
+  // Legacy `NotificationController.middleware`: admin or up (403), then the `:id` notification (404). Express decodes the param first.
   const notificationOf = async (c: Context, fromEnd: number) => {
-    if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)
     const id = pathParam(c, fromEnd)
     if (id instanceof Response) return id
+    if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)
     return (await notifications.get()).notifications.find((n) => n.id === id) ?? sendStatus(c, 404)
   }
   // Legacy `EmailController.adminMiddleware` answers 404 to non-admins; `StatsController.middleware` logs and answers 403.
@@ -71,7 +79,158 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
     logger.error(`[StatsController] Non-admin user "${user.username}" attempted to access stats route`)
     return sendStatus(c, 403)
   }
+  // Legacy `BackupController.middleware`: admin or up (log, 403), then the `:id` backup (404).
+  const backupAdmin = (c: Context) => {
+    const user = c.get('user')!
+    if (isAdminOrUp(user)) return null
+    logger.error(`[BackupController] Non-admin user "${user.username}" attempting to access backups`)
+    return sendStatus(c, 403)
+  }
+  const backupOf = (c: Context, fromEnd: number) => {
+    const id = pathParam(c, fromEnd)
+    if (id instanceof Response) return id
+    return backupAdmin(c) ?? backups.find(id) ?? sendStatus(c, 404)
+  }
+  // Legacy `ToolsController.middleware`: admin or up (log, 403), then the `:id` item (404) and the user's access to it (403).
+  const toolsAdmin = (c: Context) => {
+    const user = c.get('user')!
+    if (isAdminOrUp(user)) return null
+    logger.error(`[LibraryItemController] Non-root user "${user.username}" attempted to access tools route`)
+    return sendStatus(c, 403)
+  }
+  const toolsItem = async (c: Context): Promise<{ id: string; item: LibraryItemExpanded } | Response> => {
+    const id = pathParam(c, 1)
+    if (id instanceof Response) return id
+    const denied = toolsAdmin(c)
+    if (denied) return denied
+    const item = await deps.libraryItems.getExpandedById(id)
+    if (!item?.media) return sendStatus(c, 404)
+    if (!checkCanAccessLibraryItem(c.get('user')!, item)) return sendStatus(c, 403)
+    return { id, item }
+  }
+  // Legacy `{ forceEmbedChapters: req.query.forceEmbedChapters === '1', backup: req.query.backup === '1' }`.
+  const embedOptions = (c: Context) => {
+    const query = qsQuery(c)
+    return { forceEmbedChapters: query.forceEmbedChapters === '1', backup: query.backup === '1' }
+  }
   return new Hono<AppEnv>()
+    .get('/backups', (c) => {
+      const denied = backupAdmin(c)
+      if (denied) return denied
+      const port = deps.ports.backups
+      return json(c, { backups: port.list(), backupLocation: port.backupPath(), backupPathEnvSet: port.backupPathEnvSet() })
+    })
+    .post('/backups', async (c) => {
+      const denied = backupAdmin(c)
+      if (denied) return denied
+      const result = await deps.ports.backups.create()
+      return result.ok ? json(c, { backups: result.value }) : portFailure(c, result)
+    })
+    .post('/backups/upload', async (c) => {
+      const denied = backupAdmin(c)
+      if (denied) return denied
+      // Legacy has no `requireUploadPermission` here; the route is admin only. Without a multipart body or any file legacy's
+      // `req.files` is undefined or null and `req.files.file` throws: Express's 500 page.
+      if (!/^multipart\//i.test(c.req.header('content-type') ?? '')) return crash(c)
+      const { files } = await receiveUpload(c, { tmpDir: join(deps.config.metadataPath, 'tmp') })
+      if (!Object.keys(files).length) return crash(c)
+      try {
+        if (!files.file) {
+          logger.error('[BackupController] Upload backup invalid')
+          return sendStatus(c, 500)
+        }
+        // Two `file` parts: legacy's `uploadBackup` reads `.name` of an array and its async throw exits the process (porting/admin.md, P2-R26).
+        if (files.file.length > 1) return crash(c)
+        const result = await deps.ports.backups.upload(files.file[0]!)
+        return result.ok ? json(c, { backups: result.value }) : portFailure(c, result)
+      } finally {
+        await removeUploadTempFiles(files)
+      }
+    })
+    .patch('/backups/path', async (c) => {
+      const denied = backupAdmin(c)
+      if (denied) return denied
+      const answer = await backups.updatePath(c.get('body').path)
+      return answer.text === undefined ? sendStatus(c, answer.status) : text(c, answer.text, answer.status)
+    })
+    .delete('/backups/:id', async (c) => {
+      const backup = backupOf(c, 0)
+      if (backup instanceof Response) return backup
+      await deps.ports.backups.remove(backup.id)
+      return json(c, { backups: deps.ports.backups.list() })
+    })
+    .get('/backups/:id/download', (c) => {
+      const backup = backupOf(c, 1)
+      if (backup instanceof Response) return backup
+      const path = deps.ports.backups.filePath(backup.id) ?? backup.fullPath
+      const accel = xAccelResponse(c, path)
+      if (accel) return accel
+      c.header('Content-disposition', 'attachment; filename=' + backup.filename)
+      return sendFile(c, path)
+    })
+    .get('/backups/:id/apply', async (c) => {
+      const backup = backupOf(c, 1)
+      if (backup instanceof Response) return backup
+      return portResult(c, await deps.ports.backups.apply(backup.id))
+    })
+    .post('/tools/item/:id/encode-m4b', async (c) => {
+      const found = await toolsItem(c)
+      if (found instanceof Response) return found
+      const { id, item } = found
+      if (item.isMissing || item.isInvalid) {
+        logger.error(`[MiscController] encodeM4b: library item not found or invalid ${id}`)
+        return text(c, 'Audiobook not found', 404)
+      }
+      if (isPodcastMedia(item.media)) {
+        logger.error(`[MiscController] encodeM4b: Invalid library item ${id}: not a book`)
+        return text(c, 'Invalid library item: not a book', 400)
+      }
+      if (!bookHasAudioTracks(item.media)) {
+        logger.error(`[MiscController] encodeM4b: Invalid audiobook ${id}: no audio tracks`)
+        return text(c, 'Invalid audiobook: no audio tracks', 400)
+      }
+      if (deps.ports.mediaTools.isEncoding(item.id)) {
+        logger.error(`[MiscController] encodeM4b: Audiobook ${id} is already processing`)
+        return text(c, 'Audiobook is already processing', 400)
+      }
+      const options = qsQuery(c)
+      logger.info(`[ToolsController] encodeM4b: Starting audiobook merge for "${item.media.title}" with options: ${JSON.stringify(options)}`)
+      deps.ports.mediaTools.encodeM4b(c.get('user')!, item, options)
+      return sendStatus(c, 200)
+    })
+    .delete('/tools/item/:id/encode-m4b', async (c) => {
+      const found = await toolsItem(c)
+      if (found instanceof Response) return found
+      if (!deps.ports.mediaTools.isEncoding(found.id)) return sendStatus(c, 404)
+      // Not awaited, as in legacy.
+      void deps.ports.mediaTools.cancelEncode(found.id).catch((error) => logger.error('[ToolsController] cancelM4bEncode failed', error))
+      return sendStatus(c, 200)
+    })
+    .post('/tools/item/:id/embed-metadata', async (c) => {
+      const found = await toolsItem(c)
+      if (found instanceof Response) return found
+      const { item } = found
+      if (!canEmbed(item)) {
+        logger.error(`[ToolsController] Invalid library item`)
+        return sendStatus(c, 400)
+      }
+      if (deps.ports.mediaTools.isEmbedding(item.id)) {
+        logger.error(`[ToolsController] Library item (${item.id}) is already in queue or processing`)
+        return text(c, 'Library item is already in queue or processing', 400)
+      }
+      deps.ports.mediaTools.embedMetadata(c.get('user')!, [item], embedOptions(c))
+      return sendStatus(c, 200)
+    })
+    .post('/tools/batch/embed-metadata', async (c) => {
+      const denied = toolsAdmin(c)
+      if (denied) return denied
+      const user = c.get('user')!
+      const result = await tools.batchItems(user, (c.get('body') as Record<string, unknown>).libraryItemIds)
+      if (!result) return crash(c)
+      if (!('items' in result)) return result.text === undefined ? sendStatus(c, result.status) : text(c, result.text, result.status)
+      deps.ports.mediaTools.embedMetadata(user, result.items, embedOptions(c))
+      return sendStatus(c, 200)
+    })
     .get('/tasks', (c) => {
       const include = qsQuery(c).include || ''
       // Legacy's `.split` throws on an array or object (`include[]=`): a synchronous throw, which Express answers with its 500 page.

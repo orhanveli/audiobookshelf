@@ -1,5 +1,6 @@
 import type { BaseDeps } from '../deps'
 import { logSinks, type LogSinks } from '../lib/log-sinks'
+import { BackupsService } from '../services/admin/backups'
 import { DailyLogManager } from '../services/admin/daily-log'
 import { EmailsService } from '../services/admin/emails'
 import { FilesystemService } from '../services/admin/filesystem'
@@ -7,6 +8,7 @@ import { NotificationsService } from '../services/admin/notifications'
 import { AdminSettingsService } from '../services/admin/settings'
 import { StatsService } from '../services/admin/stats'
 import { TagsGenresService } from '../services/admin/tags-genres'
+import { ToolsService } from '../services/admin/tools'
 import type { AreaBag } from '.'
 
 /** A8 admin (settings, tags/genres, logger, backups, filesystem, notifications, emails, stats, tools, tasks): the services built for this area, reached as `deps.areas.<area>` (owned by the area's worker). */
@@ -27,6 +29,10 @@ export interface AdminArea extends AreaBag {
   stats: StatsService
   /** Legacy `FileSystemController`. */
   filesystem: FilesystemService
+  /** Legacy `BackupController` work outside `BackupManager` (Plan 3's `BackupPort`). */
+  backups: BackupsService
+  /** Legacy `ToolsController` checks (the work is Plan 3's `MediaToolsPort`). */
+  tools: ToolsService
   /** Startup (legacy `Server.js:198`): `dailyLogs.init()`. */
   init(): Promise<void>
 }
@@ -44,6 +50,8 @@ export function createAdminArea(base: BaseDeps): AdminArea {
     emails: new EmailsService({ settings: base.settings }),
     stats: new StatsService({ sqlite: base.sqlite }),
     filesystem: new FilesystemService({ db: base.db }),
+    backups: new BackupsService({ settings: base.settings, ports: base.ports, backupPathOverride: base.config.backupPathOverride }),
+    tools: new ToolsService({ libraryItems: base.libraryItems, ports: base.ports }),
     init: () => dailyLogs.init()
   }
 }
