@@ -292,8 +292,8 @@ export function Page() {
               </div>
               <div className="inline-flex items-center">
                 <p className="text-sm mx-2">{getString('LabelPaginationPageXOfY', [currentPage + 1, numPages])}</p>
-                <IconBtn icon="arrow_back_ios_new" size={9} iconFontSize="1rem" className="mx-1" ariaLabel="Previous page" disabled={currentPage === 0} onClick={() => void loadSessions(currentPage - 1)} />
-                <IconBtn icon="arrow_forward_ios" size={9} iconFontSize="1rem" className="mx-1" ariaLabel="Next page" disabled={currentPage >= numPages - 1} onClick={() => void loadSessions(currentPage + 1)} />
+                <IconBtn icon="arrow_back_ios_new" size={9} iconFontSize="1rem" className="mx-1" ariaLabel={strings.ButtonPrevious} disabled={currentPage === 0} onClick={() => void loadSessions(currentPage - 1)} />
+                <IconBtn icon="arrow_forward_ios" size={9} iconFontSize="1rem" className="mx-1" ariaLabel={strings.ButtonNext} disabled={currentPage >= numPages - 1} onClick={() => void loadSessions(currentPage + 1)} />
               </div>
             </div>
 

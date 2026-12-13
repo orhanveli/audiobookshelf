@@ -1,4 +1,4 @@
-import { Outlet, useLocation, useRouter } from '@tanstack/react-router'
+import { Outlet, useLocation, useRouter, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import { useLibraries } from '@/api/libraries'
 import { useTasks } from '@/api/tasks'
@@ -60,12 +60,13 @@ function Layout() {
     document.body.classList.add(isShowingToolbar ? 'app-bar-and-toolbar' : 'app-bar')
   }, [isShowingToolbar, location.pathname])
 
+  const resolvedHref = useRouterState({ select: (s) => s.resolvedLocation?.href })
   // Legacy `$route` watcher: a route change closes the item edit modal and clears the batch selection.
   useEffect(() => {
     const ui = useUiStore.getState()
     if (ui.modals.editItem) ui.closeGlobalModal('editItem')
     ui.resetSelectedMediaItems()
-  }, [location.href])
+  }, [resolvedHref])
 
   useEffect(() => {
     document.documentElement.lang = currentLang
