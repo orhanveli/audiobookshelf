@@ -5,14 +5,17 @@ import type { MediaItemShareRow } from '../db/schema'
 /** Legacy `mediaItemShare.toJSON()`: every column in model attribute order; dates stay `Date`s. */
 export type MediaItemShareJSON = Pick<MediaItemShareRow, 'id' | 'mediaItemId' | 'mediaItemType' | 'slug' | 'pash' | 'expiresAt' | 'extraData' | 'isDownloadable' | 'createdAt' | 'updatedAt' | 'userId'>
 
-/** A share as the create route has it: `isDownloadable` stays unset (`undefined`) when the request body omitted it, as in legacy. */
-export type NewMediaItemShare = Omit<MediaItemShareRow, 'isDownloadable'> & { isDownloadable?: boolean | null }
+/**
+ * A share as the create route has it: `isDownloadable` stays unset (`undefined`) when the request body omitted it, as in legacy, and
+ * is whatever Sequelize's BOOLEAN sanitizer left (`'0'`, `'yes'`, `2`, ... stay as sent; only 'true'/'false' and 1/0 become booleans).
+ */
+export type NewMediaItemShare = Omit<MediaItemShareRow, 'isDownloadable'> & { isDownloadable?: unknown }
 
 /**
  * What legacy `ShareManager` keeps for a share created at runtime: the instance `create()` returned, `toJSON()` of which holds only
  * the keys the create route set, in that order (no `pash`, no `extraData`). `isDownloadable` is absent when the request omitted it.
  */
-export type MediaItemShareCreatedJSON = Pick<MediaItemShareRow, 'id' | 'slug' | 'expiresAt' | 'mediaItemId' | 'mediaItemType' | 'userId' | 'updatedAt' | 'createdAt'> & { isDownloadable?: boolean | null }
+export type MediaItemShareCreatedJSON = Pick<MediaItemShareRow, 'id' | 'slug' | 'expiresAt' | 'mediaItemId' | 'mediaItemType' | 'userId' | 'updatedAt' | 'createdAt'> & { isDownloadable?: unknown }
 
 /** `ShareController.js:360-369` then `ShareManager.openMediaItemShare`: the stored JSON of a created share. */
 export function mediaItemShareToJSONCreated(row: NewMediaItemShare): MediaItemShareCreatedJSON {

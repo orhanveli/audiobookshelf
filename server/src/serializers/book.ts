@@ -45,6 +45,9 @@ export function bookTracklist(book: Pick<BookExpanded, 'audioFiles'>, libraryIte
 /** Legacy `Book.hasAudioTracks`. */
 export const bookHasAudioTracks = (book: Pick<BookExpanded, 'audioFiles'>): boolean => !!bookIncludedAudioFiles(book).length
 
+/** Legacy `Book.hasMediaFiles`. */
+export const bookHasMediaFiles = (book: Pick<BookExpanded, 'audioFiles' | 'ebookFile'>): boolean => bookHasAudioTracks(book) || !!book.ebookFile
+
 /** Legacy `Book.oldMetadataToJSON`: the old model kept metadata in a separate object. */
 function oldMetadataToJSON(book: BookExpanded) {
   return {
@@ -150,4 +153,3 @@ export function bookToOldJSONExpanded(book: BookExpanded, libraryItemId: string)
     tracks: bookTracklist(book, libraryItemId)
   }
 }
-
