@@ -1,9 +1,8 @@
-import { eq } from 'drizzle-orm'
 import type { MiddlewareHandler } from 'hono'
 import type { AppEnv } from '../app'
 import { canDelete, canUpdate } from '../auth/item-access'
 import { canAccessLibrary } from '../auth/library-access'
-import { authors, type AuthorRow } from '../db/schema'
+import type { AuthorRow } from '../db/schema'
 import { logger } from '../lib/logger'
 import { sendStatus } from './send-status'
 
@@ -20,7 +19,7 @@ declare module 'hono' {
  */
 export const requireAuthor: MiddlewareHandler<AppEnv> = async (c, next) => {
   const user = c.get('user')!
-  const author = (await c.get('deps').db.select().from(authors).where(eq(authors.id, c.req.param('id')!)).limit(1))[0]
+  const author = await c.get('deps').areas.items.authors.getById(c.req.param('id')!)
   if (!author) return sendStatus(c, 404)
   if (!canAccessLibrary(user, author.libraryId!)) return sendStatus(c, 404)
 

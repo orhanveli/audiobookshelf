@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
@@ -15,9 +16,6 @@ import { pipeFile, sendFile, xAccelResponse, type SendFileError } from '../../ht
 import { sendStatus } from '../../http/send-status'
 import { receiveUpload, removeUploadTempFiles, requireUploadPermission } from '../../http/upload'
 import { zipResponse } from '../../http/zip'
-import { existsSync } from 'node:fs'
-import { authors } from '../../db/schema'
-import { eq } from 'drizzle-orm'
 import type { CacheOptions, CacheResult } from '../../services/cache-manager'
 import type { AuthorResult } from '../../services/items/authors'
 import type { CoverResponse } from '../../services/items/covers'
@@ -93,6 +91,8 @@ const SCAN_RESULT_NAMES = ['NOTHING', 'ADDED', 'UPDATED', 'REMOVED', 'UPTODATE']
 
 /** A cover, author or series service result: JSON, `sendStatus`, or `res.status(n).send(text)` (text/html). */
 function resultResponse(c: Context<AppEnv>, result: CoverResponse | AuthorResult | SeriesResult): Response {
+  // Legacy throws inside the async handler and its unhandledRejection handler exits the process (porting/items.md)
+  if (result.kind === 'crash') return errorPage(c, 500, 'Internal Server Error')
   if (result.kind === 'json') return json(c, result.body)
   if (result.kind === 'status') return sendStatus(c, result.status)
   return c.body(result.message, result.status, HTML)
@@ -200,13 +200,15 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
       // LibraryItemController.getCover: public (authMiddleware), no item lookup
       .get('/items/:id/cover', async (c) => {
         const query = qsQuery(c)
-        if (query.ts) c.header('Cache-Control', 'private, max-age=86400')
+        const cacheControl = query.ts ? 'private, max-age=86400' : undefined
+        if (cacheControl) c.header('Cache-Control', cacheControl)
         const libraryItemId = c.req.param('id')
         if (!isUUID(libraryItemId)) return sendStatus(c, 400)
         if (query.raw) {
           const coverPath = await deps.libraryItems.getCoverPath(libraryItemId)
           if (!coverPath || !existsSync(coverPath)) return sendStatus(c, 404)
-          return xAccelResponse(c, coverPath) ?? sendFile(c, coverPath)
+          // Express `send` keeps a Cache-Control already set; sendFile's own default would replace it
+          return xAccelResponse(c, coverPath) ?? sendFile(c, coverPath, cacheControl ? { headers: { 'Cache-Control': cacheControl } } : {})
         }
         return cacheResponse(c, await deps.areas.items.cache.handleCoverCache(libraryItemId, imageOptions(c, query)), true)
       })
@@ -221,9 +223,9 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         try {
           const covers = upload?.files.cover ?? []
-          // express-fileupload gives an array for a repeated field; legacy then reads `.name` of the array and throws (porting/items.md)
-          if (covers.length > 1) return errorPage(c, 500, 'Internal Server Error')
           const body = upload ? upload.fields : c.get('body')
+          // express-fileupload gives an array for a repeated field; without a `url` legacy then reads `.name` of the array and throws (porting/items.md)
+          if (covers.length > 1 && !body?.url) return errorPage(c, 500, 'Internal Server Error')
           return resultResponse(c, (await deps.areas.items.covers.uploadCoverRequest(c.get('user')!, c.get('libraryItem')!, body, covers[0], true))!)
         } finally {
           if (upload) await removeUploadTempFiles(upload.files)
@@ -375,7 +377,7 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         const authorId = c.req.param('id')
         if (!isUUID(authorId)) return sendStatus(c, 400)
         if (query.raw) {
-          const author = (await deps.db.select({ name: authors.name, imagePath: authors.imagePath }).from(authors).where(eq(authors.id, authorId)).limit(1))[0]
+          const author = await deps.areas.items.authors.getById(authorId)
           if (!author) {
             logger.warn(`[AuthorController] Author "${authorId}" not found`)
             return sendStatus(c, 404)

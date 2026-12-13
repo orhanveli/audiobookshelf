@@ -1,5 +1,4 @@
-import { eq } from 'drizzle-orm'
-import { authors, type AuthorRow } from '../db/schema'
+import type { AuthorRow } from '../db/schema'
 import type { BaseDeps } from '../deps'
 import { CacheManager } from '../services/cache-manager'
 import { AuthorService } from '../services/items/authors'
@@ -54,7 +53,8 @@ export function createItemsArea(base: BaseDeps): ItemsArea {
     metadataPath: base.config.metadataPath,
     ffmpegPath: base.config.ffmpegPath,
     getCoverPath: (libraryItemId) => base.libraryItems.getCoverPath(libraryItemId),
-    getAuthorImagePath: async (authorId) => (await base.db.select({ imagePath: authors.imagePath }).from(authors).where(eq(authors.id, authorId)).limit(1))[0]?.imagePath ?? null
+    // `authorService` is built below; this runs per request
+    getAuthorImagePath: async (authorId) => (await authorService.getById(authorId))?.imagePath ?? null
   })
   const covers = new CoverService({ db: base.db, config: base.config, settings: base.settings, cache, ports: base.ports })
   const deleter = new ItemDeleteService({ db: base.db, config: base.config, libraryItems: base.libraryItems, feeds: base.feeds, filterData: base.filterData, cache, ports: base.ports })

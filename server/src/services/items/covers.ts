@@ -26,7 +26,7 @@ export interface CoverDeps {
 /** `CoverManager` results: the cover path, or the error text legacy sends. */
 export type CoverResult = { cover: string; updated?: boolean } | { error: string }
 /** How a cover route answers: `sendStatus`, `res.status(n).send(text)` (text/html), or JSON. */
-export type CoverResponse = { kind: 'status'; status: 200 | 403 } | { kind: 'html'; status: 400 | 500; message: string } | { kind: 'json'; body: unknown }
+export type CoverResponse = { kind: 'status'; status: 200 | 403 } | { kind: 'html'; status: 400 | 500; message: string } | { kind: 'json'; body: unknown } | { kind: 'crash' }
 
 // `globals.SupportedImageTypes` (`utils/globals.js:2`)
 const SUPPORTED_IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'webp']
@@ -231,6 +231,8 @@ export class CoverService {
   /** `updateCover` (`:344`). */
   async updateCover(item: LibraryItemExpanded, body: Record<string, any>): Promise<CoverResponse> {
     if (!body?.cover) return { kind: 'html', status: 400, message: 'Invalid request no cover path' }
+    // `validateCoverPath` calls `coverPath.startsWith`: a number, array or object throws and legacy's process exits (porting/items.md)
+    if (typeof body.cover !== 'string') return { kind: 'crash' }
     const result = await this.validateCoverPath(body.cover, item)
     if ('error' in result) return { kind: 'html', status: 500, message: result.error }
     if (result.updated) {

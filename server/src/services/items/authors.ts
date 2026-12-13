@@ -51,6 +51,11 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 export class AuthorService {
   constructor(private readonly deps: AuthorDeps) {}
 
+  /** `Author.findByPk`. */
+  async getById(authorId: string): Promise<AuthorRow | undefined> {
+    return (await this.deps.db.select().from(authors).where(eq(authors.id, authorId)).limit(1))[0]
+  }
+
   /** `BookAuthor.getCountForAuthor`. */
   private async countBooks(authorId: string): Promise<number> {
     return (await this.deps.db.select({ n: count() }).from(bookAuthors).where(eq(bookAuthors.authorId, authorId)))[0]!.n

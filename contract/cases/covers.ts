@@ -43,7 +43,9 @@ const reads: Array<[string, string, Record<string, string>?]> = [
   ['format=gif (400)', '?format=gif', jpeg],
   ['format twice (400)', '?format=png&format=jpeg', jpeg],
   ['raw=1', '?raw=1', jpeg],
-  ['ts=123 adds Cache-Control', '?ts=123&format=jpeg', jpeg]
+  ['ts=123 adds Cache-Control', '?ts=123&format=jpeg', jpeg],
+  // Express `send` keeps the Cache-Control the route set (the author image ignores `ts`)
+  ['raw=1&ts=123 keeps Cache-Control', '?raw=1&ts=123', jpeg]
 ]
 
 export const cases: ContractCase[] = [
@@ -52,6 +54,14 @@ export const cases: ContractCase[] = [
     { name: `authors: image of Author One, ${what}, anon`, method: 'GET', path: image(authorOne, query), as: 'anon', headers }
   ]),
   { name: 'covers: GET a cover as user', method: 'GET', path: cover(solo), as: 'user', headers: jpeg },
+  // Public by design: no access check on the item or author, whatever the actor
+  ...(['restricted', 'tagged'] as const).flatMap((as): ContractCase[] => [
+    { name: `covers: GET a cover as ${as}`, method: 'GET', path: cover(solo), as, headers: jpeg },
+    { name: `covers: GET the hidden Book 1 cover path as ${as} (404, no cover)`, method: 'GET', path: cover(book1), as, headers: jpeg },
+    { name: `authors: image of Author One as ${as}`, method: 'GET', path: image(authorOne), as, headers: jpeg }
+  ]),
+  { name: 'covers: GET a cover with an invalid Bearer token, anon', method: 'GET', path: cover(solo), as: 'anon', headers: { ...jpeg, authorization: 'Bearer not-a-token' } },
+  { name: 'authors: image with an invalid Bearer token, anon', method: 'GET', path: image(authorOne), as: 'anon', headers: { ...jpeg, authorization: 'Bearer not-a-token' } },
   { name: 'covers: GET non-UUID id (400), anon', method: 'GET', path: cover('not-a-uuid'), as: 'anon' },
   { name: 'covers: GET item without a cover (404), anon', method: 'GET', path: cover(book1), as: 'anon', headers: jpeg },
   { name: 'covers: GET raw of item without a cover (404), anon', method: 'GET', path: cover(book1, '?raw=1'), as: 'anon' },
@@ -69,6 +79,7 @@ export const cases: ContractCase[] = [
   { name: 'covers: GET with X-Accel, anon', method: 'GET', path: cover(solo), as: 'anon', headers: jpeg, env: XACCEL, pairGroup: 'covers-xaccel', headerMasks: xaccelMask },
   { name: 'covers: GET with X-Accel from the cache, anon', method: 'GET', path: cover(solo), as: 'anon', headers: jpeg, env: XACCEL, pairGroup: 'covers-xaccel', headerMasks: xaccelMask },
   { name: 'covers: GET raw with X-Accel, anon', method: 'GET', path: cover(solo, '?raw=1'), as: 'anon', env: XACCEL, pairGroup: 'covers-xaccel', headerMasks: xaccelMask },
+  { name: 'covers: GET raw with ts and X-Accel keeps Cache-Control, anon', method: 'GET', path: cover(solo, '?raw=1&ts=123'), as: 'anon', env: XACCEL, pairGroup: 'covers-xaccel', headerMasks: xaccelMask },
   { name: 'authors: image with X-Accel, anon', method: 'GET', path: image(authorOne), as: 'anon', headers: jpeg, env: XACCEL, pairGroup: 'covers-xaccel' },
 
   // POST /items/:id/cover: multipart upload or a url (canUpdate in the middleware, then canUpload)
@@ -132,10 +143,35 @@ export const cases: ContractCase[] = [
   { name: 'covers: set cover to the current one as admin', method: 'PATCH', path: cover(solo), as: 'admin', body: { cover: '{{media}}/books/Author Two/Book Solo/cover.jpg' } },
   { name: 'covers: set cover to a non-image library file as admin (500)', method: 'PATCH', path: `/api/items/${book1}/cover`, as: 'admin', body: { cover: '{{media}}/books/Author One/Series A/Book 1/01.mp3' }, mutates: true, dbTables: coverTables },
   { name: 'covers: set cover as guest (403)', method: 'PATCH', path: cover(solo), as: 'guest', body: { cover: 'x' } },
-  // DELETE /items/:id/cover
-  { name: 'covers: remove the Book Solo cover as admin', method: 'DELETE', path: cover(solo), as: 'admin', mutates: true, dbTables: coverTables, allow: coverAllow, files: ['<MEDIA>/books/Author Two/Book Solo/cover.jpg'] },
-  { name: 'covers: remove a cover that is not set as admin', method: 'DELETE', path: cover(book1), as: 'admin', mutates: true, dbTables: coverTables },
+  // DELETE /items/:id/cover (canDelete in the middleware: only root has it)
+  { name: 'covers: remove the Book Solo cover as admin (403)', method: 'DELETE', path: cover(solo), as: 'admin' },
   { name: 'covers: remove a cover as guest (403)', method: 'DELETE', path: cover(solo), as: 'guest' },
+  // Remove, then set the library file again: not the current cover any more, so `validateCoverPath` copies it into <METADATA>/items/<id>
+  {
+    name: 'covers: remove the Book Solo cover as root',
+    method: 'DELETE',
+    path: cover(solo),
+    as: 'root',
+    mutates: true,
+    pairGroup: 'covers-remove',
+    dbTables: coverTables,
+    allow: coverAllow,
+    // The library file stays: only `coverPath` is cleared
+    files: ['<MEDIA>/books/Author Two/Book Solo/cover.jpg']
+  },
+  {
+    name: 'covers: set the removed cover again copies it as admin',
+    method: 'PATCH',
+    path: cover(solo),
+    as: 'admin',
+    body: { cover: '{{media}}/books/Author Two/Book Solo/cover.jpg' },
+    mutates: true,
+    pairGroup: 'covers-remove',
+    dbTables: coverTables,
+    allow: coverAllow,
+    files: [`<METADATA>/items/${solo}/cover.jpg`]
+  },
+  { name: 'covers: remove a cover that is not set as root', method: 'DELETE', path: cover(book1), as: 'root', mutates: true, pairGroup: 'covers-remove', dbTables: coverTables, allow: coverAllow },
 
   // From pending/cors-cover.ts: legacy adds Access-Control-* only for an allowed origin on cover/ebook paths.
   { name: 'cors: OPTIONS cover, other origin', method: 'OPTIONS', path: cover(ZERO), as: 'anon', headers: evil },

@@ -4,6 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CacheManager } from '../../src/services/cache-manager'
 import { CoverService } from '../../src/services/items/covers'
+import { BASE, useTempDir } from '../auth/helpers'
+import { signedInApp } from './helpers'
+
+useTempDir()
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
@@ -105,5 +109,90 @@ describe('CoverService.uploadCoverFromUrl', () => {
     const { covers, metadataPath, itemPath } = coverService(true)
     const result = await covers.uploadCoverFromUrl({ id: ID, path: itemPath, isFile: true }, 'http://x/c.jpg')
     expect(result).toEqual({ cover: join(metadataPath, 'items', ID, 'cover.jpg') })
+  })
+})
+
+describe('CacheManager author images', () => {
+  test('a cache hit answers before the author lookup (legacy handleAuthorCache order)', async () => {
+    const metadataPath = mkdtempSync(join(tmpdir(), 'abs-images-'))
+    const lookups: string[] = []
+    const cache = new CacheManager({ metadataPath, getCoverPath: async () => null, getAuthorImagePath: async (id) => (lookups.push(id), null), resize: async () => true })
+    await cache.ensureCachePaths()
+    writeFileSync(join(cache.imageCachePath, `${ID}_400.webp`), 'cached')
+    expect(await cache.handleAuthorCache(ID, {})).toEqual({ path: join(cache.imageCachePath, `${ID}_400.webp`), contentType: 'image/webp' })
+    expect(lookups).toEqual([])
+    // A miss looks the author up (no image: 404)
+    expect(await cache.handleAuthorCache(OTHER, {})).toEqual({ status: 404 })
+    expect(lookups).toEqual([OTHER])
+  })
+})
+
+describe('cover writes through the app', () => {
+  const JPG = join(import.meta.dir, '../../../contract/fixtures/media/books/Author Two/Book Solo/cover.jpg')
+
+  async function app() {
+    const signed = await signedInApp()
+    const purged = spyOn(signed.deps.areas.items.cache, 'purgeCoverCache')
+    return { ...signed, purged }
+  }
+
+  test('every cover write purges the item cover cache: upload, set (copy), url download, remove', async () => {
+    const { deps, ids, purged } = await app()
+    const covers = deps.areas.items.covers
+    const book1 = (await deps.libraryItems.getExpandedById(ids.book1))!
+    const file = { name: 'up.jpg', size: 1, mimetype: 'image/jpeg', tempFilePath: '', mv: async (dest: string) => copyFileSync(JPG, dest) }
+    expect(await covers.uploadCover(book1, file)).toEqual({ cover: join(deps.config.metadataPath, 'items', ids.book1, 'cover.jpg') })
+    expect(purged.mock.calls).toEqual([[ids.book1]])
+
+    // An image library file that is not the current cover is copied into <METADATA>/items/<id> (the fixture's media
+    // folder is not on this machine, so the item gets a library file in a temp folder)
+    const solo = (await deps.libraryItems.getExpandedById(ids.solo))!
+    const libraryCover = join(mkdtempSync(join(tmpdir(), 'abs-solo-')), 'folder.jpg')
+    copyFileSync(JPG, libraryCover)
+    solo.libraryFiles = [...(solo.libraryFiles ?? []), { ...solo.libraryFiles![0]!, metadata: { ...solo.libraryFiles![0]!.metadata, path: libraryCover } }]
+    expect(await covers.validateCoverPath(libraryCover, solo)).toEqual({ cover: join(deps.config.metadataPath, 'items', ids.solo, 'cover.jpg'), updated: true })
+    expect(purged.mock.calls.at(-1)).toEqual([ids.solo])
+
+    spyOn(covers, 'downloadImageFile').mockImplementation(async (_url, path) => void copyFileSync(JPG, path))
+    await covers.downloadCoverFromUrlNew('http://x/c.jpg', ids.book1, null)
+    expect(purged.mock.calls.at(-1)).toEqual([ids.book1])
+
+    purged.mockClear()
+    const fresh = (await deps.libraryItems.getExpandedById(ids.solo))!
+    expect(await covers.removeCover(fresh)).toEqual({ kind: 'status', status: 200 })
+    expect(purged.mock.calls).toEqual([[ids.solo]])
+  })
+
+  test('PATCH /cover with a number, array or object answers the 500 page and writes nothing (legacy: the process exits)', async () => {
+    const { request, deps, ids, purged } = await app()
+    const before = (await deps.libraryItems.getExpandedById(ids.solo))!.media
+    for (const cover of [5, ['x'], { a: 1 }]) {
+      const res = await request('admin', `/items/${ids.solo}/cover`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cover }) })
+      expect(res.status).toBe(500)
+      expect(await res.text()).toContain('<pre>Internal Server Error</pre>')
+    }
+    expect((await deps.libraryItems.getExpandedById(ids.solo))!.media).toEqual(before)
+    expect(purged).not.toHaveBeenCalled()
+  })
+
+  test('POST /cover with a url and two cover parts takes the url branch, as legacy does', async () => {
+    const { request, ids } = await app()
+    const form = new FormData()
+    form.append('url', 'http://127.0.0.1:1/x.jpg')
+    form.append('cover', new Blob(['a']), 'a.jpg')
+    form.append('cover', new Blob(['b']), 'b.jpg')
+    // express-fileupload only parses a body with a length: send the encoded bytes with Content-Length (Bun does not expose
+    // the encoded form's Content-Type, so it is rebuilt from the boundary line)
+    const bytes = await new Response(form).arrayBuffer()
+    const boundary = new TextDecoder().decode(bytes).split('\r\n')[0]!.slice(2)
+    const headers = { 'content-type': `multipart/form-data; boundary=${boundary}`, 'content-length': String(bytes.byteLength) }
+    const res = await request('admin', `/items/${ids.book1}/cover`, { method: 'POST', headers, body: bytes })
+    // The SSRF guard refuses the loopback url: the url branch's 400, not the two-parts 500
+    expect([res.status, await res.text()]).toEqual([400, 'Failed to download image from url'])
+  })
+
+  test('the public cover and image GETs answer 400 for a non-UUID id (past the auth guard)', async () => {
+    const { app: honoApp } = await signedInApp()
+    for (const path of ['/api/items/abc/cover', '/api/authors/abc/image']) expect((await honoApp.request(`${BASE}${path}`)).status).toBe(400)
   })
 })
