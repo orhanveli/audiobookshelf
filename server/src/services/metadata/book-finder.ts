@@ -30,7 +30,7 @@ function stripSubtitle(title: string): string {
   return title
 }
 
-const replaceAccentedChars = (str: string) => str.normalize('NFD').replace(/[̀-ͯ]/g, '')
+const replaceAccentedChars = (str: string) => str.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 const stripRedundantSpaces = (str: string) => str.replace(/\s+/g, ' ').trim()
 
 export function cleanTitleForCompares(title: string | null | undefined, keepSubtitle = false): string {
@@ -207,7 +207,39 @@ class AuthorCandidates {
  */
 export class BookFinder {
   readonly #providerResponseTimeout = 10000
-  readonly providers = ['google', 'itunes', 'openlibrary', 'fantlab', 'audiobookcovers', 'audible', 'audible.ca', 'audible.uk', 'audible.au', 'audible.fr', 'audible.de', 'audible.jp', 'audible.it', 'audible.in', 'audible.es', 'storytel.se', 'storytel.no', 'storytel.dk', 'storytel.fi', 'storytel.is', 'storytel.nl', 'storytel.de', 'storytel.es', 'storytel.pl', 'storytel.tr', 'storytel.bg', 'storytel.it', 'storytel.th', 'storytel.id', 'dr', 'kitapyurdu']
+  readonly providers = [
+    'google',
+    'itunes',
+    'openlibrary',
+    'fantlab',
+    'audiobookcovers',
+    'audible',
+    'audible.ca',
+    'audible.uk',
+    'audible.au',
+    'audible.fr',
+    'audible.de',
+    'audible.jp',
+    'audible.it',
+    'audible.in',
+    'audible.es',
+    'storytel.se',
+    'storytel.no',
+    'storytel.dk',
+    'storytel.fi',
+    'storytel.is',
+    'storytel.nl',
+    'storytel.de',
+    'storytel.es',
+    'storytel.pl',
+    'storytel.tr',
+    'storytel.bg',
+    'storytel.it',
+    'storytel.th',
+    'storytel.id',
+    'dr',
+    'kitapyurdu'
+  ]
   verbose = false
 
   readonly openLibrary: OpenLibrary
@@ -380,15 +412,7 @@ export class BookFinder {
    * Search for books including fuzzy searches. `isbn` is `unknown` because `findCovers` passes its options object there, as
    * legacy does.
    */
-  async search(
-    libraryItem: LibraryItemExpanded | null,
-    provider: string,
-    title: string,
-    author: string,
-    isbn?: unknown,
-    asin?: string,
-    options: BookSearchOptions = {}
-  ): Promise<Raw[]> {
+  async search(libraryItem: LibraryItemExpanded | null, provider: string, title: string, author: string, isbn?: unknown, asin?: string, options: BookSearchOptions = {}): Promise<Raw[]> {
     let books: Raw[] = []
     const maxTitleDistance = !looseIsNaN(options.titleDistance) ? Number(options.titleDistance) : 4
     const maxAuthorDistance = !looseIsNaN(options.authorDistance) ? Number(options.authorDistance) : 4

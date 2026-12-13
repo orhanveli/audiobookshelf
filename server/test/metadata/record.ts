@@ -43,21 +43,17 @@ const KEEP: Array<[RegExp, RegExp[]]> = [
   [/^https:\/\/www\.dr\.com\.tr\/search/, [/href=['"]\/kitap\/[^'"]+urunno=\d+['"]/g]],
   [/^https:\/\/www\.dr\.com\.tr\/kitap\//, [LD_JSON]],
   [/^https:\/\/www\.kitapyurdu\.com\/index\.php/, [/class="ky-product-labels"[\s\S]*?class="ky-product-rating"/g]],
-  [
-    /^https:\/\/www\.kitapyurdu\.com\/kitap\//,
-    [
-      LD_JSON,
-      /ky-pd-attributes__label">[\s\S]*?<\/span>\s*<span class="ky-pd-attributes__value">[\s\S]*?<\/span>/g,
-      /<a class="ky-pd-heading__author\s*" href="[^"]*\/yazar\/[^"]*">[\s\S]*?<\/a>/g,
-      /ky-pd-about__description-content">[\s\S]*?<\/span>\s*<\/span>/g
-    ]
-  ]
+  [/^https:\/\/www\.kitapyurdu\.com\/kitap\//, [LD_JSON, /ky-pd-attributes__label">[\s\S]*?<\/span>\s*<span class="ky-pd-attributes__value">[\s\S]*?<\/span>/g, /<a class="ky-pd-heading__author\s*" href="[^"]*\/yazar\/[^"]*">[\s\S]*?<\/a>/g, /ky-pd-about__description-content">[\s\S]*?<\/span>\s*<\/span>/g]]
 ]
 
 /** Keeps only the parser's fragments of a scraped page (idempotent, so replays re-trim safely); other bodies as sent. */
-function trimBody(url: string, body: string): string {
+/** Identifiers a provider echoes in an error body (Google's quota errors name the caller's GCP project): never recorded. */
+const scrubBody = (body: string): string => body.replace(/project_number:\d+/g, 'project_number:<PROJECT>').replace(/projects\/\d+/g, 'projects/<PROJECT>')
+
+function trimBody(url: string, contentType: string, body: string): string {
   const rule = KEEP.find(([host]) => host.test(url))
-  if (!rule) return body
+  // Only scraped HTML pages are cut; a JSON answer is kept whole.
+  if (!rule || contentType.startsWith('application/json')) return body
   return rule[1].flatMap((re) => [...body.matchAll(re)].map((m) => m[0])).join('\n')
 }
 
@@ -79,7 +75,8 @@ const CASES: Case[] = [
   { file: 'audnexus/chapters.json', call: { provider: 'Audnexus', method: 'getChaptersByASIN', args: ['B016LN23CC', 'us'] } },
   { file: 'audnexus/chapters-missing.json', call: { provider: 'Audnexus', method: 'getChaptersByASIN', args: ['B000000000', 'us'] } },
   { file: 'audiobookcovers/search.json', call: { provider: 'AudiobookCovers', method: 'search', args: ['Pride and Prejudice'] } },
-  { file: 'audiobookcovers/empty.json', call: { provider: 'AudiobookCovers', method: 'search', args: [EMPTY] } },
+  // The service ranks covers by similarity, so even a nonsense query answers covers; its empty answers are scripted below.
+  { file: 'audiobookcovers/nonsense-query.json', call: { provider: 'AudiobookCovers', method: 'search', args: [EMPTY] } },
   { file: 'fantlab/search.json', call: { provider: 'FantLab', method: 'search', args: ['Пикник на обочине', 'Стругацкий'] } },
   { file: 'fantlab/empty.json', call: { provider: 'FantLab', method: 'search', args: [EMPTY, ''] } },
   { file: 'itunes/audiobooks.json', call: { provider: 'iTunes', method: 'searchAudiobooks', args: ['Pride and Prejudice'] } },
@@ -114,7 +111,7 @@ function useTransport(transport: Transport): RecordedResponse[] {
       const headers: Record<string, string> = {}
       for (const [k, v] of Object.entries(config.headers ?? {})) if (typeof v === 'string') headers[k] = v
       transport(url, headers).then((answer) => {
-        const res = { ...answer, body: trimBody(url, answer.body) }
+        const res = { ...answer, body: scrubBody(trimBody(url, answer.contentType, answer.body)) }
         sent.push({ url, ...res })
         const responseHeaders: Record<string, string> = { 'content-type': res.contentType }
         settle(resolve, reject, { data: res.body, status: res.status, statusText: '', headers: responseHeaders, config, request: {} })
@@ -195,8 +192,33 @@ interface Scenario {
   script: Script
 }
 
-const googleBook = (title: string, authors: string[]) => ({ id: `g-${title}`, volumeInfo: { title, authors, publisher: 'Pub', publisherDate: '2010-01-01', description: '<p>About <b>it</b><script>x</script></p>', industryIdentifiers: [{ type: 'ISBN_10', identifier: '0000000000' }], categories: ['Fiction'], imageLinks: { smallThumbnail: 'http://books.example/s.jpg', thumbnail: 'http://books.example/t.jpg' } } })
-const audnexusBook = (asin: string, title: string, runtimeLengthMin: number, author = 'Brandon Sanderson') => ({ asin, title, subtitle: 'The Stormlight Archive', authors: [{ name: author }], narrators: [{ name: 'Michael Kramer' }, { name: 'Kate Reading' }], publisherName: 'Macmillan Audio', summary: '<p>Epic</p>', releaseDate: '2010-08-31', image: `https://img.example/${asin}.jpg`, genres: [{ type: 'genre', name: 'Fantasy' }, { type: 'tag', name: 'Epic' }, { type: 'tag', name: 'Epic' }], seriesPrimary: { name: 'The Stormlight Archive', position: 'Book 1' }, language: 'english', runtimeLengthMin, formatType: 'unabridged', region: 'us', rating: '4.8', isAdult: false })
+const googleBook = (title: string, authors: string[]) => ({
+  id: `g-${title}`,
+  volumeInfo: { title, authors, publisher: 'Pub', publisherDate: '2010-01-01', description: '<p>About <b>it</b><script>x</script></p>', industryIdentifiers: [{ type: 'ISBN_10', identifier: '0000000000' }], categories: ['Fiction'], imageLinks: { smallThumbnail: 'http://books.example/s.jpg', thumbnail: 'http://books.example/t.jpg' } }
+})
+const audnexusBook = (asin: string, title: string, runtimeLengthMin: number, author = 'Brandon Sanderson') => ({
+  asin,
+  title,
+  subtitle: 'The Stormlight Archive',
+  authors: [{ name: author }],
+  narrators: [{ name: 'Michael Kramer' }, { name: 'Kate Reading' }],
+  publisherName: 'Macmillan Audio',
+  summary: '<p>Epic</p>',
+  releaseDate: '2010-08-31',
+  image: `https://img.example/${asin}.jpg`,
+  genres: [
+    { type: 'genre', name: 'Fantasy' },
+    { type: 'tag', name: 'Epic' },
+    { type: 'tag', name: 'Epic' }
+  ],
+  seriesPrimary: { name: 'The Stormlight Archive', position: 'Book 1' },
+  language: 'english',
+  runtimeLengthMin,
+  formatType: 'unabridged',
+  region: 'us',
+  rating: '4.8',
+  isAdult: false
+})
 
 const SCENARIOS: Scenario[] = [
   {
@@ -220,7 +242,13 @@ const SCENARIOS: Scenario[] = [
     call: { provider: 'BookFinder', method: 'search', args: [null, 'google', 'Mistborn - The Final Empire_Brandon Sanderson', 'Brandon Sanderson, Michael Kramer', undefined, undefined, { maxFuzzySearches: 3 }] },
     script: (url) => {
       const u = new URL(url)
-      if (u.host === 'api.audnex.us') return { body: [{ asin: 'B001IGFHW6', name: 'Brandon Sanderson' }, { asin: 'B000APZOQA', name: 'Michael Kramer' }] }
+      if (u.host === 'api.audnex.us')
+        return {
+          body: [
+            { asin: 'B001IGFHW6', name: 'Brandon Sanderson' },
+            { asin: 'B000APZOQA', name: 'Michael Kramer' }
+          ]
+        }
       if (u.host === 'www.googleapis.com') return { body: {} }
       return undefined
     }
@@ -280,7 +308,13 @@ const SCENARIOS: Scenario[] = [
     script: (url) => {
       const u = new URL(url)
       if (u.host === 'www.googleapis.com') return { body: { items: [googleBook('Elantris', ['Brandon Sanderson'])] } }
-      if (u.host === 'api.fantlab.ru' && u.pathname === '/search-works') return { body: [{ work_id: 7, work_type_id: 1 }, { work_id: 8, work_type_id: 12 }] }
+      if (u.host === 'api.fantlab.ru' && u.pathname === '/search-works')
+        return {
+          body: [
+            { work_id: 7, work_type_id: 1 },
+            { work_id: 8, work_type_id: 12 }
+          ]
+        }
       if (u.pathname === '/work/7/extended') return { body: { authors: [{ name: ' Brandon Sanderson ' }], work_id: 7, work_name: 'Elantris', work_year: 2005, image: '/images/w7', editions_blocks: { 10: { list: [{ edition_id: 70, isbn: '978-0' }] } } } }
       if (u.pathname === '/edition/70') return { body: { image: '/images/e70' } }
       if (u.host === 'api.audible.com') return { body: { products: [{ asin: 'B003P2WO5E' }] } }
@@ -298,7 +332,23 @@ const SCENARIOS: Scenario[] = [
       return {
         body: {
           matches: [
-            { title: 'Elantris', subtitle: 42, author: ['Brandon', 'Sanderson'], narrator: [{ x: 1 }], publisher: 'Tor', publishedYear: 2005, description: '<p>Hi<script>x()</script></p>', cover: 'https://img.example/e.jpg', isbn: 9780765350374, asin: 'B0000ASIN0', genres: ' Fantasy, ,Epic,Fantasy', tags: ['a', ' b ', 'a', ''], series: [{ series: 'Elantris', sequence: 1 }, { series: 5 }, { series: 'X', sequence: { n: 1 } }], language: 'English', duration: '1200' },
+            {
+              title: 'Elantris',
+              subtitle: 42,
+              author: ['Brandon', 'Sanderson'],
+              narrator: [{ x: 1 }],
+              publisher: 'Tor',
+              publishedYear: 2005,
+              description: '<p>Hi<script>x()</script></p>',
+              cover: 'https://img.example/e.jpg',
+              isbn: 9780765350374,
+              asin: 'B0000ASIN0',
+              genres: ' Fantasy, ,Epic,Fantasy',
+              tags: ['a', ' b ', 'a', ''],
+              series: [{ series: 'Elantris', sequence: 1 }, { series: 5 }, { series: 'X', sequence: { n: 1 } }],
+              language: 'English',
+              duration: '1200'
+            },
             { title: 'Bare', duration: null, genres: [1, 2], tags: '', series: [] },
             { duration: [], description: 7, extra: 'dropped' }
           ]
@@ -318,7 +368,22 @@ const SCENARIOS: Scenario[] = [
             body: {
               items: [
                 googleBook('Pride and Prejudice', ['Jane Austen']),
-                { id: 'v2', volumeInfo: { title: 'Pride and Prejudice', subtitle: 'Annotated', authors: ['Jane Austen', 'Editor Name'], publisherDate: '1813', industryIdentifiers: [{ type: 'OTHER', identifier: 'x' }, { type: 'ISBN_10', identifier: '1' }, { type: 'ISBN_13', identifier: '13' }], categories: 'not-an-array', imageLinks: { thumbnail: 'https://books.example/t2.jpg' } } },
+                {
+                  id: 'v2',
+                  volumeInfo: {
+                    title: 'Pride and Prejudice',
+                    subtitle: 'Annotated',
+                    authors: ['Jane Austen', 'Editor Name'],
+                    publisherDate: '1813',
+                    industryIdentifiers: [
+                      { type: 'OTHER', identifier: 'x' },
+                      { type: 'ISBN_10', identifier: '1' },
+                      { type: 'ISBN_13', identifier: '13' }
+                    ],
+                    categories: 'not-an-array',
+                    imageLinks: { thumbnail: 'https://books.example/t2.jpg' }
+                  }
+                },
                 { id: 'v3', volumeInfo: { title: 'No extras', imageLinks: {} } },
                 { id: 'v4' }
               ]
@@ -332,6 +397,9 @@ const SCENARIOS: Scenario[] = [
     call: { provider: 'MusicBrainz', method: 'searchTrack', args: [{ artist: 'Ludwig van Beethoven', isrc: 'X1', title: 'Für Elise', album: 'Bagatelles: 1', limit: 'x' }] },
     script: (url) => (new URL(url).host === 'musicbrainz.org' ? { body: { recordings: [{ id: 'r1', title: 'Für Elise' }] } } : undefined)
   },
+  // AudiobookCovers' `res?.data || []`: an empty list, and a body that is null.
+  { file: 'audiobookcovers/empty-list.json', call: { provider: 'AudiobookCovers', method: 'search', args: ['Nothing'] }, script: (url) => (new URL(url).host === 'api.audiobookcovers.com' ? { body: [] } : undefined) },
+  { file: 'audiobookcovers/null-body.json', call: { provider: 'AudiobookCovers', method: 'search', args: ['Nothing'] }, script: (url) => (new URL(url).host === 'api.audiobookcovers.com' ? { body: null } : undefined) },
   { file: 'custom/unknown-provider.json', call: { provider: 'BookFinder', method: 'search', args: [null, 'custom-nope', 'Elantris', '', undefined, undefined, {}] }, script: () => undefined }
 ]
 
@@ -342,7 +410,12 @@ function write(file: string, recording: Recording): void {
 }
 
 export const readRecording = (file: string): Recording => JSON.parse(readFileSync(join(FIXTURES, file), 'utf8'))
-export const recordingFiles = (dir: string): string[] => (existsSync(join(FIXTURES, dir)) ? readdirSync(join(FIXTURES, dir)).filter((f) => f.endsWith('.json')).map((f) => `${dir}/${f}`) : [])
+export const recordingFiles = (dir: string): string[] =>
+  existsSync(join(FIXTURES, dir))
+    ? readdirSync(join(FIXTURES, dir))
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => `${dir}/${f}`)
+    : []
 
 async function main(): Promise<void> {
   const record = process.argv.includes('--record')

@@ -18,15 +18,14 @@ export interface GetOptions {
   /** ms; none when unset (axios' default `timeout: 0`). */
   timeout?: number
   headers?: Record<string, string>
-  /** `'text'` keeps the body a string; otherwise a JSON body is parsed and anything else stays text (axios `forcedJSONParsing`). */
-  responseType?: 'text'
 }
 
 /**
- * Legacy `axios.get(url, config).then((res) => res.data)`: rejects on a non-2xx status or after `timeout`; resolves the data.
+ * Legacy `axios.get(url, config).then((res) => res.data)`: rejects on a non-2xx status or after `timeout`; resolves the data. A JSON
+ * body is parsed and anything else stays text, whatever `responseType` legacy passed (axios 0.27 `transitional.forcedJSONParsing`).
  * shortcut: `timeout` bounds the whole request (axios 0.27 arms it on the socket); provider answers are small, so the two agree.
  */
-export async function httpGet(fetchFn: Fetch, url: string, { timeout, headers, responseType }: GetOptions = {}): Promise<Raw> {
+export async function httpGet(fetchFn: Fetch, url: string, { timeout, headers }: GetOptions = {}): Promise<Raw> {
   let res: Response
   let text: string
   try {
@@ -37,7 +36,7 @@ export async function httpGet(fetchFn: Fetch, url: string, { timeout, headers, r
     throw new HttpError(error instanceof Error ? error.message : String(error))
   }
   if (res.status < 200 || res.status >= 300) throw new HttpError(`Request failed with status code ${res.status}`, { status: res.status, headers: res.headers })
-  if (responseType === 'text' || !text) return text
+  if (!text) return text
   try {
     return JSON.parse(text)
   } catch {
@@ -46,8 +45,7 @@ export async function httpGet(fetchFn: Fetch, url: string, { timeout, headers, r
 }
 
 /** axios 0.27 `buildURL` encoding of a plain `params` object (`helpers/buildURL.js`): `null`/`undefined` values are skipped. */
-const encode = (val: string) =>
-  encodeURIComponent(val).replace(/%3A/gi, ':').replace(/%24/g, '$').replace(/%2C/gi, ',').replace(/%20/g, '+').replace(/%5B/gi, '[').replace(/%5D/gi, ']')
+const encode = (val: string) => encodeURIComponent(val).replace(/%3A/gi, ':').replace(/%24/g, '$').replace(/%2C/gi, ',').replace(/%20/g, '+').replace(/%5B/gi, '[').replace(/%5D/gi, ']')
 
 export function withAxiosParams(url: string, params: Record<string, string | number | undefined | null>): string {
   const serialized = Object.entries(params)

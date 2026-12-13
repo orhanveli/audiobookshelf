@@ -1,6 +1,7 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AppEnv } from '../../app'
+import { checkCanAccessLibraryItem } from '../../auth/item-access'
 import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
 import { getQueryParamAsString, NotFoundError, ValidationError } from '../../http/metadata-query'
@@ -37,7 +38,7 @@ function validUrl(rawUrl: unknown): rawUrl is string {
 
 /**
  * A7 metadata: `/search`, `/custom-metadata-providers`, match. Pre-mounted in `routes/api/index.ts` (S4).
- * Ported from legacy `SearchController` (ApiRouter.js:291-295). No permission checks: any signed-in user, as in legacy.
+ * Ported from legacy `SearchController` (ApiRouter.js:291-295). Any signed-in user, as in legacy; `/search/books?id=` checks access to the item (P2-R44).
  */
 export function metadataRoutes(deps: AppDeps): Hono<AppEnv> {
   /** `CustomMetadataProviderController.middleware`: admin or up (the `:id` lookup is in the DELETE handler, the only route with one). */
@@ -107,8 +108,10 @@ export function metadataRoutes(deps: AppDeps): Hono<AppEnv> {
         const author = getQueryParamAsString(query, 'author', '')
         const id = getQueryParamAsString(query, 'id', undefined)
 
-        // Legacy looks the item up without checking the user's access to it (SearchController.fetchLibraryItem)
-        const libraryItem = id ? await deps.libraryItems.getExpandedById(id) : null
+        // Legacy looks the item up without checking the user's access to it (SearchController.fetchLibraryItem), which reveals that
+        // the id exists and, through an Audible matchConfidence, its duration: an item the user may not open is missing here (P2-R44).
+        const found = id ? await deps.libraryItems.getExpandedById(id) : null
+        const libraryItem = found && checkCanAccessLibraryItem(c.get('user')!, found) ? found : null
         if (id && !libraryItem) throw new NotFoundError(`library item "${id}" not found`)
 
         return json(c, await deps.areas.metadata.bookFinder.search(libraryItem, provider, title, author))

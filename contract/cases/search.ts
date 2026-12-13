@@ -11,6 +11,8 @@ const bookSolo = itemId('Book Solo') // explicit: hidden from `restricted`, `gue
 const fixtureProvider = `custom-${db.query<{ id: string }, []>('SELECT id FROM customMetadataProviders').get()!.id}`
 db.close()
 
+const stubProviderSetup: ContractCase['setup'] = [{ method: 'POST', path: '/api/custom-metadata-providers', as: 'admin', body: { name: 'Stub', url: '{{stubOrigin}}/metadata', mediaType: 'book', authHeaderValue: 'Bearer stub-test-only' } }]
+
 const actors: Actor[] = ['root', 'admin', 'user', 'restricted', 'guest', 'tagged', 'apikey', 'anon']
 const get = (name: string, p: string, as: Actor = 'user'): ContractCase => ({ name: `search: ${name}`, method: 'GET', path: `/api${p}`, as })
 
@@ -30,9 +32,7 @@ export const cases: ContractCase[] = [
   get('books, unknown item id (404)', '/search/books?provider=custom-nope&title=a&id=nope'),
   get('books, id array (400)', '/search/books?provider=custom-nope&title=a&id=x&id=y'),
   get('books, item id', `/search/books?provider=custom-nope&title=a&id=${bookSolo}`),
-  // Legacy looks the item up without the user's access check: a hidden item's id answers like a visible one (porting/metadata.md).
-  get('books, id of an item hidden from tagged', `/search/books?provider=custom-nope&title=a&id=${book1}`, 'tagged'),
-  get('books, id of an explicit item as guest', `/search/books?provider=custom-nope&title=a&id=${bookSolo}`, 'guest'),
+  // An id the user may not open answers 404 here and 200 in legacy (P2-R44): cases in pending/metadata-permission-fixes.ts.
 
   // GET /search/covers
   ...actors.map((as) => get(`covers, unknown custom provider as ${as}`, '/search/covers?provider=custom-nope&title=Book%201', as)),
@@ -61,5 +61,16 @@ export const cases: ContractCase[] = [
   get('chapters, bad region (array)', '/search/chapters?asin=B000000000&region=us&region=uk'),
   get('chapters, bad region and malformed ASIN', '/search/chapters?asin=nope&region[]=us'),
   get('chapters, region too long', `/search/chapters?asin=B000000000&region=${'x'.repeat(1001)}`),
-  get('chapters, lower-case malformed ASIN', '/search/chapters?asin=b00000000')
+  get('chapters, lower-case malformed ASIN', '/search/chapters?asin=b00000000'),
+
+  // A custom provider created in setup at the stub (`contract/stubs/metadata.ts`, which echoes what it was sent); its random id
+  // comes from each server's own setup answer. One pair for the three: each setup adds its own provider.
+  ...(
+    [
+      ['books from the stub provider', '/search/books?provider=custom-{{setup.0.provider.id}}&title=Stub%20Book&author=Stub%20Author', 'user'],
+      ['books from the stub provider, no author', '/search/books?provider=custom-{{setup.0.provider.id}}&title=Stub%20Book', 'tagged'],
+      // findCovers passes its options object as the isbn, so the stub sees isbn=[object Object] (legacy bug, porting/metadata.md)
+      ['covers from the stub provider', '/search/covers?provider=custom-{{setup.0.provider.id}}&title=Stub%20Book', 'user']
+    ] as const
+  ).map(([name, p, as]): ContractCase => ({ ...get(name, p, as), setup: stubProviderSetup, pairGroup: 'search-stub-provider' }))
 ]

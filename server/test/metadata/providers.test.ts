@@ -57,10 +57,9 @@ describe('providers on recorded responses equal legacy (key order included) and 
 describe('httpGet (legacy axios 0.27 get)', () => {
   const answer = (body: string, init: ResponseInit = {}): Fetch => (async () => new Response(body, init)) as unknown as Fetch
 
-  test('parses a JSON body, keeps other text, and keeps text with responseType text', async () => {
+  test('parses a JSON body (even where legacy asked for responseType text: axios 0.27 forcedJSONParsing) and keeps other text', async () => {
     expect(await httpGet(answer('{"a":1}'), 'https://x.test')).toEqual({ a: 1 })
     expect(await httpGet(answer('<html>'), 'https://x.test')).toBe('<html>')
-    expect(await httpGet(answer('{"a":1}'), 'https://x.test', { responseType: 'text' })).toBe('{"a":1}')
     expect(await httpGet(answer(''), 'https://x.test')).toBe('')
   })
 
@@ -79,11 +78,21 @@ describe('httpGet (legacy axios 0.27 get)', () => {
   })
 
   test('withAxiosParams encodes like axios buildURL and skips null/undefined', () => {
-    expect(withAxiosParams('https://itunes.apple.com/search', { term: 'a b:c,d$[e]&f/é', media: 'podcast', lang: undefined, limit: null, country: 'us' })).toBe(
-      'https://itunes.apple.com/search?term=a+b:c,d$[e]%26f%2F%C3%A9&media=podcast&country=us'
-    )
+    expect(withAxiosParams('https://itunes.apple.com/search', { term: 'a b:c,d$[e]&f/é', media: 'podcast', lang: undefined, limit: null, country: 'us' })).toBe('https://itunes.apple.com/search?term=a+b:c,d$[e]%26f%2F%C3%A9&media=podcast&country=us')
     expect(withAxiosParams('https://x.test/?a=1', { b: 2 })).toBe('https://x.test/?a=1&b=2')
     expect(withAxiosParams('https://x.test/', {})).toBe('https://x.test/')
+  })
+})
+
+describe('D&R and Kitapyurdu on a JSON answer', () => {
+  // Legacy asks axios for responseType text, but axios 0.27 parses a JSON body anyway, so the scraper's html.matchAll throws
+  // and the search route answers 500 (probed on legacy through record.ts's axios adapter).
+  const json = (async () => Response.json({ captcha: true })) as unknown as Fetch
+  test.each([
+    ['DR', () => new DR(json).search('Kitap', 'Yazar')],
+    ['Kitapyurdu', () => new Kitapyurdu(json).search('Kitap', 'Yazar')]
+  ])('%s rejects with html.matchAll is not a function, like legacy', async (_name, search) => {
+    await expect(search()).rejects.toThrow('html.matchAll is not a function')
   })
 })
 

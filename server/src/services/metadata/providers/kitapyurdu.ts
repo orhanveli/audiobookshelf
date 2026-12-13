@@ -81,9 +81,9 @@ export class Kitapyurdu {
     }
   }
 
-  /** Plain fetch: legacy's calls to this fixed public host are unguarded (providers/Kitapyurdu.js:102, 112). */
-  private getText(url: string, timeout: number): Promise<string> {
-    return httpGet(this.fetch, url, { timeout, responseType: 'text' })
+  /** Plain fetch: legacy's calls to this fixed public host are unguarded (providers/Kitapyurdu.js:102, 112). Legacy asks for `responseType: 'text'`, which axios 0.27 ignores for a JSON body (parsed anyway). */
+  private getText(url: string, timeout: number): Promise<Raw> {
+    return httpGet(this.fetch, url, { timeout })
   }
 
   async search(title: string, author: string, timeout: number = this.#responseTimeout): Promise<Raw[]> {

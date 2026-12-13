@@ -6,7 +6,7 @@ import { BookFinder } from '../../src/services/metadata/book-finder'
 import type { Fetch } from '../../src/services/metadata/http'
 import { Audnexus } from '../../src/services/metadata/providers/audnexus'
 import type { LibraryItemExpanded } from '../../src/services/library-items'
-import { BASE, logs, makeApp, useTempDir } from '../auth/helpers'
+import { BASE, logs, makeApp, PASSWORDS, useTempDir } from '../auth/helpers'
 import { CUSTOM_PROVIDER, normalizeUrl, readRecording, recordingFiles, replay } from './record'
 
 useTempDir()
@@ -44,10 +44,7 @@ describe('BookFinder on scripted provider answers equals legacy (output and requ
         .requests.map((r) => r.url)
         .filter((u) => u.startsWith('https://www.googleapis.com/'))
         .map((u) => decodeURIComponent(new URL(u).search))
-    expect(googleQueries('book-finder/google-fuzzy.json')).toEqual([
-      '?q=intitle:The Way of Kings (Book 1) - Brandon Sanderson [64kbps] unabridged+inauthor:B. Sanderson',
-      '?q=intitle:the way of kings+inauthor:brandon sanderson'
-    ])
+    expect(googleQueries('book-finder/google-fuzzy.json')).toEqual(['?q=intitle:The Way of Kings (Book 1) - Brandon Sanderson [64kbps] unabridged+inauthor:B. Sanderson', '?q=intitle:the way of kings+inauthor:brandon sanderson'])
     // first query + maxFuzzySearches (3)
     expect(googleQueries('book-finder/google-fuzzy-capped.json')).toHaveLength(4)
   })
@@ -55,14 +52,14 @@ describe('BookFinder on scripted provider answers equals legacy (output and requ
 
 describe('search routes', () => {
   /** App whose metadata area fetches through `answer` (url to JSON body, or undefined for a 404). */
-  async function app(answer: (url: URL) => unknown) {
+  async function app(answer: (url: URL) => unknown, username: 'user' | 'restricted' = 'user') {
     const made = await appWithCustomProvider()
     const fetch = (async (input: string) => {
       const body = answer(new URL(input))
       return body === undefined ? new Response('{"error":"Book not found"}', { status: 404 }) : Response.json(body)
     }) as unknown as Fetch
     made.deps.areas.metadata = createMetadataArea(made.deps, fetch)
-    const token = await (await made.app.request(`${BASE}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'user', password: 'contract-user-pw' }) })).json()
+    const token = await (await made.app.request(`${BASE}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password: PASSWORDS[username] }) })).json()
     const get = async (path: string) => {
       const res = await made.app.request(`${BASE}/api${path}`, { headers: { authorization: `Bearer ${token.user.accessToken}` } })
       return { status: res.status, body: await res.json() }
@@ -93,7 +90,20 @@ describe('search routes', () => {
     const item = (await deps.libraryItems.findAllExpandedWhere({})).find((i) => i.title === 'Book Solo') as LibraryItemExpanded
     const { status, body } = await get(`/search/books?provider=audible&title=Book%20Solo&id=${item.id}`)
     expect(status).toBe(200)
-    expect(typeof body[0].matchConfidence).toBe('number')
+    // Book Solo lasts 4 s and Audible says 1 min: under a minute apart, so the duration scores 1, not the 0.1 of a missing duration
+    expect(body[0].matchConfidence).toBe(0.9999999999999999)
+  })
+
+  test('books: an id the user may not open answers 404 like a missing item (P2-R44; legacy answers it like a visible one)', async () => {
+    const answer = () => undefined
+    const { get, deps } = await app(answer, 'restricted')
+    const item = (await deps.libraryItems.findAllExpandedWhere({})).find((i) => i.title === 'Book Solo') as LibraryItemExpanded
+    expect(item.media.explicit).toBe(true)
+    expect(await get(`/search/books?provider=custom-nope&title=a&id=${item.id}`)).toEqual({ status: 404, body: { error: `library item "${item.id}" not found` } })
+    expect(logs.error).toHaveBeenCalledWith(expect.any(String), `[SearchController] findBooks: library item "${item.id}" not found`)
+    // The same id for a user who may open it is found
+    const visible = await (await app(answer)).get(`/search/books?provider=custom-nope&title=a&id=${item.id}`)
+    expect(visible).toEqual({ status: 200, body: [] })
   })
 
   test('a provider that throws answers 500 { error: "Internal server error" }', async () => {
