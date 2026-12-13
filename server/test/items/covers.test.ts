@@ -1,8 +1,12 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
+import type http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
 import { CacheManager } from '../../src/services/cache-manager'
+import { AuthorService } from '../../src/services/items/authors'
 import { CoverService } from '../../src/services/items/covers'
 import { BASE, useTempDir } from '../auth/helpers'
 import { signedInApp } from './helpers'
@@ -195,4 +199,53 @@ describe('cover writes through the app', () => {
     const { app: honoApp } = await signedInApp()
     for (const path of ['/api/items/abc/cover', '/api/authors/abc/image']) expect((await honoApp.request(`${BASE}${path}`)).status).toBe(400)
   })
+})
+
+describe('P2-R40: a guarded cover or author image download fails on a redirect to the other protocol, as legacy', () => {
+  /** A stand-in for http.request answering canned responses in order (as in test/lib/safe-fetch.test.ts). */
+  function fakeHttp(responses: Array<{ status: number; headers?: Record<string, string> }>, seen: string[]): typeof http.request {
+    let i = 0
+    return ((url: URL, _options: http.RequestOptions, callback: (res: http.IncomingMessage) => void) => {
+      const req = new EventEmitter() as EventEmitter & { end(body?: unknown): void }
+      req.end = () => {
+        seen.push(String(url))
+        const canned = responses[Math.min(i++, responses.length - 1)]!
+        const res = Object.assign(new PassThrough(), { statusCode: canned.status, statusMessage: '', headers: canned.headers ?? {} })
+        callback(res as never)
+        res.end('')
+      }
+      return req
+    }) as never
+  }
+  const lookup = async () => [{ address: '8.8.8.8', family: 4 }]
+
+  function services(location: string, seen: string[]) {
+    const metadataPath = mkdtempSync(join(tmpdir(), 'abs-r40-'))
+    const covers = new CoverService({
+      db: {} as never,
+      config: { metadataPath, ssrf: { disabled: false, whitelist: [], expProxySupport: false } },
+      settings: { serverSettings: { storeCoverWithItem: false } as never },
+      cache: { purgeCoverCache: async () => {} },
+      ports: {} as never,
+      fetchHooks: { lookup, request: fakeHttp([{ status: 302, headers: { location } }, { status: 404 }], seen) }
+    })
+    const authors = new AuthorService({ db: {} as never, config: { metadataPath }, libraryItems: {} as never, filterData: {} as never, cache: {} as never, covers, ports: {} as never })
+    return { covers, authors, metadataPath }
+  }
+
+  // Legacy probe (axios 0.27.2, follow-redirects 1.15.5, one agent for both protocols): `Redirected request failed: Protocol "https:" not supported. Expected "http:"`
+  for (const [from, to, protocol, expected] of [
+    ['http://pub.test/a.jpg', 'https://pub.test/b.jpg', 'https:', 'http:'],
+    ['https://pub.test/a.jpg', 'http://pub.test/b.jpg', 'http:', 'https:']
+  ] as const) {
+    test(`${from.split(':')[0]} to ${protocol.slice(0, -1)}: the author image answers legacy's text, the cover legacy's fixed text; no second hop, no file`, async () => {
+      const seen: string[] = []
+      const { covers, authors, metadataPath } = services(to, seen)
+      expect(await authors.saveAuthorImage({ id: ID }, from)).toEqual({ error: `Redirected request failed: Protocol "${protocol}" not supported. Expected "${expected}"` })
+      expect(seen).toEqual([from])
+      expect(await covers.downloadCoverFromUrlNew(from, ID, null)).toEqual({ error: 'Failed to download image from url' })
+      expect(seen).toEqual([from, from])
+      expect(existsSync(join(metadataPath, 'authors', `${ID}.jpg`))).toBe(false)
+    })
+  }
 })
