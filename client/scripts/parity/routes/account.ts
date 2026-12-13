@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,19 +34,28 @@ async function withEreaderDevice(page: Page): Promise<void> {
   await page.getByText('Kindle', { exact: true }).first().waitFor()
 }
 
-// A picked folder `Author A/` with two item folders (one with a cover): two upload cards in a book or a podcast library.
-const uploadRoot = mkdtempSync(join(tmpdir(), 'parity-upload-'))
-const uploadDir = join(uploadRoot, 'Author A')
-for (const [dir, files] of [
-  ['Book One', ['01.mp3', 'cover.jpg']],
-  ['Book Two', ['02.mp3']]
-] as const) {
-  mkdirSync(join(uploadDir, dir), { recursive: true })
-  for (const file of files) writeFileSync(join(uploadDir, dir, file), new Uint8Array(1024))
+/**
+ * A picked folder `Author A/` with two item folders (one with a cover): two upload cards in a book or a podcast library.
+ * Made on first use, in a temp dir removed when the run exits.
+ */
+let uploadDir: string | undefined
+function uploadFolder(): string {
+  if (uploadDir) return uploadDir
+  const root = mkdtempSync(join(tmpdir(), 'parity-upload-'))
+  process.on('exit', () => rmSync(root, { recursive: true, force: true }))
+  const dir = join(root, 'Author A')
+  for (const [item, files] of [
+    ['Book One', ['01.mp3', 'cover.jpg']],
+    ['Book Two', ['02.mp3']]
+  ] as const) {
+    mkdirSync(join(dir, item), { recursive: true })
+    for (const file of files) writeFileSync(join(dir, item, file), new Uint8Array(1024))
+  }
+  return (uploadDir = dir)
 }
 
 async function stageUpload(page: Page): Promise<void> {
-  await page.locator('input[webkitdirectory]').setInputFiles(uploadDir)
+  await page.locator('input[webkitdirectory]').setInputFiles(uploadFolder())
   await page.getByText('2 items', { exact: true }).first().waitFor()
 }
 

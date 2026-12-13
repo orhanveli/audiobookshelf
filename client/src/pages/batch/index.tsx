@@ -6,7 +6,7 @@ import { PodcastDetailsEdit, type PodcastBatchDetails } from '@/components/widge
 import { Btn } from '@/components/ui/Btn'
 import { Checkbox } from '@/components/ui/Checkbox'
 import { LoadingIndicator } from '@/components/ui/LoadingIndicator'
-import { MultiSelect } from '@/components/ui/MultiSelect'
+import { MultiSelect, type ChipInputHandle } from '@/components/ui/MultiSelect'
 import { MultiSelectQueryInput, type QueryItem } from '@/components/ui/MultiSelectQueryInput'
 import { TextInputWithLabel } from '@/components/ui/TextInputWithLabel'
 import { Tooltip } from '@/components/ui/Tooltip'
@@ -14,10 +14,11 @@ import { routerBasePath } from '@/config'
 import { browser } from '@/lib/browser'
 import { api } from '@/lib/http'
 import { getString, useStrings } from '@/lib/i18n'
-import { applyPendingEntity, applyPendingString, blurWithin, pendingChipText, useFilterData } from '@/lib/item-edit'
+import { blurWithin, useFilterData } from '@/lib/item-edit'
 import { toast } from '@/lib/toast'
 import { useLibraryStore } from '@/stores/library'
 import { usePlayerStore } from '@/stores/player'
+import './batch.css'
 
 type MapType = 'overwrite' | 'append'
 
@@ -61,12 +62,20 @@ export function Page() {
   const [mapDetailsType, setMapDetailsType] = useState<MapType>('overwrite')
   const [batchDetails, setBatchDetails] = useState<BatchDetails>(emptyDetails)
   const [selectedBatchUsage, setSelectedBatchUsage] = useState(emptyUsage)
-  const [openMapOptions, setOpenMapOptions] = useState(false)
+  // Legacy `openMapOptions` plus the leave half of its `<transition>`: 'closing' keeps the panel mounted until it has slid out.
+  const [mapPanel, setMapPanel] = useState<'closed' | 'open' | 'closing'>('closed')
+  const openMapOptions = mapPanel === 'open'
+  useEffect(() => {
+    if (mapPanel !== 'closing') return
+    // The slide-out's 150 ms (batch.css), as Vue's <transition> waited for it.
+    const timer = setTimeout(() => setMapPanel('closed'), 150)
+    return () => clearTimeout(timer)
+  }, [mapPanel])
   const [itemsWithChanges, setItemsWithChanges] = useState<string[]>([])
 
   const pageRef = useRef<HTMLDivElement>(null)
   const mapFormRef = useRef<HTMLDivElement>(null)
-  const chipRefs = { authors: useRef<HTMLDivElement>(null), series: useRef<HTMLDivElement>(null), genres: useRef<HTMLDivElement>(null), tags: useRef<HTMLDivElement>(null), narrators: useRef<HTMLDivElement>(null) }
+  const chipRefs = { authors: useRef<ChipInputHandle>(null), series: useRef<ChipInputHandle>(null), genres: useRef<ChipInputHandle>(null), tags: useRef<ChipInputHandle>(null), narrators: useRef<ChipInputHandle>(null) }
   const forms = useRef(new Map<string, ItemFormHandle>())
 
   const isMapOverwrite = mapDetailsType === 'overwrite'
@@ -96,23 +105,18 @@ export function Page() {
     enableBeforeUnload: () => hasChangesRef.current
   })
 
-  const setDetail = <K extends BatchKey>(key: K, value: BatchDetails[K]) => setBatchDetails((d) => ({ ...d, [key]: value }))
+  // Also updates `rendered` at once, so `blurBatchForm` sees a chip that `forceBlur` just committed (Vue's data updated synchronously).
+  const setDetail = <K extends BatchKey>(key: K, value: BatchDetails[K]) => {
+    rendered.current = { ...rendered.current, [key]: value }
+    setBatchDetails(rendered.current)
+  }
   const setUsage = (key: BatchKey, value: boolean) => setSelectedBatchUsage((u) => ({ ...u, [key]: value }))
 
-  /** Legacy `blurBatchForm`: blur the focused input and take text typed into a chip input but not entered yet. */
+  /** Legacy `blurBatchForm`: a focused chip input commits its pending text now (`forceBlur`), then the form's values. */
   const blurBatchForm = (): BatchDetails => {
-    const d = rendered.current
-    const pending = (key: 'authors' | 'series' | 'genres' | 'tags' | 'narrators') => pendingChipText(chipRefs[key], d[key], d[key])
-    const text = { authors: pending('authors'), series: pending('series'), genres: pending('genres'), tags: pending('tags'), narrators: pending('narrators') }
+    for (const chip of Object.values(chipRefs)) if (chip.current?.isFocused) chip.current.forceBlur()
     blurWithin(mapFormRef.current)
-    return {
-      ...d,
-      authors: applyPendingEntity(d.authors ?? [], filterData.authors ?? [], text.authors) as QueryItem[],
-      series: applyPendingString(d.series ?? [], existingSeriesNames, text.series),
-      genres: applyPendingString(d.genres ?? [], filterData.genres ?? [], text.genres),
-      tags: applyPendingString(d.tags ?? [], filterData.tags ?? [], text.tags),
-      narrators: applyPendingString(d.narrators ?? [], filterData.narrators ?? [], text.narrators)
-    }
+    return rendered.current
   }
 
   const resetMapDetails = () => {
@@ -122,7 +126,6 @@ export function Page() {
   }
 
   const populateFromExisting = (libraryItemId?: string) => {
-    // Pending chip text is left to the chip input's own blur commit (writing it here too would toggle a known item twice).
     blurBatchForm()
     const next: Record<string, unknown> = { ...rendered.current }
     const libraryItemsToMap = libraryItemId ? libraryItems.filter((li) => li.id === libraryItemId) : libraryItems
@@ -231,16 +234,16 @@ export function Page() {
     </div>
   )
   const chipField = (key: 'series' | 'genres' | 'tags' | 'narrators', label: string, items: string[]) => (
-    <div ref={chipRefs[key]} className="flex items-center px-4 h-18 w-1/2">
+    <div className="flex items-center px-4 h-18 w-1/2">
       {usageBox(key, label)}
-      <MultiSelect value={batchDetails[key] ?? []} onChange={(v) => setDetail(key, v)} disabled={!selectedBatchUsage[key]} label={label} items={items} className="mb-5 ml-4" />
+      <MultiSelect ref={chipRefs[key]} value={batchDetails[key] ?? []} onChange={(v) => setDetail(key, v)} disabled={!selectedBatchUsage[key]} label={label} items={items} className="mb-5 ml-4" />
     </div>
   )
 
   return (
     <div ref={pageRef} id="page-wrapper" className={`page px-6 pt-6 pb-52 overflow-y-auto ${streaming ? 'streaming' : ''}`}>
       <div className="border border-white/10 max-w-7xl mx-auto mb-10 mt-5">
-        <div className="flex items-center px-4 py-4 cursor-pointer" onClick={() => setOpenMapOptions((o) => !o)} onMouseDown={(e) => e.preventDefault()} onMouseUp={(e) => e.preventDefault()}>
+        <div className="flex items-center px-4 py-4 cursor-pointer" onClick={() => setMapPanel((state) => (state === 'open' ? 'closing' : 'open'))} onMouseDown={(e) => e.preventDefault()} onMouseUp={(e) => e.preventDefault()}>
           <span className="material-symbols text-2xl">{openMapOptions ? 'expand_less' : 'expand_more'}</span>
 
           <p className="ml-4 text-gray-200 text-lg">{strings.HeaderMapDetails}</p>
@@ -264,14 +267,14 @@ export function Page() {
           </div>
         </div>
         <div className="overflow-hidden">
-          {openMapOptions && (
-            <div ref={mapFormRef} className="flex flex-wrap">
+          {mapPanel !== 'closed' && (
+            <div ref={mapFormRef} className="batch-map-panel flex flex-wrap" data-state={mapPanel}>
               {!isPodcastLibrary && !isMapAppend && textField('subtitle', strings.LabelSubtitle)}
               {!isPodcastLibrary && (
-                <div ref={chipRefs.authors} className="flex items-center px-4 h-18 w-1/2">
+                <div className="flex items-center px-4 h-18 w-1/2">
                   {usageBox('authors', strings.LabelAuthors)}
                   {/* Authors filter only contains authors in this library, uses filter data */}
-                  <MultiSelectQueryInput value={batchDetails.authors ?? []} onChange={(v) => setDetail('authors', v)} disabled={!selectedBatchUsage.authors} label={strings.LabelAuthors} filterKey="authors" className="mb-5 ml-4" />
+                  <MultiSelectQueryInput ref={chipRefs.authors} value={batchDetails.authors ?? []} onChange={(v) => setDetail('authors', v)} disabled={!selectedBatchUsage.authors} label={strings.LabelAuthors} filterKey="authors" className="mb-5 ml-4" />
                 </div>
               )}
               {!isPodcastLibrary && !isMapAppend && textField('publishedYear', strings.LabelPublishYear)}

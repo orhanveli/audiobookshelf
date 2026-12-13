@@ -350,9 +350,9 @@ export function Page() {
               )}
               {authSessionsNumPages > 1 && (
                 <div className="flex items-center justify-end py-1">
-                  <IconBtn icon="arrow_back_ios_new" ariaLabel="Previous page" size={7} iconFontSize="1rem" className="mx-1" disabled={loadingAuthSessions || authSessionsPage === 0} onClick={() => authSessionsPage > 0 && void loadAuthSessions(authSessionsPage - 1)} />
+                  <IconBtn icon="arrow_back_ios_new" ariaLabel={strings.ButtonPrevious} size={7} iconFontSize="1rem" className="mx-1" disabled={loadingAuthSessions || authSessionsPage === 0} onClick={() => authSessionsPage > 0 && void loadAuthSessions(authSessionsPage - 1)} />
                   <p className="text-sm mx-1">{getString('LabelPaginationPageXOfY', [authSessionsPage + 1, authSessionsNumPages])}</p>
-                  <IconBtn icon="arrow_forward_ios" ariaLabel="Next page" size={7} iconFontSize="1rem" className="mx-1" disabled={loadingAuthSessions || authSessionsPage >= authSessionsNumPages - 1} onClick={() => authSessionsPage < authSessionsNumPages - 1 && void loadAuthSessions(authSessionsPage + 1)} />
+                  <IconBtn icon="arrow_forward_ios" ariaLabel={strings.ButtonNext} size={7} iconFontSize="1rem" className="mx-1" disabled={loadingAuthSessions || authSessionsPage >= authSessionsNumPages - 1} onClick={() => authSessionsPage < authSessionsNumPages - 1 && void loadAuthSessions(authSessionsPage + 1)} />
                 </div>
               )}
             </SettingsContent>

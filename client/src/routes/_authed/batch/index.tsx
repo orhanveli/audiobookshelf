@@ -25,5 +25,7 @@ export const Route = createFileRoute('/_authed/batch/')({
     if (!libraryItems.length) throw new TypeError("Cannot read properties of undefined (reading 'mediaType')")
     return { mediaType: libraryItems[0].mediaType, libraryItems }
   },
+  // Legacy `asyncData` blocked on a fresh `batch/get` every visit: no cached match to show (and later wipe) on re-entry.
+  gcTime: 0,
   component: Page
 })

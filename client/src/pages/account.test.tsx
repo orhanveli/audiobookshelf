@@ -12,6 +12,19 @@ import { apiPath, server } from '@/test/msw'
 import { renderWithProviders } from '@/test/render'
 import { Page } from './account'
 
+// The page's `navigate` calls, still passed to the real router (`renderWithProviders` keeps its router to itself).
+const navigateCalls = vi.hoisted(() => vi.fn())
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('@tanstack/react-router')>()
+  return {
+    ...mod,
+    useNavigate: () => {
+      const navigate = mod.useNavigate()
+      return ((opts: unknown) => (navigateCalls(opts), navigate(opts as never))) as typeof navigate
+    }
+  }
+})
+
 const session = (id: string, extra: object = {}) => ({ id, ipAddress: '10.0.0.' + id, userAgent: 'UA ' + id, deviceInfo: { osName: 'Linux', browserName: 'Firefox ' + id }, createdAt: 1, updatedAt: Date.now() - 60_000, current: false, ...extra })
 
 async function setup(opts: { user?: User; devices?: EReaderDevice[]; numPages?: number; methods?: string[] } = {}) {
@@ -143,7 +156,7 @@ describe('account page', () => {
     expect(sessionRequests).toEqual(['?page=0&itemsPerPage=10'])
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await user.click(screen.getByRole('button', { name: 'Next' }))
     expect(await screen.findByText('Linux / Firefox 3')).toBeInTheDocument()
     expect(sessionRequests).toEqual(['?page=0&itemsPerPage=10', '?page=1&itemsPerPage=10'])
 
@@ -178,6 +191,7 @@ describe('account page', () => {
     expect(queryClient.getQueryData(qk.libraryPlaylists('lib1'))).toBeUndefined()
     expect(queryClient.getQueryData(qk.libraries())).toEqual([{ id: 'lib1' }])
     await waitFor(() => expect(logouts).toEqual(['']))
+    await waitFor(() => expect(navigateCalls).toHaveBeenLastCalledWith({ to: '/login' }))
   })
 
   it('logout of all devices sends ?allDevices=1 and follows redirect_url; revoking the current session logs out', async () => {

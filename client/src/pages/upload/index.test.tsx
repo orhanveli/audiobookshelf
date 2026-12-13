@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { uploadWithProgress } from '@/api/upload'
+import { ApiError } from '@/lib/http'
 import { toast } from '@/lib/toast'
 import { useLibraryStore } from '@/stores/library'
 import { makeLibrary, makeUser } from '@/test/app'
@@ -107,7 +108,7 @@ describe('upload page', () => {
   })
 
   it('an existing path is reported and not uploaded; a failed upload shows the server text', async () => {
-    vi.mocked(uploadWithProgress).mockRejectedValue(Object.assign(new Error('x'), { name: 'ApiError' }))
+    vi.mocked(uploadWithProgress).mockRejectedValue(new ApiError(new Response(null, { status: 500 }), 'Path already exists'))
     const error = vi.spyOn(toast, 'error')
     const { user } = setup()
     await screen.findByRole('button', { name: 'Folder: /audiobooks' })
@@ -115,9 +116,24 @@ describe('upload page', () => {
     await user.click(await screen.findByRole('button', { name: 'Upload' }))
     await waitFor(() => expect(screen.getByText(/Failed to upload/)).toBeInTheDocument())
     expect(error).toHaveBeenCalledWith('Filepath "/audiobooks/Taken/Book" already exists on server')
-    expect(error).toHaveBeenCalledWith('Oops, something went wrong...')
+    expect(error).toHaveBeenCalledWith('Path already exists')
     expect(uploadWithProgress).toHaveBeenCalledTimes(1)
     expect(vi.mocked(uploadWithProgress).mock.calls[0][1].get('title')).toBe('Book')
+  })
+
+  it('a value from the folder name is sent untrimmed; what the user types is trimmed (legacy v-model.trim)', async () => {
+    vi.mocked(uploadWithProgress).mockResolvedValue(null)
+    const { user, pathChecks } = setup()
+    await screen.findByRole('button', { name: 'Folder: /audiobooks' })
+    await user.upload(screen.getByTestId('upload-folder'), [picked('Author A/Book One /a.mp3')])
+    const series = await screen.findByLabelText(/^Series/)
+    await user.type(series, ' Saga  ')
+    expect(series).toHaveValue(' Saga  ')
+    await user.click(screen.getByRole('button', { name: 'Upload' }))
+    await waitFor(() => expect(uploadWithProgress).toHaveBeenCalled())
+    const form = vi.mocked(uploadWithProgress).mock.calls[0][1]
+    expect([form.get('title'), form.get('author'), form.get('series')]).toEqual(['Book One ', 'Author A', 'Saga'])
+    expect(pathChecks).toHaveLength(1)
   })
 
   it('a podcast library sends no author or series, and the directory is the title', async () => {

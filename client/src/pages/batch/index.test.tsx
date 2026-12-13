@@ -115,6 +115,47 @@ describe('batch edit page', () => {
     expect(within(box).getByText('Horror')).toBeInTheDocument()
   })
 
+  it('text typed into a map chip input but not entered is committed then cleared by Reset (legacy blurBatchForm → forceBlur)', async () => {
+    const { user } = setup()
+    await screen.findByDisplayValue('Book li1')
+    await user.click(screen.getByText('Map details'))
+    await user.click(usage('Genres'))
+    const box = usage('Genres').closest('div.h-18') as HTMLElement
+    await user.type(box.querySelector('input.abs-multi-select-input') as HTMLInputElement, 'Drama')
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(usage('Genres')).not.toBeChecked()
+    // The chip input's own 50 ms blur commit must not bring the text back as a chip.
+    await new Promise((r) => setTimeout(r, 100))
+    expect(within(box).queryByText('Drama')).toBeNull()
+    expect(box.querySelector('[data-chip]')).toBeNull()
+  })
+
+  it('typed-not-entered text is applied once by Apply (a known genre is not toggled twice)', async () => {
+    const { user, updates } = setup([makeBook('li1')])
+    await screen.findByDisplayValue('Book li1')
+    await user.click(screen.getByText('Map details'))
+    await user.click(usage('Genres'))
+    const box = usage('Genres').closest('div.h-18') as HTMLElement
+    await user.type(box.querySelector('input.abs-multi-select-input') as HTMLInputElement, 'Horror')
+    await user.click(screen.getByRole('button', { name: 'Apply' }))
+    await new Promise((r) => setTimeout(r, 100))
+    expect(within(box).getByText('Horror')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(updates).toHaveLength(1))
+    expect(updates[0]).toEqual([{ id: 'li1', mediaPayload: { metadata: { genres: ['Horror'] } } }])
+  })
+
+  it('the map-details panel slides in and, when closed, stays until its 150 ms slide-out ends (legacy <transition name="slide">)', async () => {
+    const { user } = setup()
+    await screen.findByDisplayValue('Book li1')
+    await user.click(screen.getByText('Map details'))
+    const panel = usage('Genres').closest('.batch-map-panel') as HTMLElement
+    expect(panel).toHaveAttribute('data-state', 'open')
+    await user.click(screen.getByText('Map details'))
+    expect(panel).toHaveAttribute('data-state', 'closing')
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Genres' })).toBeNull())
+  })
+
   it('no form with changes at save time: warning toast and no request', async () => {
     const warning = vi.spyOn(toast, 'warning')
     const { user, updates } = setup([makeBook('li1')])
@@ -149,9 +190,7 @@ describe('batch edit page', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith(routerBasePath + '/library/lib1/bookshelf'))
     expect(router.state.location.pathname).toBe('/batch')
   })
-  // Fails until the frozen DefaultLayout clears the selection on the resolved location, not the pending one (legacy's `$route`
-  // watcher ran after `asyncData`): the coordinator applies that change, then this becomes a plain `it`. See the Task 14 report.
-  it.fails('navigating from the bookshelf with a selection opens batch edit (the layout clears the selection after the page loads)', async () => {
+  it('navigating from the bookshelf with a selection opens batch edit (the layout clears the selection after the page loads)', async () => {
     const { router, gets } = setupAt('/library/lib1/bookshelf')
     expect(await screen.findByText('bookshelf page')).toBeInTheDocument()
     useUiStore.setState({
@@ -163,5 +202,34 @@ describe('batch edit page', () => {
     await router.navigate({ to: '/batch' })
     expect(gets).toEqual([{ libraryItemIds: ['li1', 'li2'] }])
     expect(await screen.findByDisplayValue('Book li1')).toBeInTheDocument()
+  })
+
+  it('re-entering batch edit waits for the new selection: items from the previous visit never show (legacy asyncData always blocked)', async () => {
+    const { router, user } = setupAt('/library/lib1/bookshelf')
+    let release: () => void = () => {}
+    let gated = false
+    server.use(
+      http.post(apiPath('/api/items/batch/get'), async ({ request }) => {
+        const { libraryItemIds } = (await request.json()) as { libraryItemIds: string[] }
+        if (gated) await new Promise<void>((r) => (release = r))
+        return HttpResponse.json({ libraryItems: libraryItemIds.map((id) => makeBook(id)) })
+      })
+    )
+    expect(await screen.findByText('bookshelf page')).toBeInTheDocument()
+    useUiStore.setState({ selectedMediaItems: [{ id: 'liA', mediaType: 'book' }] })
+    await router.navigate({ to: '/batch' })
+    expect(await screen.findByDisplayValue('Book liA')).toBeInTheDocument()
+
+    await router.navigate({ to: '/library/lib1/bookshelf' } as never)
+    expect(await screen.findByText('bookshelf page')).toBeInTheDocument()
+    useUiStore.setState({ selectedMediaItems: [{ id: 'liB', mediaType: 'book' }] })
+    gated = true
+    void router.navigate({ to: '/batch' })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/batch'))
+    await user.click(document.body)
+    expect(screen.queryByDisplayValue('Book liA')).toBeNull()
+    release()
+    expect(await screen.findByDisplayValue('Book liB')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Book liA')).toBeNull()
   })
 })

@@ -37,14 +37,18 @@ interface ItemData {
   series?: string
 }
 
-// Legacy `v-model.trim`: the model held the trimmed text while the input kept what was typed.
-const trimmed = (d: ItemData): ItemData => ({ title: d.title.trim(), author: d.author?.trim(), series: d.series?.trim() })
-
 /** Legacy `cards/ItemUploadCard.vue`: one staged upload item (title, author, series, directory, files, status). */
 export function ItemUploadCard({ item, mediaType, processing, provider, onRemove, ref }: { item: UploadItem; mediaType: string | null; processing: boolean; provider: string | null; onRemove: () => void; ref?: Ref<ItemUploadCardHandle> }) {
   const strings = useStrings()
   const isPodcast = mediaType === 'podcast'
+  // Legacy `itemData`: values set in code (the item, fetched metadata) are kept as is; `v-model.trim` trims only what the user
+  // types, while the input keeps showing the typed text (`typed`).
   const [itemData, setItemData] = useState<ItemData>(() => ({ title: item.title, author: item.author, series: item.series }))
+  const [typed, setTyped] = useState<Partial<ItemData>>({})
+  const edit = (key: keyof ItemData) => (value: string) => {
+    setTyped((t) => ({ ...t, [key]: value }))
+    setItemData((d) => ({ ...d, [key]: value.trim() }))
+  }
   const [error, setError] = useState('')
   const [isUploading, setIsUploading] = useState(false)
   const [uploadFailed, setUploadFailed] = useState(false)
@@ -52,7 +56,7 @@ export function ItemUploadCard({ item, mediaType, processing, provider, onRemove
   const [isFetchingMetadata, setIsFetchingMetadata] = useState(false)
   const [uploadProgress, setUploadProgressState] = useState({ loaded: 0, total: 0 })
 
-  const data = trimmed(itemData)
+  const data = itemData
   let directory = ''
   if (data.title) {
     // Legacy: a podcast directory is the title as typed (unsanitized); the server checks it.
@@ -64,7 +68,7 @@ export function ItemUploadCard({ item, mediaType, processing, provider, onRemove
 
   const fetchMetadata = async () => {
     const { data, provider } = latest.current
-    if (!data.title.length) return
+    if (!data.title.trim().length) return
     setIsFetchingMetadata(true)
     setError('')
     try {
@@ -73,6 +77,7 @@ export function ItemUploadCard({ item, mediaType, processing, provider, onRemove
       const [bestCandidate] = await api.get<{ title: string; author?: string; series?: { series: string }[] }[]>(`/api/search/books?${query}`)
       if (bestCandidate) {
         setItemData((d) => ({ ...d, title: bestCandidate.title, author: bestCandidate.author, series: (bestCandidate.series || [])[0]?.series }))
+        setTyped({})
       } else {
         setError(strings.ErrorUploadFetchMetadataNoResults)
       }
@@ -140,9 +145,9 @@ export function ItemUploadCard({ item, mediaType, processing, provider, onRemove
           <div className="flex my-2 -mx-2">
             <div className="w-1/2 px-2">
               <TextInputWithLabel
-                value={itemData.title}
+                value={typed.title ?? itemData.title}
                 onChange={(title) => {
-                  setItemData((d) => ({ ...d, title }))
+                  edit('title')(title)
                   setError('')
                 }}
                 disabled={processing}
@@ -152,7 +157,7 @@ export function ItemUploadCard({ item, mediaType, processing, provider, onRemove
             <div className="w-1/2 px-2">
               {!isPodcast ? (
                 <div className="flex items-end">
-                  <TextInputWithLabel value={itemData.author} onChange={(author) => setItemData((d) => ({ ...d, author }))} disabled={processing} label={strings.LabelAuthor} />
+                  <TextInputWithLabel value={typed.author ?? itemData.author} onChange={edit('author')} disabled={processing} label={strings.LabelAuthor} />
                   <Tooltip direction="top" text={strings.LabelUploaderItemFetchMetadataHelp}>
                     <button type="button" aria-label={strings.LabelUploaderItemFetchMetadataHelp} className="ml-2 mb-1 w-8 h-8 bg-bg border border-white/10 flex items-center justify-center rounded-full hover:bg-primary cursor-pointer" onClick={() => void fetchMetadata()}>
                       <span className="text-base text-white/80 font-mono material-symbols">sync</span>
@@ -170,7 +175,7 @@ export function ItemUploadCard({ item, mediaType, processing, provider, onRemove
           {!isPodcast && (
             <div className="flex my-2 -mx-2">
               <div className="w-1/2 px-2">
-                <TextInputWithLabel value={itemData.series} onChange={(series) => setItemData((d) => ({ ...d, series }))} disabled={processing} label={strings.LabelSeries} note="(optional)" inputClass="h-10" />
+                <TextInputWithLabel value={typed.series ?? itemData.series} onChange={edit('series')} disabled={processing} label={strings.LabelSeries} note="(optional)" inputClass="h-10" />
               </div>
               <div className="w-1/2 px-2">
                 <div className="w-full">
