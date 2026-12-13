@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { eq, sql } from 'drizzle-orm'
 import { FIXTURE_USERS } from '../../../contract/fixtures/users'
-import { books, collections, feeds, libraries, series, users } from '../../src/db/schema'
+import { books, collections, feedEpisodes, feeds, libraries, libraryItems, series, users } from '../../src/db/schema'
 import { logger } from '../../src/lib/logger'
 import { feedToOldJSONMinified } from '../../src/serializers/feed'
 import { BASE, makeApp, post, useTempDir } from '../auth/helpers'
@@ -25,16 +25,21 @@ async function setup() {
     })
   const request = (method: string, urlPath: string, body?: unknown, auth = true) => send(auth ? token : null, method, urlPath, body)
   const userRow = async (username: string) => (await deps.db.select().from(users).where(eq(users.username, username)))[0]!
-  /** `admin`, limited to the podcasts library (the fixture admin may access every library). */
-  const restrictedAdmin = async () => {
+  /** Changes `admin`'s permissions (the fixture admin may access every library, tag and explicit item). */
+  const limitAdmin = async (permissions: Record<string, unknown>) => {
     const admin = await userRow('admin')
-    const podcasts = (await deps.db.select().from(libraries).where(eq(libraries.mediaType, 'podcast')))[0]!.id
-    await deps.db.update(users).set({ permissions: { ...admin.permissions!, accessAllLibraries: false, librariesAccessible: [podcasts] } }).where(eq(users.id, admin.id))
+    await deps.db.update(users).set({ permissions: { ...admin.permissions!, ...permissions } }).where(eq(users.id, admin.id))
+  }
+  /** `admin` as a client, with `permissions` applied first. */
+  const asAdmin = async (permissions: Record<string, unknown> = {}) => {
+    await limitAdmin(permissions)
     const bearer = await tokenOf('admin')
     return (method: string, urlPath: string, body?: unknown) => send(bearer, method, urlPath, body)
   }
+  /** `admin`, limited to the podcasts library. */
+  const restrictedAdmin = async () => asAdmin({ accessAllLibraries: false, librariesAccessible: [(await deps.db.select().from(libraries).where(eq(libraries.mediaType, 'podcast')))[0]!.id] })
   const feedCount = async () => (await deps.db.select().from(feeds)).length
-  return { deps, calls, request, userRow, restrictedAdmin, feedCount, ids: fixtureItemIds() }
+  return { deps, calls, request, userRow, limitAdmin, asAdmin, restrictedAdmin, feedCount, ids: fixtureItemIds() }
 }
 
 const isErrorPage = async (res: Response) => {
@@ -99,6 +104,81 @@ describe('P2-R39: an admin opens a collection or series feed only in a library t
     const asAdmin = await t.restrictedAdmin()
     expect((await asAdmin('POST', `/api/feeds/item/${t.ids.book1}/open`, body('denied'))).status).toBe(403)
     expect((await asAdmin('POST', `/api/feeds/item/${t.ids.podcast}/open`, body('allowed'))).status).toBe(200)
+  })
+})
+
+describe("P2-R41: a collection or series feed holds only the books its owner may open (legacy published every book)", () => {
+  const tagLimit = { accessAllTags: false, selectedTagsNotAccessible: true, itemTagsSelected: ['adult'] } // hides Book 1
+  const explicitOff = { accessExplicitContent: false } // hides Book Solo
+  /** The feed's episode rows and the episode ids its XML links, plus the library item each episode's file belongs to. */
+  const feedState = async (t: Awaited<ReturnType<typeof setup>>, slug: string) => {
+    const feed = (await t.deps.db.select().from(feeds).where(eq(feeds.slug, slug)))[0]!
+    const episodes = await t.deps.db.select().from(feedEpisodes).where(eq(feedEpisodes.feedId, feed.id))
+    const items = await t.deps.db.select().from(libraryItems)
+    const itemOf = (filePath: string) => items.find((item) => filePath.startsWith(item.path! + '/'))!.id
+    const res = await t.request('GET', `/feed/${slug}`, undefined, false)
+    expect(res.status).toBe(200)
+    const xml = await res.text()
+    const linked = [...xml.matchAll(/\/item\/([0-9a-f-]{36})\//g)].map((m) => m[1])
+    // Read the rows again: the GET may have rebuilt the feed.
+    const after = await t.deps.db.select().from(feedEpisodes).where(eq(feedEpisodes.feedId, feed.id))
+    return { items: [...new Set(after.map((ep) => itemOf(ep.filePath!)))].sort(), linked: [...new Set(linked)].sort(), ids: after.map((ep) => ep.id).sort(), before: episodes.length }
+  }
+
+  test('a tag-limited admin: Book 1 is left out of the collection feed (rows and XML); Series A (only Book 1) has no audio for them', async () => {
+    const t = await setup()
+    const { collection, series: seriesA } = await idOf(t)
+    const admin = await t.asAdmin(tagLimit)
+    expect((await admin('POST', `/api/feeds/collection/${collection}/open`, body('tag-feed'))).status).toBe(200)
+    const state = await feedState(t, 'tag-feed')
+    expect(state.items).toEqual([t.ids.solo])
+    expect(state.linked).toEqual(state.ids)
+    const res = await admin('POST', `/api/feeds/series/${seriesA}/open`, body('tag-series'))
+    expect([res.status, await res.text()]).toEqual([400, 'Series has no audio tracks'])
+  })
+
+  test('an admin without explicit content: Book Solo is left out; a rebuild after the books change keeps it out', async () => {
+    const t = await setup()
+    const { collection } = await idOf(t)
+    const admin = await t.asAdmin(explicitOff)
+    expect((await admin('POST', `/api/feeds/collection/${collection}/open`, body('clean-feed'))).status).toBe(200)
+    expect((await feedState(t, 'clean-feed')).items).toEqual([t.ids.book1])
+    // Both books change: the next GET rebuilds the feed from the collection.
+    await t.deps.db.update(libraryItems).set({ updatedAt: new Date(Date.now() + 60_000) })
+    const rebuilt = await feedState(t, 'clean-feed')
+    expect(rebuilt.items).toEqual([t.ids.book1])
+    expect(rebuilt.linked).toEqual(rebuilt.ids)
+  })
+
+  test("an unrestricted admin's feed holds both books; when the owner loses explicit access the next GET drops Book Solo", async () => {
+    const t = await setup()
+    const { collection } = await idOf(t)
+    const admin = await t.asAdmin()
+    expect((await admin('POST', `/api/feeds/collection/${collection}/open`, body('full-feed'))).status).toBe(200)
+    expect((await feedState(t, 'full-feed')).items).toEqual([t.ids.book1, t.ids.solo].sort())
+    await t.limitAdmin(explicitOff)
+    const rebuilt = await feedState(t, 'full-feed')
+    expect(rebuilt.items).toEqual([t.ids.book1])
+    expect(rebuilt.linked).toEqual(rebuilt.ids)
+  })
+
+  test('a series feed whose owner loses access to its only book: the 500 page, nothing published (legacy kept serving it)', async () => {
+    const t = await setup()
+    const { series: seriesA } = await idOf(t)
+    const admin = await t.asAdmin()
+    expect((await admin('POST', `/api/feeds/series/${seriesA}/open`, body('series-feed'))).status).toBe(200)
+    await t.limitAdmin(tagLimit)
+    await isErrorPage(await t.request('GET', '/feed/series-feed', undefined, false))
+  })
+
+  test('a collection feed whose owner is gone holds no books after its rebuild', async () => {
+    const t = await setup()
+    const { collection } = await idOf(t)
+    const admin = await t.asAdmin()
+    expect((await admin('POST', `/api/feeds/collection/${collection}/open`, body('orphan-feed'))).status).toBe(200)
+    await t.deps.db.update(feeds).set({ userId: null }).where(eq(feeds.slug, 'orphan-feed'))
+    const state = await feedState(t, 'orphan-feed')
+    expect([state.items, state.linked]).toEqual([[], []])
   })
 })
 

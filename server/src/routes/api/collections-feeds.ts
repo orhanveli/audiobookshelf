@@ -784,7 +784,8 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
         const expanded = await collections.getCollectionExpandedById(c.req.param('collectionId')!)
         if (!expanded) return sendStatus(c, 404)
         if (deniedFeedLibrary(user, expanded.collection.libraryId, `collection "${expanded.collection.name}"`)) return sendStatus(c, 403)
-        const items = expanded.items.filter((item) => !isPodcastMedia(item.media)) as Parameters<typeof feedService.openFeedForCollection>[1]['items']
+        // P2-R41: the feed holds only the books the admin may open (legacy published every book of the collection).
+        const items = expanded.items.filter((item) => !isPodcastMedia(item.media) && checkCanAccessLibraryItem(user, item)) as Parameters<typeof feedService.openFeedForCollection>[1]['items']
         if (!items.some((item) => bookIncludedAudioFiles(item.media).length)) {
           logger.error(`[RSSFeedController] Cannot open RSS feed for collection "${expanded.collection.name}" because it has no audio tracks`)
           return text(c, 'Collection has no audio tracks', 400)
@@ -801,11 +802,13 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
         const expanded = await feedService.getSeriesExpandedById(c.req.param('seriesId')!)
         if (!expanded) return sendStatus(c, 404)
         if (deniedFeedLibrary(user, expanded.series.libraryId, `series "${expanded.series.name}"`)) return sendStatus(c, 403)
-        if (!expanded.items.some((item) => bookIncludedAudioFiles(item.media).length)) {
+        // P2-R41: the feed holds only the books the admin may open (legacy published every book of the series).
+        const items = expanded.items.filter((item) => checkCanAccessLibraryItem(user, item))
+        if (!items.some((item) => bookIncludedAudioFiles(item.media).length)) {
           logger.error(`[RSSFeedController] Cannot open RSS feed for series "${expanded.series.name}" because it has no audio tracks`)
           return text(c, 'Series has no audio tracks', 400)
         }
-        return openedFeed(c, reqBody, () => feedService.openFeedForSeries(user.id, expanded, reqBody as FeedOptions), `series "${expanded.series.name}"`)
+        return openedFeed(c, reqBody, () => feedService.openFeedForSeries(user.id, { series: expanded.series, items }, reqBody as FeedOptions), `series "${expanded.series.name}"`)
       })
     )
     .post(

@@ -1,7 +1,8 @@
 import path from 'node:path'
 import { asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { Db } from '../../db'
-import { bookSeries, books, feedEpisodes, feeds, libraryItems, podcastEpisodes, series, type FeedEpisodeRow, type FeedRow, type SeriesRow } from '../../db/schema'
+import { bookSeries, books, feedEpisodes, feeds, libraryItems, podcastEpisodes, series, users, type FeedEpisodeRow, type FeedRow, type SeriesRow } from '../../db/schema'
+import { checkCanAccessLibraryItem } from '../../auth/item-access'
 import { canAccessLibrary } from '../../auth/library-access'
 import { logger } from '../../lib/logger'
 import type { Plan3Ports } from '../../ports'
@@ -317,14 +318,19 @@ export class FeedService {
     return this.opened(this.createFeed(feedObj, { books: booksWithTracks }, options), entity.series.libraryId)
   }
 
-  /** Book items of a collection or series feed's entity; null when the entity is gone. */
+  /**
+   * Book items of a collection or series feed's entity, limited to the books the feed's owner may open (P2-R41: legacy published every
+   * book; a feed whose owner is gone holds none); null when the entity is gone.
+   */
   private async entityBooks(feed: FeedRow): Promise<EntityBooks | null> {
+    const owner = feed.userId ? await this.db.select().from(users).where(eq(users.id, feed.userId)).get() : undefined
+    const visible = (items: BookItem[]) => (owner ? items.filter((item) => checkCanAccessLibraryItem(owner, item)) : [])
     if (feed.entityType === 'collection') {
       const expanded = await this.collections.getCollectionExpandedById(feed.entityId!)
-      return expanded && { kind: 'collection', row: expanded.collection, items: expanded.items.filter((item): item is BookItem => !isPodcastMedia(item.media)) }
+      return expanded && { kind: 'collection', row: expanded.collection, items: visible(expanded.items.filter((item): item is BookItem => !isPodcastMedia(item.media))) }
     }
     const expanded = await this.getSeriesExpandedById(feed.entityId!)
-    return expanded && { kind: 'series', row: expanded.series, items: expanded.items }
+    return expanded && { kind: 'series', row: expanded.series, items: visible(expanded.items) }
   }
 
   /**
