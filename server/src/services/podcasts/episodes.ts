@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { rm } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { checkCanAccessLibraryItem } from '../../auth/item-access'
@@ -18,10 +18,33 @@ export interface EpisodeBatchError {
   errorStatus: 400 | 403
   errorMessage?: string
 }
-export interface ResolvedEpisode {
-  libraryItem: PodcastItem
+/** Legacy's minimal mode: the item's `PODCAST_LIBRARY_ITEM_ATTRIBUTES` and the podcast's `PODCAST_ACCESS_ATTRIBUTES`. */
+export interface MinimalPodcastItem {
+  id: string
+  libraryId: string | null
+  mediaId: string | null
+  mediaType: string | null
+  path: string | null
+  media: { id: string; explicit: boolean | null; tags: string[] | null }
+}
+export interface ResolvedEpisode<Item = PodcastItem> {
+  libraryItem: Item
   episode: PodcastEpisodeRow
   entry: Json
+}
+type Resolved<Item> = EpisodeBatchError | { resolvedEpisodes: ResolvedEpisode<Item>[]; matchedLibraryItemCount: number }
+
+/** The end of legacy `resolveRequestedPodcastEpisodes`: the requested episodes in request order; unknown items and episodes are skipped. */
+function matchRequested<Item extends { id: string; media: { id: string } }>(requested: Json[], items: Item[], episodes: PodcastEpisodeRow[]): Resolved<Item> {
+  const itemsById = new Map(items.map((li) => [li.id, li]))
+  const episodesByKey = new Map(episodes.map((ep) => [`${ep.podcastId}:${ep.id}`, ep]))
+  const resolvedEpisodes: ResolvedEpisode<Item>[] = []
+  for (const entry of requested) {
+    const libraryItem = itemsById.get(entry.libraryItemId)
+    const episode = libraryItem && episodesByKey.get(`${libraryItem.media.id}:${entry.episodeId}`)
+    if (libraryItem && episode) resolvedEpisodes.push({ libraryItem, episode, entry })
+  }
+  return { resolvedEpisodes, matchedLibraryItemCount: items.length }
 }
 
 const SUPPORTED_EPISODE_STRING_KEYS = ['title', 'subtitle', 'description', 'pubDate', 'episode', 'season', 'episodeType']
@@ -87,6 +110,9 @@ export function buildEpisodeUpdatePayload(body: unknown): EpisodeUpdatePayload {
   return updatePayload
 }
 
+/** lodash `isEqual` compares numbers with SameValueZero, `Bun.deepEquals` with SameValue: `-0` becomes `0` before comparing (JSON values only). */
+const withoutNegativeZero = (value: unknown): unknown => (Object.is(value, -0) ? 0 : Array.isArray(value) ? value.map(withoutNegativeZero) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, withoutNegativeZero(inner)])) : value)
+
 /**
  * Sequelize `episode.set(payload)`: the keys whose value changed, with the new values as the model holds them. A DATE is sanitized
  * to a `Date` (a falsy number stays as is) and compared by time (`DATE._isChanged`); anything else is compared like lodash `isEqual`.
@@ -100,8 +126,7 @@ function changedValues(episode: PodcastEpisodeRow, payload: EpisodeUpdatePayload
       const unchanged = original && value ? (value as Date).getTime() === original.getTime() : !original && !value && original === value
       // Stored like Sequelize writes it: a falsy number as its epoch date
       if (!unchanged) changes[key] = value instanceof Date ? value : new Date(value as number)
-    } else if (!Bun.deepEquals(raw, original)) {
-      // shortcut: Bun.deepEquals is SameValue on numbers (0 and -0 differ, lodash isEqual says equal); only a `-0` chapter start can tell
+    } else if (!Bun.deepEquals(withoutNegativeZero(raw), withoutNegativeZero(original))) {
       changes[key] = raw
     }
   }
@@ -112,7 +137,7 @@ function changedValues(episode: PodcastEpisodeRow, payload: EpisodeUpdatePayload
  * Legacy `buildEpisodeZipFileEntries`: one entry per episode with an audio file, named after the file (under the podcast folder's
  * name when the request spans several podcasts), a repeated name getting ` (2)`, ` (3)`, ...
  */
-export function buildEpisodeZipFileEntries(resolvedEpisodes: ResolvedEpisode[], includePodcastFolder: boolean): ZipEntry[] {
+export function buildEpisodeZipFileEntries(resolvedEpisodes: ResolvedEpisode<{ path: string | null }>[], includePodcastFolder: boolean): ZipEntry[] {
   const usedZipNames = new Set<string>()
   const uniqueZipName = (desiredName: string) => {
     if (!usedZipNames.has(desiredName)) {
@@ -149,28 +174,42 @@ export class PodcastEpisodeService {
   constructor(private readonly deps: Pick<BaseDeps, 'db' | 'libraryItems' | 'ports'>) {}
 
   /**
-   * Legacy `resolveRequestedPodcastEpisodes`: validate the entries, load their podcast items (403 when the user may not see one),
-   * then the requested episodes in request order; unknown items, book items and unknown episodes are skipped. Always loads the
-   * expanded items (legacy's `expanded` mode); the minimal mode only spared it loading the other episodes.
+   * Legacy `resolveRequestedPodcastEpisodes` in `expanded` mode (`batch/update`, `batch/delete`): validate the entries, load their
+   * expanded podcast items (403 when the user may not see one), then match the requested episodes; book items are skipped.
    */
-  async resolve(requested: unknown, user: UserRow, requirePayload = false): Promise<EpisodeBatchError | { resolvedEpisodes: ResolvedEpisode[]; matchedLibraryItemCount: number }> {
+  async resolve(requested: unknown, user: UserRow, requirePayload = false): Promise<Resolved<PodcastItem>> {
     const validated = validateEpisodeBatchEntries(requested, requirePayload)
     if ('errorStatus' in validated) return validated
     const items = (await this.deps.libraryItems.findAllExpandedWhere({ ids: validated.libraryItemIds })).filter((li) => li.mediaType === 'podcast')
-    for (const item of items) {
-      if (!checkCanAccessLibraryItem(user, item)) return { errorStatus: 403 }
-    }
+    if (items.some((item) => !checkCanAccessLibraryItem(user, item))) return { errorStatus: 403 }
     const podcastItems = items.filter((li): li is PodcastItem => isPodcastMedia(li.media))
-    const itemsById = new Map(podcastItems.map((li) => [li.id, li]))
-    const episodesByKey = new Map(podcastItems.flatMap((li) => li.media.podcastEpisodes.map((ep) => [`${li.media.id}:${ep.id}`, ep] as const)))
+    return matchRequested(
+      requested as Json[],
+      podcastItems,
+      podcastItems.flatMap((li) => li.media.podcastEpisodes)
+    )
+  }
 
-    const resolvedEpisodes: ResolvedEpisode[] = []
-    for (const entry of requested as Json[]) {
-      const libraryItem = itemsById.get(entry.libraryItemId)
-      const episode = libraryItem && episodesByKey.get(`${libraryItem.media.id}:${entry.episodeId}`)
-      if (libraryItem && episode) resolvedEpisodes.push({ libraryItem, episode, entry })
-    }
-    return { resolvedEpisodes, matchedLibraryItemCount: podcastItems.length }
+  /** The same in legacy's minimal mode (`batch/get`, `batch/download`): the access columns of the items and only the requested episodes. */
+  async resolveMinimal(requested: unknown, user: UserRow): Promise<Resolved<MinimalPodcastItem>> {
+    const validated = validateEpisodeBatchEntries(requested)
+    if ('errorStatus' in validated) return validated
+    const { db } = this.deps
+    const rows = await db
+      .select({ id: libraryItems.id, libraryId: libraryItems.libraryId, mediaId: libraryItems.mediaId, mediaType: libraryItems.mediaType, path: libraryItems.path, podcastId: podcasts.id, explicit: podcasts.explicit, tags: podcasts.tags })
+      .from(libraryItems)
+      .innerJoin(podcasts, eq(podcasts.id, libraryItems.mediaId))
+      .where(and(inArray(libraryItems.id, validated.libraryItemIds), eq(libraryItems.mediaType, 'podcast')))
+    const items: MinimalPodcastItem[] = rows.map(({ podcastId, explicit, tags, ...item }) => ({ ...item, media: { id: podcastId, explicit, tags } }))
+    if (items.some((item) => !checkCanAccessLibraryItem(user, item))) return { errorStatus: 403 }
+    const podcastIds = items.map((li) => li.media.id)
+    const episodes = podcastIds.length
+      ? await db
+          .select()
+          .from(podcastEpisodes)
+          .where(and(inArray(podcastEpisodes.id, validated.episodeIds), inArray(podcastEpisodes.podcastId, podcastIds)))
+      : []
+    return matchRequested(requested as Json[], items, episodes)
   }
 
   /** Legacy `updateEpisode`: sets the body's supported keys on the episode (in place), saves the changed ones and emits `item_updated`. */
@@ -245,6 +284,8 @@ export class PodcastEpisodeService {
       Object.assign(item.media, { numEpisodes, updatedAt: new Date() })
       await db.update(podcasts).set({ numEpisodes, updatedAt: item.media.updatedAt }).where(eq(podcasts.id, item.media.id))
     }
+    // Legacy clears `libraryItemsPodcastFilters` countCache here (`models/PodcastEpisode.js:144-146` afterDestroy); nothing ports it
+    // yet. Whoever ports the cache must clear it here.
     this.deps.ports.realtime.libraryItemEmitter('item_updated', item)
   }
 
@@ -287,6 +328,8 @@ export class PodcastEpisodeService {
         if (filePath) await removeEpisodeAudioFile(filePath)
       }
     }
+    // Legacy clears `libraryItemsPodcastFilters` countCache here (afterDestroy hook, and `PodcastController` batch delete); nothing
+    // ports it yet. Whoever ports the cache must clear it here.
     for (const [item, episodes] of byItem) {
       logger.info(`[PodcastController] Batch deleted ${episodes.length} episode(s) from podcast "${item.media.title}"`)
       this.deps.ports.realtime.libraryItemEmitter('item_updated', item)

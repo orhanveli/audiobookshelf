@@ -21,7 +21,8 @@ async function setup(env?: Record<string, string>) {
     return {
       get: (path: string) => app.request(`${BASE}/api${path}`, { headers }),
       send: (method: string, path: string, body?: unknown) => app.request(`${BASE}/api${path}`, { method, headers: { ...headers, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }),
-      post: (path: string, body: unknown) => post(app, `/api${path}`, body, headers)
+      post: (path: string, body: unknown) => post(app, `/api${path}`, body, headers),
+      raw: (method: string, path: string, body: string) => app.request(`${BASE}/api${path}`, { method, headers: { ...headers, 'content-type': 'application/json' }, body })
     }
   }
   return { app, deps, rec, item, ep1, as }
@@ -73,6 +74,35 @@ describe('PATCH /podcasts/:id/episode/:episodeId', () => {
     expect((await admin.send('PATCH', `/podcasts/${item.id}/episode/${ep1.id}`, payload)).status).toBe(200)
     expect((await deps.db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, ep1.id)))[0]!.updatedAt).toEqual(saved.updatedAt)
     expect(rec.calls.filter((c) => c.port === 'realtime')).toHaveLength(1)
+
+    // lodash isEqual is SameValueZero: a chapter start of -0 (raw JSON, JSON.stringify writes 0) is no change either
+    const negativeZero = '{"chapters":[{"id":0,"start":-0,"end":5,"title":"Intro"}]}'
+    expect((await admin.raw('PATCH', `/podcasts/${item.id}/episode/${ep1.id}`, negativeZero)).status).toBe(200)
+    expect((await deps.db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, ep1.id)))[0]!.updatedAt).toEqual(saved.updatedAt)
+    expect(rec.calls.filter((c) => c.port === 'realtime')).toHaveLength(1)
+  })
+})
+
+// The fixture podcast is neither explicit nor tagged, so on the contract fixture only `restricted`'s library rule denies these routes.
+// `user` gets `guest`'s explicit rule or `tagged`'s kind of tag rule (the test login knows only root, admin, user and restricted).
+describe('a podcast the user may not see', () => {
+  const restrictions: Array<[string, Record<string, unknown>, { explicit?: boolean; tags?: string[] }]> = [
+    ['explicit, without explicit access', { accessExplicitContent: false }, { explicit: true }],
+    ['tagged with a tag the user may not see', { accessAllTags: false, selectedTagsNotAccessible: true, itemTagsSelected: ['adult'] }, { tags: ['adult'] }]
+  ]
+  test.each(restrictions)('%s: 403 on GET episode, batch/get and batch/download', async (_name, permissions, podcast) => {
+    const { deps, item, ep1, as } = await setup()
+    const user = (await deps.db.select().from(users).where(eq(users.username, 'user')))[0]!
+    await deps.db
+      .update(users)
+      .set({ permissions: { ...user.permissions!, ...permissions } })
+      .where(eq(users.id, user.id))
+    const actor = await as('user')
+    const episodes = [{ libraryItemId: item.id, episodeId: ep1.id }]
+    const answers = async () => [(await actor.get(`/podcasts/${item.id}/episode/${ep1.id}`)).status, (await actor.post('/podcasts/episodes/batch/get', { episodes })).status, (await actor.post('/podcasts/episodes/batch/download', { episodes })).status]
+    expect(await answers()).toEqual([200, 200, 200])
+    await deps.db.update(podcasts).set(podcast).where(eq(podcasts.id, item.mediaId!))
+    expect(await answers()).toEqual([403, 403, 403])
   })
 })
 

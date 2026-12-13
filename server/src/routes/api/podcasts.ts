@@ -91,7 +91,7 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       .post('/podcasts/episodes/batch/get', async (c) => {
         try {
-          const resolved = await deps.areas.podcasts.episodes.resolve(c.get('body')?.episodes, c.get('user')!)
+          const resolved = await deps.areas.podcasts.episodes.resolveMinimal(c.get('body')?.episodes, c.get('user')!)
           if ('errorStatus' in resolved) return sendErrorResult(c, resolved)
           return json(c, { episodes: resolved.resolvedEpisodes.map(({ libraryItem, episode }) => podcastEpisodeToOldJSONExpanded(episode, libraryItem.id)) })
         } catch (error) {
@@ -138,9 +138,9 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
           logger.warn(`[PodcastController] User "${user.username}" attempted to download episodes without permission`)
           return sendStatus(c, 403)
         }
-        let resolved: Awaited<ReturnType<typeof deps.areas.podcasts.episodes.resolve>>
+        let resolved: Awaited<ReturnType<typeof deps.areas.podcasts.episodes.resolveMinimal>>
         try {
-          resolved = await deps.areas.podcasts.episodes.resolve(c.get('body')?.episodes, user)
+          resolved = await deps.areas.podcasts.episodes.resolveMinimal(c.get('body')?.episodes, user)
         } catch (error) {
           logger.error(`[PodcastController] Failed to resolve episodes for download`, error)
           return text(c, 500, 'Download failed')

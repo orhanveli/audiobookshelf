@@ -109,14 +109,15 @@ export const cases: ContractCase[] = [
   { name: 'podcasts: delete unknown episode (404)', method: 'DELETE', path: episodePath(unknown), as: 'root' },
 
   // --- GET /podcasts/:id/search-episode: the checks before the feed (the stub-feed cases need A2: pending/podcasts-needs-items.ts) ---
-  { name: 'podcasts: search episode without a feed URL (400)', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode?title=one`, as: 'user' },
-  { name: 'podcasts: search episode as restricted (403)', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode?title=one`, as: 'restricted' },
+  // The fixture podcast has no feed URL: 400 for every actor who may see it (restricted 403, anon 401)
+  ...actors.map((as): ContractCase => ({ name: `podcasts: search episode without a feed URL as ${as}`, method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode?title=one`, as })),
   { name: 'podcasts: search episode of a book item (500)', method: 'GET', path: `/api/podcasts/${bookItem}/search-episode?title=one`, as: 'admin' },
   { name: 'podcasts: search episode of an unknown item (404)', method: 'GET', path: `/api/podcasts/${unknown}/search-episode?title=one`, as: 'admin' },
 
   // --- POST /podcasts/episodes/batch/get: no permission beyond item access ---
   post('batch get as user, in request order', '/api/podcasts/episodes/batch/get', 'user', { episodes: [entry(ep2), entry(ep1)] }),
   post('batch get as tagged', '/api/podcasts/episodes/batch/get', 'tagged', { episodes: [entry(ep1)] }),
+  ...(['root', 'guest', 'apikey'] as const).map((as) => post(`batch get as ${as}`, '/api/podcasts/episodes/batch/get', as, { episodes: [entry(ep1)] })),
   post('batch get skips unknown episodes, unknown and book items', '/api/podcasts/episodes/batch/get', 'admin', { episodes: [entry(unknown), entry(ep1, bookItem), entry(ep1, unknown), entry(ep2)] }),
   post('batch get as restricted (403)', '/api/podcasts/episodes/batch/get', 'restricted', { episodes: [entry(ep1)] }),
   post('batch get as anon (401)', '/api/podcasts/episodes/batch/get', 'anon', { episodes: [entry(ep1)] }),
