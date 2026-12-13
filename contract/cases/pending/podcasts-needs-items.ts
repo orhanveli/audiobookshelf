@@ -45,3 +45,25 @@ cases.push(
   { name: 'podcasts: search episode without title (500)', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode`, as: 'user', ...withStubFeed },
   { name: 'podcasts: search episode with a repeated title (500)', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode?title=a&title=b`, as: 'user', ...withStubFeed }
 )
+
+// PENDING (A6.3): `GET /podcasts/:id/checknew` past the feed URL check, set by the same A2 setup. Legacy hands the new episodes to its
+// download queue (not observable over HTTP; the port call is pinned in server/test/podcasts/check-new.test.ts) and writes
+// `lastEpisodeCheck` and both `updatedAt`s at request time. The fixture podcast's episodes have no guid or enclosure URL, so every
+// dated stub episode is new; the undated one never is.
+const itemRow = (() => {
+  const d = new Database(path.resolve(import.meta.dir, '../../fixtures/data/config/absdatabase.sqlite'), { readonly: true })
+  const n = d.query<{ n: number }, [string]>('SELECT COUNT(*) AS n FROM libraryItems WHERE rowid < (SELECT rowid FROM libraryItems WHERE id = ?)').get(podcastItem)!.n
+  d.close()
+  return n
+})()
+const checkNew = (name: string, query: string): ContractCase => ({
+  name: `podcasts: checknew ${name}`,
+  method: 'GET',
+  path: `/api/podcasts/${podcastItem}/checknew${query}`,
+  as: 'admin',
+  ...withStubFeed,
+  mutates: true,
+  dbTables: ['podcasts', 'libraryItems'],
+  allow: ['/podcasts/0/lastEpisodeCheck', '/podcasts/0/updatedAt', `/libraryItems/${itemRow}/updatedAt`]
+})
+cases.push(checkNew('in the stub feed', ''), checkNew('with limit 1', '?limit=1'), checkNew('with an empty limit (no limit)', '?limit='), checkNew('with a non-numeric limit (3)', '?limit=x'))

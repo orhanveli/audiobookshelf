@@ -104,7 +104,7 @@ export class PodcastCreateService {
       return fail(400, 'Invalid auto download schedule cron expression')
     }
 
-    // Only a string id is looked up; legacy's `findByPk` throws on an array or object and its process exits (P2-R26, porting/podcasts.md)
+    // Only a string id is looked up; legacy's `findByPk` throws on an array, object or boolean and its process exits (P2-R26, porting/podcasts.md)
     const library = typeof payload.libraryId === 'string' ? await this.deps.libraries.findByIdWithFolders(payload.libraryId) : null
     if (!library) {
       logger.error(`[PodcastController] Create: Library not found "${payload.libraryId}"`)
@@ -241,7 +241,7 @@ export class PodcastCreateService {
 
   /**
    * `bulkCreatePodcastsFromOpmlFeedUrls`' folder: `libraryFolderModel.findByPk(folderId)`, which must belong to `libraryId`.
-   * A non-string `folderId` finds nothing; legacy's `findByPk` throws on an array or object and its process exits (P2-R26).
+   * A non-string `folderId` finds nothing; legacy's `findByPk` throws on an array, object or boolean and its process exits (P2-R26).
    */
   async findFolder(folderId: unknown, libraryId: unknown): Promise<LibraryFolderRow | null> {
     if (typeof folderId !== 'string') return null

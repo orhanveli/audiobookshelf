@@ -74,7 +74,7 @@ export const cases: ContractCase[] = [
   post('opml create without library (400)', '/api/podcasts/opml/create', 'admin', { feeds: ['https://example.com/a.xml'], folderId: podcastsFolder }),
   post('opml create with an unknown folder (404)', '/api/podcasts/opml/create', 'admin', { feeds: ['https://example.com/a.xml'], libraryId: podcastsLibrary, folderId: unknown }),
   post("opml create with another library's folder (404)", '/api/podcasts/opml/create', 'admin', { feeds: ['https://example.com/a.xml'], libraryId: podcastsLibrary, folderId: booksFolder }),
-  // An array libraryId is compared with `!==` (404); an array or object folderId goes to `findByPk`, which throws and stops legacy (P2-R26, unit-pinned)
+  // An array libraryId is compared with `!==` (404); an array, object or boolean folderId goes to `findByPk`, which throws and stops legacy (P2-R26, unit-pinned)
   post('opml create with an array libraryId (404)', '/api/podcasts/opml/create', 'admin', { feeds: ['https://example.com/a.xml'], libraryId: [podcastsLibrary], folderId: podcastsFolder }),
 
   // --- POST /podcasts: checks in legacy order (none of these writes) ---
@@ -84,7 +84,7 @@ export const cases: ContractCase[] = [
   post('create with an invalid cron (400)', '/api/podcasts', 'admin', { media: { metadata: {}, autoDownloadSchedule: 'not a cron' } }),
   post('create in an unknown library (404)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: unknown, folderId: podcastsFolder }),
   post('create in an unknown folder (404)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: podcastsLibrary, folderId: booksFolder }),
-  // An array folderId is compared with `===` (404); an array or object libraryId goes to `findByPk`, which throws and stops legacy (P2-R26, unit-pinned)
+  // An array folderId is compared with `===` (404); an array, object or boolean libraryId goes to `findByPk`, which throws and stops legacy (P2-R26, unit-pinned)
   post('create with an array folderId (404)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: podcastsLibrary, folderId: [podcastsFolder] }),
   post('create without path (400)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: podcastsLibrary, folderId: podcastsFolder }),
   post('create with a blank path (400)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: podcastsLibrary, folderId: podcastsFolder, path: '  ' }),

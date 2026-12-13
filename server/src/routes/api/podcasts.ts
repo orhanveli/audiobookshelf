@@ -17,6 +17,7 @@ import { podcastEpisodeToOldJSON, podcastEpisodeToOldJSONExpanded } from '../../
 import { isPodcastMedia, type LibraryItemExpanded, type PodcastExpanded } from '../../services/library-items'
 import { userPermissionPodcastWhere } from '../../services/permission-filters'
 import { validateUrl, type PodcastCoverDownloader } from '../../services/podcasts/create'
+import type { PodcastEpisodeMatcher } from '../../services/podcasts/check-new'
 import { buildEpisodeZipFileEntries, type EpisodeBatchError } from '../../services/podcasts/episodes'
 import { canDelete, canDownload, canUpdate } from '../../auth/item-access'
 
@@ -154,6 +155,59 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
         const filename = `PodcastEpisodes-${Date.now()}.zip`
         logger.info(`[PodcastController] User "${user.username}" requested zip download for ${entries.length} episode(s) "${filename}"`)
         return zipResponse(c, filename, entries)
+      })
+      .get('/podcasts/:id/checknew', requirePodcastItem, async (c) => {
+        const user = c.get('user')!
+        if (!isAdminOrUp(user.type)) {
+          logger.error(`[PodcastController] Non-admin user "${user.username}" attempted to check/download episodes`)
+          return sendStatus(c, 403)
+        }
+        const item = podcastItem(c)
+        if (!item.media.feedURL) {
+          logger.error(`[PodcastController] checkNewEpisodes no feed url for item ${item.id}`)
+          return text(c, 400, 'Podcast has no rss feed url')
+        }
+        // Legacy `!isNaN(req.query.limit) ? Number(req.query.limit) : 3`: global isNaN coerces (a missing limit is 3, an empty one 0)
+        const limit = qsQuery(c).limit as unknown as number
+        const maxEpisodesToDownload = !isNaN(limit) ? Number(limit) : 3
+        const newEpisodes = await deps.areas.podcasts.checkNew.checkAndDownloadNewEpisodes(item, maxEpisodesToDownload)
+        return json(c, { episodes: newEpisodes || [] })
+      })
+      .get('/podcasts/:id/clear-queue', requirePodcastItem, (c) => {
+        const user = c.get('user')!
+        if (!isAdminOrUp(user.type)) {
+          logger.error(`[PodcastController] Non-admin user "${user.username}" attempting to clear download queue`)
+          return sendStatus(c, 403)
+        }
+        // The port logs, clears and emits `episode_download_queue_cleared` only when the queue holds something, as legacy's manager
+        deps.ports.podcastDownloads.clearDownloadQueue(c.req.param('id'))
+        return sendStatus(c, 200)
+      })
+      .get('/podcasts/:id/downloads', requirePodcastItem, (c) => json(c, { downloads: deps.ports.podcastDownloads.getEpisodeDownloadsInQueue(podcastItem(c).id) }))
+      .post('/podcasts/:id/download-episodes', requirePodcastItem, (c) => {
+        const user = c.get('user')!
+        if (!isAdminOrUp(user.type)) {
+          logger.error(`[PodcastController] Non-admin user "${user.username}" attempted to download episodes`)
+          return sendStatus(c, 403)
+        }
+        const episodes = c.get('body')
+        if (!Array.isArray(episodes) || !episodes.length) return sendStatus(c, 400)
+        deps.ports.podcastDownloads.downloadEpisodes(podcastItem(c), episodes)
+        return sendStatus(c, 200)
+      })
+      .post('/podcasts/:id/match-episodes', requirePodcastItem, async (c) => {
+        const user = c.get('user')!
+        if (!isAdminOrUp(user.type)) {
+          logger.error(`[PodcastController] Non-admin user "${user.username}" attempted to download episodes`)
+          return sendStatus(c, 403)
+        }
+        const overrideDetails = qsQuery(c).override === '1'
+        const item = podcastItem(c)
+        // shortcut: typed against the interface A7 is to provide; once A7 merges, type against its bag and drop the cast
+        const matcher = deps.areas.metadata as unknown as PodcastEpisodeMatcher
+        const episodesUpdated = await matcher.quickMatchPodcastEpisodes(item, { overrideDetails })
+        if (episodesUpdated) deps.ports.realtime.libraryItemEmitter('item_updated', item)
+        return json(c, { numEpisodesUpdated: episodesUpdated })
       })
       .get('/podcasts/:id/search-episode', requirePodcastItem, async (c) => {
         const rssFeedUrl = podcastItem(c).media.feedURL
