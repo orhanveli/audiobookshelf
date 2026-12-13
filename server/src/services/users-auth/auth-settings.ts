@@ -30,8 +30,12 @@ function sampleAbsPermissions(): string {
   return JSON.stringify(sample, null, 2)
 }
 
-/** Legacy mobile redirect URI check (`MiscController.updateAuthSettings`). */
-const isValidRedirectURI = (uri: unknown) => typeof uri === 'string' && /^\w+:\/\/[\w.-]+(\/[\w./-]*)*$/i.test(uri)
+/**
+ * Legacy mobile redirect URI check (`MiscController.js:726`: `/^\w+:\/\/[\w.-]+(\/[\w./-]*)*$/i`). Its `(\/[\w./-]*)*` backtracks
+ * exponentially on a run of slashes; `?` accepts the same strings, since the inner class holds `/` (porting/users-auth.md).
+ */
+export const REDIRECT_URI_PATTERN = /^\w+:\/\/[\w.-]+(\/[\w./-]*)?$/i
+const isValidRedirectURI = (uri: unknown) => typeof uri === 'string' && REDIRECT_URI_PATTERN.test(uri)
 
 export class AuthSettingsService {
   constructor(private readonly deps: { settings: SettingsService; oidc?: { reset(): void } }) {}
@@ -121,7 +125,9 @@ export class AuthSettingsService {
         let currentValue = current[key]
         if (currentValue === '' && key !== 'authOpenIDSubfolderForRedirectURLs') currentValue = null
         if (value !== currentValue) {
-          logger.debug(`[MiscController] Updating auth settings key "${key}" from "${currentValue}" to "${value}"`)
+          // Ruling P2-R49: legacy logs the old and new client secret here; the port redacts both.
+          const shown = (v: unknown) => (key === 'authOpenIDClientSecret' && v !== null ? '<redacted>' : v)
+          logger.debug(`[MiscController] Updating auth settings key "${key}" from "${shown(currentValue)}" to "${shown(value)}"`)
           // Legacy sets the sample on the settings object, where nothing reads or saves it: it only counts as an update.
           if (key !== 'authOpenIDSamplePermissions') settings[key] = value
           hasUpdates = true

@@ -1,4 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { logger } from '../../src/lib/logger'
+import { REDIRECT_URI_PATTERN } from '../../src/services/users-auth/auth-settings'
 import { BASE, login, makeApp, useTempDir } from '../auth/helpers'
 
 useTempDir()
@@ -73,6 +75,45 @@ describe('updateAuthSettings resets the OIDC client', () => {
     expect(reset).toHaveBeenCalledTimes(2)
     await patch({ authOpenIDButtonText: 'Sign in' }) // no change
     expect(reset).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('mobile redirect URI pattern (legacy MiscController.js:726, without the ReDoS)', () => {
+  const LEGACY = /^\w+:\/\/[\w.-]+(\/[\w./-]*)*$/i
+
+  test('accepts and rejects what legacy does: a table, then every string up to 6 characters after a scheme and host', () => {
+    const table = ['audiobookshelf://oauth', 'abs://login/callback', 'https://example.com/a/b.c-d_e/', 'a://b//', 'a://b/', 'A_1://x.y-z', 'a://', '://b', 'a:/b', 'a://b?x=1', 'a://b/c d', 'a://b/c#', 'a b://c', 'a://b/é', '*', '']
+    for (const uri of table) expect([uri, REDIRECT_URI_PATTERN.test(uri)]).toEqual([uri, LEGACY.test(uri)])
+    // Every tail over an alphabet with each character class the pattern treats differently (word, `.`, `-`, `/`, other).
+    const alphabet = ['a', '.', '-', '/', '?', ':']
+    let tails = ['']
+    for (let length = 1; length <= 6; length++) {
+      tails = tails.flatMap((tail) => alphabet.map((ch) => tail + ch))
+      for (const tail of tails) for (const uri of [`a://b${tail}`, `a:/${tail}`]) if (REDIRECT_URI_PATTERN.test(uri) !== LEGACY.test(uri)) throw new Error(`differs on ${uri}`)
+    }
+  })
+
+  test('a long run of slashes before a bad character is rejected at once', () => {
+    const start = performance.now()
+    expect(REDIRECT_URI_PATTERN.test('a://b' + '/'.repeat(5000) + '!')).toBe(false)
+    expect(performance.now() - start).toBeLessThan(50)
+  })
+})
+
+describe('auth settings logging', () => {
+  test('the client secret never reaches the log (ruling P2-R49); other keys keep legacy text', async () => {
+    const { patch } = await setup()
+    const debug = spyOn(logger, 'debug')
+    try {
+      await patch({ authOpenIDClientSecret: 'first-secret', authOpenIDClientID: 'the-client' })
+      await patch({ authOpenIDClientSecret: 'second-secret' })
+      const lines = debug.mock.calls.map((call) => call.join(' '))
+      expect(lines.some((line) => line.includes('secret'))).toBe(false)
+      expect(lines).toContain('[MiscController] Updating auth settings key "authOpenIDClientSecret" from "<redacted>" to "<redacted>"')
+      expect(lines).toContain('[MiscController] Updating auth settings key "authOpenIDClientID" from "null" to "the-client"')
+    } finally {
+      debug.mockRestore()
+    }
   })
 })
 

@@ -38,7 +38,13 @@ export const cases: ContractCase[] = [
   { name: 'auth-settings: get as user (403)', method: 'GET', path: '/api/auth-settings', as: 'user' },
   { name: 'auth-settings: get as guest (403)', method: 'GET', path: '/api/auth-settings', as: 'guest' },
   { name: 'auth-settings: get as anon (401)', method: 'GET', path: '/api/auth-settings', as: 'anon' },
+  { name: 'auth-settings: get as tagged (403)', method: 'GET', path: '/api/auth-settings', as: 'tagged' },
+  { name: 'auth-settings: get as restricted (403)', method: 'GET', path: '/api/auth-settings', as: 'restricted' },
+  // The fixture API key belongs to the admin: secrets included, as legacy answers it.
+  { name: 'auth-settings: get with the api key', method: 'GET', path: '/api/auth-settings', as: 'apikey' },
   { name: 'auth-settings: patch as user (403)', method: 'PATCH', path: '/api/auth-settings', as: 'user', body: { authOpenIDButtonText: 'x' } },
+  { name: 'auth-settings: patch as guest (403)', method: 'PATCH', path: '/api/auth-settings', as: 'guest', body: { authOpenIDButtonText: 'x' } },
+  { name: 'auth-settings: patch as anon (401)', method: 'PATCH', path: '/api/auth-settings', as: 'anon', body: { authOpenIDButtonText: 'x' } },
 
   // Composed: each case sees the settings the earlier ones left.
   patch('patch with a valid change', {
