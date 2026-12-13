@@ -86,6 +86,34 @@ describe('sequelizeBool', () => {
     expect((await db.select().from(t).orderBy(t.id)).map((r) => r.flag)).toEqual([true, false])
   })
 
+  // What Sequelize 6.35.2 writes for a BOOLEAN on SQLite (probe against legacy/node_modules: create, raw SELECT, reload):
+  // the sanitizer first ('true'/'false' and a 1-byte Buffer become booleans), then booleans as 1/0, any other scalar as itself
+  // (the TINYINT column's affinity turns '0'/'1' into integers), a Date as its epoch ms, a longer Buffer as a blob, objects as text.
+  test.each<[string, unknown, unknown, string, unknown]>([
+    ['true', true, 1, 'integer', true],
+    ['false', false, 0, 'integer', false],
+    ['text "0"', '0', 0, 'integer', false],
+    ['text "1"', '1', 1, 'integer', true],
+    ['text "true"', 'true', 1, 'integer', true],
+    ['text "false"', 'false', 0, 'integer', false],
+    ['a 1-byte Buffer [1]', Buffer.from([1]), 1, 'integer', true],
+    ['a 1-byte Buffer [0]', Buffer.from([0]), 0, 'integer', false],
+    ['a longer Buffer', Buffer.from([1, 0]), new Uint8Array([1, 0]), 'blob', new Uint8Array([1, 0])],
+    ['the epoch Date', new Date(0), 0, 'integer', false],
+    ['a Date', new Date(1797169063228), 1797169063228, 'integer', 1797169063228],
+    ['text "yes"', 'yes', 'yes', 'text', 'yes'],
+    ['text "FALSE"', 'FALSE', 'FALSE', 'text', 'FALSE'],
+    ['empty text', '', '', 'text', ''],
+    ['integer 2', 2, 2, 'integer', 2],
+    ['an object', {}, '[object Object]', 'text', '[object Object]'],
+    ['an array', [0], '[object Object]', 'text', '[object Object]']
+  ])('writes %s like Sequelize', async (_label, value, raw, type, readBack) => {
+    const { sqlite, db } = setup()
+    await db.insert(t).values({ id: 'a', flag: value as boolean })
+    expect(sqlite.query('SELECT flag, typeof(flag) AS type FROM t').get()).toEqual({ flag: raw, type })
+    expect((await db.select().from(t))[0]!.flag).toEqual(readBack as boolean)
+  })
+
   test('null stays null', async () => {
     const { db } = setup()
     await db.insert(t).values({ id: 'a', flag: null })
