@@ -38,14 +38,14 @@ class DailyLog {
       appendFileSync(this.fullPath, JSON.stringify(entry) + '\n')
     } catch (error) {
       // Silent when the whole metadata dir is gone: its app is gone too (a test app's temp dir after the test).
-      if (existsSync(this.metadataPath)) console.log('[DailyLog] Append log failed', error)
+      if (existsSync(this.metadataPath)) logger.raw('log', '[DailyLog] Append log failed', error)
     }
   }
 
   /** Parses the file's lines; bad (or empty) lines are dropped and the file re-saved without them. */
   async loadLogs(): Promise<void> {
     if (!(await exists(this.fullPath))) {
-      console.error('Daily log does not exist')
+      logger.raw('error', 'Daily log does not exist')
       return
     }
     let text = ''
@@ -64,19 +64,18 @@ class DailyLog {
         continue
       }
       try {
-        // Legacy keeps any truthy JSON value (`.filter(l => !!l)`).
+        // Legacy drops a line that parses to a falsy value (`null`, `0`, ...) with `.filter(l => !!l)`, without re-saving.
         const parsed = JSON.parse(line)
         if (parsed) logs.push(parsed)
-        else hasFailures = true
       } catch (error) {
-        console.error('Failed to parse log line', line, error)
+        logger.raw('error', 'Failed to parse log line', line, error)
         hasFailures = true
       }
     }
     this.logs = logs
     if (hasFailures) {
       await writeFile(this.fullPath, logs.map((l) => JSON.stringify(l)).join('\n') + '\n')
-      console.log('Re-Saved log file to remove bad lines')
+      logger.raw('log', 'Re-Saved log file to remove bad lines')
     }
     logger.debug(`[DailyLog] ${this.id}: Loaded ${this.logs.length} Logs`)
   }
@@ -112,7 +111,7 @@ export class DailyLogManager {
       await mkdir(this.dailyLogPath, { recursive: true })
       await mkdir(this.scanLogPath, { recursive: true })
     } catch (error) {
-      console.error(`[LogManager] Failed to create log directories at "${this.dailyLogPath}": ${(error as Error).message}`)
+      logger.raw('error', `[LogManager] Failed to create log directories at "${this.dailyLogPath}": ${(error as Error).message}`)
       throw new Error(`[LogManager] Failed to create log directories at "${this.dailyLogPath}"`, { cause: error })
     }
 
@@ -183,11 +182,11 @@ export class DailyLogManager {
       mkdirSync(logsDir, { recursive: true })
       appendFileSync(join(logsDir, 'crash_logs.txt'), JSON.stringify(entry) + '\n')
     } catch (error) {
-      console.log('[LogManager] Appended crash log', error)
+      logger.raw('log', '[LogManager] Appended crash log', error)
     }
   }
 
-  /** The current day's last 5000 entries. */
+  /** The current day's last 5000 entries. Before `init` legacy returns `''`; unreachable here, `buildDeps` awaits `init` before serving. */
   getMostRecentCurrentDailyLogs(): LogEntry[] {
     return this.currentDailyLog?.logs.slice(-5000) ?? []
   }

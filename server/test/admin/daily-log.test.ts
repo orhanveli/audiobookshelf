@@ -71,7 +71,33 @@ describe('DailyLogManager', () => {
     expect(readFileSync(file, 'utf8')).toBe(`${JSON.stringify(entry('one'))}\n${JSON.stringify(entry('two'))}\n`)
   })
 
-  test('date rollover starts a new file; as in legacy the new name is not counted, so no file is removed until the next start', async () => {
+  test("a line that parses to a falsy JSON value is dropped without re-saving the file, as legacy's filter does", async () => {
+    mkdirSync(daily(), { recursive: true })
+    const file = join(daily(), '2026-12-08.txt')
+    const text = `${JSON.stringify(entry('one'))}\nnull\n0\n${JSON.stringify(entry('two'))}\n`
+    writeFileSync(file, text)
+    const m = manager()
+    await m.init()
+    expect(m.getMostRecentCurrentDailyLogs().map((e) => e.message)).toEqual(['one', 'two'])
+    expect(readFileSync(file, 'utf8')).toBe(text)
+  })
+
+  test("date rollover after a start that created today's file: with more than loggerDailyLogsToKeep names the oldest is removed once", async () => {
+    seed('2026-12-01.txt', '2026-12-02.txt')
+    const m = manager(2)
+    await m.init()
+    m.logToFile(entry('day 8'))
+    now = new Date(2026, 11, 9, 0, 0, 1)
+    m.logToFile(entry('day 9'))
+    // The removal is not awaited (legacy); rollovers are a day apart.
+    while (existsSync(join(daily(), '2026-12-01.txt'))) await new Promise((r) => setTimeout(r, 5))
+    now = new Date(2026, 11, 10, 0, 0, 1)
+    m.logToFile(entry('day 10'))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(readdirSync(daily()).sort()).toEqual(['2026-12-02.txt', '2026-12-08.txt', '2026-12-09.txt', '2026-12-10.txt'])
+  })
+
+  test('date rollover after an empty start: as in legacy the new names are not counted, so no rollover removes a file', async () => {
     const m = manager(2)
     await m.init()
     m.logToFile(entry('day 8'))
@@ -107,10 +133,13 @@ describe('DailyLogManager', () => {
 
 describe('admin area', () => {
   useTempDir()
+  // Restored even when an assertion fails, so the spy cannot leak into later tests.
+  let init: ReturnType<typeof spyOn> | undefined
+  afterEach(() => init?.mockRestore())
 
   test('startup runs DailyLogManager.init once: old files are gone before the first request, and requests do not run it again', async () => {
     seed(...Array.from({ length: 9 }, (_, i) => `2026-11-0${i + 1}.txt`))
-    const init = spyOn(DailyLogManager.prototype, 'init')
+    init = spyOn(DailyLogManager.prototype, 'init')
     const { app } = await makeApp({ env: { METADATA_PATH: metadata } })
     expect(init).toHaveBeenCalledTimes(1)
     expect(readdirSync(daily()).filter((f) => f.startsWith('2026-11'))).toHaveLength(7)
@@ -119,7 +148,6 @@ describe('admin area', () => {
     expect((await get('user')).status).toBe(403)
     const res = await get('admin')
     expect(init).toHaveBeenCalledTimes(1)
-    init.mockRestore()
     expect(res.status).toBe(200)
     const body = (await res.json()) as { currentDailyLogs: LogEntry[] }
     expect(Object.keys(body)).toEqual(['currentDailyLogs'])

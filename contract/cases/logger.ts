@@ -11,4 +11,4 @@ const admin = (as: Actor): ContractCase => ({
   headerMasks: { 'content-length': '\\d+' }
 })
 
-export const cases: ContractCase[] = [admin('admin'), admin('root'), admin('apikey'), ...(['user', 'restricted', 'guest'] as const).map((as): ContractCase => ({ name: `logger: logger-data as ${as} (403)`, method: 'GET', path: '/api/logger-data', as })), { name: 'logger: logger-data as anon (401)', method: 'GET', path: '/api/logger-data', as: 'anon' }]
+export const cases: ContractCase[] = [admin('admin'), admin('root'), admin('apikey'), ...(['user', 'restricted', 'guest', 'tagged'] as const).map((as): ContractCase => ({ name: `logger: logger-data as ${as} (403)`, method: 'GET', path: '/api/logger-data', as })), { name: 'logger: logger-data as anon (401)', method: 'GET', path: '/api/logger-data', as: 'anon' }]
