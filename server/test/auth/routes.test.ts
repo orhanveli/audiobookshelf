@@ -8,6 +8,15 @@ const valueOf = (cookie: string) => decodeURIComponent(cookie.split(';')[0]!.spl
 const get = (app: Awaited<ReturnType<typeof makeApp>>['app'], path: string, headers: Record<string, string> = {}) => app.request(`${BASE}${path}`, { headers })
 
 describe('POST /login', () => {
+  test('serverSettings is toJSONForBrowser: the token secret and the OIDC client secret never reach the client', async () => {
+    const { app, deps } = await makeApp()
+    Object.assign(deps.settings.serverSettings, { authOpenIDClientID: 'oidc-client-id', authOpenIDClientSecret: 'oidc-client-secret' })
+    const res = await login(app, 'user')
+    const text = await res.text()
+    for (const secret of [deps.settings.serverSettings.tokenSecret, 'oidc-client-id', 'oidc-client-secret']) expect(text).not.toContain(secret)
+    expect(JSON.parse(text).serverSettings).toEqual(deps.settings.toJSONForBrowser())
+  })
+
   test('success: legacy payload shape, key order, access token in body, refresh token only in the cookie', async () => {
     const { app, deps } = await makeApp()
     const res = await login(app, 'user')

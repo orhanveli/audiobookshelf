@@ -5,7 +5,7 @@ import { Logger, LogLevel } from '../../src/lib/logger'
 type Call = [method: string, ...args: unknown[]]
 const make = (level: number | (() => number) = LogLevel.INFO) => {
   const calls: Call[] = []
-  const out = Object.fromEntries(['debug', 'info', 'warn', 'error'].map((m) => [m, (...args: unknown[]) => void calls.push([m, ...args])])) as unknown as Console
+  const out = Object.fromEntries(['log', 'debug', 'info', 'warn', 'error'].map((m) => [m, (...args: unknown[]) => void calls.push([m, ...args])])) as unknown as Console
   const logger = new Logger(typeof level === 'number' ? () => level : level, out, () => new Date(2026, 11, 8, 9, 5, 7, 42))
   return { logger, calls }
 }
@@ -43,6 +43,19 @@ describe('Logger', () => {
     all.logger.error('e')
     all.logger.fatal('f')
     expect(all.calls.map((c) => c[2])).toEqual(['f'])
+  })
+
+  test('raw writes the arguments alone to the given console method, at any level, with control characters cleaned, and reaches no sink', () => {
+    const { logger, calls } = make(LogLevel.FATAL + 1)
+    const sunk: unknown[] = []
+    logger.addSink((entry) => sunk.push(entry))
+    logger.raw('log', 'Re-Saved log file', 3)
+    logger.raw('error', 'bad\nline')
+    expect(calls).toEqual([
+      ['log', 'Re-Saved log file', 3],
+      ['error', 'bad line']
+    ])
+    expect(sunk).toEqual([])
   })
 
   test('the level is read on every call, so a settings change applies at once', () => {
