@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '@/test/render'
-import { Dropdown, type DropdownItem } from './Dropdown'
+import { Dropdown, dropdownButtonClass, type DropdownItem } from './Dropdown'
 
 const items: DropdownItem[] = [
   { text: 'One', value: 'one' },
@@ -30,6 +30,10 @@ function Harness({ onChange, disabled }: { onChange: (v: string | number) => voi
 }
 
 describe('Dropdown', () => {
+  it('a disabled button keeps its gray-600 border, like legacy', () => {
+    expect(dropdownButtonClass(false, true).split(' ')).toContain('border-gray-600')
+  })
+
   it('shows the selected text and an aria label with the label', async () => {
     renderWithProviders(<Harness onChange={() => {}} />)
     const button = await screen.findByRole('button', { name: 'Pick: One' })
