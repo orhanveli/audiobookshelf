@@ -128,7 +128,7 @@ export function metadataRoutes(deps: AppDeps): Hono<AppEnv> {
         const region = (body.region || 'us') as string
         const asin = body.asin as { toUpperCase?: () => string } | undefined
         const authorData = asin && isValidASIN(asin.toUpperCase?.() as string) ? await authorFinder.findAuthorByASIN(body.asin as string, region) : await authorFinder.findAuthorByName(body.q as string, region)
-        if (!authorData) return c.body('Author not found', 404, { 'content-type': 'text/html; charset=utf-8' })
+        if (!authorData) return sendText(c, 'Author not found', 404)
         logger.debug(`[AuthorController] match author with "${body.q || body.asin}"`, authorData)
 
         const changes: Record<string, unknown> = {}
@@ -184,8 +184,7 @@ export function metadataRoutes(deps: AppDeps): Hono<AppEnv> {
         if (!name || !url || !mediaType) return sendText(c, 'Invalid request body', 400)
 
         // Legacy `utils.validateUrl`; the row keeps the URL as sent, not the parsed one.
-        // A non-null answer means `url` is a string
-        if (!validateUrl(url)) {
+        if (typeof url !== 'string' || !validateUrl(url)) {
           logger.error(`[CustomMetadataProviderController] Invalid url "${url}"`)
           return sendText(c, 'Invalid url', 400)
         }
@@ -194,7 +193,7 @@ export function metadataRoutes(deps: AppDeps): Hono<AppEnv> {
         const auth = !authHeaderValue ? null : authHeaderValue
         if (!stored(name) || !stored(mediaType) || !stored(auth)) return sendText(c, 'Invalid request body', 400)
 
-        const created = await deps.areas.metadata.customProviders.create({ name, mediaType, url: url as string, authHeaderValue: auth })
+        const created = await deps.areas.metadata.customProviders.create({ name, mediaType, url, authHeaderValue: auth })
         // Legacy emits to every client (its TODO asks whether it should).
         deps.ports.realtime.emitter('custom_metadata_provider_added', customMetadataProviderToClientJson(created))
         return json(c, { provider: createdCustomMetadataProviderToJSON(created) })

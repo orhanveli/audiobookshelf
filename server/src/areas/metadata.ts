@@ -19,7 +19,6 @@ export interface MetadataArea extends AreaBag {
   podcastFinder: PodcastFinder
   /** Custom metadata provider rows and the `/search/providers` list. */
   customProviders: CustomProviders
-  quickMatch: QuickMatch
   /** `Scanner.quickMatchLibraryItem` (`Scanner.js:37`); `items` is `deps.areas.items` at request time. */
   quickMatchLibraryItem(items: MatchItems, item: LibraryItemExpanded, options?: QuickMatchOptions): Promise<QuickMatchResult>
   /** `Scanner.quickMatchPodcastEpisodes` (`:384`), used by A6: updates the item's episodes in place, answers how many changed. */
@@ -46,7 +45,6 @@ export function createMetadataArea(base: BaseDeps, fetchFn: Fetch = fetch, podca
     customProviders: new CustomProviders({ db: base.db, bookFinder }),
     authorFinder: new AuthorFinder(audnexus),
     podcastFinder,
-    quickMatch,
     quickMatchLibraryItem: (items, item, options) => quickMatch.quickMatchLibraryItem(items, item, options),
     quickMatchPodcastEpisodes: (item, options) => quickMatch.quickMatchPodcastEpisodes(item, options),
     matchLibraryItems: (items, library) => quickMatch.matchLibraryItems(items, library)

@@ -1,8 +1,8 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { authors, books, podcastEpisodes } from '../../src/db/schema'
+import { authors, bookSeries, books, libraryItems, podcastEpisodes, series } from '../../src/db/schema'
 import { AuthorFinder } from '../../src/services/metadata/author-finder'
 import { Audnexus } from '../../src/services/metadata/providers/audnexus'
 import { MatchCrash, QuickMatch, type MatchItems, type PodcastFeedReader } from '../../src/services/metadata/quick-match'
@@ -69,6 +69,38 @@ describe('Scanner.quickMatchLibraryItem', () => {
     ])
     // item_updated carries the same (changed) instance
     expect(calls.at(-1)!.args[1]).toBe(one)
+  })
+
+  test('a series the book already has: only its sequence is updated', async () => {
+    const matches = [structuredClone(MATCH)]
+    const { qm, item, emits, deps } = await setup(matches)
+    const one = await item(BOOK_ONE)
+    await qm.quickMatchLibraryItem(items, one, { overrideDetails: true })
+    ;(matches[0]!.series as { sequence: string }[])[0]!.sequence = '3'
+    const before = emits().length
+    const result = await qm.quickMatchLibraryItem(items, one, { overrideDetails: true })
+    expect('updated' in result && result.updated).toBe(true)
+    const rows = await deps.db.select().from(bookSeries).where(eq(bookSeries.bookId, one.mediaId!))
+    expect(rows.map((r) => r.sequence)).toEqual(['3'])
+    expect(emits().slice(before)).toEqual([['libraryItemEmitter', 'item_updated']])
+  })
+
+  test('unique-constraint fallbacks: a series or link that already exists is loaded, not created again (legacy catches SequelizeUniqueConstraintError)', async () => {
+    const { qm, item, emits, deps } = await setup()
+    const stale = await item(BOOK_ONE)
+    await qm.quickMatchLibraryItem(items, await item(BOOK_ONE), { overrideDetails: true })
+    const before = emits().length
+    // `stale` does not know the series or the link yet, and the name lookup misses (a race): both inserts conflict
+    spyOn(qm as never as { getSeriesByNameAndLibrary: () => unknown }, 'getSeriesByNameAndLibrary').mockResolvedValue(undefined as never)
+    await qm.quickMatchLibraryItem(items, stale, { overrideDetails: true })
+    expect(await deps.db.select().from(series).where(eq(series.name, 'Stub Saga'))).toHaveLength(1)
+    expect(await deps.db.select().from(bookSeries).where(eq(bookSeries.bookId, stale.mediaId!))).toHaveLength(1)
+    expect((stale.media as { series: { name: string }[] }).series.map((x) => x.name)).toEqual(['Stub Saga'])
+    expect(
+      emits()
+        .slice(before)
+        .some(([, name]) => name === 'series_added')
+    ).toBe(false)
   })
 
   test('scannerPreferMatchedMetadata turns both overrides on when neither is given', async () => {
@@ -148,6 +180,38 @@ describe('Scanner.matchLibraryItems', () => {
     expect(task.data.scanResults.text).toMatch(/^3 updated \(/)
   })
 
+  test('reads items in createdAt order, rowid breaking ties (legacy getLibraryItemsIncrement)', async () => {
+    const { qm, deps } = await setup()
+    const byRowid = (
+      await deps.db
+        .select({ id: libraryItems.id })
+        .from(libraryItems)
+        .where(eq(libraryItems.libraryId, BOOKS_LIBRARY))
+        .orderBy(sql`rowid`)
+    ).map((r) => r.id)
+    expect(byRowid.length).toBeGreaterThan(2)
+    // The first row by rowid becomes the newest, the last the oldest
+    for (const [i, id] of byRowid.entries())
+      await deps.db
+        .update(libraryItems)
+        .set({ createdAt: new Date(2020, 0, 10 - i) })
+        .where(eq(libraryItems.id, id))
+    const read = (qm as never as { getLibraryItemsIncrement: (o: number, l: number, id: string) => Promise<{ id: string }[]> }).getLibraryItemsIncrement
+    expect((await read.call(qm, 0, 100, BOOKS_LIBRARY)).map((i) => i.id)).toEqual([...byRowid].reverse())
+    expect((await read.call(qm, 1, 1, BOOKS_LIBRARY)).map((i) => i.id)).toEqual([byRowid.at(-2)!])
+  })
+
+  test('an error mid-run fails the task and still clears the scanning flag and finishes the task', async () => {
+    const { qm, deps, ports, calls } = await setup()
+    spyOn(qm, 'quickMatchLibraryItem').mockRejectedValue(new Error('boom'))
+    const created = spyOn(ports.tasks, 'createAndAddTask')
+    await expect(qm.matchLibraryItems(items, (await deps.libraries.findByIdWithFolders(BOOKS_LIBRARY))!)).rejects.toThrow('boom')
+    const task = created.mock.results[0]!.value as { isFailed?: boolean }
+    const methods = calls.filter((c) => c.port === 'scan' || c.port === 'tasks').map((c) => `${c.port}.${c.method}`)
+    expect(methods.slice(-2)).toEqual(['scan.removeScanning', 'tasks.taskFinished'])
+    expect(calls.at(-1)!.args[0]).toBe(task)
+  })
+
   test('a canceled match stops after the item it was on', async () => {
     const { qm, deps, ports } = await setup()
     spyOn(ports.scan, 'isScanCanceled').mockReturnValue(true)
@@ -176,7 +240,8 @@ describe('match routes', () => {
     match.mockResolvedValueOnce({ updated: true, libraryItem: {} }).mockResolvedValueOnce({ warning: 'No google match found' })
     const res = await post(app, '/api/items/batch/quickmatch', { libraryItemIds: [BOOK_SOLO, BOOK_ONE], options: { provider: 'custom-x', overrideDetails: 0 } }, { authorization: `Bearer ${user.accessToken}` })
     expect([res.status, await res.text()]).toEqual([200, 'OK'])
-    await Bun.sleep(20)
+    // The batch runs after the answer: wait (bounded) for its completion message
+    for (let i = 0; i < 100 && !calls.some((c) => c.method === 'clientEmitter'); i++) await Bun.sleep(10)
     expect(match.mock.calls.map((c) => c[2])).toEqual([
       { provider: 'custom-x', overrideDetails: false },
       { provider: 'custom-x', overrideDetails: false }
@@ -221,5 +286,24 @@ describe('match routes', () => {
     const emit = calls.find((c) => c.method === 'emitter')!
     expect(emit.args[0]).toBe('author_updated')
     expect((emit.args[1] as { numBooks: number }).numBooks).toBe(1)
+  })
+
+  test('author match: no finder answer is a 404 text, and an answer that changes nothing is updated: false without emit or write', async () => {
+    const { app, deps, calls } = await setup()
+    const user = await token(app)
+    const auth = { authorization: `Bearer ${user.accessToken}` }
+    const finder = spyOn(deps.areas.metadata.authorFinder, 'findAuthorByName').mockResolvedValue(null as never)
+    const missing = await post(app, `/api/authors/${AUTHOR_TWO}/match`, { q: 'Nobody' }, auth)
+    expect([missing.status, await missing.text()]).toEqual([404, 'Author not found'])
+
+    await deps.db.update(authors).set({ asin: 'B000TEST01' }).where(eq(authors.id, AUTHOR_TWO))
+    const [before] = await deps.db.select().from(authors).where(eq(authors.id, AUTHOR_TWO))
+    finder.mockResolvedValue({ asin: 'B000TEST01', name: before!.name } as never)
+    const emits = calls.length
+    const same = await post(app, `/api/authors/${AUTHOR_TWO}/match`, { q: 'Same' }, auth)
+    expect([same.status, ((await same.json()) as { updated: boolean }).updated]).toEqual([200, false])
+    expect(calls.slice(emits).some((c) => c.method === 'emitter')).toBe(false)
+    const [after] = await deps.db.select().from(authors).where(eq(authors.id, AUTHOR_TWO))
+    expect(after!.updatedAt).toEqual(before!.updatedAt)
   })
 })

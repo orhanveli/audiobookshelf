@@ -1,6 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { authors, bookAuthors, books, bookSeries, libraryItems, podcastEpisodes, podcasts, series, type AuthorRow, type PodcastEpisodeRow } from '../../db/schema'
+import { elapsedPretty } from '../../lib/elapsed-pretty'
 import { logger } from '../../lib/logger'
 import { nameToLastFirst } from '../../lib/parse-full-name'
 import { getTitleIgnorePrefix, sortingPrefixes } from '../../lib/sorting'
@@ -125,7 +126,7 @@ export class QuickMatch {
       const searchISBN = options.isbn || book.media.isbn
       const searchASIN = options.asin || book.media.asin || undefined
 
-      const results = await this.deps.bookFinder.search(item, provider, searchTitle ?? '', searchAuthor ?? '', searchISBN, searchASIN ?? undefined, { maxFuzzySearches: 2 })
+      const results = await this.deps.bookFinder.search(item, provider, searchTitle ?? '', searchAuthor ?? '', searchISBN, searchASIN, { maxFuzzySearches: 2 })
       if (!results.length) return { warning: `No ${provider} match found` }
       const matchData = results[0]
 
@@ -490,14 +491,14 @@ export class QuickMatch {
     return false
   }
 
-  /** `LibraryItem.getLibraryItemsIncrement(offset, limit, { libraryId })` (`LibraryItem.js:94`): no order, so rowid order. */
+  /** `LibraryItem.getLibraryItemsIncrement(offset, limit, { libraryId })` (`LibraryItem.js:94`): `createdAt ASC`; rowid breaks ties so pages stay stable. */
   private async getLibraryItemsIncrement(offset: number, limit: number, libraryId: string): Promise<LibraryItemExpanded[]> {
     const ids = (
       await this.deps.db
         .select({ id: libraryItems.id })
         .from(libraryItems)
         .where(eq(libraryItems.libraryId, libraryId))
-        .orderBy(sql`${libraryItems}.rowid`)
+        .orderBy(libraryItems.createdAt, sql`${libraryItems}.rowid`)
         .limit(limit)
         .offset(offset)
     ).map((r) => r.id)
@@ -557,32 +558,38 @@ export class QuickMatch {
     const task = ports.tasks.createAndAddTask('library-match-all', { text: `Matching books in "${library.name}"`, key: 'MessageTaskMatchingBooksInLibrary', subs: [library.name ?? ''] }, null, true, { libraryId: library.id })
     logger.info(`[Scanner] matchLibraryItems: Starting library match scan ${crypto.randomUUID()} for ${library.name}`)
 
-    let hasMoreChunks = true
-    let isCanceled = false
-    while (hasMoreChunks) {
-      const chunk = await this.getLibraryItemsIncrement(offset, limit, library.id)
-      if (!chunk.length) break
+    // try/finally: legacy's error here exits the process, which clears the scanning flag and the task; keeping the server up must not leave them behind (P2-R26)
+    try {
+      let hasMoreChunks = true
+      let isCanceled = false
+      while (hasMoreChunks) {
+        const chunk = await this.getLibraryItemsIncrement(offset, limit, library.id)
+        if (!chunk.length) break
 
-      offset += limit
-      hasMoreChunks = chunk.length === limit
+        offset += limit
+        hasMoreChunks = chunk.length === limit
 
-      if (!(await this.matchLibraryItemsChunk(items, library, chunk, scan))) {
-        isCanceled = true
-        break
+        if (!(await this.matchLibraryItemsChunk(items, library, chunk, scan))) {
+          isCanceled = true
+          break
+        }
       }
-    }
 
-    if (offset === 0) {
-      logger.error(`[Scanner] matchLibraryItems: Library has no items ${library.id}`)
-      task.setFailed({ text: 'No items found', key: 'MessageNoItemsFound' })
-    } else {
-      task.data.scanResults = scanResults(scan.resultsUpdated, Date.now() - startedAt)
-      if (isCanceled) task.setFinished({ text: 'Task canceled by user', key: 'MessageTaskCanceledByUser' })
-      else task.setFinished(null, true)
+      if (offset === 0) {
+        logger.error(`[Scanner] matchLibraryItems: Library has no items ${library.id}`)
+        task.setFailed({ text: 'No items found', key: 'MessageNoItemsFound' })
+      } else {
+        task.data.scanResults = scanResults(scan.resultsUpdated, Date.now() - startedAt)
+        if (isCanceled) task.setFinished({ text: 'Task canceled by user', key: 'MessageTaskCanceledByUser' })
+        else task.setFinished(null, true)
+      }
+    } catch (error) {
+      task.setFailed({ text: 'Failed', key: 'MessageTaskFailed' })
+      throw error
+    } finally {
+      ports.scan.removeScanning(library.id)
+      ports.tasks.taskFinished(task)
     }
-
-    ports.scan.removeScanning(library.id)
-    ports.tasks.taskFinished(task)
   }
 }
 
@@ -590,21 +597,4 @@ export class QuickMatch {
 function scanResults(updated: number, elapsed: number) {
   const changesDetected = updated ? `${updated} updated` : 'No changes needed'
   return { added: 0, updated, missing: 0, elapsed, text: `${changesDetected} (${elapsedPretty(elapsed / 1000)})` }
-}
-
-/** Legacy `utils/index.js` `elapsedPretty`. */
-function elapsedPretty(seconds: number): string {
-  if (seconds > 0 && seconds < 1) return `${Math.floor(seconds * 1000)} ms`
-  if (seconds < 60) return `${Math.floor(seconds)} sec`
-  let minutes = Math.floor(seconds / 60)
-  if (minutes < 70) return `${minutes} min`
-  let hours = Math.floor(minutes / 60)
-  minutes -= hours * 60
-  let days = Math.floor(hours / 24)
-  hours -= days * 24
-  const timeParts: string[] = []
-  if (days) timeParts.push(`${days} d`)
-  if (hours || (days && minutes)) timeParts.push(`${hours} hr`)
-  if (minutes) timeParts.push(`${minutes} min`)
-  return timeParts.join(' ')
 }
