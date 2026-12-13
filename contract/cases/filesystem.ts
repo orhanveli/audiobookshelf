@@ -14,7 +14,8 @@ export const cases: ContractCase[] = [
   { ...fs('?path=relative/dir'), name: 'filesystem: relative path (400)' },
   { ...fs('?path={{media}}/missing'), name: 'filesystem: missing path (400)' },
   { ...fs('?path={{media}}/books/Author%20Two/Book%20Solo/cover.jpg'), name: 'filesystem: a file, not a directory' },
-  ...(['user', 'guest'] as const).map((as): ContractCase => ({ ...fs('', as), name: `filesystem: as ${as} (403)` })),
+  { ...fs('', 'apikey'), name: 'filesystem: root as apikey' },
+  ...(['user', 'restricted', 'guest', 'tagged'] as const).map((as): ContractCase => ({ ...fs('', as), name: `filesystem: as ${as} (403)` })),
   { ...fs('', 'anon'), name: 'filesystem: as anon (401)' },
 
   // POST /filesystem/pathexists: upload permission, then the library folder, then the path.

@@ -4,7 +4,7 @@ import { eq, inArray } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { libraryFolders, libraryItems } from '../../db/schema'
 import { logger } from '../../lib/logger'
-import { isSameOrSubPath, parentLibraryItemPaths, UPLOAD_INVALID_PATH_MESSAGE, UploadError } from '../../lib/upload-path'
+import { lookupUploadDirectory } from '../../lib/upload-path'
 
 const pathExists = (path: string) =>
   access(path).then(
@@ -13,6 +13,7 @@ const pathExists = (path: string) =>
   )
 
 /** The project root (legacy `global.appRoot`): the folder that holds `server/`, `client/` and `node_modules/`. */
+// shortcut: derived from this source file's location, so only right when the server runs from source; a bundled build must pass its install root (`appRoot`).
 export const APP_ROOT = resolve(import.meta.dir, '../../../..')
 
 // Legacy hides these folders of its own project from the browser ("to be cleaner in Docker").
@@ -65,18 +66,8 @@ export class FilesystemService {
     return (await this.deps.db.select({ path: libraryFolders.path, libraryId: libraryFolders.libraryId }).from(libraryFolders).where(eq(libraryFolders.path, path)).limit(1))[0] as { path: string; libraryId: string } | undefined
   }
 
-  /**
-   * Legacy `uploadPath.checkUploadDirectory`: the directory itself, then a library item in a parent folder (issue #4146).
-   * Throws an `UploadError` (400) when the directory leaves the library folder. Item paths are compared exactly, as legacy
-   * does on Linux (porting/items.md: no macOS/Windows case folding).
-   */
-  async checkUploadDirectory(folderPath: string, directory: string): Promise<{ exists: boolean; libraryItemTitle?: string }> {
-    const outputDirectory = join(folderPath, directory)
-    if (!isSameOrSubPath(folderPath, outputDirectory)) throw new UploadError(400, UPLOAD_INVALID_PATH_MESSAGE)
-    if (await pathExists(outputDirectory)) return { exists: true }
-    const parents = parentLibraryItemPaths(folderPath, outputDirectory)
-    if (!parents.length) return { exists: false }
-    const item = (await this.deps.db.select({ title: libraryItems.title }).from(libraryItems).where(inArray(libraryItems.path, parents)).limit(1))[0]
-    return item ? { exists: true, libraryItemTitle: item.title || '' } : { exists: false }
+  /** Legacy `uploadPath.checkUploadDirectory`: the shared `lookupUploadDirectory` with this database's item lookup (exact path match, porting/items.md). */
+  checkUploadDirectory(folderPath: string, directory: string): Promise<{ exists: boolean; libraryItemTitle?: string }> {
+    return lookupUploadDirectory(folderPath, join(folderPath, directory), async (paths) => (await this.deps.db.select({ title: libraryItems.title }).from(libraryItems).where(inArray(libraryItems.path, paths)).limit(1))[0])
   }
 }

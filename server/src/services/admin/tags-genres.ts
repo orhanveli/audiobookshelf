@@ -42,9 +42,10 @@ export class TagsGenresService {
 
   /**
    * Every tag of books, then podcasts, first-seen order, sorted case-insensitively. Null where legacy's sort throws: a
-   * non-string tag (a rename to a number stores one) has no `toLowerCase` once two or more tags are compared.
+   * non-string tag (a rename to a number stores one) has no `toLowerCase` once two or more tags are compared, so a lone
+   * non-string tag comes back as is.
    */
-  async getAllTags(): Promise<string[] | null> {
+  async getAllTags(): Promise<unknown[] | null> {
     const tags = await this.allValues('tags')
     try {
       return tags.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))

@@ -1,6 +1,6 @@
 import type { Actor, ContractCase } from '../src/types'
 
-const actors: Actor[] = ['root', 'admin', 'user', 'guest', 'apikey', 'anon']
+const actors: Actor[] = ['root', 'admin', 'user', 'restricted', 'guest', 'tagged', 'apikey', 'anon']
 
 export const cases: ContractCase[] = [
   ...actors.map((as): ContractCase => ({ name: `stats: server as ${as}`, method: 'GET', path: '/api/stats/server', as })),
@@ -15,5 +15,7 @@ export const cases: ContractCase[] = [
   // Number('') is 0, Number('2026.5') is a year inside the range.
   { name: 'stats: year 2026.5', method: 'GET', path: '/api/stats/year/2026.5', as: 'admin' },
   { name: 'stats: year 0x7EA', method: 'GET', path: '/api/stats/year/0x7EA', as: 'admin' },
-  { name: 'stats: year undecodable (400)', method: 'GET', path: '/api/stats/year/%E0%A4%A', as: 'admin' }
+  { name: 'stats: year undecodable (400)', method: 'GET', path: '/api/stats/year/%E0%A4%A', as: 'admin' },
+  // Express decodes the param before the middleware: 400, and no StatsController log line.
+  { name: 'stats: year undecodable as user (400)', method: 'GET', path: '/api/stats/year/%E0%A4%A', as: 'user' }
 ]

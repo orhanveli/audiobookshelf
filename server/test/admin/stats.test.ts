@@ -70,5 +70,7 @@ describe('StatsService', () => {
     expect(res.status).toBe(500)
     // Answered by the handler, not by a throw reaching app.onError.
     expect(logs.error.mock.calls.flat().join(' ')).not.toContain('Unhandled error')
+    // The failure is still logged, at error level (legacy writes a fatal line before its process exits).
+    expect(logs.error.mock.calls.some((args) => args[1] === '[adminStats] getStatsForYear 2026: listening session tally failed' && args[2] instanceof TypeError)).toBe(true)
   })
 })

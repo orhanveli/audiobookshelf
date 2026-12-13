@@ -429,10 +429,11 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
       return portResult(c, await deps.ports.email.sendEBookToDevice(ebookFile.metadata.path, device))
     })
     .get('/stats/year/:year', async (c) => {
-      const denied = statsAdmin(c)
-      if (denied) return denied
+      // Express decodes the param while routing, before the middleware.
       const param = pathParam(c)
       if (param instanceof Response) return param
+      const denied = statsAdmin(c)
+      if (denied) return denied
       const year = Number(param)
       if (Number.isNaN(year) || year < 2000 || year > 9999) {
         logger.error(`[StatsController] Invalid year "${year}"`)

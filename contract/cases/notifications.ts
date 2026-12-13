@@ -25,7 +25,7 @@ const write = (method: 'POST' | 'PATCH' | 'DELETE', p: string, body?: unknown): 
 export const cases: ContractCase[] = [
   ...actors.map((as): ContractCase => ({ name: `notifications: get as ${as}`, method: 'GET', path: '/api/notifications', as, allow: [`/data${onTestVersion}`] })),
   { name: 'notifications: notificationdata as admin', method: 'GET', path: '/api/notificationdata', as: 'admin', allow: [onTestVersion] },
-  { name: 'notifications: notificationdata as user (403)', method: 'GET', path: '/api/notificationdata', as: 'user' },
+  ...actors.filter((as) => as !== 'admin').map((as): ContractCase => ({ name: `notifications: notificationdata as ${as}`, method: 'GET', path: '/api/notificationdata', as, allow: [onTestVersion] })),
 
   // PATCH /notifications: always 200.
   { name: 'notifications: patch settings', ...write('PATCH', '/api/notifications', { appriseApiUrl: 'http://127.0.0.1:1/apprise', maxFailedAttempts: '7', maxNotificationQueue: 'x' }), allow: saved },
@@ -52,6 +52,8 @@ export const cases: ContractCase[] = [
   { name: 'notifications: update without body id', ...write('PATCH', `/api/notifications/${notification}`, { enabled: false }), allow: saved },
   { name: 'notifications: update unknown (404)', method: 'PATCH', path: '/api/notifications/nope', body: { id: 'nope' }, as: 'admin' },
   { name: 'notifications: update as user (403)', method: 'PATCH', path: `/api/notifications/${notification}`, body: { id: notification }, as: 'user' },
+  // Express decodes the param before the middleware: its 400 page, not the 403.
+  { name: 'notifications: update with a malformed escape as user (400)', method: 'PATCH', path: '/api/notifications/%E0', body: { id: 'x' }, as: 'user' },
 
   { name: 'notifications: delete', ...write('DELETE', `/api/notifications/${notification}`), allow: saved },
   { name: 'notifications: delete unknown (404)', method: 'DELETE', path: '/api/notifications/nope', as: 'admin' },

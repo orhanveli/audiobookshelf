@@ -26,7 +26,7 @@ describe('emails', () => {
       { name: 'S', email: 's@example.com', availabilityOption: 'adminOrUp', users: [] }
     ])
     // The SMTP password is never logged.
-    expect([...logs.error.mock.calls, ...logs.info.mock.calls].flat().join(' ')).not.toContain('secret')
+    expect([...logs.error.mock.calls, ...logs.warn.mock.calls, ...logs.info.mock.calls].flat().join(' ')).not.toContain('secret')
   })
 
   test('POST /emails/ereader-devices tells admin sockets only when the list changed', async () => {

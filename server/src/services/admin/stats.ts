@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import { access } from 'node:fs/promises'
+import { logger } from '../../lib/logger'
 import { audioFileCounts, bookTotals, booksAddedForYear, listeningSessionsForYear, numAuthorsAddedForYear, sizeByMediaType } from '../queries/admin-stats'
 
 const pathExists = (path: string) =>
@@ -67,7 +68,11 @@ export class StatsService {
         })
       }
     } catch (error) {
-      if (error instanceof TypeError) return null
+      if (error instanceof TypeError) {
+        // Legacy's process exits here with a fatal line; a request must not stop the server (P2-R26).
+        logger.error(`[adminStats] getStatsForYear ${year}: listening session tally failed`, error)
+        return null
+      }
       throw error
     }
 
