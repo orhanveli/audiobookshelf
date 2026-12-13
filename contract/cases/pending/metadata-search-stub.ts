@@ -2,10 +2,9 @@ import type { ContractCase } from '../../src/types'
 
 /**
  * Pending (A7.1): search through a custom provider at `{{stubOrigin}}/metadata` (`contract/stubs/metadata.ts`).
- * Blocked on two things, both outside A7.1: the provider has to be created in `setup` with
- * `POST /api/custom-metadata-providers` (A7.2's route), and each server gives it a random id, which the case path
- * (`provider=custom-<id>`) cannot name; the harness has no way to carry a value from a `setup` response into the case.
- * `<PROVIDER>` below stands for that id. Move these into `cases/search.ts` once both exist.
+ * The provider is created in `setup` with `POST /api/custom-metadata-providers` (A7.2), but each server gives it a random
+ * id, which the case path (`provider=custom-<id>`) cannot name: the harness has no way to carry a value from a `setup`
+ * response into the case. `<PROVIDER>` below stands for that id. Move these into `cases/search.ts` once it can.
  */
 const setup: ContractCase['setup'] = [{ method: 'POST', path: '/api/custom-metadata-providers', as: 'admin', body: { name: 'Stub', url: '{{stubOrigin}}/metadata', mediaType: 'book', authHeaderValue: 'Bearer stub-test-only' } }]
 
