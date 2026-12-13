@@ -15,12 +15,21 @@ function hotkeyName(e: KeyboardEvent): string | null {
 }
 
 /**
- * Legacy `layouts/default.vue` `keyDown` on window (capture phase): ignored while an input, select, button, textarea or trix editor has
- * focus; then the first tier whose group holds the key takes it, in legacy order: open modal, open reader, batch
- * selection (Escape clears it), playing media.
+ * Legacy `layouts/default.vue` `keyDown` on window (bubble phase): ignored while an input, select, button, textarea or
+ * trix editor has focus; then the first tier whose group holds the key takes it, in legacy order: open modal, open
+ * reader, batch selection (Escape clears it), playing media.
+ *
+ * The port adds a capture-phase listener that only records whether a modal or the reader was open at keydown. Radix
+ * layers handle the key in between (a dialog may close itself on Escape), and the tier is picked from that record, so
+ * an Escape that closed a modal still lands in the modal tier, as in legacy, where the modal was still open.
  */
 export function useHotkeys(): void {
   useEffect(() => {
+    let atKeyDown = { modal: false, reader: false }
+    const record = () => {
+      const ui = useUiStore.getState()
+      atKeyDown = { modal: ui.modalStack.length > 0, reader: !!ui.reader }
+    }
     const keyDown = (e: KeyboardEvent) => {
       const name = hotkeyName(e)
       if (!name) return
@@ -28,12 +37,12 @@ export function useHotkeys(): void {
       if (active && inputTags.includes(active.tagName.toLowerCase())) return
 
       const ui = useUiStore.getState()
-      if (ui.modalStack.length && inGroup(Hotkeys.Modal, name)) {
+      if (atKeyDown.modal && inGroup(Hotkeys.Modal, name)) {
         bus.emit('modal-hotkey', name)
         e.preventDefault()
         return
       }
-      if (ui.reader && inGroup(Hotkeys.EReader, name)) {
+      if (atKeyDown.reader && inGroup(Hotkeys.EReader, name)) {
         bus.emit('reader-hotkey', name)
         e.preventDefault()
         return
@@ -48,8 +57,11 @@ export function useHotkeys(): void {
         e.preventDefault()
       }
     }
-    // Capture phase: runs before Radix's document listener closes a dialog on Escape, so the modal tier still sees it open.
-    window.addEventListener('keydown', keyDown, { capture: true })
-    return () => window.removeEventListener('keydown', keyDown, { capture: true })
+    window.addEventListener('keydown', record, { capture: true })
+    window.addEventListener('keydown', keyDown)
+    return () => {
+      window.removeEventListener('keydown', record, { capture: true })
+      window.removeEventListener('keydown', keyDown)
+    }
   }, [])
 }
