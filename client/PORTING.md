@@ -141,7 +141,20 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 11
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `modals/podcast/EpisodeFeed.tsx` `getCleanEpisodeUrl` | Keeps only an `id` query parameter but appends it to the whole URL, query included (`a.mp3?id=7&ts=1` → `a.mp3?id=7&ts=1?id=7`), so a feed whose timestamp changes is not matched to its downloaded episode by URL (guid matching still works) | Ported as is | Legacy bug a user can see |
+| `modals/podcast/EpisodeFeed.tsx` row checkbox | The checkbox's click also reached the row's toggle | The checkbox stops its click, so one click toggles once (row click unchanged) | Same visible result: one click selects |
+| `pages/library/$library/podcast/latest.tsx` play queue | `playClick` skips `episode.isFinished`, a field recent episodes do not have, so finished episodes are queued too | Ported as is | Legacy bug a user can see |
+| `pages/library/$library/podcast/latest.tsx` load failure | Read `episodes` of `null` after the error toast and threw | Shows the toast and the empty list | Console-only exception |
+| `pages/library/$library/podcast/latest.tsx` divider | `index !== recentEpisodes.length` is always true, so the last episode also gets a divider | Ported as is | Legacy look |
+| `pages/library/$library/podcast/search.tsx` already-in-library | Compares the stored `itunesId` (string) with the iTunes `id` (number) using `===`, so only the lower-cased title matches | Ported as is | Legacy behaviour a user can see |
+| `pages/library/$library/podcast/search.tsx` podcast titles failure | `.catch(() => [])` then read `[].podcasts.map`, which threw before `processing = false`: the page stayed under the loading overlay with the input and buttons disabled until reload | Fixed: logs the error, nothing is flagged as in the library, the page stays usable (`processing` follows the titles request) | Legacy bug a user can see; fixed (P4-R28) |
+| `modals/podcast/ViewEpisode.tsx` `parseDescription` | A `<a href="#h:mm">` whose text has no time threw (`null[0]`) and broke the modal | That link is not turned into a time marker | Uncaught exception |
+| `pages/library/$library/podcast/download-queue.tsx` running download | Shows `episode.subtitle`, which a download never has | Empty paragraph kept for the layout | Same rendering |
+| `tables/podcast/DownloadQueueTable.tsx` | `libraryItemId` prop declared, never used | Not ported | Dead |
+| Episode show notes (`latest.tsx`, `ViewEpisode.tsx`) | `v-html` of `subtitle \|\| description` / parsed description | `dangerouslySetInnerHTML`, same strings; not `sanitizeHtml` (P4-R12). The server sanitizes these fields when it stores them (`htmlSanitizer` in `podcastUtils` and `PodcastController` episode updates) | Parity; P4-R12 |
+| `pages/library/$library/podcast/latest.tsx` paging | Brief says latest loads "with paging"; legacy `loadRecentEpisodes()` is only called without arguments, so it always loads `page=0` and has no paging UI | Same as legacy: `useRecentEpisodes(libraryId)` loads page 0 only | Legacy overrules the plan |
+| Podcast pages credentials | — | No token in any URL: covers use `lib/covers.ts`, search/feed/OPML go through `api` (header auth) | No credential-in-URL exception |
 
 ### Task 12
 
