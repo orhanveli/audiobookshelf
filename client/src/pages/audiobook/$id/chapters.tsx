@@ -152,15 +152,20 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
       const audioEl = document.createElement('audio')
       audioEl.id = 'chapter-audio'
       document.body.appendChild(audioEl)
+      // A stopped or replaced preview's element can still finish loading; it must never play (legacy race, fixed: P4-R29).
+      const isCurrent = () => p.audio === audioEl
       audioEl.addEventListener('loadeddata', () => {
+        if (!isCurrent()) return
         audioEl.currentTime = p.trackOffset
         audioEl.play().catch((error: unknown) => console.error('Failed to play chapter preview', error))
       })
       audioEl.addEventListener('play', () => {
+        if (!isCurrent()) return
         setIsLoadingChapter(false)
         setIsPlayingChapter(true)
       })
       audioEl.addEventListener('ended', () => {
+        if (!isCurrent()) return
         const nextTrack = tracks.find((t) => t.index === p.trackIndex + 1)
         if (nextTrack) playTrackAtTime(nextTrack, 0)
         else destroyAudioElRef.current()

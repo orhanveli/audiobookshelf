@@ -316,6 +316,25 @@ describe('audiobook chapters', () => {
       expect(screen.getAllByRole('button', { name: 'Listen to beginning of chapter' })).toHaveLength(2)
     })
 
+    test('a preview stopped while loading never plays when its audio loads late (P4-R29)', async () => {
+      const media = installFakeMedia()
+      const calls = previewServer()
+      const { user } = await setup()
+      await user.click(screen.getAllByRole('button', { name: 'Listen to beginning of chapter' })[0])
+      await waitFor(() => expect(audio()).not.toBeNull())
+      const stale = audio()!
+      await user.click(screen.getAllByRole('button', { name: 'Listen to beginning of chapter' })[1])
+      await waitFor(() => expect(audio()?.getAttribute('src')).toBe(apiPath('/public/session/ps1/track/2')))
+      expect(audio()).not.toBe(stale)
+      act(() => void stale.dispatchEvent(new Event('loadeddata')))
+      act(() => void stale.dispatchEvent(new Event('play')))
+      act(() => void stale.dispatchEvent(new Event('ended')))
+      expect(media.play).not.toHaveBeenCalled()
+      expect(screen.queryByRole('button', { name: 'Pause chapter playback' })).toBeNull()
+      expect(audio()!.getAttribute('src')).toBe(apiPath('/public/session/ps1/track/2'))
+      expect(calls.close).toEqual(['ps1:'])
+    })
+
     test('leaving the page closes the preview, also a session that arrives after leaving', async () => {
       installFakeMedia()
       let release!: () => void
