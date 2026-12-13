@@ -8,7 +8,7 @@ import type { AppConfig } from '../../src/config'
 import { findMatchingEpisodesInFeed, getPodcastFeed, parsePodcastRssFeedXml } from '../../src/lib/podcast-feed'
 import { ProtocolChangeError, type SafeFetchHooks } from '../../src/lib/safe-fetch'
 import legacy from '../fixtures/podcast-feed.json'
-import { EPISODE_SEARCHES } from './opml-podcasts'
+import { CONTROL_CHAR_FEED_XML, EPISODE_SEARCHES } from './opml-podcasts'
 
 const GUARDED: AppConfig['ssrf'] = { disabled: false, whitelist: [], expProxySupport: false }
 const cfg = (ssrf = { ...GUARDED, whitelist: ['127.0.0.1'] }) => ({ ssrf, podcastDownloadTimeout: 5000 })
@@ -33,6 +33,9 @@ describe('parsePodcastRssFeedXml (legacy utils/podcastUtils.js)', () => {
     expect(JSON.stringify(await parsePodcastRssFeedXml(PODCAST_FEED_XML))).toBe(JSON.stringify(legacy.full))
   })
 
+  test('numeric references to control characters, noncharacters and lone surrogates parse as legacy (sax 1.2.4, P2-R37)', async () => {
+    expect(JSON.stringify(await parsePodcastRssFeedXml(CONTROL_CHAR_FEED_XML))).toBe(JSON.stringify(legacy.controlChars))
+  })
   test('excludeEpisodeMetadata gives the metadata and the item count', async () => {
     expect(JSON.stringify(await parsePodcastRssFeedXml(PODCAST_FEED_XML, true))).toBe(JSON.stringify(legacy.metadataOnly))
   })

@@ -1,3 +1,5 @@
+import { PODCAST_FEED_XML } from '../../../contract/stubs/podcasts'
+
 /** The podcast rows `GET /libraries/:id/opml` selects (legacy `getOPMLFile` attributes), as both OPML generators get them. */
 export const OPML_PODCASTS = [
   { id: 'p1', feedURL: 'https://example.com/a.xml?x=1&y=2', title: 'Tom & Jerry <Live> "Quoted" \'single\'', description: '<p>Desc & more</p>', itunesPageURL: 'https://example.com/page', language: 'en' },
@@ -23,6 +25,12 @@ export const OPML_TEXT = `<?xml version="1.0" encoding="UTF-8"?>
     </outline>
   </body>
 </opml>`
+
+/**
+ * The stub feed with numeric character references sax 1.6.1 rejects ("Invalid character entity") and legacy's sax 1.2.4 parses
+ * (P2-R37 pins 1.2.4): C0 controls, noncharacters and lone surrogates.
+ */
+export const CONTROL_CHAR_FEED_XML = PODCAST_FEED_XML.replace('<title>Stub Podcast</title>', '<title>Stub&#x8; Podcast</title>').replace('<title>Episode One: The Beginning</title>', '<title>Episode One&#1;: The &#xFFFE;&#xFFFF;Beginning&#xD800;&#xDFFF;</title>')
 
 /** Titles `findMatchingEpisodesInFeed` is asked for, on the stub feed. */
 export const EPISODE_SEARCHES = ['Episode One', 'episod tw', 'friends', 'first', 'Épisode Three', 'zzzz qqqq']
