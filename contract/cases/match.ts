@@ -40,7 +40,8 @@ const match = (name: string, id: string, body: Record<string, unknown>, extra: P
   ...extra
 })
 
-const actorsDenied: Actor[] = ['user', 'restricted', 'guest', 'tagged', 'apikey']
+// Not `apikey`: that actor is the admin user, so it is never denied; its cases are written out below.
+const actorsDenied: Actor[] = ['user', 'restricted', 'guest', 'tagged']
 
 export const cases: ContractCase[] = [
   // POST /items/:id/match
@@ -125,6 +126,8 @@ export const cases: ContractCase[] = [
   // No match: an unknown custom provider answers no results, nothing is written
   { name: 'match: unknown custom provider (warning)', method: 'POST', path: `/api/items/${bookSolo}/match`, as: 'root', body: { provider: 'custom-nope' }, mutates: true, dbTables: MATCH_TABLES },
   ...actorsDenied.map((as): ContractCase => ({ name: `match: Book Solo as ${as} (403)`, method: 'POST', path: `/api/items/${bookSolo}/match`, as, body: { provider: 'custom-nope' } })),
+  // An admin: allowed, and the unknown custom provider answers no result without a request
+  { name: 'match: Book Solo as apikey (admin, unknown custom provider: warning)', method: 'POST', path: `/api/items/${bookSolo}/match`, as: 'apikey', body: { provider: 'custom-nope' }, mutates: true, dbTables: MATCH_TABLES },
   { name: 'match: Book 1 as tagged (403, hidden)', method: 'POST', path: `/api/items/${book1}/match`, as: 'tagged', body: { provider: 'custom-nope' } },
   { name: 'match: unknown item (404)', method: 'POST', path: '/api/items/nope/match', as: 'admin', body: { provider: 'custom-nope' } },
   { name: 'match: as anon', method: 'POST', path: `/api/items/${bookSolo}/match`, as: 'anon', body: { provider: 'custom-nope' } },
@@ -137,14 +140,16 @@ export const cases: ContractCase[] = [
   { name: 'match: batch quick match, unknown ids (400)', method: 'POST', path: '/api/items/batch/quickmatch', as: 'admin', body: { libraryItemIds: ['nope'] } },
   { name: 'match: batch quick match, no body (400)', method: 'POST', path: '/api/items/batch/quickmatch', as: 'admin' },
 
-  // POST /authors/:id/match: only the permission paths (a match calls Audnexus, a public host; unit-tested on recordings)
+  // POST /authors/:id/match: only the permission paths and paths that answer before a request (a match calls Audnexus, a public host; unit-tested on recordings)
   ...actorsDenied.map((as): ContractCase => ({ name: `match: author as ${as} (403)`, method: 'POST', path: `/api/authors/${authorTwo}/match`, as, body: { q: 'Author Two' } })),
+  // An admin: allowed; an empty query answers `Author not found` before any Audnexus request
+  { name: 'match: author as apikey (admin, empty query: 404)', method: 'POST', path: `/api/authors/${authorTwo}/match`, as: 'apikey', body: { q: '' } },
   { name: 'match: unknown author (404)', method: 'POST', path: '/api/authors/nope/match', as: 'admin', body: { q: 'x' } },
   { name: 'match: author as anon', method: 'POST', path: `/api/authors/${authorTwo}/match`, as: 'anon', body: { q: 'x' } },
 
   // GET /libraries/:id/matchall: the podcast library ends at once ("not supported for podcasts"); the book library would call google
   { name: 'match: match all on the podcast library (200)', method: 'GET', path: `/api/libraries/${podcastsLibrary}/matchall`, as: 'admin', mutates: true },
-  ...actorsDenied.filter((as) => as !== 'apikey').map((as): ContractCase => ({ name: `match: match all as ${as}`, method: 'GET', path: `/api/libraries/${booksLibrary}/matchall`, as })),
+  ...actorsDenied.map((as): ContractCase => ({ name: `match: match all as ${as}`, method: 'GET', path: `/api/libraries/${booksLibrary}/matchall`, as })),
   // The `apikey` actor is the admin user, so this one runs a match all: on a pair of its own with the stub provider, never in the shared pair, where the task would still be listed when `misc: tasks` reads GET /tasks
   { name: 'match: match all as apikey', method: 'GET', path: `/api/libraries/${booksLibrary}/matchall`, as: 'apikey', setup: matchAllSetup, mutates: true },
   { name: 'match: match all, unknown library (404)', method: 'GET', path: '/api/libraries/nope/matchall', as: 'admin' },
