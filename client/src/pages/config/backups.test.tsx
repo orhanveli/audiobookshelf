@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routerBasePath } from '@/config'
@@ -16,7 +16,9 @@ const settings = { dateFormat: 'MM/dd/yyyy', timeFormat: 'HH:mm', backupSchedule
 
 const state = { backupLocation: '/metadata/backups' }
 
-function setup(opts: { backups?: object[]; path?: string; backupPathEnvSet?: boolean } = {}) {
+function setup(opts: { backups?: object[]; path?: string; backupPathEnvSet?: boolean; strict?: boolean } = {}) {
+  // StrictMode nested inside the test router does not re-run mount effects; RTL's option wraps the root like main.tsx.
+  configure({ reactStrictMode: !!opts.strict })
   state.backupLocation = '/metadata/backups'
   server.use(http.get(apiPath('/api/backups'), () => HttpResponse.json({ backups: opts.backups ?? [backup('b1', 1000), backup('b2', 2000)], backupLocation: state.backupLocation, backupPathEnvSet: !!opts.backupPathEnvSet })))
   return renderWithProviders(<Page />, { path: opts.path, session: { accessToken: 'tok123', user: { id: 'me', type: 'root', permissions: {} } as never, serverSettings: { ...settings } as never } })
@@ -74,10 +76,12 @@ describe('config/backups', () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith(`${routerBasePath}/config/backups?backup=1`))
   })
 
-  it('?backup=1 shows the applied toast', async () => {
+  it('?backup=1 shows the applied toast once under StrictMode', async () => {
     const success = vi.spyOn(toast, 'success')
-    setup({ path: '/?backup=1' })
+    setup({ path: '/?backup=1', strict: true })
     await waitFor(() => expect(success).toHaveBeenCalledWith('Backup applied'))
+    await screen.findByText(/b1/)
+    expect(success).toHaveBeenCalledTimes(1)
   })
 
   it('an old backup shows the unsupported icon instead of Restore', async () => {

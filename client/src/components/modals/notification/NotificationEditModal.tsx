@@ -47,8 +47,9 @@ export function NotificationEditModal({ open, onOpenChange, notification, notifi
 
   const submitForm = async (e: FormEvent) => {
     e.preventDefault()
-    // Legacy `urlsInput.forceBlur()`: text typed but not yet a chip is added.
-    const pending = pendingChipText(urlsWrapper, 0, 0)
+    // Legacy `urlsInput.forceBlur()`: text typed but not yet a chip is added. Submit runs before the chip's blur timer, so the
+    // "list changed since render" guard does not apply (equal args); applyPendingString dedupes if the timer commits too.
+    const pending = pendingChipText(urlsWrapper, form.urls, form.urls)
     blurWithin(formRef.current)
     const payload = { ...form, urls: applyPendingString(form.urls, [], pending) }
     setForm(payload)

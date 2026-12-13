@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { configure, screen, waitFor, within } from '@testing-library/react'
 import { format, subDays } from 'date-fns'
 import { http, HttpResponse } from 'msw/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { YEAR_IN_REVIEW_CANVAS, YEAR_IN_REVIEW_SHORT_CANVAS } from '@/lib/year-in-review'
 import { apiPath, server } from '@/test/msw'
 import { renderWithProviders } from '@/test/render'
+import { useLibraryStore } from '@/stores/library'
 import { Page } from './stats'
 
 const day = (daysAgo: number) => format(subDays(new Date(), daysAgo), 'yyyy-MM-dd')
@@ -45,7 +46,9 @@ const user = (type: string) => ({
   ]
 })
 
-function setup(type = 'user') {
+function setup(type = 'user', strict = false) {
+  // StrictMode nested inside the test router does not re-run mount effects; RTL's option wraps the root like main.tsx.
+  configure({ reactStrictMode: strict })
   const requested: string[] = []
   server.use(
     http.get(apiPath('/api/me/listening-stats'), () => HttpResponse.json(listeningStats)),
@@ -86,6 +89,12 @@ describe('config/stats', () => {
     expect(label('Items Finished')).toBe('1')
     expect(label('Days Listened')).toBe('3')
     expect(label('Minutes Listening')).toBe('105')
+  })
+
+  it('StrictMode with no current library still loads the stats', async () => {
+    useLibraryStore.setState({ currentLibraryId: null })
+    setup('user', true)
+    expect(await screen.findByText('Recent Book')).toBeInTheDocument()
   })
 
   it('daily chart: week total, daily average, best day and days in a row', async () => {

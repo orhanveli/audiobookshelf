@@ -19,28 +19,30 @@ export function Page() {
   const currentLibraryId = useLibraryStore((s) => s.currentLibraryId)
   const [listeningStats, setListeningStats] = useState<MyListeningStats | null>(null)
   const [showYearInReviewBanner, setShowYearInReviewBanner] = useState(false)
-  const mounted = useRef(false)
+  const started = useRef(false)
+  const prevLibraryId = useRef(currentLibraryId)
+  const requestSeq = useRef(0)
 
-  // Legacy `mounted` and the `currentLibraryId` watcher (reloads when it changes to a library).
+  // Legacy `mounted` and the `currentLibraryId` watcher (reloads when it changes to a library). StrictMode's second mount
+  // run sees the same id and skips; a sequence number (not effect cleanup) drops a stale response after a library switch.
   useEffect(() => {
-    if (mounted.current && !currentLibraryId) return
-    mounted.current = true
-    let active = true
+    const prev = prevLibraryId.current
+    prevLibraryId.current = currentLibraryId
+    if (started.current && (!currentLibraryId || currentLibraryId === prev)) return
+    started.current = true
+    const seq = ++requestSeq.current
     loadMyListeningStats()
       .catch((err) => {
         console.error('Failed to load listening sesions', err)
         return null
       })
       .then((stats) => {
-        if (!active) return
+        if (seq !== requestSeq.current) return
         setListeningStats(stats)
         // January and December show year in review banner
         const month = new Date().getMonth()
         if (month === 11 || month === 0) setShowYearInReviewBanner(true)
       })
-    return () => {
-      active = false
-    }
   }, [currentLibraryId])
 
   const userItemsFinished = (user?.mediaProgress || []).filter((p) => !!p.isFinished)

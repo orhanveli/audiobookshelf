@@ -37,7 +37,6 @@ export function BackupsTable({ onLoaded, ref }: { onLoaded: (data: BackupsRespon
   const [isApplyingBackup, setIsApplyingBackup] = useState(false)
   const [showConfirmApply, setShowConfirmApply] = useState(false)
   const [selectedBackup, setSelectedBackup] = useState<Backup | null>(null)
-  const fileInput = useRef<{ reset: () => void }>(null)
   const onLoadedRef = useRef(onLoaded)
   onLoadedRef.current = onLoaded
   const datetime = (b: Backup) => formatDatetime(b.createdAt, serverSettings?.dateFormat, serverSettings?.timeFormat)
@@ -57,10 +56,13 @@ export function BackupsTable({ onLoaded, ref }: { onLoaded: (data: BackupsRespon
   }, [])
   useImperativeHandle(ref, () => ({ loadBackups }), [loadBackups])
 
+  // Legacy `mounted`: once (StrictMode runs mount effects twice; the toast must not double).
+  const mounted = useRef(false)
   useEffect(() => {
+    if (mounted.current) return
+    mounted.current = true
     loadBackups()
     if (search.backup) toast.success(getString('ToastBackupAppliedSuccess'))
-    // Legacy `mounted`: once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -129,7 +131,7 @@ export function BackupsTable({ onLoaded, ref }: { onLoaded: (data: BackupsRespon
   return (
     <div className="text-center mt-4 relative">
       <div className="flex py-4">
-        <FileInput ref={fileInput} className="mr-2" accept=".audiobookshelf" onChange={backupUploaded}>
+        <FileInput className="mr-2" accept=".audiobookshelf" onChange={backupUploaded}>
           {strings.ButtonUploadBackup}
         </FileInput>
         <div className="grow" />
