@@ -1,6 +1,6 @@
 import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { eq } from 'drizzle-orm'
-import { books, collections, libraries, libraryFolders, libraryItems, playbackSessions } from '../../src/db/schema'
+import { authors, books, collections, libraries, libraryFolders, libraryItems, playbackSessions, series } from '../../src/db/schema'
 import type { LibraryItemCleanup } from '../../src/services/libraries/writes'
 import { login, makeApp, useTempDir } from '../auth/helpers'
 import { fixtureItemIds, fixtureUser } from '../helpers/fixture-items'
@@ -109,6 +109,18 @@ describe('update', () => {
     expect(calls.find((c) => c[0] === 'checkRemoveAuthorsWithNoBooks')![1]).toHaveLength(3)
     expect(calls.find((c) => c[0] === 'checkRemoveEmptySeries')![1]).toHaveLength(1) // Book 1 is in Series A
     expect(await deps.db.$count(libraryFolders, eq(libraryFolders.libraryId, book.id))).toBe(0)
+  })
+
+  test('with the real A2 cleanup, the series and authors left empty are gone when the answer comes (legacy races its un-awaited media destroy against this check)', async () => {
+    const { deps, book, writes, as } = await setup()
+    expect(await deps.db.$count(series)).toBe(1)
+    const before = await deps.db.$count(authors)
+    expect(before).toBeGreaterThan(0)
+    expect((await writes.update(await as('admin'), book, { folders: [] }, deps.areas.items)).ok).toBe(true)
+    expect(await deps.db.$count(series)).toBe(0)
+    // legacy keeps an author that has an asin, description or image
+    expect((await deps.db.select().from(authors)).every((a) => a.asin || a.description || a.imagePath)).toBe(true)
+    expect(await deps.db.$count(authors)).toBeLessThan(before)
   })
 
   test('a non-admin is 403 and writes nothing', async () => {
