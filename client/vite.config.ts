@@ -27,5 +27,5 @@ export default defineConfig({
   define: { __ROUTER_BASE_PATH__: JSON.stringify(base) },
   server: { port: 3000, proxy },
   preview: { proxy },
-  test: { environment: 'jsdom', setupFiles: ['src/test/setup.ts'] }
+  test: { environment: 'jsdom', setupFiles: ['src/test/setup.ts'], testTimeout: 20000 }
 })

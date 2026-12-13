@@ -1,7 +1,13 @@
+import { Database } from 'bun:sqlite'
+import { fileURLToPath } from 'node:url'
 import type { ParityRoute } from '../types.ts'
 
-// The contract fixture's book library (contract/fixtures/data).
-const BOOK_LIBRARY_ID = '379af2fa-e5c0-4e75-9552-b427a18f85b5'
+// The contract fixture's book library, read at load so a fixture rebuild does not break the route.
+const db = new Database(fileURLToPath(new URL('../../../../contract/fixtures/data/config/absdatabase.sqlite', import.meta.url)), { readonly: true })
+const row = db.query("SELECT id FROM libraries WHERE mediaType = 'book' ORDER BY displayOrder LIMIT 1").get() as { id: string } | null
+db.close()
+if (!row) throw new Error('parity shell: the fixture has no book library')
+const BOOK_LIBRARY_ID = row.id
 
 export const routes: ParityRoute[] = [
   { name: 'login', path: '/login', actor: 'anon' },
