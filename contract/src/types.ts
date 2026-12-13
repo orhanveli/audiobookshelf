@@ -7,6 +7,8 @@ export interface ContractRequest {
    * Without the router base path; the runner prefixes it. `{{accessToken}}` and `{{refreshToken}}` here, in `headers` and in
    * `body` become the tokens this server issued to the `as` actor at login (they differ per server); needs an actor other than `anon`.
    * `{{stubOrigin}}` (same places, and in `setup`) becomes the origin of the stub server, which the run starts when a selected case uses it.
+   * `{{setup.<n>.<key>…}}` (same places, and in a later `setup` request) becomes the string or number at that key path of the JSON
+   * this server answered to the case's setup request `n` (README, Case fields).
    */
   path: string
   as: Actor

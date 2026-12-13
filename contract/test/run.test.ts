@@ -125,6 +125,48 @@ describe('{{stubOrigin}}', () => {
   })
 })
 
+describe('{{setup.<n>.<key>…}}', () => {
+  test('is filled from the JSON this server answered to setup request n, in path, headers and body', async () => {
+    const bodies = [{ provider: { id: 'p-1', list: ['a', 7] } }, { quote: 'say "hi"' }]
+    const c = kase({ method: 'POST', path: '/s?provider=custom-{{setup.0.provider.id}}&n={{setup.0.provider.list.1}}', headers: { 'x-a': '{{setup.0.provider.list.0}}' }, body: { q: '{{setup.1.quote}}' } })
+    const r = JSON.parse(new TextDecoder().decode((await capture(handle, { root: 't' }, c, undefined, bodies)).body))
+    expect(r.url).toEndWith('/s?provider=custom-p-1&n=7')
+    expect(Object.fromEntries(r.headers)['x-a']).toBe('a')
+    // Inside the body the value is escaped as a JSON string, so quotes survive
+    expect(JSON.parse(r.body)).toEqual({ q: 'say "hi"' })
+  })
+
+  test('a missing setup request, a missing key or a non-scalar value is a harness error', async () => {
+    const bodies = [{ provider: { id: 'p-1' } }]
+    await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.1.id}}' }), undefined, bodies)).rejects.toThrow('{{setup.1.id}} but setup request 1 has not run')
+    await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.0.provider.nope}}' }), undefined, bodies)).rejects.toThrow('is not a string or number in the setup response')
+    await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.0.provider}}' }), undefined, bodies)).rejects.toThrow('is not a string or number in the setup response')
+    await expect(capture(handle, { root: 't' }, kase({ path: '/{{setup.0.constructor}}' }), undefined, bodies)).rejects.toThrow('is not a string or number')
+  })
+
+  test('runSetup answers each JSON body (undefined for non-JSON), and a later request can use an earlier one', async () => {
+    const seen: string[] = []
+    const server = Bun.serve({
+      port: 0,
+      fetch: (req) => {
+        seen.push(new URL(req.url).pathname)
+        return seen.length === 1 ? Response.json({ provider: { id: 'abc' } }) : new Response('OK')
+      }
+    })
+    try {
+      const h: ServerHandle = { ...handle, baseUrl: `http://127.0.0.1:${server.port}` }
+      const bodies = await runSetup(h, { admin: 't' }, 'c', [
+        { method: 'POST', path: '/create', as: 'admin' },
+        { method: 'DELETE', path: '/item/{{setup.0.provider.id}}', as: 'admin' }
+      ])
+      expect(seen).toEqual(['/create', '/item/abc'])
+      expect(bodies).toEqual([{ provider: { id: 'abc' } }, undefined])
+    } finally {
+      server.stop(true)
+    }
+  })
+})
+
 describe('runGroups (which cases share a server pair)', () => {
   const names = (groups: { cases: ContractCase[] }[]) => groups.map((g) => g.cases.map((c) => c.name))
 
