@@ -1,7 +1,11 @@
 import type { BaseDeps } from '../deps'
 import { logSinks, type LogSinks } from '../lib/log-sinks'
 import { DailyLogManager } from '../services/admin/daily-log'
+import { EmailsService } from '../services/admin/emails'
+import { FilesystemService } from '../services/admin/filesystem'
+import { NotificationsService } from '../services/admin/notifications'
 import { AdminSettingsService } from '../services/admin/settings'
+import { StatsService } from '../services/admin/stats'
 import { TagsGenresService } from '../services/admin/tags-genres'
 import type { AreaBag } from '.'
 
@@ -15,6 +19,14 @@ export interface AdminArea extends AreaBag {
   dailyLogs: DailyLogManager
   /** Admin socket log listeners (Plan 3's `set_log_listener` / `remove_log_listener`). */
   logSinks: LogSinks
+  /** Legacy `NotificationController` writes. */
+  notifications: NotificationsService
+  /** Legacy `EmailController` settings writes. */
+  emails: EmailsService
+  /** Legacy `StatsController` / `adminStats`. */
+  stats: StatsService
+  /** Legacy `FileSystemController`. */
+  filesystem: FilesystemService
   /** Startup (legacy `Server.js:198`): `dailyLogs.init()`. */
   init(): Promise<void>
 }
@@ -28,6 +40,10 @@ export function createAdminArea(base: BaseDeps): AdminArea {
     tagsGenres: new TagsGenresService({ db: base.db, libraryItems: base.libraryItems, filterData: base.filterData, ports: base.ports }),
     dailyLogs,
     logSinks,
+    notifications: new NotificationsService({ settings: base.settings }),
+    emails: new EmailsService({ settings: base.settings }),
+    stats: new StatsService({ sqlite: base.sqlite }),
+    filesystem: new FilesystemService({ db: base.db }),
     init: () => dailyLogs.init()
   }
 }

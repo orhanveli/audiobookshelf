@@ -6,31 +6,46 @@ import { json } from '../../http/json'
 import { errorPage } from '../../http/not-found'
 import { qsQuery } from '../../http/query'
 import { sendStatus } from '../../http/send-status'
+import type { PortResult } from '../../ports'
+import { notificationData } from '../../services/admin/notifications'
+import { canAccessLibrary } from '../../auth/library-access'
+import { canUpload, checkCanAccessLibraryItem } from '../../auth/item-access'
 import { cronValidate } from '../../lib/cron-validate'
 import { logger } from '../../lib/logger'
+import { UploadError } from '../../lib/upload-path'
+import { canUseDevice } from '../../serializers/user'
 import type { AuthedUser } from '../../services/tokens'
 
 // Legacy `res.status(n).send('text')`.
 const text = (c: Context, body: string, status: ContentfulStatusCode) => c.body(body, status, { 'content-type': 'text/html; charset=utf-8' })
 // Where legacy's async handler throws: its unhandledRejection handler exits the process; here the request fails (porting/admin.md, P2-R26).
 const crash = (c: Context) => errorPage(c, 500, 'Internal Server Error')
+// A legacy manager's own answer (`EmailManager`): 200 (`sendStatus`) on success, else its status and text.
+const portResult = (c: Context, result: PortResult) => (result.ok ? sendStatus(c, 200) : text(c, result.message ?? '', result.status as ContentfulStatusCode))
 // Legacy `user.isAdminOrUp`.
 const isAdminOrUp = (user: AuthedUser) => user.type === 'admin' || user.type === 'root'
 
 /**
- * Legacy `DELETE /tags/:tag` and `/genres/:genre`: Express decodes the param (a malformed escape is its 400 page, `Failed to
- * decode param`; Hono would hand the raw text on), legacy decodes it once more, then base64. The 500 page where that second
- * `decodeURIComponent` throws: legacy's async handler rejects and the process exits (porting/admin.md, P2-R26).
+ * A route param as Express gives it: the raw path segment `fromEnd` places before the last one (after one trailing slash,
+ * which non-strict routing lets through like Express's `strict: false`), decoded once. A malformed escape is Express's 400
+ * page (`Failed to decode param`); Hono would hand the raw text on.
  */
-function base64Param(c: Context): string | Response {
-  // Non-strict routing (`http/base-path.ts`) lets one trailing slash through, as Express's `strict: false` does; the param is the segment before it.
-  const raw = new URL(c.req.url).pathname.replace(/\/$/, '').split('/').pop()!
-  let once: string
+function pathParam(c: Context, fromEnd = 0): string | Response {
+  const segments = new URL(c.req.url).pathname.replace(/\/$/, '').split('/')
   try {
-    once = decodeURIComponent(raw)
+    return decodeURIComponent(segments[segments.length - 1 - fromEnd]!)
   } catch {
     return errorPage(c, 400, 'Bad Request')
   }
+}
+
+/**
+ * Legacy `DELETE /tags/:tag` and `/genres/:genre`: legacy decodes the Express param once more, then base64. The 500 page where
+ * that second `decodeURIComponent` throws: legacy's async handler rejects and the process exits (porting/admin.md, P2-R26).
+ */
+function base64Param(c: Context): string | Response {
+  const once = pathParam(c)
+  if (once instanceof Response) return once
   try {
     return Buffer.from(decodeURIComponent(once), 'base64').toString()
   } catch {
@@ -40,7 +55,22 @@ function base64Param(c: Context): string | Response {
 
 /** A8 admin: settings, tags/genres, logger, backups, filesystem, notifications, emails, stats, tools, tasks. Pre-mounted in `routes/api/index.ts` (S4); legacy `MiscController` (ApiRouter.js:352-366). */
 export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
-  const { settings: settingsService, tagsGenres } = deps.areas.admin
+  const { settings: settingsService, tagsGenres, notifications, emails, stats, filesystem } = deps.areas.admin
+  // Legacy `NotificationController.middleware`: admin or up (403), then the `:id` notification (404).
+  const notificationOf = async (c: Context, fromEnd: number) => {
+    if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)
+    const id = pathParam(c, fromEnd)
+    if (id instanceof Response) return id
+    return (await notifications.get()).notifications.find((n) => n.id === id) ?? sendStatus(c, 404)
+  }
+  // Legacy `EmailController.adminMiddleware` answers 404 to non-admins; `StatsController.middleware` logs and answers 403.
+  const emailAdmin = (c: Context) => (isAdminOrUp(c.get('user')!) ? null : sendStatus(c, 404))
+  const statsAdmin = (c: Context) => {
+    const user = c.get('user')!
+    if (isAdminOrUp(user)) return null
+    logger.error(`[StatsController] Non-admin user "${user.username}" attempted to access stats route`)
+    return sendStatus(c, 403)
+  }
   return new Hono<AppEnv>()
     .get('/tasks', (c) => {
       const include = qsQuery(c).include || ''
@@ -159,6 +189,155 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
         return sendStatus(c, 403)
       }
       return json(c, { currentDailyLogs: deps.areas.admin.dailyLogs.getMostRecentCurrentDailyLogs() })
+    })
+    .get('/notifications', async (c) => {
+      if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)
+      return json(c, { data: notificationData, settings: await notifications.get() })
+    })
+    .patch('/notifications', async (c) => {
+      if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)
+      await notifications.update(c.get('body'))
+      return sendStatus(c, 200)
+    })
+    .get('/notificationdata', (c) => (isAdminOrUp(c.get('user')!) ? json(c, notificationData) : sendStatus(c, 403)))
+    .get('/notifications/test', async (c) => {
+      if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)
+      await deps.ports.notifications.fireTestEvent(qsQuery(c).fail === '1')
+      return sendStatus(c, 200)
+    })
+    .post('/notifications', async (c) => {
+      if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)
+      const settings = await notifications.create(c.get('body'))
+      return settings ? json(c, settings) : crash(c)
+    })
+    .delete('/notifications/:id', async (c) => {
+      const notification = await notificationOf(c, 0)
+      if (notification instanceof Response) return notification
+      return json(c, await notifications.remove(notification.id))
+    })
+    .patch('/notifications/:id', async (c) => {
+      const notification = await notificationOf(c, 0)
+      if (notification instanceof Response) return notification
+      const settings = await notifications.updateNotification(c.get('body'))
+      return settings ? json(c, settings) : crash(c)
+    })
+    .get('/notifications/:id/test', async (c) => {
+      const notification = await notificationOf(c, 1)
+      if (notification instanceof Response) return notification
+      if (!(await notifications.get()).appriseApiUrl) return text(c, 'Apprise is not configured', 400)
+      return sendStatus(c, (await deps.ports.notifications.sendTestNotification(notification)) ? 200 : 500)
+    })
+    .get('/emails/settings', async (c) => emailAdmin(c) ?? json(c, { settings: await emails.get() }))
+    .patch('/emails/settings', async (c) => {
+      const denied = emailAdmin(c)
+      if (denied) return denied
+      const result = await emails.update(c.get('body'))
+      return result ? json(c, { settings: result.settings }) : crash(c)
+    })
+    .post('/emails/test', async (c) => {
+      const denied = emailAdmin(c)
+      if (denied) return denied
+      return portResult(c, await deps.ports.email.sendTest())
+    })
+    .post('/emails/ereader-devices', async (c) => {
+      const denied = emailAdmin(c)
+      if (denied) return denied
+      const { ereaderDevices } = c.get('body')
+      if (!ereaderDevices || !Array.isArray(ereaderDevices)) return text(c, 'Invalid payload. ereaderDevices array required', 400)
+      for (const device of ereaderDevices) {
+        // Legacy reads `device.name` of a null entry and its process exits (porting/admin.md, P2-R26).
+        if (device === null) return crash(c)
+        if (!device.name || !device.email) return text(c, 'Invalid payload. ereaderDevices array items must have name and email', 400)
+      }
+      const result = await emails.update({ ereaderDevices })
+      if (!result) return crash(c)
+      if (result.updated) deps.ports.realtime.adminEmitter('ereader-devices-updated', { ereaderDevices: result.settings.ereaderDevices })
+      return json(c, { ereaderDevices: result.settings.ereaderDevices })
+    })
+    .post('/emails/send-ebook-to-device', async (c) => {
+      const user = c.get('user')!
+      const { libraryItemId, deviceName } = c.get('body')
+      logger.debug(`[EmailController] Send ebook to device requested by user "${user.username}" for libraryItemId=${libraryItemId}, deviceName=${deviceName}`)
+      const device = (await emails.get()).ereaderDevices.find((d) => d.name === deviceName)
+      if (!device) return text(c, 'Ereader device not found', 404)
+      if (!canUseDevice(device, user)) return sendStatus(c, 403)
+      // Legacy looks a non-string id up through Sequelize's value formatting (porting/admin.md); here it finds nothing.
+      const libraryItem = typeof libraryItemId === 'string' ? await deps.libraryItems.getExpandedById(libraryItemId) : null
+      if (!libraryItem) return text(c, 'Library item not found', 404)
+      if (!checkCanAccessLibraryItem(user, libraryItem)) return sendStatus(c, 403)
+      const ebookFile = libraryItem.mediaType === 'book' ? (libraryItem.media as { ebookFile?: { metadata: { path: string } } | null }).ebookFile : null
+      if (!ebookFile) return text(c, 'Ebook file not found', 404)
+      return portResult(c, await deps.ports.email.sendEBookToDevice(ebookFile.metadata.path, device))
+    })
+    .get('/stats/year/:year', async (c) => {
+      const denied = statsAdmin(c)
+      if (denied) return denied
+      const param = pathParam(c)
+      if (param instanceof Response) return param
+      const year = Number(param)
+      if (Number.isNaN(year) || year < 2000 || year > 9999) {
+        logger.error(`[StatsController] Invalid year "${year}"`)
+        return text(c, 'Invalid year', 400)
+      }
+      const result = await stats.getStatsForYear(year)
+      return result ? json(c, result) : crash(c)
+    })
+    .get('/stats/server', (c) => {
+      const denied = statsAdmin(c)
+      if (denied) return denied
+      logger.debug('[StatsController] getServerStats')
+      return json(c, stats.getServerStats())
+    })
+    .get('/filesystem', async (c) => {
+      const user = c.get('user')!
+      if (!isAdminOrUp(user)) {
+        logger.error(`[FileSystemController] Non-admin user "${user.username}" attempting to get filesystem paths`)
+        return sendStatus(c, 403)
+      }
+      const query = qsQuery(c)
+      const relpath = query.path
+      // Legacy `Path.isAbsolute` throws on an array or object `path` and its process exits (porting/admin.md, P2-R26).
+      if (relpath && typeof relpath !== 'string') return crash(c)
+      const level = Number.isNaN(Number(query.level)) || query.level === null ? 0 : Number(query.level)
+      if (relpath && !(await filesystem.isValidPath(relpath as string))) {
+        logger.error(`[FileSystemController] Invalid path in query string "${relpath}"`)
+        return text(c, 'Invalid "path" query string', 400)
+      }
+      logger.debug(`[FileSystemController] Getting file paths at ${relpath || 'root'} (${level})`)
+      return json(c, { posix: true, directories: await filesystem.getDirectories((relpath as string) || '/', level) })
+    })
+    .post('/filesystem/pathexists', async (c) => {
+      const user = c.get('user')!
+      if (!canUpload(user)) {
+        logger.error(`[FileSystemController] User "${user.username}" without upload permissions attempting to check path exists`)
+        return sendStatus(c, 403)
+      }
+      const body = c.get('body')
+      const { directory, folderPath } = body as Record<string, any>
+      if (!directory?.length || typeof directory !== 'string' || !folderPath?.length || typeof folderPath !== 'string') {
+        logger.error(`[FileSystemController] Invalid request body: ${JSON.stringify(body)}`)
+        return json(c, { error: 'Invalid request body' }, 400)
+      }
+      try {
+        const libraryFolder = await filesystem.findLibraryFolder(folderPath)
+        if (!libraryFolder) {
+          logger.error(`[FileSystemController] Library folder not found: ${folderPath}`)
+          return sendStatus(c, 404)
+        }
+        if (!canAccessLibrary(user, libraryFolder.libraryId)) {
+          logger.error(`[FileSystemController] User "${user.username}" attempting to check path exists for library "${libraryFolder.libraryId}" without access`)
+          return sendStatus(c, 403)
+        }
+        const existing = await filesystem.checkUploadDirectory(libraryFolder.path, directory)
+        return json(c, 'libraryItemTitle' in existing ? { exists: true, libraryItemTitle: existing.libraryItemTitle } : { exists: existing.exists })
+      } catch (error) {
+        if (error instanceof UploadError) {
+          logger.error(`[FileSystemController] Filepath is not inside library folder: ${directory}`)
+          return sendStatus(c, error.statusCode as ContentfulStatusCode)
+        }
+        logger.error('[FileSystemController] Failed to check if path exists', directory, error)
+        return sendStatus(c, 500)
+      }
     })
     .post('/validate-cron', (c) => {
       const expression = c.get('body').expression
