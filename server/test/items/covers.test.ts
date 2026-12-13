@@ -163,10 +163,10 @@ describe('cover writes through the app', () => {
     expect(purged.mock.calls).toEqual([[ids.solo]])
   })
 
-  test('PATCH /cover with a number, array or object answers the 500 page and writes nothing (legacy: the process exits)', async () => {
+  test('PATCH /cover with a number, true, array or object answers the 500 page and writes nothing (legacy: the process exits)', async () => {
     const { request, deps, ids, purged } = await app()
     const before = (await deps.libraryItems.getExpandedById(ids.solo))!.media
-    for (const cover of [5, ['x'], { a: 1 }]) {
+    for (const cover of [5, true, ['x'], { a: 1 }]) {
       const res = await request('admin', `/items/${ids.solo}/cover`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cover }) })
       expect(res.status).toBe(500)
       expect(await res.text()).toContain('<pre>Internal Server Error</pre>')

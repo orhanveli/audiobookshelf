@@ -231,7 +231,7 @@ export class CoverService {
   /** `updateCover` (`:344`). */
   async updateCover(item: LibraryItemExpanded, body: Record<string, any>): Promise<CoverResponse> {
     if (!body?.cover) return { kind: 'html', status: 400, message: 'Invalid request no cover path' }
-    // `validateCoverPath` calls `coverPath.startsWith`: a number, array or object throws and legacy's process exits (porting/items.md)
+    // `validateCoverPath` calls `coverPath.startsWith`: a number, `true`, array or object throws and legacy's process exits (porting/items.md)
     if (typeof body.cover !== 'string') return { kind: 'crash' }
     const result = await this.validateCoverPath(body.cover, item)
     if ('error' in result) return { kind: 'html', status: 500, message: result.error }
