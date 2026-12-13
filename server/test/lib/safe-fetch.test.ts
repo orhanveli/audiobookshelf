@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { constants as zlibConstants, createBrotliCompress, createDeflate, createGzip, gzipSync } from 'node:zlib'
 import type { AppConfig } from '../../src/config'
-import { isBlockedAddress, safeFetch, SsrfBlockedError, type SafeFetchHooks } from '../../src/lib/safe-fetch'
+import { isBlockedAddress, ProtocolChangeError, safeFetch, SsrfBlockedError, type SafeFetchHooks } from '../../src/lib/safe-fetch'
 
 // @ts-expect-error legacy CommonJS, no types
 const ipaddr = (await import('../../../legacy/node_modules/ipaddr.js')).default as { isValid(ip: string): boolean; parse(ip: string): { range(): string } }
@@ -126,6 +126,20 @@ describe('safeFetch with the filter on', () => {
       ['POST', { authorization: 'Bearer t', 'content-type': 'text/plain', 'content-length': '3' }],
       ['GET', {}]
     ])
+  })
+  test('stopOnProtocolChange: a redirect to the other protocol throws with the target, same-protocol hops are followed; off, it is followed', async () => {
+    const lookup = resolver({ 'pub.test': ['8.8.8.8'] })
+    const hops = (location: string): Canned[] => [{ status: 301, headers: { location: '/b' } }, { status: 302, headers: { location } }, { status: 200, body: 'end' }]
+    for (const [from, to] of [['http://pub.test/a', 'https://pub.test/c'], ['https://pub.test/a', 'http://pub.test/c']] as const) {
+      const seen: Seen[] = []
+      const error = await safeFetch(from, { stopOnProtocolChange: true }, GUARDED, { lookup, request: fakeHttp(hops(to), seen) }).catch((e) => e)
+      expect(error).toBeInstanceOf(ProtocolChangeError)
+      expect(String(error.target)).toBe(to)
+      expect(seen).toHaveLength(2)
+    }
+    const seen: Seen[] = []
+    const res = await safeFetch('http://pub.test/a', {}, GUARDED, { lookup, request: fakeHttp(hops('https://pub.test/c'), seen) })
+    expect([await res.text(), seen.map((s) => s.url)]).toEqual(['end', ['http://pub.test/a', 'http://pub.test/b', 'https://pub.test/c']])
   })
   test('only http and https', async () => {
     expect(await safeFetch('file:///etc/passwd', {}, GUARDED).catch((e) => e.message)).toBe('Unsupported protocol file:')
@@ -322,6 +336,7 @@ describe('safeFetch with the filter off', () => {
     server = createServer((req, res) => {
       if (req.url === '/302') return void res.writeHead(302, { location: '/ok' }).end()
       if (req.url === '/307') return void res.writeHead(307, { location: '/ok' }).end()
+      if (req.url === '/to-https') return void res.writeHead(302, { location: `https://localhost:${port}/ok` }).end()
       res.writeHead(200).end('reached')
     }).listen(0, '127.0.0.1')
     await new Promise((resolve) => server.once('listening', resolve))
@@ -337,6 +352,12 @@ describe('safeFetch with the filter off', () => {
   test('a hostname that is not whitelisted is still blocked', async () => {
     const error = await safeFetch(`http://127.0.0.1:${port}/`, {}, { ...GUARDED, whitelist: ['localhost'] }).catch((e) => e)
     expect(error).toBeInstanceOf(SsrfBlockedError)
+  })
+  test('stopOnProtocolChange only applies in guarded mode (legacy passes no agent when the filter is off)', async () => {
+    // the https hop is attempted (and fails the TLS handshake against this plain http server), not refused before it
+    const error = await safeFetch(`http://localhost:${port}/to-https`, { stopOnProtocolChange: true }, { ...GUARDED, whitelist: ['localhost'] }).catch((e) => e)
+    expect(error).toBeInstanceOf(Error)
+    expect(error).not.toBeInstanceOf(ProtocolChangeError)
   })
   test('disabled allows everything', async () => {
     expect(await (await safeFetch(`http://127.0.0.1:${port}/307`, {}, { ...GUARDED, disabled: true })).text()).toBe('reached')
