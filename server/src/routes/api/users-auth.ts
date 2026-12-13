@@ -414,5 +414,22 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       .delete('/api-keys/:id', async (c) => apiKeyAccess(c) ?? sendStatus(c, area().apiKeys.delete(c.req.param('id')) ? 200 : 404))
       .post('/authorize', async (c) => json(c, await userLoginResponse(c.get('user')!, deps)))
+      .get('/auth-settings', (c) => {
+        const user = c.get('user')!
+        if (!isAdminOrUp(user)) {
+          logger.error(`[MiscController] Non-admin user "${user.username}" attempted to get auth settings`)
+          return sendStatus(c, 403)
+        }
+        return json(c, area().authSettings.get())
+      })
+      .patch('/auth-settings', async (c) => {
+        const user = c.get('user')!
+        if (!isAdminOrUp(user)) {
+          logger.error(`[MiscController] Non-admin user "${user.username}" attempted to update auth settings`)
+          return sendStatus(c, 403)
+        }
+        const result = await area().authSettings.update(c.get('body'))
+        return 'error' in result ? sendText(c, result.error, 400) : json(c, result)
+      })
   )
 }
