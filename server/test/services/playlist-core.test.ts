@@ -75,6 +75,22 @@ describe('removeMediaItemsFromPlaylists (legacy Playlist.removeMediaItemsFromPla
     expect(await deps.db.select().from(playlists).where(and(eq(playlists.id, playlist.id)))).toHaveLength(1)
   })
 
+  test("P2-R34: the emitted JSON leaves out entries the owner may not access (the row count still decides updated/removed)", async () => {
+    const { deps, core, clientEmits, orderOf } = await setup()
+    const playlist = (await deps.db.select().from(playlists).where(eq(playlists.name, 'Fixture Playlist')))[0]!
+    // `tagged` blocks the `adult` tag, which Book 1 carries.
+    const tagged = await fixtureUser(deps, 'tagged')
+    await deps.db.update(playlists).set({ userId: tagged.id }).where(eq(playlists.id, playlist.id))
+    const book1 = (await deps.libraryItems.getExpandedById(fixtureItemIds().book1))!.mediaId!
+    const solo = (await deps.libraryItems.getExpandedById(fixtureItemIds().solo))!.mediaId!
+    await removeMediaItemsFromPlaylists(core, [solo])
+    expect(await orderOf(playlist.id)).toEqual([[book1, 1]])
+    expect(clientEmits()).toHaveLength(1)
+    const [userId, event, payload] = clientEmits()[0]!
+    expect([userId, event]).toEqual([tagged.id, 'playlist_updated'])
+    expect((payload as { items: unknown[] }).items).toEqual([])
+  })
+
   test('an id in no playlist, or no ids: nothing happens', async () => {
     const { deps, core, calls } = await setup()
     await removeMediaItemsFromPlaylists(core, ['nope'])
