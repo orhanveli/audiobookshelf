@@ -20,6 +20,8 @@ import { VIEWPORTS, type App, type ParityRoute, type ViewportName } from './type
 const STABILIZE_CSS = `
 [data-sonner-toaster], .Vue-Toastification__container { display: none !important; }
 *, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent !important; }
+/* Version label and update notice (side rail, config nav): legacy is v2.38.0, this fork v2.39.0 by design (P4-R10). */
+.font-mono.underline, .font-mono.underline ~ * { visibility: hidden !important; }
 `
 
 const { values } = parseArgs({ options: { area: { type: 'string' }, route: { type: 'string' }, viewport: { type: 'string' } } })
