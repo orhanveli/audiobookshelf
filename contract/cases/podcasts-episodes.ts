@@ -109,7 +109,7 @@ export const cases: ContractCase[] = [
   { name: 'podcasts: delete episode as user (403)', method: 'DELETE', path: episodePath(ep1), as: 'user' },
   { name: 'podcasts: delete unknown episode (404)', method: 'DELETE', path: episodePath(unknown), as: 'root' },
 
-  // --- GET /podcasts/:id/search-episode: the checks before the feed (the stub-feed cases need A2: pending/podcasts-needs-items.ts) ---
+  // --- GET /podcasts/:id/search-episode: the checks before the feed (the stub-feed cases are at the end of this file) ---
   // The fixture podcast has no feed URL: 400 for every actor who may see it (restricted 403, anon 401)
   ...actors.map((as): ContractCase => ({ name: `podcasts: search episode without a feed URL as ${as}`, method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode?title=one`, as })),
   { name: 'podcasts: search episode of a book item (500)', method: 'GET', path: `/api/podcasts/${bookItem}/search-episode?title=one`, as: 'admin' },
@@ -170,7 +170,7 @@ export const cases: ContractCase[] = [
   post('batch delete with an empty list (400)', '/api/podcasts/episodes/batch/delete', 'root', { episodes: [] }),
   post('batch delete as admin (403)', '/api/podcasts/episodes/batch/delete', 'admin', { episodes: [entry(ep1)] }),
 
-  // --- POST /podcasts/episodes/batch/download: canDownload (every fixture user has it: the 403 is pending/podcasts-needs-users-auth.ts) ---
+  // --- POST /podcasts/episodes/batch/download: canDownload (every fixture user has it: the 403, with A3's setup, is at the end of this file) ---
   // One episode only: legacy's archiver adds files in the order their stat calls finish, so a two-file zip can come in either order.
   { ...post('batch download one episode as user', '/api/podcasts/episodes/batch/download', 'user', { episodes: [entry(ep1)] }), headerMasks: zipMask },
   post('batch download of unknown episodes (404)', '/api/podcasts/episodes/batch/download', 'user', { episodes: [entry(unknown)] }),
