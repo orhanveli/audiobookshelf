@@ -1,6 +1,7 @@
 import { asc, eq, inArray, sql } from 'drizzle-orm'
+import { checkCanAccessLibraryItem } from '../auth/item-access'
 import type { Db } from '../db'
-import { libraryItems, playlistMediaItems, playlists, podcastEpisodes, podcasts, type PlaylistMediaItemRow, type PlaylistRow, type PodcastEpisodeRow } from '../db/schema'
+import { libraryItems, playlistMediaItems, playlists, podcastEpisodes, podcasts, users, type PlaylistMediaItemRow, type PlaylistRow, type PodcastEpisodeRow, type UserRow } from '../db/schema'
 import { logger } from '../lib/logger'
 import type { Plan3Ports } from '../ports'
 import { playlistToOldJSONExpanded } from '../serializers/playlist'
@@ -18,6 +19,15 @@ export type PlaylistExpanded = PlaylistRow & {
 }
 
 const rowid = (table: object) => sql<number>`${table}.rowid`
+
+/**
+ * Legacy `toOldJSONExpanded` for `user`: entries whose library item the user may not access are left out. Legacy shows every entry
+ * (playlist writes accept any item of the library, and any episode id), so an item the user cannot open was readable (P2-R34,
+ * porting/collections-feeds.md).
+ */
+export function playlistJsonForUser(playlist: PlaylistExpanded, user: UserRow): ReturnType<typeof playlistToOldJSONExpanded> {
+  return playlistToOldJSONExpanded({ ...playlist, playlistMediaItems: playlist.playlistMediaItems.filter((entry) => checkCanAccessLibraryItem(user, entry.libraryItem)) })
+}
 
 /**
  * Legacy `Playlist.getMediaItemsExpandedWithLibraryItem` (`Playlist.js:272`): the entries by `order`, a book with its library item
@@ -63,7 +73,8 @@ export async function getPlaylistExpanded({ db }: Pick<PlaylistDeps, 'db'>, play
 /**
  * Legacy `Playlist.removeMediaItemsFromPlaylists` (`Playlist.js:172`): takes the media items (book or episode ids) out of every
  * playlist that holds them and re-numbers the rest. A playlist left empty is deleted. Each owner gets `playlist_updated`, or
- * `playlist_removed` for a deleted playlist, with the expanded JSON of what is left (read before the playlist is deleted).
+ * `playlist_removed` for a deleted playlist, with the expanded JSON of what is left (read before the playlist is deleted), filtered for
+ * the owner like `playlistJsonForUser` (P2-R34).
  */
 export async function removeMediaItemsFromPlaylists({ db, ports }: PlaylistDeps, mediaItemIds: string[]): Promise<void> {
   if (!mediaItemIds?.length) return
@@ -90,11 +101,13 @@ export async function removeMediaItemsFromPlaylists({ db, ports }: PlaylistDeps,
       { behavior: 'immediate' }
     )
 
-    const json = playlistToOldJSONExpanded(await getPlaylistExpanded({ db }, playlist))
+    const expanded = await getPlaylistExpanded({ db }, playlist)
     if (!remaining) {
       logger.info(`[ApiRouter] Playlist "${playlist.name}" has no more items - removing it`)
       await db.delete(playlists).where(eq(playlists.id, playlistId))
     }
-    if (playlist.userId) ports.realtime.clientEmitter(playlist.userId, remaining ? 'playlist_updated' : 'playlist_removed', json)
+    // No owner row: nobody to send to (the userId FK cascades, so only a null userId gets here).
+    const owner = playlist.userId ? (await db.select().from(users).where(eq(users.id, playlist.userId)).limit(1))[0] : undefined
+    if (owner) ports.realtime.clientEmitter(owner.id, remaining ? 'playlist_updated' : 'playlist_removed', playlistJsonForUser(expanded, owner))
   }
 }

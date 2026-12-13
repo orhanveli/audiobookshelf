@@ -181,14 +181,15 @@ export function GlobalSearch({ className }: { className?: string }) {
               {heading(!!series.length, strings.LabelSeries)}
               {series.map((item) => option(item.series.id, `/library/${currentLibraryId}/series/${item.series.id}`, <SeriesSearchCard series={item.series} bookItems={item.books} />))}
 
+              {/* Legacy linked ?filter=<group>.<$encode(value)> and Vue Router decoded it once: the search holds the bare base64 (P4-R25). */}
               {heading(!!tags.length, strings.LabelTags)}
-              {tags.map((item) => option(`tag.${item.name}`, `/library/${currentLibraryId}/bookshelf`, <TagSearchCard tag={item.name} numItems={item.numItems} />, { filter: `tags.${encode(item.name)}` }))}
+              {tags.map((item) => option(`tag.${item.name}`, `/library/${currentLibraryId}/bookshelf`, <TagSearchCard tag={item.name} numItems={item.numItems} />, { filter: `tags.${decodeURIComponent(encode(item.name))}` }))}
 
               {heading(!!genres.length, strings.LabelGenres)}
-              {genres.map((item) => option(`genre.${item.name}`, `/library/${currentLibraryId}/bookshelf`, <GenreSearchCard genre={item.name} numItems={item.numItems} />, { filter: `genres.${encode(item.name)}` }))}
+              {genres.map((item) => option(`genre.${item.name}`, `/library/${currentLibraryId}/bookshelf`, <GenreSearchCard genre={item.name} numItems={item.numItems} />, { filter: `genres.${decodeURIComponent(encode(item.name))}` }))}
 
               {heading(!!narrators.length, strings.LabelNarrators)}
-              {narrators.map((narrator) => option(narrator.name, `/library/${currentLibraryId}/bookshelf`, <NarratorSearchCard narrator={narrator.name} numBooks={narrator.numBooks} />, { filter: `narrators.${encode(narrator.name)}` }))}
+              {narrators.map((narrator) => option(narrator.name, `/library/${currentLibraryId}/bookshelf`, <NarratorSearchCard narrator={narrator.name} numBooks={narrator.numBooks} />, { filter: `narrators.${decodeURIComponent(encode(narrator.name))}` }))}
             </>
           )}
         </ul>

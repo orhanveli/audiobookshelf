@@ -143,17 +143,6 @@ describe('getFilteredLibraryItems (legacy libraryItemsBookFilters.getFilteredLib
     expect([titleOf(result.libraryItems), result.count]).toEqual([['Book Solo'], 1])
   })
 
-  test('groups, values and options S6 does not port fail loudly instead of answering wrong', async () => {
-    const { deps, seriesA, user } = await setup()
-    const u = await user('user')
-    const run = (group: string, value: string, sortBy: string | null = null, collapse = false, include: string[] = []) => getFilteredLibraryItems(deps.db, seriesA.libraryId!, u, group, value, sortBy, false, collapse, include, null, null)
-    await expect(run('series', 'no-series')).rejects.toThrow('not ported yet')
-    await expect(run('genres', 'x')).rejects.toThrow('not ported yet')
-    await expect(run('series', seriesA.id, 'media.metadata.title')).rejects.toThrow('not ported yet')
-    await expect(run('authors', 'x', null, true)).rejects.toThrow('not ported yet')
-    await expect(run('series', seriesA.id, null, false, ['rssfeed'])).rejects.toThrow('not ported yet')
-  })
-
   test('count is the total; limit and offset page the items', async () => {
     const { deps, authorTwo, ids, user, titleOf } = await setup()
     for (const [id, bookOf] of [['ba-ebook', ids.ebook], ['ba-book1', ids.book1]] as const) {

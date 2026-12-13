@@ -1,6 +1,6 @@
-import { PageStub } from '@/components/app/PageStub'
+import { ManageValues } from './manage-values'
 
-/** Legacy `pages/config/item-metadata-utils/genres.vue`; stub until its area task ports it. */
+/** Legacy `pages/config/item-metadata-utils/genres.vue`. Non-admins are redirected by the route. */
 export function Page() {
-  return <PageStub name="config/item-metadata-utils/genres" />
+  return <ManageValues kind="genre" />
 }

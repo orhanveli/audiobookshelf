@@ -7,5 +7,9 @@ export const browser = {
   /** Legacy `window.location.href = url`. */
   assign(url: string): void {
     window.location.href = url
+  },
+  /** Legacy `location.replace(url)`. */
+  replace(url: string): void {
+    window.location.replace(url)
   }
 }

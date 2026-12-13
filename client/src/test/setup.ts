@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { setDefaultOptions } from 'date-fns'
 import { afterAll, afterEach, beforeAll, vi } from 'vitest'
 import type { StoreApi } from 'zustand'
@@ -15,6 +15,9 @@ import { useUserSettings } from '@/stores/user-settings'
 import { server } from './msw'
 
 const stores = [useSession, useUserSettings, useLibraryStore, usePlayerStore, useUiStore, usePresence, useTaskProgress, useLanguage] as unknown as StoreApi<unknown>[]
+
+// findBy/waitFor default to 1 s, which CPU contention (parallel CI jobs, many local workers) exceeds; a real failure still fails, only later.
+configure({ asyncUtilTimeout: 5000 })
 
 // jsdom has no scrollTo; the router's scroll restoration calls it on every navigation.
 window.scrollTo = () => {}

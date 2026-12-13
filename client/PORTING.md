@@ -69,17 +69,47 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 5
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| Item download (`/api/items/<id>/download?token=…`, item page) and file downloads (`/api/items/<id>/file/<ino>/download?token=…`, tracks, library and ebook file tables) | Access token in the query | Same | Credential-in-URL exception: a plain link download cannot send a header and the legacy server reads `?token` there (in the Credential-in-URL exceptions table) |
+| `pages/item/_id/index.vue` `clearDownloadQueue` | After a successful clear it empties a misspelt field (`episodeDownloadQueued`), so the queue banner stays until socket `episode_download_queue_cleared` | Same: the banner clears on the socket event only | Legacy behaviour kept |
+| `pages/item/_id/index.vue` `playItem` (podcast) | With every episode filtered out of the table (for example filter "Complete" with none finished) it reads `[0].id` of an empty list and throws | Does nothing | Console-only exception fixed by not throwing |
+| `pages/item/_id/index.vue` delete failure toast | `$strings.ToastItemDeleteFailed` is not a string key, so the error toast has no text | `toast.error('')` | Legacy bug kept (empty error toast) |
+| `tables/podcast/LazyEpisodeRow.vue` queue button | `aria-label` from `LabelRemoveFromPlayerQueue` / `LabelAddToPlayerQueue`, which are not string keys, so no label | No `aria-label` | Same output as legacy |
+| `tables/podcast/LazyEpisodesTable.vue` | One empty `h-44` placeholder div per episode, rows mounted with `Vue.extend` into the visible ones from the page wrapper's scroll and the window height | TanStack Virtual against `#item-page-wrapper`: only the visible rows (plus 2) exist; the visible range still uses the window height and the row height measured from the first row | Design decision (brief); same look |
+| `pages/item/_id/index.vue` `playItem` payload | `startTime: null` without a bookmark | `startTime: undefined` | The frozen `PlayItemRequest.startTime` is `number` or absent; both mean "from the saved position" |
+| `modals/rssfeed/OpenCloseModal.vue` `serverAddress` | `process.env.serverUrl` in dev (the client ran on another port than the server) | Always `window.origin` | The Vite dev server proxies `/feed/` to the API server, so the origin is right in dev too |
+| `modals/ShareModal.vue` URL and expiry preview | `v-html` of a string with `<strong>{0}</strong>`, the typed slug inserted raw | The slug and date are HTML-escaped before insertion | Self-XSS from the slug input; same output for every valid slug |
+| `content/LibraryItemDetails.vue` `durationPretty` | Branches on `this.audioFile`, which the component never defines | Branches dropped | Dead: always `undefined` |
+| `tables/AudioTracksTableRow.vue` | `track.audioFile.codec` / `.bitRate` throw when no audio file matches the track's path | Empty codec, `0 Bytes` bitrate | Console-only exception fixed by not throwing |
+| `pages/item/_id/index.vue` description, `LazyEpisodeRow.vue` subtitle | `v-html` of the item description and the episode subtitle/description (server- or feed-provided HTML) | Same (`dangerouslySetInnerHTML`), not run through `sanitizeHtml` | P4-R12: rendered as legacy does; `sanitizeHtml` is scoped to the changelog |
 
 ### Task 6
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `modals/item/tabs/Cover.tsx` local images | `<img src="/api/items/:id/file/:ino?token=…">`: the access token in the image URL | Loaded with `fetch` + `Authorization` header into an object URL (`useAuthedObjectUrl` in `api/item-edit.ts`), only while the local images are shown, revoked on change and unmount | P4-R18: no credential in URLs |
+| `modals/item/tabs/Cover.tsx` upload preview | `URL.createObjectURL(file)` never revoked | Revoked when replaced or on unmount | Leak only; nothing visible changes |
+| `widgets/BookDetailsEdit.tsx`, `PodcastDetailsEdit.tsx`, `modals/EditSeriesInputInnerModal.tsx` `forceBlur` / `blur()` | `$refs.*.forceBlur()` committed text typed in a chip input but not entered; `newSeriesSelect.blur()` committed the typed series name | Read from the DOM inputs (`input.abs-multi-select-input`, the name input) by `lib/item-edit.ts` helpers, then the inputs are blurred | Frozen MultiSelect, MultiSelectQueryInput and InputDropdown expose no handles (a handle would replace this; see the Task 6 report) |
+| `modals/EditSeriesInputInnerModal.tsx` submit | `selectedSeries.sequence.includes(' ')` throws when the sequence is `undefined` and differs from the original | Treated as `''` | Console-only exception, fixed by not throwing |
+| `modals/item/tabs/Details.tsx` re-scan failed | `$getString('ToastRescanFailed', [this.title])`; `title` is not defined in Details.vue, so the toast reads `Re-Scan Failed for {0}` | Kept | Legacy bug a user can see, ported as is |
+| `modals/item/tabs/Episodes.tsx` table | Headers `$strings.LabelEpisodeDuration` and `$strings.LabelEpisodeSize` do not exist in the strings files: two empty header cells | Kept (empty cells) | Legacy bug a user can see, ported as is |
+| `modals/item/EditModal.tsx` arrows | The back arrow is labelled `ButtonNext` ("Next"), the forward arrow `ButtonPrevious` | Kept | Legacy bug (screen readers), ported as is |
+| `modals/item/EditModal.tsx` tab check on open | `availableTabs` on open used the previously shown `libraryItem` (`null` on the first open) | Uses the opened item | No legacy caller opens on a media-specific tab (callers: details, cover, files, match), so nothing visible changes |
+| `api/item-edit.ts` `matchSearchQuery` | `provider` and `id` went into the query string unencoded | `encodeURIComponent` on every value | Same bytes for server ids and provider values; user-chosen values never reach a URL raw |
+| `modals/item/tabs/Match.tsx` `seriesItems`; `Cover.tsx` `getSearchQuery`; `Files.tsx` `tracks`, `showDownload`, `isMissing` (passed as `:is-missing` to `LibraryFilesTable`, which declares no such prop); `Tools.tsx` `chapters`, `encodeTask`, `isEncodeTaskRunning`; `Episodes.tsx` `autoDownloadEpisodes`; `Details.tsx` `resettingProgress`, `isMissing`, `mediaMetadata` | Never read by a template or a method that runs | Dropped: dead |  |
 
 ### Task 7
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `pages/audiobook/$id/chapters.tsx` chapter preview | Played `track.contentUrl?token=<access token>` in its own `<audio>` element (`#chapter-audio`), moving to the next track on `ended`; no session | Same own `<audio>`, fed from a preview session: `POST /api/items/:id/play` with `forceDirectPlay: true` and a separate device id (localStorage `absPreviewDeviceId`, next to `absDeviceId`), `src` = `/public/session/:sid/track/:index` (no token), never synced, closed with a bodiless `POST /api/session/:sid/close` on stop, adjust-start, last track ended and leaving the page. The main player, its session and queue are untouched. The elapsed counter runs from the first `play` (legacy restarted it at each track change, so adjust-start after a track boundary added too little) | P4-R18 (no credential in a media URL), P4-R27 (a bodiless close saves no progress, session or stats: the server's `saveSession` skips a session with no listening time). Not visible in the page; the server registers one extra device per browser and admins see the preview as a live stream while it plays |
+| `pages/audiobook/$id/chapters.tsx` chapter preview, stop while loading | `destroyAudioEl` paused and detached `#chapter-audio` but left its `src` loading; the `loadeddata` listener then seeked and called `play()` on the detached element, so audio played with no control to stop it (stop paths: another chapter's play, the elapsed-time click, leaving the page) | The `loadeddata`, `play` and `ended` listeners return unless their element is still the preview's current one, so a stopped or replaced preview never plays; stopping also removes the element's `src` and calls `load()`, so the browser stops downloading the track | Legacy race, fixed (P4-R29) |
+| `pages/audiobook/$id/chapters.tsx` chapter preview, track boundaries | Each `playTrackAtTime` added another `loadeddata`/`play`/`ended` listener set to the reused element; at the end of the second track two `ended` handlers ran, the second skipping the next track (books with 3+ tracks never played track 3 in a preview) | Listeners are attached once per element, so the preview plays every track in order | Legacy bug a user can hear, fixed |
+| `pages/audiobook/$id/chapters.tsx` `applyChapterData` | A locked chapter takes a slot, so "Apply Chapters" stops after max(current, lookup) chapters and drops the remaining lookup chapters | Same as legacy | Legacy bug a user can see, ported as is |
+| `pages/audiobook/$id/chapters.tsx` | `asyncData` `previousRoute`; `toggleRemoveBranding` on `ui-checkbox` `@click` (the component emits no `click`) | Not ported | Dead: never read / never fires |
+| `pages/audiobook/$id/manage.tsx` | Read-only encoding inputs with `@input` localStorage writers and `$refs.*.blur()`; `init`'s `else selectedToolUpdated()` (m4b is always available) | Not ported | Dead: read-only inputs never emit `input`; the branch is unreachable |
+| `pages/audiobook/$id/chapters.tsx` lookup Region dropdown | `class="w-20 max-w-20"` was added to `ui-dropdown`'s own `w-full`; `w-full` won, so the Region box could shrink below its content on a narrow modal | `className="w-full max-w-20"` (the classes that applied): `cn()`'s tailwind-merge would drop `w-full` for `w-20` and make the lookup row 10 px too wide on mobile | Same look (parity 0.00%) |
+| `pages/audiobook/$id/edit.tsx` | Unused computed `title`, `author`, `tracks`, `audioFiles`, `mediaMetadata`; `includeToggled`'s padding loop for `new_index >= files.length` | Not ported | Dead: never read; the new index is at most the number of excluded files |
 
 ### Task 8
 
@@ -119,7 +149,20 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 11
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| `modals/podcast/EpisodeFeed.tsx` `getCleanEpisodeUrl` | Keeps only an `id` query parameter but appends it to the whole URL, query included (`a.mp3?id=7&ts=1` → `a.mp3?id=7&ts=1?id=7`), so a feed whose timestamp changes is not matched to its downloaded episode by URL (guid matching still works) | Ported as is | Legacy bug a user can see |
+| `modals/podcast/EpisodeFeed.tsx` row checkbox | The checkbox's click also reached the row's toggle | The checkbox stops its click, so one click toggles once (row click unchanged) | Same visible result: one click selects |
+| `pages/library/$library/podcast/latest.tsx` play queue | `playClick` skips `episode.isFinished`, a field recent episodes do not have, so finished episodes are queued too | Ported as is | Legacy bug a user can see |
+| `pages/library/$library/podcast/latest.tsx` load failure | Read `episodes` of `null` after the error toast and threw | Shows the toast and the empty list | Console-only exception |
+| `pages/library/$library/podcast/latest.tsx` divider | `index !== recentEpisodes.length` is always true, so the last episode also gets a divider | Ported as is | Legacy look |
+| `pages/library/$library/podcast/search.tsx` already-in-library | Compares the stored `itunesId` (string) with the iTunes `id` (number) using `===`, so only the lower-cased title matches | Ported as is | Legacy behaviour a user can see |
+| `pages/library/$library/podcast/search.tsx` podcast titles failure | `.catch(() => [])` then read `[].podcasts.map`, which threw before `processing = false`: the page stayed under the loading overlay with the input and buttons disabled until reload | Fixed: logs the error, nothing is flagged as in the library, the page stays usable (`processing` follows the titles request) | Legacy bug a user can see; fixed (P4-R28) |
+| `modals/podcast/ViewEpisode.tsx` `parseDescription` | A `<a href="#h:mm">` whose text has no time threw (`null[0]`) and broke the modal | That link is not turned into a time marker | Uncaught exception |
+| `pages/library/$library/podcast/download-queue.tsx` running download | Shows `episode.subtitle`, which a download never has | Empty paragraph kept for the layout | Same rendering |
+| `tables/podcast/DownloadQueueTable.tsx` | `libraryItemId` prop declared, never used | Not ported | Dead |
+| Episode show notes (`latest.tsx`, `ViewEpisode.tsx`) | `v-html` of `subtitle \|\| description` / parsed description | `dangerouslySetInnerHTML`, same strings; not `sanitizeHtml` (P4-R12). The server sanitizes these fields when it stores them (`htmlSanitizer` in `podcastUtils` and `PodcastController` episode updates) | Parity; P4-R12 |
+| `pages/library/$library/podcast/latest.tsx` paging | Brief says latest loads "with paging"; legacy `loadRecentEpisodes()` is only called without arguments, so it always loads `page=0` and has no paging UI | Same as legacy: `useRecentEpisodes(libraryId)` loads page 0 only | Legacy overrules the plan |
+| Podcast pages credentials | — | No token in any URL: covers use `lib/covers.ts`, search/feed/OPML go through `api` (header auth) | No credential-in-URL exception |
 
 ### Task 12
 
@@ -143,7 +186,24 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 13
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| Backup download | `$downloadFile` link to `/api/backups/:id/download?token=<access token>` | Same link with `?token=` (`backupDownloadUrl`) | Credential-in-URL exception: a plain link download cannot send the `Authorization` header |
+| Backup restore | `location.replace('/config/backups?backup=1')` without the base path (server rewrite) | `location.replace(<base>/config/backups?backup=1)` | Base path rule (no unprefixed URLs) |
+| Genres and tags pages | Two near-identical files | One `ManageValues` component with the kind as a prop | Same markup and calls; the only differences are the strings and the endpoint |
+| RSS feeds close | Sets undefined `processing` and `show` | Not ported | Dead assignments with no visible effect |
+| Notification modal | `console.log` of the create/update payload | Not logged | Payload holds Apprise URLs, which can carry service tokens |
+| Notification test failure toast | `` `Failed: ${errorMsg}` \|\| fallback ``: the fallback never shows | Same text, `Failed: <server text>` | Visible legacy behaviour ported as is |
+| Notification card | `rapidFireTestEvents` (button commented out) and `deleting` flag never read | Not ported | Dead code |
+| OpenID auto-populate | `/auth/openid/config?issuer=${issuerUrl}` unencoded | Issuer goes through `searchParams` | Improvement: an issuer URL with `&` or `#` no longer breaks the query; same endpoint |
+| Authentication match-by dropdown | "Do not match" option value `null` | `''` in the dropdown, sent as `null` | The dropdown keys on strings; same payload |
+| Authentication checkboxes | No accessible name (text in a sibling `<p>`) | `aria-label` with the same text | Accessible name only; no visual change |
+| Log page socket wait | Polls `$root.socket` every 250 ms, gives up after 10 tries | Waits for the socket from `useSocket()` | The socket provider is mounted with the authenticated layout |
+| Log level "Trace" option | Listed when `NODE_ENV !== 'production'` | Listed when `!import.meta.env.PROD` | Same rule in Vite terms |
+| Year in review, finished covers | `bookCovers = finishedBooksWithCovers; bookCovers.push(...booksWithCovers)` mutates the finished list, so "Books finished this year" shows any listened book's cover | Same result (every loaded cover counts) | Visible legacy behaviour ported as is |
+| Stats page, failed `GET /api/me/listening-stats` | Sets `[]`; `Object.values([].days)` then throws in render | No stats (`null`): zeros, no heatmap | Uncaught exception fixed by not throwing |
+| Heatmap tooltip | Element appended to `body`, never removed | Removed when the heatmap unmounts | Leak only; no visual change |
+| Year in review canvases | Three components with the drawing helpers copied in each | Helpers in `lib/year-in-review.ts`, load/draw cycle in `stats/use-year-canvas.ts` | Same drawing calls and sizes |
+| Backup restore, reload timing | Brief: wait for the `backup_applied` socket event, then reload | Legacy `BackupsTable.vue` calls `location.replace` as soon as `GET /api/backups/:id/apply` resolves; no socket wait. Port follows legacy | Legacy wins over the brief (Global Constraints) |
 
 ### Task 14
 
@@ -157,8 +217,10 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 
 ## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
 
-| Where                                                                 | Credential   | Why                                                                                       | Mitigation                                                                                                        |
-| --------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| OIDC callback (`/login?accessToken=…`)                                | Access token | The legacy server's OIDC redirect puts it there                                           | Stored, then removed from the address bar and history (`history.replaceState`) before anything else runs (Task 3) |
-| Batch download (`/api/libraries/<id>/download?token=…&ids=…`, Appbar) | Access token | A plain link/iframe download cannot send a header; the legacy server reads `?token` there | Same as legacy; at most 40 items so the URL stays under 2000 characters (Task 3)                                  |
-| OPML export (`/api/libraries/<id>/opml?token=…`, BookShelfToolbar)    | Access token | A plain link download cannot send a header; the legacy server reads `?token` there        | Same as legacy; shown only to users with download permission (Task 4 row)                                         |
+| Where                                                                                                 | Credential   | Why                                                                                       | Mitigation                                                                                                        |
+| ----------------------------------------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| OIDC callback (`/login?accessToken=…`)                                                                | Access token | The legacy server's OIDC redirect puts it there                                           | Stored, then removed from the address bar and history (`history.replaceState`) before anything else runs (Task 3) |
+| Batch download (`/api/libraries/<id>/download?token=…&ids=…`, Appbar)                                 | Access token | A plain link/iframe download cannot send a header; the legacy server reads `?token` there | Same as legacy; at most 40 items so the URL stays under 2000 characters (Task 3)                                  |
+| OPML export (`/api/libraries/<id>/opml?token=…`, BookShelfToolbar)                                    | Access token | A plain link download cannot send a header; the legacy server reads `?token` there        | Same as legacy; shown only to users with download permission (Task 4 row)                                         |
+| Item download (`/api/items/<id>/download?token=…`, item page)                                         | Access token | A plain link download cannot send a header; the legacy server reads `?token` there        | Same as legacy; shown only to users with download permission (Task 5 row)                                         |
+| File downloads (`/api/items/<id>/file/<ino>/download?token=…`, tracks, library and ebook file tables) | Access token | A plain link download cannot send a header; the legacy server reads `?token` there        | Same as legacy; shown only to users with download permission (Task 5 row)                                         |

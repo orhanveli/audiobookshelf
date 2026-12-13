@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { userToOldJSONMinimal } from '../../src/serializers/user'
+import { loadUserMediaProgress, userToOldJSONForBrowser, userToOldJSONMinimal } from '../../src/serializers/user'
 import { makeApp, useTempDir } from '../auth/helpers'
 import { fixtureUser } from '../helpers/fixture-items'
 
@@ -16,3 +16,26 @@ describe('userToOldJSONMinimal', () => {
     expect(json).toEqual({ id: user.id, username: 'tagged' })
   })
 })
+
+describe('userToOldJSONForBrowser (legacy User.toOldJSONForBrowser(hideRootToken, minimal))', () => {
+  // Legacy's key list (models/User.js:612-632); `isOldToken` is undefined unless set, so JSON drops it.
+  const KEYS = ['id', 'username', 'email', 'type', 'token', 'isOldToken', 'mediaProgress', 'seriesHideFromContinueListening', 'bookmarks', 'isActive', 'isLocked', 'lastSeen', 'createdAt', 'permissions', 'librariesAccessible', 'itemTagsSelected', 'hasOpenIDLink']
+
+  test('key order; hideRootToken blanks only root\'s token', async () => {
+    const { deps } = await makeApp()
+    const root = await fixtureUser(deps, 'root')
+    const user = await fixtureUser(deps, 'user')
+    const json = userToOldJSONForBrowser(user, await loadUserMediaProgress(deps, user.id), true)
+    expect(Object.keys(json)).toEqual(KEYS)
+    expect(json.token).toBe(user.token)
+    expect(userToOldJSONForBrowser(root, [], true).token).toBe('')
+    expect(userToOldJSONForBrowser(root, []).token).toBe(root.token)
+  })
+
+  test('minimal drops mediaProgress and bookmarks', async () => {
+    const { deps } = await makeApp()
+    const user = await fixtureUser(deps, 'user')
+    expect(Object.keys(userToOldJSONForBrowser(user, [], false, true))).toEqual(KEYS.filter((k) => k !== 'mediaProgress' && k !== 'bookmarks'))
+  })
+})
+
