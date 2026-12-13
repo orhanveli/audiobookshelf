@@ -2,6 +2,7 @@ import type { BaseDeps } from '../deps'
 import { AuthorFinder } from '../services/metadata/author-finder'
 import { BookFinder } from '../services/metadata/book-finder'
 import { CustomProviders } from '../services/metadata/custom-providers'
+import { findMatchingEpisodesInFeed, getPodcastFeed } from '../lib/podcast-feed'
 import { QuickMatch, type MatchItems, type PodcastFeedReader, type QuickMatchOptions, type QuickMatchResult } from '../services/metadata/quick-match'
 import type { LibraryWithFolders } from '../services/libraries'
 import type { LibraryItemExpanded } from '../services/library-items'
@@ -27,14 +28,8 @@ export interface MetadataArea extends AreaBag {
   matchLibraryItems(items: MatchItems, library: LibraryWithFolders): Promise<void>
 }
 
-// shortcut: A6's `lib/podcast-feed.ts` is not on this branch yet; wire `getPodcastFeed(url, base.config)` and `findMatchingEpisodesInFeed` here at the A7 merge (carry).
-const podcastFeedsNotWired: PodcastFeedReader = {
-  getPodcastFeed: () => Promise.reject(new Error('[Scanner] podcast feed reader not wired (A6 lib/podcast-feed.ts)')),
-  findMatchingEpisodesInFeed: () => null
-}
-
 /** `fetchFn` reaches the providers' public hosts and the custom provider URL; tests pass a replaying one. */
-export function createMetadataArea(base: BaseDeps, fetchFn: Fetch = fetch, podcastFeeds: PodcastFeedReader = podcastFeedsNotWired): MetadataArea {
+export function createMetadataArea(base: BaseDeps, fetchFn: Fetch = fetch, podcastFeeds: PodcastFeedReader = { getPodcastFeed: (url) => getPodcastFeed(url, base.config), findMatchingEpisodesInFeed }): MetadataArea {
   // One Audnexus for every finder: legacy's singleton, so its request throttle is shared.
   const audnexus = new Audnexus(fetchFn)
   const bookFinder = new BookFinder({ db: base.db, fetch: fetchFn, audnexus })

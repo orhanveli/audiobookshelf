@@ -3,6 +3,7 @@ import type { Db } from '../../db'
 import { authors, bookAuthors, books, bookSeries, libraryItems, podcastEpisodes, podcasts, series, type AuthorRow, type PodcastEpisodeRow } from '../../db/schema'
 import { elapsedPretty } from '../../lib/elapsed-pretty'
 import { logger } from '../../lib/logger'
+import type { PodcastFeed, RssPodcastEpisode } from '../../lib/podcast-feed'
 import { nameToLastFirst } from '../../lib/parse-full-name'
 import { getTitleIgnorePrefix, sortingPrefixes } from '../../lib/sorting'
 import type { Plan3Ports } from '../../ports'
@@ -37,20 +38,8 @@ export interface MatchItems {
 
 /** A6's feed reader (`lib/podcast-feed.ts` `getPodcastFeed`, `findMatchingEpisodesInFeed`), bound to the server config. */
 export interface PodcastFeedReader {
-  getPodcastFeed(feedUrl: string): Promise<{ episodes?: RssEpisode[] } | null>
-  findMatchingEpisodesInFeed(feed: { episodes?: RssEpisode[] }, searchTitle: string, threshold: number): Array<{ episode: RssEpisode }> | null
-}
-/** The parts of A6's `RssPodcastEpisode` `updateEpisodeWithMatch` reads. */
-export interface RssEpisode {
-  title?: string
-  subtitle?: string
-  description?: string
-  enclosure?: { url?: string; length?: string | number; type?: string } | null
-  episode?: string
-  episodeType?: string
-  season?: string
-  pubDate?: string
-  publishedAt?: number | null
+  getPodcastFeed(feedUrl: string): Promise<PodcastFeed | null>
+  findMatchingEpisodesInFeed(feed: PodcastFeed | null | undefined, searchTitle: string, threshold?: number): Array<{ episode: RssPodcastEpisode }> | null
 }
 
 /** Legacy throws here and its `unhandledRejection` handler exits the process (`Server.js:248-251`); the request fails instead (P2-R26). */
@@ -452,7 +441,7 @@ export class QuickMatch {
   }
 
   /** `Scanner.updateEpisodeWithMatch` (`:420`): the episode row is changed in place. */
-  async updateEpisodeWithMatch(episode: PodcastEpisodeRow, episodeToMatch: RssEpisode, options: QuickMatchOptions = {}): Promise<boolean> {
+  async updateEpisodeWithMatch(episode: PodcastEpisodeRow, episodeToMatch: RssPodcastEpisode, options: QuickMatchOptions = {}): Promise<boolean> {
     logger.debug(`[Scanner] quickMatchPodcastEpisodes: Found episode match for "${episode.title}" => ${episodeToMatch.title}`)
     const matchDataTransformed: Record<string, unknown> = {
       title: episodeToMatch.title || '',

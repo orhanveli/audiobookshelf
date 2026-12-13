@@ -144,7 +144,7 @@ describe('Scanner.quickMatchPodcastEpisodes', () => {
 
   test('updates the episodes in place and in the DB, answering how many changed', async () => {
     const feed = { episodes: [{ title: 'Episode One', description: 'desc', enclosure: { url: 'https://feed.test/1.mp3', length: '10', type: 'audio/mpeg' }, publishedAt: 1000 }] }
-    const { qm, item, deps } = await setup([], { getPodcastFeed: async () => feed, findMatchingEpisodesInFeed: (_f, title) => (title === 'Episode One' ? [{ episode: feed.episodes[0]! }] : []) })
+    const { qm, item, deps } = await setup([], { getPodcastFeed: async () => feed as never, findMatchingEpisodesInFeed: (_f, title) => (title === 'Episode One' ? [{ episode: feed.episodes[0]! as never }] : []) })
     const podcast = await item(PODCAST)
     if (!isPodcastMedia(podcast.media)) throw new Error('fixture')
     podcast.media.feedURL = 'https://feed.test/rss'
@@ -204,9 +204,20 @@ describe('Scanner.matchLibraryItems', () => {
   test('an error mid-run fails the task and still clears the scanning flag and finishes the task', async () => {
     const { qm, deps, ports, calls } = await setup()
     spyOn(qm, 'quickMatchLibraryItem').mockRejectedValue(new Error('boom'))
-    const created = spyOn(ports.tasks, 'createAndAddTask')
+    const real = ports.tasks.createAndAddTask.bind(ports.tasks)
+    let task: ReturnType<typeof real> | undefined
+    const failed: unknown[] = []
+    spyOn(ports.tasks, 'createAndAddTask').mockImplementation((...a) => {
+      task = real(...a)
+      const setFailed = task.setFailed.bind(task)
+      task.setFailed = (msg) => {
+        failed.push(msg)
+        setFailed(msg)
+      }
+      return task
+    })
     await expect(qm.matchLibraryItems(items, (await deps.libraries.findByIdWithFolders(BOOKS_LIBRARY))!)).rejects.toThrow('boom')
-    const task = created.mock.results[0]!.value as { isFailed?: boolean }
+    expect(failed).toEqual([{ text: 'Failed', key: 'MessageTaskFailed' }])
     const methods = calls.filter((c) => c.port === 'scan' || c.port === 'tasks').map((c) => `${c.port}.${c.method}`)
     expect(methods.slice(-2)).toEqual(['scan.removeScanning', 'tasks.taskFinished'])
     expect(calls.at(-1)!.args[0]).toBe(task)
