@@ -244,13 +244,13 @@ export function xAccelResponse(c: Context<AppEnv>, absPath: string): Response | 
 
 /**
  * Legacy `fs.createReadStream(path).pipe(res)` (covers, backups, ...): no Range, no ETag, no Last-Modified, no Content-Length (chunked).
- * A missing file is the caller's check, as in legacy.
+ * A missing file is the caller's check, as in legacy. HEAD: legacy sends neither Content-Length nor Transfer-Encoding; Hono answers
+ * HEAD with a null body, for which Bun writes `Content-Length: 0` (a streamed body would be chunked): no Bun response omits both.
  */
 export function pipeFile(c: Context<AppEnv>, absPath: string, contentType: string): Response {
   disableIdleTimeout(c)
   c.set('skipEtag', true)
-  // Bun buffers a stream that is done before the response starts (any small file) and sends `Content-Length`; a direct stream
-  // flushed per chunk is sent chunked, like legacy's pipe.
+  // A direct stream flushed per chunk: Bun would buffer a small file body that ends at once and add a Content-Length; Express sends chunked.
   const body = new ReadableStream({
     type: 'direct',
     async pull(controller: { write(chunk: Uint8Array): void; flush(): unknown; close(): void }) {
@@ -260,6 +260,6 @@ export function pipeFile(c: Context<AppEnv>, absPath: string, contentType: strin
       }
       controller.close()
     }
-  } as unknown as UnderlyingDefaultSource<Uint8Array>)
+  } as never)
   return c.body(body, 200, { 'content-type': contentType })
 }
