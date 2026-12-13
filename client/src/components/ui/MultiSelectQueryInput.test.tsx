@@ -65,4 +65,17 @@ describe('MultiSelectQueryInput', () => {
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(chips()).toEqual(['Zed'])
   })
+
+  it('forceBlur trims whitespace-only pending text to empty and commits nothing (legacy forceBlur trims textInput first)', async () => {
+    useLibraryStore.setState({ currentLibraryId: 'lib1' })
+    queryClient.setQueryData(qk.library('lib1'), { filterdata: { authors: [] } } as unknown as LibraryWithFilterData)
+    const onChange = vi.fn()
+    const handle = createRef<ChipInputHandle>()
+    const { user } = renderWithProviders(<Harness handle={handle} onChange={onChange} />)
+    const input = await screen.findByLabelText('Authors')
+    await user.type(input, '   ')
+    act(() => handle.current?.forceBlur())
+    expect(input).toHaveValue('')
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })

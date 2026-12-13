@@ -149,6 +149,10 @@ export function MultiSelectQueryInput({ value, onChange, filterKey, label, disab
     forceBlur() {
       latest.current.isFocused = false
       setIsFocused(false)
+      if (typeof latest.current.textInput === 'string') {
+        latest.current.textInput = latest.current.textInput.trim()
+        setTextInput(latest.current.textInput)
+      }
       if (latest.current.textInput) submitForm()
       inputRef.current?.blur()
     }

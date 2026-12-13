@@ -54,7 +54,7 @@ describe('config/users/$id/sessions', () => {
     const { user: u } = renderWithProviders(<UserSessionsPage id="u2" />)
     expect(await screen.findByText('Title 1')).toBeInTheDocument()
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument()
-    await u.click(screen.getByRole('button', { name: 'Next page' }))
+    await u.click(screen.getByRole('button', { name: 'Next' }))
     await waitFor(() => expect(urls).toContain('?page=1&itemsPerPage=10'))
     expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument()
   })
