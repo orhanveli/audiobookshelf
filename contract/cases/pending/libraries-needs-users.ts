@@ -1,3 +1,4 @@
+// Stays pending until A3 (users) merges.
 // PENDING: needs `PATCH /api/users/:id` (the users area, A3, not merged) to take the download permission away in `setup`.
 // Move to contract/cases/libraries-writes.ts when it is. The deny is unit-tested meanwhile (server/test/libraries/writes.test.ts, 'download').
 import { Database } from 'bun:sqlite'

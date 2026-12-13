@@ -149,6 +149,7 @@ describe('delete', () => {
   test('removes the library: watcher, collections, every item through A2, sessions keep a null libraryId, library_removed, filter data dropped', async () => {
     const { deps, rec, book, writes, as, ids } = await setup()
     await deps.areas.libraries.stats.getFilterData('book', book.id)
+    const sessionsBefore = (await deps.db.select({ id: playbackSessions.id, at: playbackSessions.updatedAt }).from(playbackSessions).where(eq(playbackSessions.libraryId, book.id)))
     const { items, calls } = fakeItems()
     const result = await writes.delete(await as('admin'), book, items)
     expect(result.ok).toBe(true)
@@ -159,6 +160,9 @@ describe('delete', () => {
     expect(await deps.db.$count(collections)).toBe(0) // deleted, not left with a null libraryId (the foreign key alone would only null it)
     expect(await deps.db.$count(playbackSessions, eq(playbackSessions.libraryId, book.id))).toBe(0) // legacy nulls them explicitly; the foreign key (set null) would too
     expect(await deps.db.$count(playbackSessions)).toBe(3) // the sessions stay
+    // Sequelize's `Model.update` stamps `updatedAt` on the sessions it nulls
+    expect(sessionsBefore.length).toBeGreaterThan(0)
+    for (const before of sessionsBefore) expect((await deps.db.select({ at: playbackSessions.updatedAt }).from(playbackSessions).where(eq(playbackSessions.id, before.id)))[0]!.at!.getTime()).toBeGreaterThan(before.at!.getTime())
     const removed = rec.calls.find((c) => c.method === 'emitter')!
     expect([removed.args[0], removed.args[2]]).toEqual(['library_removed', undefined]) // legacy sends it to everyone
     expect(deps.filterData.get(book.id)).toBeUndefined()

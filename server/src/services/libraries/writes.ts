@@ -9,17 +9,14 @@ import type { LibrarySettings } from '../../db/json-types'
 import { logger } from '../../lib/logger'
 import type { Plan3Ports, PortResult } from '../../ports'
 import { libraryToOldJSON } from '../../serializers/library'
+import type { ItemsArea } from '../../areas/items'
 import type { FilterDataCache } from '../filter-data-cache'
 import type { LibraryItemService } from '../library-items'
 import type { LibraryService, LibraryWithFolders } from '../libraries'
 import { decode } from '../queries/library-filters'
 
-/** What another area (A2, `deps.areas.items`) provides and legacy's `ApiRouter` has: removing items and the authors and series left empty. */
-export interface LibraryItemCleanup {
-  handleDeleteLibraryItem(libraryItemId: string, mediaItemIds: string[], libraryId: string): Promise<void>
-  checkRemoveEmptySeries(seriesIds: string[]): Promise<void>
-  checkRemoveAuthorsWithNoBooks(authorIds: string[]): Promise<void>
-}
+/** What this service needs of A2's `deps.areas.items`: removing items and the authors and series left empty (legacy `ApiRouter`). */
+export type LibraryItemCleanup = Pick<ItemsArea, 'handleDeleteLibraryItem' | 'checkRemoveEmptySeries' | 'checkRemoveAuthorsWithNoBooks'>
 
 type Json = Record<string, any>
 export type WriteResult<T = unknown> = PortResult<T>
@@ -395,7 +392,7 @@ export class LibraryWritesService {
       await items.handleDeleteLibraryItem(item.id, item.mediaItemIds, library.id)
     }
 
-    const sessions = await this.db.update(playbackSessions).set({ libraryId: null }).where(eq(playbackSessions.libraryId, library.id)).returning({ id: playbackSessions.id })
+    const sessions = await this.db.update(playbackSessions).set({ libraryId: null, updatedAt: new Date() }).where(eq(playbackSessions.libraryId, library.id)).returning({ id: playbackSessions.id })
     logger.info(`[LibraryController] Updated ${sessions.length} playback sessions to remove library id`)
 
     const libraryJson = libraryToOldJSON(library, library.folders)

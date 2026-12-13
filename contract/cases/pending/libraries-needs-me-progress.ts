@@ -1,3 +1,4 @@
+// Stays pending until A3 (users) merges.
 // PENDING: needs `PATCH /api/me/progress/...` (the me-writes area, not merged), and for continue-series `PATCH /api/items/:id/media` (A2). Move to contract/cases/ when it is.
 // Shelves the fixture cannot reach without progress: continue-reading, read-again, podcast continue-listening. Unit tests pin
 // them meanwhile (server/test/libraries/personalized.test.ts). Each case gets a fresh server pair through `setup`.

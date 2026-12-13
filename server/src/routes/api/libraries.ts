@@ -7,7 +7,7 @@ import { sendStatus } from '../../http/send-status'
 import { canDownload, checkCanAccessLibraryItem } from '../../auth/item-access'
 import { canAccessLibrary } from '../../auth/library-access'
 import { logger } from '../../lib/logger'
-import type { WriteResult, LibraryItemCleanup } from '../../services/libraries/writes'
+import type { WriteResult } from '../../services/libraries/writes'
 import { zipResponse } from '../../http/zip'
 import { requireLibraryAccess } from '../../http/permissions'
 import { qsQuery } from '../../http/query'
@@ -30,8 +30,7 @@ const includeList = (raw: unknown): string[] =>
 const answer = (c: Context<AppEnv>, result: WriteResult) => (result.ok ? json(c, result.value) : result.message === undefined ? sendStatus(c, result.status as 403) : c.body(result.message, result.status as 400, { 'content-type': 'text/html; charset=utf-8' }))
 
 export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
-  // shortcut: A2's `ItemsArea` declares these once it merges; until then the cast stands in and a route that needs them throws (500). Drop the cast then.
-  const cleanup = () => deps.areas.items as unknown as LibraryItemCleanup
+  const cleanup = () => deps.areas.items
   const writes = deps.areas.libraries.writes
   return new Hono<AppEnv>()
     // Legacy `router.get(/^\/libraries/, apiCacheManager.middleware)` is a route: it only matters for the `Allow` of an OPTIONS here (the cache itself is a deviation).
