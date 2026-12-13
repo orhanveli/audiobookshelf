@@ -244,7 +244,9 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 ### Task 15
 
 | Where | Legacy | Here | Why |
-| ----- | ------ | ---- | --- |
+| --- | --- | --- | --- |
+| Service worker (`src/sw.ts`) | `@nuxtjs/pwa` 3 workbox worker, observed in Chromium on the legacy server: script `${base}/sw.js`, scope `${base}/`, one cache `workbox-precache-v2-<origin>${base}/` holding `${base}/?standalone=true` (the manifest's start URL), workbox loaded from `cdn.jsdelivr.net` | Same URL and scope; `install` → `skipWaiting()`, `activate` → `clients.claim()` and every cache deleted, answers `{ type: 'version' }` with `2.39.0`, no `fetch` handler, no precache | The plan expected no precache; the one entry legacy kept is the start page, which the browser fetches anyway. `e2e/sw-replace.spec.ts` pins the swap |
+| `manifest.webmanifest` | `_nuxt/manifest.<hash>.json` | `${base}/manifest.webmanifest`, same fields plus `scope` (`vite-plugin-pwa` always writes it) | Same install behaviour; `scope` equals the worker's |
 
 ## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
 
