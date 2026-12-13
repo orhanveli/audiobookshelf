@@ -14,6 +14,7 @@ const rowIndex = (table: string, id: string) => db.query<{ n: number }, [string]
 const itemRow = rowIndex('libraryItems', podcastItem)
 const ep1Row = rowIndex('podcastEpisodes', ep1)
 const ep2Row = rowIndex('podcastEpisodes', ep2)
+const guest = db.query<{ id: string }, []>("SELECT id FROM users WHERE username = 'guest'").get()!.id
 db.close()
 
 const unknown = '00000000-0000-4000-8000-000000000000'
@@ -176,3 +177,20 @@ export const cases: ContractCase[] = [
   post('batch download as restricted (403)', '/api/podcasts/episodes/batch/download', 'restricted', { episodes: [entry(ep1)] }),
   post('batch download with an empty list (400)', '/api/podcasts/episodes/batch/download', 'guest', { episodes: [] })
 ]
+
+// GET /podcasts/:id/search-episode past the feed URL check: the setup points the podcast at the stub feed with A2's `PATCH /items/:id/media`.
+const withStubFeed = {
+  env: { SSRF_REQUEST_FILTER_WHITELIST: '127.0.0.1' },
+  setup: [{ method: 'PATCH' as const, path: `/api/items/${podcastItem}/media`, as: 'root' as const, body: { metadata: { feedUrl: '{{stubOrigin}}/podcasts/feed.xml' } } }]
+}
+cases.push(
+  { name: 'podcasts: search episode in the stub feed', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode?title=beginning`, as: 'user', ...withStubFeed },
+  { name: 'podcasts: search episode with no match', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode?title=zzzzqqqq`, as: 'user', ...withStubFeed },
+  { name: 'podcasts: search episode without title (500)', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode`, as: 'user', ...withStubFeed },
+  { name: 'podcasts: search episode with a repeated title (500)', method: 'GET', path: `/api/podcasts/${podcastItem}/search-episode?title=a&title=b`, as: 'user', ...withStubFeed },
+  // every fixture user may download: A3's `PATCH /users/:id` takes the permission away
+  {
+    ...post('batch download without the download permission (403)', '/api/podcasts/episodes/batch/download', 'guest', { episodes: [entry(ep1)] }),
+    setup: [{ method: 'PATCH', path: `/api/users/${guest}`, as: 'root', body: { permissions: { download: false } } }]
+  }
+)

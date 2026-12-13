@@ -40,7 +40,7 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
           return sendStatus(c, 403)
         }
         // A2's cover download, read at request time (P2-R23)
-        const covers = deps.areas.items as unknown as PodcastCoverDownloader
+        const covers: PodcastCoverDownloader = deps.areas.items
         const result = await deps.areas.podcasts.create.create(c.get('body') as Json, covers)
         if (!result.ok) return text(c, result.status as 400 | 404 | 500, result.message!)
         const response = json(c, libraryItemToOldJSONExpanded(result.value))

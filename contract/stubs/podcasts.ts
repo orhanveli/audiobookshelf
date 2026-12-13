@@ -81,6 +81,8 @@ const episodeMp3 = readFileSync(path.resolve(import.meta.dir, '../fixtures/media
 
 export const routes = {
   'GET /podcasts/feed.xml': () => new Response(PODCAST_FEED_XML, { headers: { 'content-type': 'application/rss+xml; charset=utf-8' } }),
+  // The same feed with its enclosures on the stub (no route there: 404), for checknew, whose queued downloads must not leave the stub.
+  'GET /podcasts/local-feed.xml': (req: Request) => new Response(PODCAST_FEED_XML.replaceAll('https://example.com/stub/', new URL('/podcasts/missing/', req.url).href), { headers: { 'content-type': 'application/rss+xml; charset=utf-8' } }),
   // A body that is not RSS: legacy parses it, finds no `rss` root and answers 404.
   'GET /podcasts/not-rss.xml': () => new Response('<html><body>Not a feed</body></html>', { headers: { 'content-type': 'text/html' } }),
   // A failed feed request: axios rejects any non-2xx status.

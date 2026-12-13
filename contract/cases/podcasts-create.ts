@@ -28,10 +28,7 @@ const feedCase = (name: string, as: Actor, body: unknown): ContractCase => ({ ..
 
 // POST /podcasts that writes: a new library item and podcast row each (random uuids, the folder's inode and times, the insert time).
 const dbTables = ['libraryItems', 'podcasts', 'podcastEpisodes']
-const createdRows = (item: number, podcast: number) => [
-  ...['id', 'ino', 'mediaId', 'mtime', 'ctime', 'birthtime', 'createdAt', 'updatedAt'].map((col) => `/libraryItems/${item}/${col}`),
-  ...['id', 'lastEpisodeCheck', 'createdAt', 'updatedAt'].map((col) => `/podcasts/${podcast}/${col}`)
-]
+const createdRows = (item: number, podcast: number) => [...['id', 'ino', 'mediaId', 'mtime', 'ctime', 'birthtime', 'createdAt', 'updatedAt'].map((col) => `/libraryItems/${item}/${col}`), ...['id', 'lastEpisodeCheck', 'createdAt', 'updatedAt'].map((col) => `/podcasts/${podcast}/${col}`)]
 // The same random and time values in the response (`toOldJSONExpanded`).
 const createdResponse = ['/id', '/ino', '/mediaId', '/addedAt', '/updatedAt', '/mtimeMs', '/ctimeMs', '/birthtimeMs', '/media/id', '/media/libraryItemId', '/media/lastEpisodeCheck']
 const create = (name: string, body: unknown, allow: string[]): ContractCase => ({
@@ -138,12 +135,7 @@ export const cases: ContractCase[] = [
     },
     [...createdResponse, ...createdRows(5, 2), ...createdRows(4, 1)]
   ),
-  create('create a podcast without metadata values', { libraryId: podcastsLibrary, folderId: podcastsFolder, path: '{{media}}/podcasts/Bare', media: { metadata: {}, tags: 'x' } }, [
-    ...createdResponse,
-    ...createdRows(6, 3),
-    ...createdRows(5, 2),
-    ...createdRows(4, 1)
-  ]),
+  create('create a podcast without metadata values', { libraryId: podcastsLibrary, folderId: podcastsFolder, path: '{{media}}/podcasts/Bare', media: { metadata: {}, tags: 'x' } }, [...createdResponse, ...createdRows(6, 3), ...createdRows(5, 2), ...createdRows(4, 1)]),
   create('create the same path again (400)', { libraryId: podcastsLibrary, folderId: podcastsFolder, path: '{{media}}/podcasts/Bare', media: { metadata: {} } }, [...createdRows(6, 3), ...createdRows(5, 2), ...createdRows(4, 1)]),
   // Now also the `adult`-tagged one (not explicit): `admin` sees both outlines in insertion order, `guest` only the tagged one,
   // `tagged` still nothing; `restricted` has no podcast library.
@@ -158,3 +150,20 @@ export const cases: ContractCase[] = [
   // A plain-link download (Plan 4 Task 4, P4-R20): legacy's `?token=` on /api, documented legacy-compat exception
   { name: 'podcasts: opml with ?token= as admin', method: 'GET', path: `/api/libraries/${podcastsLibrary}/opml?token={{accessToken}}`, as: 'admin', headers: { authorization: 'Basic ignored' } }
 ]
+
+// POST /podcasts with a cover URL, on its own fresh pair: A2's `uploadCoverFromUrl` downloads it, forced into the podcast folder
+// (legacy `CoverManager.downloadCoverFromUrlNew(url, id, path, true)`), whatever `storeCoverWithItem` says.
+cases.push({
+  ...post('create with a cover URL from the stub', '/api/podcasts', 'admin', {
+    libraryId: podcastsLibrary,
+    folderId: podcastsFolder,
+    path: '{{media}}/podcasts/Covered',
+    media: { metadata: { title: 'Covered', imageUrl: '{{stubOrigin}}/podcasts/cover.jpg' } }
+  }),
+  env: whitelist,
+  mutates: true,
+  dbTables,
+  files: ['<MEDIA>/podcasts/Covered/cover.jpg'],
+  // the cover file's inode and times are each server's own write
+  allow: [...createdResponse, ...['ino', 'addedAt', 'updatedAt', 'metadata/mtimeMs', 'metadata/ctimeMs', 'metadata/birthtimeMs'].map((key) => `/libraryFiles/0/${key}`), ...createdRows(4, 1), '/libraryItems/4/libraryFiles']
+})
