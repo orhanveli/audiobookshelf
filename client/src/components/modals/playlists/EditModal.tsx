@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { PlaylistCover } from '@/components/covers/PlaylistCover'
 import { Btn } from '@/components/ui/Btn'
 import { TextareaWithLabel } from '@/components/ui/TextareaWithLabel'
@@ -25,12 +25,15 @@ export function EditModal() {
   const playlistName = playlist?.name
   const items = playlist?.items || []
 
-  // Legacy `watch: show`: init on every open.
-  useEffect(() => {
-    if (!show) return
-    setNewPlaylistName(playlistName ?? null)
-    setNewPlaylistDescription(playlist?.description || '')
-  }, [show])
+  // Legacy `watch: show`: init on every open, during render so no frame shows the previous open's values.
+  const [wasShown, setWasShown] = useState(false)
+  if (show !== wasShown) {
+    setWasShown(show)
+    if (show) {
+      setNewPlaylistName(playlistName ?? null)
+      setNewPlaylistDescription(playlist?.description || '')
+    }
+  }
 
   const close = () => useUiStore.getState().closeGlobalModal('editPlaylist')
 

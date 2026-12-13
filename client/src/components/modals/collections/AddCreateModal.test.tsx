@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw/http'
 import { describe, expect, test, vi } from 'vitest'
 import { qk } from '@/api/keys'
 import type { Collection } from '@/api/types/misc'
+import { api } from '@/lib/http'
 import { toast } from '@/lib/toast'
 import { useUiStore } from '@/stores/ui'
 import { LIBRARY_ID, setupLibrary } from '@/test/bookshelf'
@@ -136,13 +137,12 @@ describe('collections AddCreateModal', () => {
   test('create with an empty name sends nothing', async () => {
     setupLibrary()
     serveCollections([])
-    const created = capture('post', '/api/collections')
+    const post = vi.spyOn(api, 'post')
     const { user } = renderWithProviders(<AddCreateModal />)
     act(() => useUiStore.getState().openGlobalModal({ kind: 'collections', libraryItem: book }))
     await screen.findByPlaceholderText('New collection name')
     await user.click(screen.getByRole('button', { name: 'Create' }))
-    await new Promise((r) => setTimeout(r, 50))
-    expect(created).toEqual([])
+    expect(post).not.toHaveBeenCalled()
   })
 
   test('the collection link closes the modal', async () => {

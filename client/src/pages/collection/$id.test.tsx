@@ -2,12 +2,15 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw/http'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { collectionKeys } from '@/api/collections'
+import { queryClient } from '@/api/query-client'
 import type { ExpandedCollection } from '@/api/types/collections'
 import { bus } from '@/lib/bus'
 import { toast } from '@/lib/toast'
 import { useSession } from '@/stores/session'
+import { useLibraryStore } from '@/stores/library'
 import { useUiStore } from '@/stores/ui'
-import { makeUser, renderApp, signIn, useAppHandlers } from '@/test/app'
+import { makeLibrary, makeUser, renderApp, signIn, useAppHandlers } from '@/test/app'
 import { makeBook, makeCollection } from '@/test/collections-fixtures'
 import { fakeSocketModule, sockets } from '@/test/fake-socket'
 import { apiPath, server } from '@/test/msw'
@@ -60,8 +63,8 @@ describe('collection page', () => {
     signIn(makeUser('root'))
     server.use(http.get(apiPath('/api/collections/nope'), () => new HttpResponse('Not found', { status: 404 })))
     const { router } = renderApp('/collection/nope')
-    await waitFor(() => expect(router.state.location.pathname).not.toBe('/collection/nope'))
-    expect(router.state.location.pathname).not.toMatch(/collection/)
+    // `/` resolves to the current library's home for a signed-in user.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/library/lib1'))
   })
 
   test('drag reorder sends the CollectionBooksTable body', async () => {
@@ -203,5 +206,29 @@ describe('collection page', () => {
     await user.click(screen.getByRole('button', { name: 'Open RSS Feed' }))
     expect(useUiStore.getState().modals.rssFeed?.entity).toEqual({ id: 'col1', name: 'My Collection', type: 'collection', feed })
     expect(useSession.getState().user?.type).toBe('root')
+  })
+
+  test('a collection in another library switches to that library', async () => {
+    const { library } = useAppHandlers([makeLibrary('lib1'), makeLibrary('lib2')])
+    signIn(makeUser('root'))
+    serveCollection(makeCollection({ libraryId: 'lib2' }))
+    renderApp('/collection/col1')
+    await screen.findByRole('heading', { name: 'My Collection' })
+    expect(useLibraryStore.getState().currentLibraryId).toBe('lib2')
+    expect(library).toHaveBeenCalledWith('lib2')
+  })
+
+  test('collection_updated from another library or for another collection is ignored', async () => {
+    signIn(makeUser('root'))
+    serveCollection(makeCollection())
+    renderApp('/collection/col1')
+    await screen.findByRole('heading', { name: 'My Collection' })
+    const socket = sockets.at(-1)
+    // The handler writes the cache synchronously, so the cache is checked right after each event.
+    act(() => socket?.trigger('collection_updated', makeCollection({ name: 'Other Library', libraryId: 'lib2' })))
+    act(() => socket?.trigger('collection_updated', makeCollection({ id: 'col2', name: 'Other Collection' })))
+    expect(queryClient.getQueryData<ExpandedCollection>(collectionKeys.collection('col1'))?.name).toBe('My Collection')
+    act(() => socket?.trigger('collection_updated', makeCollection({ name: 'Renamed' })))
+    expect(await screen.findByRole('heading', { name: 'Renamed' })).toBeInTheDocument()
   })
 })

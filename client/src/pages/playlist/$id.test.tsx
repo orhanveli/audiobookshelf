@@ -2,11 +2,14 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw/http'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { playlistKeys } from '@/api/playlists'
+import { queryClient } from '@/api/query-client'
 import type { ExpandedPlaylist } from '@/api/types/collections'
 import { bus } from '@/lib/bus'
 import { toast } from '@/lib/toast'
+import { useLibraryStore } from '@/stores/library'
 import { useUiStore } from '@/stores/ui'
-import { makeUser, renderApp, signIn, useAppHandlers } from '@/test/app'
+import { makeLibrary, makeUser, renderApp, signIn, useAppHandlers } from '@/test/app'
 import { makeBook, makePlaylist } from '@/test/collections-fixtures'
 import { fakeSocketModule, sockets } from '@/test/fake-socket'
 import { apiPath, server } from '@/test/msw'
@@ -40,6 +43,14 @@ describe('playlist page', () => {
     expect(await screen.findByRole('heading', { name: 'My Playlist' })).toBeInTheDocument()
     expect(screen.getByText('Playlist description')).toBeInTheDocument()
     expect(rowTitles()).toEqual(['Book One', 'Episode One'])
+  })
+
+  test('an unknown playlist goes home', async () => {
+    signIn(makeUser('root'))
+    server.use(http.get(apiPath('/api/playlists/nope'), () => new HttpResponse('Not found', { status: 404 })))
+    const { router } = renderApp('/playlist/nope')
+    // `/` resolves to the current library's home for a signed-in user.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/library/lib1'))
   })
 
   test('drag reorder sends the PlaylistItemsTable body', async () => {
@@ -176,6 +187,31 @@ describe('playlist page', () => {
     await userEvent.setup().click(screen.getAllByRole('button', { name: 'Edit' })[0])
     expect(useUiStore.getState().modals.editPlaylist?.playlist.id).toBe('pl1')
     sockets.at(-1)?.trigger('playlist_updated', makePlaylist({ name: 'Renamed' }))
+    expect(await screen.findByRole('heading', { name: 'Renamed' })).toBeInTheDocument()
+  })
+
+  test('a playlist in another library switches to that library', async () => {
+    const { library } = useAppHandlers([makeLibrary('lib1'), makeLibrary('lib2')])
+    signIn(makeUser('root'))
+    servePlaylist(makePlaylist({ libraryId: 'lib2' }))
+    renderApp('/playlist/pl1')
+    await screen.findByRole('heading', { name: 'My Playlist' })
+    expect(useLibraryStore.getState().currentLibraryId).toBe('lib2')
+    expect(library).toHaveBeenCalledWith('lib2')
+  })
+
+  test('playlist_updated for another user, library or playlist is ignored', async () => {
+    signIn(makeUser('root'))
+    servePlaylist(makePlaylist())
+    renderApp('/playlist/pl1')
+    await screen.findByRole('heading', { name: 'My Playlist' })
+    const socket = sockets.at(-1)
+    // The handler writes the cache synchronously, so the cache is checked right after each event.
+    act(() => socket?.trigger('playlist_updated', makePlaylist({ name: 'Other User', userId: 'user-id' })))
+    act(() => socket?.trigger('playlist_updated', makePlaylist({ name: 'Other Library', libraryId: 'lib2' })))
+    act(() => socket?.trigger('playlist_updated', makePlaylist({ id: 'pl2', name: 'Other Playlist' })))
+    expect(queryClient.getQueryData<ExpandedPlaylist>(playlistKeys.playlist('pl1'))?.name).toBe('My Playlist')
+    act(() => socket?.trigger('playlist_updated', makePlaylist({ name: 'Renamed' })))
     expect(await screen.findByRole('heading', { name: 'Renamed' })).toBeInTheDocument()
   })
 })

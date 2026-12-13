@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useBookCoverAspectRatio } from '@/api/libraries'
 import { CollectionCover } from '@/components/covers/CollectionCover'
 import { Btn } from '@/components/ui/Btn'
@@ -31,12 +31,15 @@ export function EditModal() {
   const collectionName = collection?.name
   const books = collection?.books || []
 
-  // Legacy `watch: show`: init on every open.
-  useEffect(() => {
-    if (!show) return
-    setNewCollectionName(collectionName ?? null)
-    setNewCollectionDescription(collection?.description || '')
-  }, [show])
+  // Legacy `watch: show`: init on every open, during render so no frame shows the previous open's values.
+  const [wasShown, setWasShown] = useState(false)
+  if (show !== wasShown) {
+    setWasShown(show)
+    if (show) {
+      setNewCollectionName(collectionName ?? null)
+      setNewCollectionDescription(collection?.description || '')
+    }
+  }
 
   const close = () => useUiStore.getState().closeGlobalModal('editCollection')
 

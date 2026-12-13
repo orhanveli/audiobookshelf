@@ -11,6 +11,19 @@ import { apiPath, server } from '@/test/msw'
 import { renderWithProviders } from '@/test/render'
 import { EditModal } from './EditModal'
 
+// Records every value the name input is rendered with (a rendered value is a painted one).
+const renderedValues = vi.hoisted(() => [] as unknown[])
+vi.mock('@/components/ui/TextInputWithLabel', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('@/components/ui/TextInputWithLabel')>()
+  return {
+    ...mod,
+    TextInputWithLabel: (props: Parameters<typeof mod.TextInputWithLabel>[0]) => {
+      renderedValues.push(props.value)
+      return mod.TextInputWithLabel(props)
+    }
+  }
+})
+
 const collection = makeCollection({ description: null }) as unknown as Collection
 
 describe('collections EditModal', () => {
@@ -65,5 +78,19 @@ describe('collections EditModal', () => {
     act(() => useUiStore.getState().openGlobalModal({ kind: 'editCollection', collection }))
     await screen.findByDisplayValue('My Collection')
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
+  })
+
+  test("a reopen never paints the previous open's values", async () => {
+    setupLibrary()
+    const first = makeCollection({ id: 'x1', name: 'First Name' }) as unknown as Collection
+    const second = makeCollection({ id: 'x2', name: 'Second Name' }) as unknown as Collection
+    renderWithProviders(<EditModal />)
+    act(() => useUiStore.getState().openGlobalModal({ kind: 'editCollection', collection: first }))
+    await screen.findByDisplayValue('First Name')
+    act(() => useUiStore.getState().closeGlobalModal('editCollection'))
+    renderedValues.length = 0
+    act(() => useUiStore.getState().openGlobalModal({ kind: 'editCollection', collection: second }))
+    await screen.findByDisplayValue('Second Name')
+    expect(renderedValues).not.toContain('First Name')
   })
 })

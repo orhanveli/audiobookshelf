@@ -2,14 +2,23 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw/http'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { qk } from '@/api/keys'
+import { ensureLibrary } from '@/api/libraries'
+import { queryClient } from '@/api/query-client'
 import type { AuthorWithItems } from '@/api/types/collections'
+import { useLibraryStore } from '@/stores/library'
 import { useUiStore } from '@/stores/ui'
-import { makeUser, renderApp, signIn, useAppHandlers } from '@/test/app'
+import { makeLibrary, makeUser, renderApp, signIn, useAppHandlers } from '@/test/app'
 import { makeBook } from '@/test/collections-fixtures'
 import { fakeSocketModule, sockets } from '@/test/fake-socket'
 import { apiPath, server } from '@/test/msw'
 
 vi.mock('socket.io-client', () => fakeSocketModule())
+// Pass-through spy: the route's ensureLibrary call is what the filter-data branch adds.
+vi.mock('@/api/libraries', async (orig) => {
+  const mod = await orig<typeof import('@/api/libraries')>()
+  return { ...mod, ensureLibrary: vi.fn(mod.ensureLibrary) }
+})
 
 const author: AuthorWithItems = {
   id: 'au1',
@@ -37,6 +46,7 @@ function serveAuthor() {
 
 beforeEach(() => {
   useAppHandlers()
+  vi.mocked(ensureLibrary).mockClear()
 })
 
 describe('author page', () => {
@@ -86,5 +96,25 @@ describe('author page', () => {
     expect(screen.getByRole('link', { name: '2 Books' })).toBeInTheDocument()
     sockets.at(-1)?.trigger('author_removed', { id: 'au1', libraryId: 'lib1' })
     await waitFor(() => expect(router.state.location.pathname).toBe('/library/lib1/bookshelf/authors'))
+  })
+
+  test('an author of the current library still loads the library when there is no filter data', async () => {
+    signIn(makeUser('root'))
+    expect(queryClient.getQueryData(qk.library('lib1'))).toBeUndefined()
+    serveAuthor()
+    renderApp('/author/au1')
+    await screen.findByRole('heading', { name: 'Author A' })
+    expect(ensureLibrary).toHaveBeenCalledWith('lib1')
+  })
+
+  test('an author of another library switches to that library', async () => {
+    useAppHandlers([makeLibrary('lib1'), makeLibrary('lib2')])
+    signIn(makeUser('root'))
+    queryClient.setQueryData(qk.library('lib1'), { library: makeLibrary('lib1'), filterdata: {} })
+    server.use(http.get(apiPath('/api/authors/au1'), () => HttpResponse.json({ ...author, libraryId: 'lib2' })))
+    renderApp('/author/au1')
+    await screen.findByRole('heading', { name: 'Author A' })
+    expect(ensureLibrary).toHaveBeenCalledWith('lib2')
+    expect(useLibraryStore.getState().currentLibraryId).toBe('lib2')
   })
 })

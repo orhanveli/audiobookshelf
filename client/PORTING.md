@@ -42,6 +42,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | `lib/hotkeys.ts` | `modal-hotkey` Escape went to the open modal | Still emitted; Modal does not listen (P4-R8), so only the listeners Task 6+ add see it | Bus contract unchanged |
 | `api/libraries.ts` `useLibrary` | `libraries/fetch` result kept in Vuex until the next `fetch` | `staleTime: Infinity` (`ensureLibrary` refreshes it on library change; socket events patch it) | SideRail and the filter inputs must not refetch per mount |
 | `components/app/Appbar.tsx` `isHttps` | `process.env.NODE_ENV === 'development'` counts as secure | `import.meta.env.DEV` | Same rule |
+| `components/app/SideRail.tsx` Playlists link on a fresh deep link | `numUserPlaylists` comes from `libraries/fetch`, which pages like `/collection/:id` skip when the library is already current, so on a fresh deep link the count stays 0 and Playlists is hidden until a library navigation | Shown: `useLibrary(currentLibraryId)` fetches the library, so the count is the server's | Coordinator ruling P4-R34: legacy hid it only through how its store happened to be filled; parity `collection-user-desktop` (0.06%) accepted |
 
 ### Task 4
 

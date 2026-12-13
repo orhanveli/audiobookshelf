@@ -2,6 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
 import { describe, expect, test, vi } from 'vitest'
 import type { Playlist } from '@/api/types/misc'
+import { api } from '@/lib/http'
 import { toast } from '@/lib/toast'
 import { useUiStore } from '@/stores/ui'
 import { setupLibrary } from '@/test/bookshelf'
@@ -9,6 +10,19 @@ import { makePlaylist } from '@/test/collections-fixtures'
 import { apiPath, server } from '@/test/msw'
 import { renderWithProviders } from '@/test/render'
 import { EditModal } from './EditModal'
+
+// Records every value the name input is rendered with (a rendered value is a painted one).
+const renderedValues = vi.hoisted(() => [] as unknown[])
+vi.mock('@/components/ui/TextInputWithLabel', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('@/components/ui/TextInputWithLabel')>()
+  return {
+    ...mod,
+    TextInputWithLabel: (props: Parameters<typeof mod.TextInputWithLabel>[0]) => {
+      renderedValues.push(props.value)
+      return mod.TextInputWithLabel(props)
+    }
+  }
+})
 
 const playlist = makePlaylist() as unknown as Playlist
 
@@ -35,13 +49,11 @@ describe('playlists EditModal', () => {
 
   test('unchanged fields send nothing', async () => {
     setupLibrary()
-    const patch = vi.fn()
-    server.use(http.patch(apiPath('/api/playlists/pl1'), () => (patch(), HttpResponse.json({}))))
+    const patch = vi.spyOn(api, 'patch')
     const { user } = renderWithProviders(<EditModal />)
     act(() => useUiStore.getState().openGlobalModal({ kind: 'editPlaylist', playlist }))
     await screen.findByDisplayValue('My Playlist')
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    await new Promise((r) => setTimeout(r, 50))
     expect(patch).not.toHaveBeenCalled()
   })
 
@@ -56,5 +68,19 @@ describe('playlists EditModal', () => {
     act(() => useUiStore.getState().confirm?.callback(true))
     await waitFor(() => expect(deleted).toHaveBeenCalled())
     await waitFor(() => expect(useUiStore.getState().modals.editPlaylist).toBeUndefined())
+  })
+
+  test("a reopen never paints the previous open's values", async () => {
+    setupLibrary()
+    const first = makePlaylist({ id: 'x1', name: 'First Name' }) as unknown as Playlist
+    const second = makePlaylist({ id: 'x2', name: 'Second Name' }) as unknown as Playlist
+    renderWithProviders(<EditModal />)
+    act(() => useUiStore.getState().openGlobalModal({ kind: 'editPlaylist', playlist: first }))
+    await screen.findByDisplayValue('First Name')
+    act(() => useUiStore.getState().closeGlobalModal('editPlaylist'))
+    renderedValues.length = 0
+    act(() => useUiStore.getState().openGlobalModal({ kind: 'editPlaylist', playlist: second }))
+    await screen.findByDisplayValue('Second Name')
+    expect(renderedValues).not.toContain('First Name')
   })
 })
