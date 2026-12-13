@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +30,7 @@ function scratchLibrary(base: string): Promise<string> {
   scratch ??= (async () => {
     // realpath: the scanner compares real paths (macOS `/var` is a link to `/private/var`).
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'abs-parity-readers-')))
+    process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
     for (const [title, file] of [
       ['Parity Pdf', 'sample.pdf'],
       ['Parity Comic', 'sample.cbz']
@@ -75,19 +76,50 @@ async function clickReadButton(page: Page, app: App, nth: number) {
   throw new Error(`parity reader: no card with a read button on ${page.url()}`)
 }
 
+const settled = { timeout: 15_000 }
+
+/** epubjs has drawn the book: the content iframe's body has text and its paginated column width. */
+const epubDrawn = (page: Page) =>
+  page.waitForFunction(
+    () => {
+      const doc = document.querySelector<HTMLIFrameElement>('#viewer iframe')?.contentDocument
+      return !!doc?.body?.innerText.trim() && getComputedStyle(doc.body).columnWidth !== 'auto'
+    },
+    null,
+    settled
+  )
+/** pdf.js has painted the page: the canvas has a size and an opaque centre pixel. */
+const pdfDrawn = (page: Page) =>
+  page.waitForFunction(
+    () => {
+      const c = document.querySelector<HTMLCanvasElement>('#reader canvas')
+      return !!c?.width && !!c.height && c.getContext('2d')!.getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] > 0
+    },
+    null,
+    settled
+  )
+/** The comic page image has decoded. */
+const comicDrawn = (page: Page) =>
+  page.waitForFunction(
+    () => {
+      const img = document.querySelector<HTMLImageElement>('#reader img')
+      return !!img?.complete && img.naturalWidth > 0
+    },
+    null,
+    settled
+  )
+
 /** Opens the reader on the `nth` ebook-only card of `library` (default: the fixture's only one, the epub). */
-async function openReader(page: Page, app: App, ready: string, library?: string, nth = 0) {
+async function openReader(page: Page, app: App, drawn: (page: Page) => Promise<unknown>, library?: string, nth = 0) {
   if (library) {
     await page.goto(`${appBase(page)}/library/${library}/bookshelf`)
     await page.waitForURL((u) => u.pathname.endsWith(`/library/${library}/bookshelf`), { timeout: 15_000 })
   }
   await clickReadButton(page, app, nth)
-  await page.locator(ready).first().waitFor({ timeout: 15_000 })
-  // Renderers lay out after load (epub pagination, pdf canvas, comic image decode).
-  await page.waitForTimeout(1500)
+  await drawn(page)
 }
 
-const epub = (page: Page, app: App) => openReader(page, app, '#viewer iframe')
+const epub = (page: Page, app: App) => openReader(page, app, epubDrawn)
 
 /** Picks the epub theme in the settings modal, then closes it with a backdrop click. */
 const theme = (name: 'Sepia' | 'Light') => async (page: Page, app: App) => {
@@ -95,7 +127,7 @@ const theme = (name: 'Sepia' | 'Light') => async (page: Page, app: App) => {
   await page.getByRole('button', { name: 'Ereader settings' }).click()
   await page.getByRole('button', { name, exact: true }).click()
   await page.mouse.click(20, page.viewportSize()!.height - 20)
-  await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Light', exact: true }).waitFor({ state: 'hidden' })
 }
 
 /** Opens the player on the first card with a play button (Book 1, the fixture's audiobook), paused, then the reader. */
@@ -137,7 +169,7 @@ export const routes: ParityRoute[] = [
     prepare: async (page, app) => {
       await epub(page, app)
       await page.getByRole('button', { name: 'Ereader settings' }).click()
-      await page.waitForTimeout(500)
+      await page.getByRole('button', { name: 'Light', exact: true }).waitFor()
     }
   },
   {
@@ -147,11 +179,11 @@ export const routes: ParityRoute[] = [
     prepare: async (page, app) => {
       await epub(page, app)
       await page.getByRole('button', { name: 'Table of contents menu' }).click()
-      await page.waitForTimeout(500)
+      await page.locator('.translate-x-0', { has: page.getByRole('button', { name: 'Close table of contents' }) }).waitFor()
     }
   },
   { name: 'epub-player-open', path: bookshelf, actor: 'user', prepare: withPlayer },
   // Title order in the scratch library: "Parity 1" (the cbz, titled by its ComicInfo.xml), then "Parity Pdf".
-  { name: 'comic', path: bookshelf, actor: 'user', prepare: async (page, app) => openReader(page, app, '#reader img', await scratchLibrary(appBase(page)), 0) },
-  { name: 'pdf', path: bookshelf, actor: 'user', prepare: async (page, app) => openReader(page, app, '#reader canvas', await scratchLibrary(appBase(page)), 1) }
+  { name: 'comic', path: bookshelf, actor: 'user', prepare: async (page, app) => openReader(page, app, comicDrawn, await scratchLibrary(appBase(page)), 0) },
+  { name: 'pdf', path: bookshelf, actor: 'user', prepare: async (page, app) => openReader(page, app, pdfDrawn, await scratchLibrary(appBase(page)), 1) }
 ]
