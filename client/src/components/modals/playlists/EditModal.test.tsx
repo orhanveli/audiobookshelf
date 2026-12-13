@@ -70,6 +70,7 @@ describe('playlists EditModal', () => {
     await waitFor(() => expect(useUiStore.getState().modals.editPlaylist).toBeUndefined())
   })
 
+  // Guards the render-phase init order; cannot fail with the real Modal (Radix Portal mounts after the init effect has run).
   test("a reopen never paints the previous open's values", async () => {
     setupLibrary()
     const first = makePlaylist({ id: 'x1', name: 'First Name' }) as unknown as Playlist

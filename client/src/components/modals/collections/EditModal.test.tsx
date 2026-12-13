@@ -80,6 +80,7 @@ describe('collections EditModal', () => {
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
   })
 
+  // Guards the render-phase init order; cannot fail with the real Modal (Radix Portal mounts after the init effect has run).
   test("a reopen never paints the previous open's values", async () => {
     setupLibrary()
     const first = makeCollection({ id: 'x1', name: 'First Name' }) as unknown as Collection
