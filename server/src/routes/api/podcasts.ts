@@ -199,9 +199,19 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
       .get('/libraries/:id/opml', requireLibraryAccess, async (c) => {
         const library = c.get('library')!
         const rows = await deps.db
-          .select({ title: podcasts.title, feedURL: podcasts.feedURL, description: podcasts.description, itunesPageURL: podcasts.itunesPageURL, language: podcasts.language })
+          // Legacy's columns and its association scope (mediaType 'podcast'): they make SQLite walk the author-names index (insertion order) as legacy does, not the mediaId index
+          .select({
+            id: podcasts.id,
+            feedURL: podcasts.feedURL,
+            title: podcasts.title,
+            description: podcasts.description,
+            itunesPageURL: podcasts.itunesPageURL,
+            language: podcasts.language,
+            libraryItemId: libraryItems.id,
+            libraryId: libraryItems.libraryId
+          })
           .from(podcasts)
-          .innerJoin(libraryItems, and(eq(podcasts.id, libraryItems.mediaId), eq(libraryItems.libraryId, library.id)))
+          .innerJoin(libraryItems, and(eq(podcasts.id, libraryItems.mediaId), eq(libraryItems.mediaType, 'podcast'), eq(libraryItems.libraryId, library.id)))
           .where(userPermissionPodcastWhere(c.get('user')!))
         return c.body(generateOpml(rows), 200, { 'content-type': 'application/xml; charset=utf-8' })
       })

@@ -103,6 +103,25 @@ describe('POST /podcasts/opml/*', () => {
     expect(port.map((c) => [c.method, c.args[0], (c.args[1] as { id: string }).id, c.args[2]])).toEqual([['createPodcastsFromFeedUrls', ['https://example.com/a.xml'], folder.id, true]])
   })
 
+  // Legacy's Sequelize `findByPk` throws on an array or object id and its process exits (P2-R26): here nothing is found
+  test('an array or object libraryId / folderId is not found, nothing is written', async () => {
+    const { deps, rec, library, folder, call } = await setup()
+    const create = (libraryId: unknown, folderId: unknown) => call('/podcasts', { libraryId, folderId, path: join(folder.path!, 'X'), media: { metadata: {} } })
+    const opml = (libraryId: unknown, folderId: unknown) => call('/podcasts/opml/create', { feeds: ['https://example.com/a.xml'], libraryId, folderId })
+    const answers = [await create([library.id], folder.id), await create({ a: 1 }, folder.id), await create(library.id, [folder.id]), await opml(library.id, [folder.id]), await opml(library.id, { a: 1 }), await opml([library.id], folder.id)]
+    expect(await Promise.all(answers.map(async (res) => [res.status, await res.text()]))).toEqual([
+      [404, 'Library not found'],
+      [404, 'Library not found'],
+      [404, 'Folder not found'],
+      [404, 'Folder not found'],
+      [404, 'Folder not found'],
+      [404, 'Folder not found']
+    ])
+    expect(existsSync(join(folder.path!, 'X'))).toBe(false)
+    expect((await deps.db.select().from(podcasts)).length).toBe(1)
+    expect(rec.calls.filter((c) => c.port === 'podcastDownloads')).toEqual([])
+  })
+
   test('opml/parse of an array fails the request (legacy throws in htmlparser2 and its process exits)', async () => {
     const { call } = await setup()
     const res = await call('/podcasts/opml/parse', { opmlText: ['<outline type="rss" xmlUrl="https://example.com/a.xml"/>'] })

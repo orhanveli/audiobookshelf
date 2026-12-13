@@ -74,6 +74,8 @@ export const cases: ContractCase[] = [
   post('opml create without library (400)', '/api/podcasts/opml/create', 'admin', { feeds: ['https://example.com/a.xml'], folderId: podcastsFolder }),
   post('opml create with an unknown folder (404)', '/api/podcasts/opml/create', 'admin', { feeds: ['https://example.com/a.xml'], libraryId: podcastsLibrary, folderId: unknown }),
   post("opml create with another library's folder (404)", '/api/podcasts/opml/create', 'admin', { feeds: ['https://example.com/a.xml'], libraryId: podcastsLibrary, folderId: booksFolder }),
+  // An array libraryId is compared with `!==` (404); an array or object folderId goes to `findByPk`, which throws and stops legacy (P2-R26, unit-pinned)
+  post('opml create with an array libraryId (404)', '/api/podcasts/opml/create', 'admin', { feeds: ['https://example.com/a.xml'], libraryId: [podcastsLibrary], folderId: podcastsFolder }),
 
   // --- POST /podcasts: checks in legacy order (none of these writes) ---
   post('create as user (403)', '/api/podcasts', 'user', { media: { metadata: {} } }),
@@ -82,14 +84,15 @@ export const cases: ContractCase[] = [
   post('create with an invalid cron (400)', '/api/podcasts', 'admin', { media: { metadata: {}, autoDownloadSchedule: 'not a cron' } }),
   post('create in an unknown library (404)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: unknown, folderId: podcastsFolder }),
   post('create in an unknown folder (404)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: podcastsLibrary, folderId: booksFolder }),
+  // An array folderId is compared with `===` (404); an array or object libraryId goes to `findByPk`, which throws and stops legacy (P2-R26, unit-pinned)
+  post('create with an array folderId (404)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: podcastsLibrary, folderId: [podcastsFolder] }),
   post('create without path (400)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: podcastsLibrary, folderId: podcastsFolder }),
   post('create with a blank path (400)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: podcastsLibrary, folderId: podcastsFolder, path: '  ' }),
   post('create with a path outside the folder (400)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: podcastsLibrary, folderId: podcastsFolder, path: '{{media}}/books/Sneaky' }),
   post('create with a path climbing out of the folder (400)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: podcastsLibrary, folderId: podcastsFolder, path: '{{media}}/podcasts/../books/Sneaky' }),
   post('create at an existing item path (400)', '/api/podcasts', 'admin', { media: { metadata: {} }, libraryId: podcastsLibrary, folderId: podcastsFolder, path: '{{media}}/podcasts/Fixture Podcast' }),
 
-  // --- POST /podcasts that writes, then the library's OPML on the same pair. Legacy lists the podcasts in index order of their
-  // random `mediaId`, so each OPML read below is placed where the actor sees at most one podcast with a feed URL. ---
+  // --- POST /podcasts that writes, then the library's OPML on the same pair (podcasts in insertion order, compared byte for byte) ---
   create(
     'create an explicit podcast',
     {
@@ -142,8 +145,9 @@ export const cases: ContractCase[] = [
     ...createdRows(4, 1)
   ]),
   create('create the same path again (400)', { libraryId: podcastsLibrary, folderId: podcastsFolder, path: '{{media}}/podcasts/Bare', media: { metadata: {} } }, [...createdRows(6, 3), ...createdRows(5, 2), ...createdRows(4, 1)]),
-  // Now also the `adult`-tagged one (not explicit): `guest` sees only it, `tagged` still nothing; `restricted` has no podcast library.
-  ...(['guest', 'tagged', 'restricted'] as const).map((as) => opmlAfterCreates(as, 'all creates')),
+  // Now also the `adult`-tagged one (not explicit): `admin` sees both outlines in insertion order, `guest` only the tagged one,
+  // `tagged` still nothing; `restricted` has no podcast library.
+  ...(['admin', 'guest', 'tagged', 'restricted'] as const).map((as) => opmlAfterCreates(as, 'all creates')),
 
   // --- GET /libraries/:id/opml on the fixture: its only podcast has no feed URL, so every allowed actor gets an empty body ---
   ...actors.map((as): ContractCase => ({ name: `podcasts: opml of the podcast library as ${as}`, method: 'GET', path: `/api/libraries/${podcastsLibrary}/opml`, as })),

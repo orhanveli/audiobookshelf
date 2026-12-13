@@ -1,7 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test'
+import { EventEmitter } from 'node:events'
+import type http from 'node:http'
+import { PassThrough } from 'node:stream'
+import { gzipSync } from 'node:zlib'
 import { PODCAST_FEED_XML } from '../../../contract/stubs/podcasts'
 import type { AppConfig } from '../../src/config'
 import { findMatchingEpisodesInFeed, getPodcastFeed, parsePodcastRssFeedXml } from '../../src/lib/podcast-feed'
+import { ProtocolChangeError, type SafeFetchHooks } from '../../src/lib/safe-fetch'
 import legacy from '../fixtures/podcast-feed.json'
 import { EPISODE_SEARCHES } from './opml-podcasts'
 
@@ -81,6 +86,11 @@ describe('getPodcastFeed', () => {
           return new Response(Buffer.from(xml, 'latin1'), { headers: { 'content-type': 'text/xml; charset=ISO-8859-1' } })
         }
         if (path === '/empty.xml') return new Response('')
+        if (path === '/moved.xml') return Response.redirect('/gzip-latin1.xml', 302)
+        if (path === '/gzip-latin1.xml') {
+          const xml = PODCAST_FEED_XML.replace('<title>Stub Podcast</title>', '<title>Café</title>')
+          return new Response(gzipSync(Buffer.from(xml, 'latin1')), { headers: { 'content-type': 'text/xml; charset=iso-8859-1', 'content-encoding': 'gzip' } })
+        }
         return new Response('boom', { status: 500 })
       }
     })
@@ -113,9 +123,64 @@ describe('getPodcastFeed', () => {
     expect(errors.mock.calls.some((c) => c[1] === `[podcastUtils] getPodcastFeed: Invalid podcast feed request response (http://127.0.0.1:${server.port}/empty.xml)`)).toBe(true)
   })
 
+  test('guarded (node http, pinned address): a redirect, a gzip latin1 body and legacy headers', async () => {
+    const hooks: SafeFetchHooks = { isBlocked: () => false, lookup: async () => [{ address: '127.0.0.1', family: 4 }] }
+    const url = `http://feed.test:${server.port}/moved.xml`
+    const feed = await getPodcastFeed(url, cfg(GUARDED), false, hooks)
+    expect([feed!.metadata.title, feed!.metadata.feedUrl, feed!.episodes!.length]).toEqual(['Café', url, 3])
+    expect([seen!.get('host'), seen!.get('user-agent'), seen!.get('accept-encoding')]).toEqual([`feed.test:${server.port}`, 'audiobookshelf (+https://audiobookshelf.org; like iTMS)', 'gzip, compress, deflate'])
+  })
+
   test('an SSRF-blocked URL is null, with legacy log line and the filter error', async () => {
     expect(await getPodcastFeed(`http://127.0.0.1:${server.port}/feed.xml`, cfg(GUARDED))).toBeNull()
     const call = errors.mock.calls.find((c) => c[1] === '[podcastUtils] getPodcastFeed Error')!
     expect((call[2] as Error).message).toBe('Call to 127.0.0.1 is blocked.')
+  })
+})
+
+/** A stand-in for node's http(s).request answering by URL (a missing URL is a 404); records the URLs asked for. */
+function fakeClient(answers: Record<string, { status: number; headers?: Record<string, string>; body?: string }>, asked: string[]): typeof http.request {
+  return ((url: URL, _options: http.RequestOptions, callback: (res: http.IncomingMessage) => void) => {
+    const req = new EventEmitter() as EventEmitter & { end(): void }
+    req.end = () => {
+      asked.push(String(url))
+      const answer = answers[String(url)] ?? { status: 404 }
+      const res = Object.assign(new PassThrough(), { statusCode: answer.status, statusMessage: '', headers: answer.headers ?? {} })
+      callback(res as never)
+      res.end(answer.body ?? '')
+    }
+    return req
+  }) as never
+}
+
+// Legacy (P2-R36): the filter's agent serves the first URL's protocol only, so a redirect to the other protocol fails
+describe('getPodcastFeed: a guarded redirect that changes protocol', () => {
+  const lookup: SafeFetchHooks['lookup'] = async () => [{ address: '8.8.8.8', family: 4 }]
+  const feed = { status: 200, headers: { 'content-type': 'application/rss+xml' }, body: PODCAST_FEED_XML }
+
+  test('http to https: the https form of the original URL is requested instead (not the target), logged, and is the answer feedUrl', async () => {
+    const asked: string[] = []
+    const request = fakeClient({ 'http://pub.test/feed.xml': { status: 301, headers: { location: 'https://cdn.test/other.xml' } }, 'https://pub.test/feed.xml': feed }, asked)
+    const result = await getPodcastFeed('http://pub.test/feed.xml', cfg(GUARDED), false, { lookup, request })
+    expect(asked).toEqual(['http://pub.test/feed.xml', 'https://pub.test/feed.xml'])
+    // the client posts this to POST /podcasts, which stores it as the podcast's feedURL
+    expect(result!.metadata.feedUrl).toBe('https://pub.test/feed.xml')
+    expect((console.info as Mock<typeof console.info>).mock.calls.some((c) => c.includes('Redirection from http to https detected. Upgrading Request') && c.includes('https://cdn.test/other.xml'))).toBe(true)
+  })
+
+  test('https to http: null (legacy 404 on /podcasts/feed), with the error logged; the target is never requested', async () => {
+    const asked: string[] = []
+    const request = fakeClient({ 'https://pub.test/feed.xml': { status: 302, headers: { location: 'http://pub.test/feed.xml' } }, 'http://pub.test/feed.xml': feed }, asked)
+    expect(await getPodcastFeed('https://pub.test/feed.xml', cfg(GUARDED), false, { lookup, request })).toBeNull()
+    expect(asked).toEqual(['https://pub.test/feed.xml'])
+    const call = errors.mock.calls.find((c) => c[1] === '[podcastUtils] getPodcastFeed Error')!
+    expect(call[2]).toBeInstanceOf(ProtocolChangeError)
+  })
+
+  test('an upgraded URL that redirects back to http gives null (no loop)', async () => {
+    const asked: string[] = []
+    const request = fakeClient({ 'http://pub.test/feed.xml': { status: 301, headers: { location: 'https://pub.test/feed.xml' } }, 'https://pub.test/feed.xml': { status: 301, headers: { location: 'http://pub.test/feed.xml' } } }, asked)
+    expect(await getPodcastFeed('http://pub.test/feed.xml', cfg(GUARDED), false, { lookup, request })).toBeNull()
+    expect(asked).toEqual(['http://pub.test/feed.xml', 'https://pub.test/feed.xml'])
   })
 })

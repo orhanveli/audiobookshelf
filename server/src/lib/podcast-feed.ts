@@ -4,7 +4,7 @@ import { parseString } from 'xml2js'
 import type { AppConfig } from '../config'
 import Fuse from './fuse.cjs'
 import { logger } from './logger'
-import { safeFetch } from './safe-fetch'
+import { ProtocolChangeError, safeFetch, type SafeFetchHooks } from './safe-fetch'
 import { sanitize, stripAllTags } from './sanitize'
 
 /** A node of xml2js' default output: child elements as arrays, attributes under `$`, text under `_`. */
@@ -308,9 +308,10 @@ export async function parsePodcastRssFeedXml(xml: string, excludeEpisodeMetadata
  * Legacy `getPodcastFeed(feedUrl, excludeEpisodeMetadata)`: the feed through the SSRF guard (`safeFetch`, timeout
  * `PODCAST_DOWNLOAD_TIMEOUT`), parsed, with `metadata.feedUrl` set to the URL asked for (it may be a private feed). Any failure
  * (blocked address, network error, a status outside 2xx as axios rejects it, a body that is not RSS) is logged and gives null.
- * Callers pass `deps.config`.
+ * With the filter on, a redirect that changes protocol fails as legacy's agent does: from an `http://` feed to https the `https://`
+ * form of the original URL is requested instead (and becomes `feedUrl`), any other change gives null. Callers pass `deps.config`.
  */
-export async function getPodcastFeed(feedUrl: string, cfg: Pick<AppConfig, 'ssrf' | 'podcastDownloadTimeout'>, excludeEpisodeMetadata = false): Promise<PodcastFeed | null> {
+export async function getPodcastFeed(feedUrl: string, cfg: Pick<AppConfig, 'ssrf' | 'podcastDownloadTimeout'>, excludeEpisodeMetadata = false, hooks: SafeFetchHooks = {}): Promise<PodcastFeed | null> {
   logger.debug(`[podcastUtils] getPodcastFeed for "${feedUrl}"`)
 
   let userAgent = 'audiobookshelf (+https://audiobookshelf.org; like iTMS)'
@@ -323,9 +324,11 @@ export async function getPodcastFeed(feedUrl: string, cfg: Pick<AppConfig, 'ssrf
       feedUrl,
       {
         timeoutMs: cfg.podcastDownloadTimeout,
-        headers: { Accept: 'application/rss+xml, application/xhtml+xml, application/xml, */*;q=0.8', 'Accept-Encoding': 'gzip, compress, deflate', 'User-Agent': userAgent }
+        headers: { Accept: 'application/rss+xml, application/xhtml+xml, application/xml, */*;q=0.8', 'Accept-Encoding': 'gzip, compress, deflate', 'User-Agent': userAgent },
+        stopOnProtocolChange: true
       },
-      cfg.ssrf
+      cfg.ssrf,
+      hooks
     )
     const bytes = Buffer.from(await response.arrayBuffer())
     // axios' default `validateStatus`
@@ -347,6 +350,11 @@ export async function getPodcastFeed(feedUrl: string, cfg: Pick<AppConfig, 'ssrf
     payload.podcast.metadata.feedUrl = feedUrl
     return payload.podcast
   } catch (error) {
+    // Check for failures due to redirecting from http to https. If original url was http, upgrade to https and try again
+    if (error instanceof ProtocolChangeError && feedUrl.startsWith('http://') && error.target.protocol === 'https:') {
+      logger.info('Redirection from http to https detected. Upgrading Request', error.target.href)
+      return getPodcastFeed(feedUrl.replace('http://', 'https://'), cfg, excludeEpisodeMetadata, hooks)
+    }
     logger.error('[podcastUtils] getPodcastFeed Error', error)
     return null
   }
