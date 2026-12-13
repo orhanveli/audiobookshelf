@@ -36,10 +36,15 @@ export async function loginActors(server: ServerHandle, only?: Set<Actor>): Prom
 
 /**
  * Fill `{{accessToken}}` / `{{refreshToken}}` with this server's tokens for the request's actor, `{{stubOrigin}}` with the stub's
- * origin, and `{{setup.<n>.<key>…}}` with a value from the JSON body this server answered to the case's setup request `n`.
+ * origin, `{{media}}` with this server's own media root (a path the request names, such as a library file to use as a cover), and
+ * `{{setup.<n>.<key>…}}` with a value from the JSON body this server answered to the case's setup request `n`.
  */
-function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stubOrigin?: string, setupBodies: unknown[] = []) {
+function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stubOrigin?: string, mediaDir?: string, setupBodies: unknown[] = []) {
   const value = (placeholder: string): string => {
+    if (placeholder === 'media') {
+      if (!mediaDir) throw new Error(`case "${c.name}": {{media}} but no media root`)
+      return mediaDir
+    }
     if (placeholder === 'stubOrigin') {
       if (!stubOrigin) throw new Error(`case "${c.name}": {{stubOrigin}} but no stub server is running`)
       return stubOrigin
@@ -60,7 +65,7 @@ function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stub
   }
 }
 
-const PLACEHOLDER = /\{\{(accessToken|refreshToken|stubOrigin|setup\.\d+(?:\.[^.{}]+)+)\}\}/g
+const PLACEHOLDER = /\{\{(accessToken|refreshToken|stubOrigin|media|setup\.\d+(?:\.[^.{}]+)+)\}\}/g
 
 /** `setup.<n>.<key>.<key>…`: a string or number at that key path of setup response `n` (array indexes are keys too). Anything else is a broken case. */
 function setupValue(caseName: string | undefined, placeholder: string, setupBodies: unknown[]): string {
@@ -92,7 +97,7 @@ export async function startStubIfNeeded(selected: ContractCase[], dir?: string):
 export async function capture(server: ServerHandle, tokens: Tokens, c: ContractRequest, stubOrigin?: string, setupBodies: unknown[] = []): Promise<Captured> {
   // An actor without a login (S2 adds `tagged` to the fixture) must never go out as anonymous; checked before any placeholder fill.
   if (c.as !== 'anon' && !tokens[c.as]) throw new Error(`no fixture credentials for actor "${c.as}"`)
-  const { path: casePath, headers: caseHeaders, body: caseBody, multipart } = fillTokens(tokens, c, stubOrigin, setupBodies)
+  const { path: casePath, headers: caseHeaders, body: caseBody, multipart } = fillTokens(tokens, c, stubOrigin, server.mediaDir, setupBodies)
   // Header names are case-insensitive: lower-case the case's, then add ours only where the case didn't set one (the case wins).
   const headers: Record<string, string> = Object.fromEntries(Object.entries(caseHeaders).map(([k, v]) => [k.toLowerCase(), v]))
   if (c.as !== 'anon') {
