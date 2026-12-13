@@ -91,8 +91,7 @@ export function Schedule({ libraryItem, setProcessing }: ItemEditTabProps) {
                   <TextInput type="number" value={form.newMaxEpisodesToKeep} onChange={(v) => set({ newMaxEpisodesToKeep: v })} onCommit={(v) => set({ newMaxEpisodesToKeep: cleanCount(v) })} noSpinner paddingX={1} textCenter className="w-10 text-base" />
                   <Tooltip text={strings.LabelMaxEpisodesToKeepHelp}>
                     <p className="pl-4 text-base">
-                      {strings.LabelMaxEpisodesToKeep}
-                      <span className="material-symbols icon-text">info</span>
+                      {strings.LabelMaxEpisodesToKeep} <span className="material-symbols icon-text">info</span>
                     </p>
                   </Tooltip>
                 </div>
@@ -100,8 +99,7 @@ export function Schedule({ libraryItem, setProcessing }: ItemEditTabProps) {
                   <TextInput type="number" value={form.newMaxNewEpisodesToDownload} onChange={(v) => set({ newMaxNewEpisodesToDownload: v })} onCommit={(v) => set({ newMaxNewEpisodesToDownload: cleanCount(v) })} noSpinner paddingX={1} textCenter className="w-10 text-base" />
                   <Tooltip text={strings.LabelUseZeroForUnlimited}>
                     <p className="pl-4 text-base">
-                      {strings.LabelMaxEpisodesToDownloadPerCheck}
-                      <span className="material-symbols icon-text">info</span>
+                      {strings.LabelMaxEpisodesToDownloadPerCheck} <span className="material-symbols icon-text">info</span>
                     </p>
                   </Tooltip>
                 </div>

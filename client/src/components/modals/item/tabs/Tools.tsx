@@ -46,8 +46,7 @@ export function Tools({ libraryItem }: ItemEditTabProps) {
             <div className="grow" />
             <div>
               <Btn to={`/audiobook/${libraryItemId}/manage?tool=m4b`} className="flex items-center">
-                {strings.ButtonOpenManager}
-                <span className="material-symbols text-lg ml-2">launch</span>
+                {strings.ButtonOpenManager} <span className="material-symbols text-lg ml-2">launch</span>
               </Btn>
             </div>
           </div>
@@ -65,8 +64,7 @@ export function Tools({ libraryItem }: ItemEditTabProps) {
             <div className="grow" />
             <div>
               <Btn to={`/audiobook/${libraryItemId}/manage?tool=embed`} className="flex items-center">
-                {strings.ButtonOpenManager}
-                <span className="material-symbols text-lg ml-2">launch</span>
+                {strings.ButtonOpenManager} <span className="material-symbols text-lg ml-2">launch</span>
               </Btn>
               {!isMetadataEmbedQueued && !isEmbedTaskRunning && (
                 <Btn className="w-full mt-4" small onClick={(e) => (e.stopPropagation(), quickEmbed())}>

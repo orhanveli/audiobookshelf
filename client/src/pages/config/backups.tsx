@@ -120,7 +120,8 @@ export function Page() {
         )}
 
         <div className="flex items-center py-2">
-          <ToggleSwitch value={enableBackups} size="sm" disabled={updatingServerSettings} onChange={(v) => (setEnableBackups(v), void updateBackupsSettings({ enable: v }))} />
+          {/* Legacy passed `small`, which is not a ToggleSwitch prop: the default size. */}
+          <ToggleSwitch value={enableBackups} disabled={updatingServerSettings} onChange={(v) => (setEnableBackups(v), void updateBackupsSettings({ enable: v }))} />
           <Tooltip text={strings.LabelBackupsEnableAutomaticBackupsHelp}>
             <p className="pl-4 text-lg">
               {strings.LabelBackupsEnableAutomaticBackups} <span className="material-symbols icon-text">info</span>
