@@ -62,6 +62,13 @@ export class Logger {
   trace(...args: unknown[]): void {
     this.write(LogLevel.TRACE, 'TRACE', 'debug', args)
   }
+  /**
+   * A console line with no level, no `[timestamp] LEVEL:` prefix and no sinks: legacy's plain `console.*` calls, and the log
+   * writers' own failures (logging those through the sinks would loop). Strings are cleaned like the levelled lines.
+   */
+  raw(method: 'log' | 'debug' | 'info' | 'warn' | 'error', ...args: unknown[]): void {
+    this.out[method](...args.map((a) => (typeof a === 'string' ? a.replace(CONTROL_CHARACTERS, ' ') : a)))
+  }
   debug(...args: unknown[]): void {
     this.write(LogLevel.DEBUG, 'DEBUG', 'debug', args)
   }
