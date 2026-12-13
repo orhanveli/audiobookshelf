@@ -2,6 +2,7 @@ import type { Library } from '@/api/types/library'
 import type { LibraryItem, PodcastEpisode } from '@/api/types/library-item'
 import type { Author, Collection, MediaItemShare, Playlist, PodcastEpisodeDownload, RssFeed, Series, Task } from '@/api/types/misc'
 import type { EReaderDevice, MediaProgress, OnlineUser, User } from '@/api/types/user'
+import type { NotificationSettings } from '@/api/types/config-b'
 
 // The Socket.IO protocol of the legacy server, unchanged. Payloads are what legacy/server emits.
 
@@ -103,7 +104,7 @@ export interface ServerToClientEvents {
   share_closed: (share: MediaItemShare) => void
   user_added: (user: User) => void
   user_removed: (user: User) => void
-  notifications_updated: (settings: Record<string, unknown>) => void
+  notifications_updated: (settings: NotificationSettings) => void
   log: (entry: ServerLogEntry) => void
   cover_search_result: (payload: { requestId: string; provider: string; covers: string[]; total: number }) => void
   cover_search_complete: (payload: { requestId: string }) => void
