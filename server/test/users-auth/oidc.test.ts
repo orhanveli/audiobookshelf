@@ -141,10 +141,22 @@ describe('id_token signatures (ruling P2-R50)', () => {
     const rs = await setup()
     expect(errorOf((await rs.webLogin({ _alg: 'none' })).callback)).toBe('Error in callback')
   })
+
+  test('an algorithm setting named like a prototype key is not taken for HMAC', async () => {
+    const { webLogin } = await setup({ authOpenIDTokenSigningAlgorithm: 'constructor' })
+    expect(errorOf((await webLogin({ _alg: 'HS256' })).callback)).toBe('Error in callback')
+  })
+
+  test('algorithm confusion: an HS256 id_token while RS256 is configured is refused', async () => {
+    const { webLogin, deps } = await setup()
+    expect(errorOf((await webLogin({ _alg: 'HS256' })).callback)).toBe('Error in callback')
+    expect(await deps.db.select().from(users).where(eq(users.username, 'oidcuser'))).toEqual([])
+  })
 })
 
 describe('callback without parameters (v5 passport strategy restart)', () => {
-  test.each([[''], ['?iss=https%3A%2F%2Fidp.example']])('%p with a session starts a new authorization request, which completes', async (search) => {
+  // Only v5's callback parameters count (`pickCb`): a third-party initiated login (OIDC Core §4) or unrelated keys still restart.
+  test.each([[''], ['?iss=https%3A%2F%2Fidp.example'], ['?iss=https%3A%2F%2Fidp.example&login_hint=u&target_link_uri=x'], ['?foo=1'], ['?code_verifier=v']])('%p with a session starts a new authorization request, which completes', async (search) => {
     const { get } = await setup()
     const jar: Jar = {}
     const start = keep(jar, await get('/auth/openid?callback=' + encodeURIComponent(`${BASE}/login`)))

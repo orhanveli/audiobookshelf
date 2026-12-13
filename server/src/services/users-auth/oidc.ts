@@ -87,7 +87,14 @@ function clientSecretBasicV5(secret: string): client.ClientAuth {
 }
 
 /** HMAC algorithms v5 verified with the client secret (`secretForAlg`). */
-const HMAC_HASH: Record<string, string> = { HS256: 'sha256', HS384: 'sha384', HS512: 'sha512' }
+const HMAC_HASH = new Map([
+  ['HS256', 'sha256'],
+  ['HS384', 'sha384'],
+  ['HS512', 'sha512']
+])
+
+/** v5 `pickCb` (`openid-client/lib/client.js:44-59`): the only query keys its strategy counts as callback parameters. */
+const V5_CALLBACK_PARAMS = new Set(['access_token', 'code', 'error_description', 'error_uri', 'error', 'expires_in', 'id_token', 'iss', 'response', 'session_state', 'state', 'token_type'])
 
 /**
  * Ruling P2-R50: v6 checks asymmetric id_token signatures against `jwks_uri` (`enableNonRepudiationChecks`) but refuses HS*;
@@ -100,7 +107,7 @@ function verifyIdTokenSignature(idToken: string | undefined, alg: string, secret
   const headerAlg = (JSON.parse(Buffer.from(header ?? '', 'base64url').toString()) as { alg?: unknown }).alg
   if (headerAlg === 'none' || alg === 'none') throw new Error('Unsigned id_token (alg none) refused')
   if (headerAlg !== alg) throw new Error(`unexpected JWT "alg" header parameter ${String(headerAlg)}`)
-  const hash = HMAC_HASH[alg]
+  const hash = HMAC_HASH.get(alg)
   if (!hash) return // asymmetric: v6 verified it through the JWKS
   const expected = createHmac(hash, secret).update(`${header}.${payload}`).digest()
   const given = Buffer.from(signature ?? '', 'base64url')
@@ -168,7 +175,7 @@ export class OidcService {
     const config = new client.Configuration(server, s.authOpenIDClientID!, { id_token_signed_response_alg: s.authOpenIDTokenSigningAlgorithm }, clientSecretBasicV5(s.authOpenIDClientSecret!))
     config.timeout = 10
     // v5 verified every id_token signature; v6 skips it unless asked, and refuses HS* when asked (verifyIdTokenSignature).
-    if (!HMAC_HASH[s.authOpenIDTokenSigningAlgorithm!]) client.enableNonRepudiationChecks(config)
+    if (!HMAC_HASH.has(s.authOpenIDTokenSigningAlgorithm!)) client.enableNonRepudiationChecks(config)
     // v5 allowed plain HTTP endpoints; keep providers on http working (porting/users-auth.md).
     if (Object.values(server).some(isHttpUrl)) client.allowInsecureRequests(config)
     this.configuration = config
@@ -343,7 +350,8 @@ export class OidcService {
     // Passport errors with 'Unknown authentication strategy' while openid is not an active method: Express's 500 page.
     if (!this.s.authActiveAuthMethods.includes('openid')) throw new OidcNotConfiguredError('Unknown authentication strategy "openid-client"')
     // v5's passport strategy: a callback with no parameters (or only `iss`, a third-party initiated login) starts a new request.
-    const params = Object.keys(query)
+    // shortcut: a bracketed key (`code[x]=1`) is a qs object here and dropped like v5's `code[x]`, but `code[]=1` counts as `code`; v5 drops it.
+    const params = Object.keys(query).filter((k) => V5_CALLBACK_PARAMS.has(k) && (typeof query[k] === 'string' || Array.isArray(query[k])))
     if (params.length === 0 || (params.length === 1 && params[0] === 'iss')) return this.restartAuthorization(config, session)
     if (query.code_verifier) session.code_verifier = String(query.code_verifier)
     // Legacy quirk (porting/users-auth.md): `mobile` holds the redirect_uri string, never `true`, so errors always take the web path.
