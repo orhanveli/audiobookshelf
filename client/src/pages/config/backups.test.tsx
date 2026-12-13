@@ -1,8 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { backupNavigation } from '@/components/tables/BackupsTable'
 import { routerBasePath } from '@/config'
+import { browser } from '@/lib/browser'
 import * as download from '@/lib/download'
 import { api } from '@/lib/http'
 import { toast } from '@/lib/toast'
@@ -63,7 +63,7 @@ describe('config/backups', () => {
   it('restore: confirm dialog, GET /api/backups/:id/apply, then reload to ?backup=1', async () => {
     let applied = ''
     server.use(http.get(apiPath('/api/backups/:id/apply'), ({ params }) => ((applied = String(params.id)), HttpResponse.json({}))))
-    const replace = vi.spyOn(backupNavigation, 'replace').mockImplementation(() => {})
+    const replace = vi.spyOn(browser, 'replace').mockImplementation(() => {})
     const { user } = setup()
     const row = (await screen.findByText('/backups/b1.audiobookshelf')).closest('tr') as HTMLElement
     await user.click(within(row).getByRole('button', { name: 'Restore' }))

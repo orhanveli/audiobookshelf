@@ -3,6 +3,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 import { applyBackup, backupDownloadUrl, createBackup, deleteBackup, loadBackups as fetchBackups, uploadBackup } from '@/api/backups'
 import type { Backup, BackupsResponse } from '@/api/types/config-b'
 import { routerBasePath } from '@/config'
+import { browser } from '@/lib/browser'
 import { downloadFile } from '@/lib/download'
 import { bytesPretty, formatDatetime } from '@/lib/format'
 import { ApiError } from '@/lib/http'
@@ -16,13 +17,6 @@ import { FileInput } from '../ui/FileInput'
 import { LoadingIndicator } from '../ui/LoadingIndicator'
 import { Tooltip } from '../ui/Tooltip'
 import './BackupsTable.css'
-
-/** Legacy `location.replace` after a restore (jsdom cannot navigate, so tests spy on it). */
-export const backupNavigation = {
-  replace(url: string): void {
-    window.location.replace(url)
-  }
-}
 
 export interface BackupsTableHandle {
   loadBackups: () => void
@@ -76,7 +70,7 @@ export function BackupsTable({ onLoaded, ref }: { onLoaded: (data: BackupsRespon
     setIsApplyingBackup(true)
     try {
       await applyBackup(selectedBackup.id)
-      backupNavigation.replace(`${routerBasePath}/config/backups?backup=1`)
+      browser.replace(`${routerBasePath}/config/backups?backup=1`)
     } catch (error) {
       console.error('Failed to apply backup', error)
       toast.error(errorData(error) || strings.ToastBackupRestoreFailed)

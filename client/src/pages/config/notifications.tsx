@@ -47,7 +47,7 @@ export function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useSocketEvent('notifications_updated', (settings) => setNotificationSettings(settings as unknown as NotificationSettings))
+  useSocketEvent('notifications_updated', setNotificationSettings)
 
   const validateForm = () => {
     blurWithin(formRef.current)
