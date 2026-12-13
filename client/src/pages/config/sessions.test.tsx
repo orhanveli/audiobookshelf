@@ -44,7 +44,7 @@ describe('config/sessions', () => {
   it('next page and the user filter change the request', async () => {
     const { searches, user } = setup()
     await screen.findByText('Alpha')
-    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await user.click(screen.getByRole('button', { name: 'Next' }))
     await waitFor(() => expect(searches).toContain('?page=1&itemsPerPage=10&sort=updatedAt&desc=1'))
     await user.click(screen.getByRole('button', { name: /Filter by User/ }))
     await user.click(await screen.findByRole('menuitem', { name: 'bob' }))
@@ -96,8 +96,8 @@ describe('config/sessions', () => {
     await waitFor(() => expect(opens).toBeGreaterThan(0))
     // Page 2 of 3 with one session left (total 21 at 10 per page): deleting it moves back to page 1.
     server.use(http.get(apiPath('/api/sessions'), ({ request }) => (searches.push(new URL(request.url).search), HttpResponse.json({ sessions: [s('a', 'Alpha')], total: 21, numPages: 3, page: Number(new URL(request.url).searchParams.get('page')) }))))
-    await user.click(screen.getByRole('button', { name: 'Next page' }))
-    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await user.click(screen.getByRole('button', { name: 'Next' }))
     await waitFor(() => expect(searches.at(-1)).toContain('page=2'))
     await user.click((await screen.findByText('Alpha')).closest('tr')!.querySelector('td:nth-child(2)')!)
     await user.click(await screen.findByRole('button', { name: 'Delete' }))

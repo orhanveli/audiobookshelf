@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
+import { useEffect, useId, useImperativeHandle, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type Ref, type RefObject } from 'react'
 import { cn } from '@/lib/cn'
 import { stopAndPrevent } from '@/lib/dom'
 import { useStrings } from '@/lib/i18n'
@@ -19,6 +19,14 @@ export interface MultiSelectProps {
   onNewItem?: (item: string) => void
   onRemovedItem?: (item: string) => void
   className?: string
+  ref?: Ref<ChipInputHandle>
+}
+
+/** Legacy `$refs.<select>.isFocused` / `forceBlur()` of the chip inputs (batch edit's `blurBatchForm`). */
+export interface ChipInputHandle {
+  readonly isFocused: boolean
+  /** Synchronous: commits pending text as the blur commit does (calling `onChange` now), then blurs the input. */
+  forceBlur(): void
 }
 
 /** Paste handling of legacy `ui/MultiSelect.vue` and `ui/MultiSelectQueryInput.vue`: split on `;`, trim, drop empties and repeats. */
@@ -53,7 +61,7 @@ export function clickChipWrapper(e: MouseEvent, input: RefObject<HTMLInputElemen
 }
 
 /** Legacy `ui/MultiSelect.vue`: chips plus a free-text input with a filtered suggestion menu (Radix popover, legacy appended it to `body`). */
-export function MultiSelect({ value, onChange, items = [], label, disabled, readonly, showEdit, menuDisabled = false, onEdit, onNewItem, onRemovedItem, className }: MultiSelectProps) {
+export function MultiSelect({ value, onChange, items = [], label, disabled, readonly, showEdit, menuDisabled = false, onEdit, onNewItem, onRemovedItem, className, ref }: MultiSelectProps) {
   const strings = useStrings()
   const identifier = useId()
   const [textInput, setTextInput] = useState<string | null>(null)
@@ -163,6 +171,19 @@ export function MultiSelect({ value, onChange, items = [], label, disabled, read
       if (latest.current.textInput) submitForm()
     }, 50)
   }
+
+  // Legacy `forceBlur`: the blur commit, now; the input's own blur then sees `isFocused` false and does nothing.
+  useImperativeHandle(ref, () => ({
+    get isFocused() {
+      return latest.current.isFocused
+    },
+    forceBlur() {
+      latest.current.isFocused = false
+      setIsFocused(false)
+      if (latest.current.textInput) submitForm()
+      inputRef.current?.blur()
+    }
+  }))
 
   const clickWrapper = (e: MouseEvent) => clickChipWrapper(e, inputRef, disabled, showMenu)
 

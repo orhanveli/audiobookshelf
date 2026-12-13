@@ -232,6 +232,14 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 
 | Where | Legacy | Here | Why |
 | ----- | ------ | ---- | --- |
+| `lib/upload-helpers.ts` `getItemsFromDrop` | A dropped item without a file-system entry (`webkitGetAsEntry()` is `null`, e.g. text dragged in with files) threw a `TypeError` inside the traversal: the promise never settled, so the whole drop staged nothing | The `null` entry is skipped; the rest of the drop is staged | Visible legacy bug fixed (P4-R39) |
+| `components/tables/UploadedFilesTable.tsx` type column | `{{ file.filetype }}` prints `false` for a file `checkFileType` did not recognise (shown in the Other Files table) | Same: prints `false` | User-visible legacy quirk, ported as is |
+| `pages/upload/index.tsx` upload cards | Cards are keyed by the item index, so a second drop reuses the cards and keeps text typed into the first drop's #1, #2 … | Same (`key={item.index}`) | User-visible legacy quirk, ported as is |
+| `components/modals/emails/UserEReaderDeviceModal.tsx` submit error | `error.response?.data?.toLowerCase()` threw when the error body was a non-null non-string (a JSON body; a network error has no response and short-circuits): console `TypeError`, no toast | Non-string bodies show `ToastDeviceAddFailed`, as any other failure | Console-only exception fixed by not throwing |
+| `routes/_authed/batch/index.tsx` loader | A failed `POST /api/items/batch/get` left `libraryItems` empty and `asyncData` read `libraryItems[0].mediaType`: Nuxt's error page with that `TypeError` | Same: the loader throws that `TypeError`, the root error screen shows it | User-visible legacy behaviour, ported as is |
+| `pages/batch/index.tsx` leave guard | With unsaved changes `beforeRouteLeave` cancelled the route change and set `window.location = to.path` (without the router base path) | Same full-page load, to the base-prefixed path (`routerBasePath + next.pathname`) | Under a base path the legacy URL missed the app; same page as legacy otherwise |
+| `pages/batch/index.tsx` Apply button | `<ui-btn small class="text-base">`: legacy CSS order let the button's `text-sm` win | `className` dropped: `Btn` merges classes with `tailwind-merge`, which would keep `text-base` and make the button bigger | Same look |
+| `pages/upload/index.tsx` `dragleave` | Reads the non-standard `e.fromElement` (undefined outside Chrome and Safari), so in Firefox the drop overlay hides on any child `dragleave` | Same check | User-visible legacy quirk, ported as is |
 
 ### Task 15
 

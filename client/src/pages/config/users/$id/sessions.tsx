@@ -142,9 +142,9 @@ export function UserSessionsPage({ id }: { id: string }) {
                 </table>
               </div>
               <div className="flex items-center justify-end py-1">
-                <IconBtn icon="arrow_back_ios_new" size={7} iconFontSize="1rem" className="mx-1" ariaLabel="Previous page" disabled={currentPage === 0} onClick={() => void loadSessions(currentPage - 1)} />
+                <IconBtn icon="arrow_back_ios_new" size={7} iconFontSize="1rem" className="mx-1" ariaLabel={strings.ButtonPrevious} disabled={currentPage === 0} onClick={() => void loadSessions(currentPage - 1)} />
                 <p className="text-sm mx-1">{getString('LabelPaginationPageXOfY', [currentPage + 1, numPages])}</p>
-                <IconBtn icon="arrow_forward_ios" size={7} iconFontSize="1rem" className="mx-1" ariaLabel="Next page" disabled={currentPage >= numPages - 1} onClick={() => void loadSessions(currentPage + 1)} />
+                <IconBtn icon="arrow_forward_ios" size={7} iconFontSize="1rem" className="mx-1" ariaLabel={strings.ButtonNext} disabled={currentPage >= numPages - 1} onClick={() => void loadSessions(currentPage + 1)} />
               </div>
             </div>
           ) : (
