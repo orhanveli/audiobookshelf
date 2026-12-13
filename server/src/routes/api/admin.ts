@@ -23,7 +23,8 @@ const isAdminOrUp = (user: AuthedUser) => user.type === 'admin' || user.type ===
  * `decodeURIComponent` throws: legacy's async handler rejects and the process exits (porting/admin.md, P2-R26).
  */
 function base64Param(c: Context): string | Response {
-  const raw = new URL(c.req.url).pathname.split('/').pop()!
+  // Non-strict routing (`http/base-path.ts`) lets one trailing slash through, as Express's `strict: false` does; the param is the segment before it.
+  const raw = new URL(c.req.url).pathname.replace(/\/$/, '').split('/').pop()!
   let once: string
   try {
     once = decodeURIComponent(raw)
@@ -92,7 +93,8 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
         logger.error(`[MiscController] Non-admin user "${user.username}" attempted to getAllTags`)
         return sendStatus(c, 403)
       }
-      return json(c, { tags: await tagsGenres.getAllTags() })
+      const tags = await tagsGenres.getAllTags()
+      return tags ? json(c, { tags }) : crash(c)
     })
     .post('/tags/rename', async (c) => {
       const user = c.get('user')!

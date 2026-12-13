@@ -115,4 +115,16 @@ describe('legacy throws answered with 500', () => {
     expect(await deps.areas.admin.tagsGenres.getAllTags()).toEqual(['adult'])
     expect(await deps.areas.admin.tagsGenres.getAllGenres()).toEqual(['Fiction', 'Mystery'])
   })
+  test('GET /tags with a non-string tag among two or more (legacy sort calls toLowerCase on it)', async () => {
+    const { deps, send } = await admin()
+    // A number gets in through a rename to a number (contract case `tags: rename to a number`).
+    deps.sqlite.run(`UPDATE books SET tags = '["adult", 5]' WHERE title = 'Book 1'`)
+    expect((await send('GET', '/tags')).status).toBe(500)
+    // Answered by the handler, not by a throw reaching app.onError.
+    expect(logs.error.mock.calls.flat().join(' ')).not.toContain('Unhandled error')
+    deps.sqlite.run(`UPDATE books SET tags = '[5]' WHERE title = 'Book 1'`)
+    const one = await send('GET', '/tags')
+    expect(one.status).toBe(200)
+    expect(await one.json()).toEqual({ tags: [5] })
+  })
 })

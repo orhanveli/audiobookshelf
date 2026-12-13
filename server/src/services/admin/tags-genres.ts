@@ -40,9 +40,17 @@ export class TagsGenresService {
     this.ports = ports
   }
 
-  /** Every tag of books, then podcasts, first-seen order, sorted case-insensitively. */
-  async getAllTags(): Promise<string[]> {
-    return (await this.allValues('tags')).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+  /**
+   * Every tag of books, then podcasts, first-seen order, sorted case-insensitively. Null where legacy's sort throws: a
+   * non-string tag (a rename to a number stores one) has no `toLowerCase` once two or more tags are compared.
+   */
+  async getAllTags(): Promise<string[] | null> {
+    const tags = await this.allValues('tags')
+    try {
+      return tags.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+    } catch {
+      return null
+    }
   }
 
   /** Every genre of books, then podcasts, first-seen order (legacy does not sort genres). */

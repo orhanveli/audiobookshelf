@@ -66,6 +66,17 @@ export const cases: ContractCase[] = [
   { name: 'tags: rename an unused tag', method: 'POST', path: '/api/tags/rename', body: { tag: 'nope', newTag: 'other' }, as: 'admin', mutates: true, dbTables: ['books', 'podcasts'] },
   { name: 'tags: delete as user (403)', method: 'DELETE', path: `/api/tags/${param('adult')}`, as: 'user' },
   { name: 'tags: delete', method: 'DELETE', path: `/api/tags/${param('adult')}`, as: 'admin', mutates: true, dbTables: ['books', 'podcasts'], files: [metadataOf(book1)], allow: [stamp('Book 1')] },
+  // One trailing slash still routes (Express `strict: false`); the param is the segment before it.
+  {
+    name: 'tags: delete with trailing slash',
+    method: 'DELETE',
+    path: `/api/tags/${param('adult')}/`,
+    as: 'admin',
+    mutates: true,
+    dbTables: ['books', 'podcasts'],
+    files: [metadataOf(book1)],
+    allow: [stamp('Book 1')]
+  },
   { name: 'tags: delete an unused tag', method: 'DELETE', path: `/api/tags/${param('nope')}`, as: 'admin', mutates: true, dbTables: ['books', 'podcasts'] },
   // Express cannot decode the param: its 400 page before the handler.
   { name: 'tags: delete, undecodable param (400)', method: 'DELETE', path: '/api/tags/%E0%A4%A', as: 'admin' },
@@ -106,6 +117,16 @@ export const cases: ContractCase[] = [
     dbTables: ['books', 'podcasts'],
     files: [metadataOf(bookSolo), metadataOf(book1)],
     allow: [stamp('Book Solo'), stamp('Book 1')]
+  },
+  {
+    name: 'genres: delete with trailing slash',
+    method: 'DELETE',
+    path: `/api/genres/${param('Mystery')}/`,
+    as: 'admin',
+    mutates: true,
+    dbTables: ['books', 'podcasts'],
+    files: [metadataOf(bookSolo)],
+    allow: [stamp('Book Solo')]
   },
   { name: 'genres: delete, undecodable param (400)', method: 'DELETE', path: '/api/genres/%E0%A4%A', as: 'admin' }
 ]
