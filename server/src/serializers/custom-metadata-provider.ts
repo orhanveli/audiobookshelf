@@ -12,6 +12,8 @@ export interface NewCustomMetadataProvider {
   url: string
   authHeaderValue: ProviderValue
 }
+/** What `CustomProviders.create` inserted: the values as sent, with the generated id and timestamps. */
+export type CreatedCustomMetadataProvider = NewCustomMetadataProvider & { id: string; createdAt: Date; updatedAt: Date }
 
 /** `getSlug()`. */
 export const providerSlug = (id: string) => `custom-${id}`
@@ -39,6 +41,6 @@ export function customMetadataProviderToJSON(row: CustomMetadataProviderRow) {
  * `toJSON()` of the instance `create()` returned: only the keys the route set, in Sequelize's order (the id default first,
  * the timestamps last, `updatedAt` before `createdAt`), holding the values as sent, not as stored.
  */
-export function createdCustomMetadataProviderToJSON(id: string, values: NewCustomMetadataProvider, now: Date) {
-  return { id, name: values.name, mediaType: values.mediaType, url: values.url, authHeaderValue: values.authHeaderValue, updatedAt: now, createdAt: now }
+export function createdCustomMetadataProviderToJSON(created: CreatedCustomMetadataProvider) {
+  return { id: created.id, name: created.name, mediaType: created.mediaType, url: created.url, authHeaderValue: created.authHeaderValue, updatedAt: created.updatedAt, createdAt: created.createdAt }
 }

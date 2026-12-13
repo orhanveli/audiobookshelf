@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { customMetadataProviders, libraries } from '../../db/schema'
-import { createdCustomMetadataProviderToJSON, providerSlug, type CustomMetadataProviderRow, type NewCustomMetadataProvider } from '../../serializers/custom-metadata-provider'
+import { providerSlug, type CreatedCustomMetadataProvider, type CustomMetadataProviderRow, type NewCustomMetadataProvider } from '../../serializers/custom-metadata-provider'
 import type { BookFinder } from './book-finder'
 
 // Legacy `SearchController.js:10-45`.
@@ -75,13 +75,13 @@ export class CustomProviders {
     }
   }
 
-  /** `customMetadataProviderModel.create(...)`: answers what the created instance's `toJSON()` holds. */
-  async create(values: NewCustomMetadataProvider) {
+  /** `customMetadataProviderModel.create(...)`: answers the values as sent, with the generated id and timestamps (the instance legacy holds). */
+  async create(values: NewCustomMetadataProvider): Promise<CreatedCustomMetadataProvider> {
     const id = crypto.randomUUID()
     const now = new Date()
     // Values go to SQLite as sent: like Sequelize, a number or boolean is stored as the column's text affinity makes it ('5', '1').
     await this.deps.db.insert(customMetadataProviders).values({ ...(values as typeof customMetadataProviders.$inferInsert), id, createdAt: now, updatedAt: now })
-    return createdCustomMetadataProviderToJSON(id, values, now)
+    return { ...values, id, createdAt: now, updatedAt: now }
   }
 
   /** `CustomMetadataProviderController.js:73-93`: delete, then move libraries using it to the default provider of its media type. */

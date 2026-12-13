@@ -14,12 +14,13 @@ import { getQueryParamAsString, NotFoundError, ValidationError } from '../../htt
 import { qsQuery } from '../../http/query'
 import { sendStatus } from '../../http/send-status'
 import { logger } from '../../lib/logger'
+import { validateUrl } from '../../lib/validate-url'
 import { messageOf } from '../../services/metadata/http'
 import { MatchCrash, type QuickMatchOptions } from '../../services/metadata/quick-match'
 import { isValidASIN } from '../../services/metadata/text'
 import { sanitize } from '../../lib/sanitize'
 import { authorToOldJSON, authorToOldJSONExpanded } from '../../serializers/author'
-import { customMetadataProviderToClientJson, customMetadataProviderToJSON, type ProviderValue } from '../../serializers/custom-metadata-provider'
+import { createdCustomMetadataProviderToJSON, customMetadataProviderToClientJson, customMetadataProviderToJSON, type ProviderValue } from '../../serializers/custom-metadata-provider'
 
 /** Legacy `SearchController`'s catch: logs `[SearchController] <method>: <message>`, answers a known error with its status, else 500. */
 function searchError(c: Parameters<typeof json>[0], method: string, error: unknown, known: (error: unknown) => error is ValidationError | NotFoundError) {
@@ -32,18 +33,6 @@ const isValidationOrNotFound = (error: unknown): error is ValidationError | NotF
 
 // Express `res.status(400).send(text)`.
 const sendText = (c: Parameters<typeof json>[0], text: string, status: ContentfulStatusCode) => c.body(text, status, { 'content-type': 'text/html; charset=utf-8' })
-
-/** Legacy `utils.validateUrl` (`utils/index.js:233-241`), as a test. */
-function validUrl(rawUrl: unknown): rawUrl is string {
-  if (!rawUrl || typeof rawUrl !== 'string') return false
-  try {
-    new URL(rawUrl)
-    return true
-  } catch (error) {
-    logger.error(`Invalid URL "${rawUrl}"`, error)
-    return false
-  }
-}
 
 /**
  * A7 metadata: `/search`, `/custom-metadata-providers`, match. Pre-mounted in `routes/api/index.ts` (S4).
@@ -195,7 +184,8 @@ export function metadataRoutes(deps: AppDeps): Hono<AppEnv> {
         if (!name || !url || !mediaType) return sendText(c, 'Invalid request body', 400)
 
         // Legacy `utils.validateUrl`; the row keeps the URL as sent, not the parsed one.
-        if (!validUrl(url)) {
+        // A non-null answer means `url` is a string
+        if (!validateUrl(url)) {
           logger.error(`[CustomMetadataProviderController] Invalid url "${url}"`)
           return sendText(c, 'Invalid url', 400)
         }
@@ -204,10 +194,10 @@ export function metadataRoutes(deps: AppDeps): Hono<AppEnv> {
         const auth = !authHeaderValue ? null : authHeaderValue
         if (!stored(name) || !stored(mediaType) || !stored(auth)) return sendText(c, 'Invalid request body', 400)
 
-        const created = await deps.areas.metadata.customProviders.create({ name, mediaType, url, authHeaderValue: auth })
+        const created = await deps.areas.metadata.customProviders.create({ name, mediaType, url: url as string, authHeaderValue: auth })
         // Legacy emits to every client (its TODO asks whether it should).
         deps.ports.realtime.emitter('custom_metadata_provider_added', customMetadataProviderToClientJson(created))
-        return json(c, { provider: created })
+        return json(c, { provider: createdCustomMetadataProviderToJSON(created) })
       })
       .delete('/custom-metadata-providers/:id', providersMiddleware, async (c) => {
         const row = await deps.areas.metadata.customProviders.findById(c.req.param('id'))
