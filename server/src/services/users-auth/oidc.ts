@@ -1,11 +1,11 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import * as client from 'openid-client'
 import { and, eq, sql } from 'drizzle-orm'
 import type { AppConfig } from '../../config'
 import type { Db } from '../../db'
 import type { UserPermissions } from '../../db/json-types'
 import { users, type UserRow } from '../../db/schema'
-import type { OidcCookie, OidcStep } from '../../http/oidc-cookies'
-import { OIDC_SESSION_COOKIE } from '../../http/oidc-cookies'
+import type { getRequestOrigin } from '../../http/host-prefix'
 import type { Plan3Ports } from '../../ports'
 import { logger } from '../../lib/logger'
 import { userToOldJSONForBrowser } from '../../serializers/user'
@@ -15,32 +15,52 @@ import { defaultPermissions, type UserService } from '../users'
 import { PERMISSION_MAPPING } from './auth-settings'
 
 /** S3 `getRequestOrigin`'s result. */
-export interface RequestOrigin {
-  origin: string
-  protocol: string
-  host: string
+export type RequestOrigin = ReturnType<typeof getRequestOrigin>
+
+/** A cookie an OIDC step sets; `value: null` clears it (Express `res.clearCookie(name)`). `maxAge` is in milliseconds, as Express takes it. */
+export interface OidcCookie {
+  name: string
+  value: string | null
+  maxAge?: number
+  httpOnly?: boolean
+  sameSite?: 'Lax' | 'Strict'
+  secure?: boolean
+  path?: string
 }
+
+/**
+ * What an OIDC route answers: a 302 (Express `res.redirect`; `bare` is passport's own redirect: raw `Location`, empty body), or a
+ * status with a text (`res.send(string)`) or JSON body.
+ */
+export type OidcStep = { redirect: string; bare?: true; cookies: OidcCookie[] } | { status: number; body: string | object; cookies: OidcCookie[] }
+
+/** The signed cookie that replaces legacy's express-session for the OIDC authorization request; `http/oidc-cookies.ts` signs it. */
+export const OIDC_SESSION_COOKIE = 'oidc_session'
 
 /** `req.query` as Express builds it (`qsQuery`): a repeated or bracketed parameter is an array or object, which legacy's checks refuse. */
 type Query = Record<string, unknown>
 type UserInfo = Record<string, unknown> & { sub?: unknown }
 type LoginResponse = { user: Record<string, unknown> }
 
-/** Legacy `OidcAuthStrategy.getClient()` throws this when the settings are incomplete; the route answers Express's 500 page. */
+/**
+ * Legacy `OidcAuthStrategy.getClient()` throws when the settings are incomplete, and passport when the openid strategy is not
+ * registered (OpenID not an active method); the route answers Express's 500 page for both.
+ */
 export class OidcNotConfiguredError extends Error {
-  constructor() {
-    super('OpenID Connect settings are not valid')
+  constructor(message = 'OpenID Connect settings are not valid') {
+    super(message)
   }
 }
 
 /** The authorization request the callback needs, kept in the signed `oidc_session` cookie (legacy `req.session['oidc:<host>']`). */
 interface AuthSession {
   key: string
-  state: string
+  /** Legacy kept a client's `qs` array or object as is; such a state matches no callback. */
+  state: unknown
   response_type: 'code'
   code_verifier?: string
   mobile?: unknown
-  sso_redirect_uri: string
+  sso_redirect_uri?: string
 }
 
 const TEN_MINUTES = 10 * 60 * 1000
@@ -63,6 +83,35 @@ function clientSecretBasicV5(secret: string): client.ClientAuth {
   const encode = (value: string) => encodeURIComponent(value).replace(/%20/g, '+')
   return (_as, metadata, _body, headers) => {
     headers.set('authorization', `Basic ${Buffer.from(`${encode(metadata.client_id)}:${encode(secret)}`).toString('base64')}`)
+  }
+}
+
+/** HMAC algorithms v5 verified with the client secret (`secretForAlg`). */
+const HMAC_HASH: Record<string, string> = { HS256: 'sha256', HS384: 'sha384', HS512: 'sha512' }
+
+/**
+ * Ruling P2-R50: v6 checks asymmetric id_token signatures against `jwks_uri` (`enableNonRepudiationChecks`) but refuses HS*;
+ * v5 checked those with the client secret. Done here for HS*, after v6 has checked that the header `alg` is the configured one.
+ * `none` is refused (v5 accepted it when configured).
+ */
+function verifyIdTokenSignature(idToken: string | undefined, alg: string, secret: string): void {
+  if (!idToken) throw new Error('No id_token in the token response')
+  const [header, payload, signature] = idToken.split('.')
+  const headerAlg = (JSON.parse(Buffer.from(header ?? '', 'base64url').toString()) as { alg?: unknown }).alg
+  if (headerAlg === 'none' || alg === 'none') throw new Error('Unsigned id_token (alg none) refused')
+  if (headerAlg !== alg) throw new Error(`unexpected JWT "alg" header parameter ${String(headerAlg)}`)
+  const hash = HMAC_HASH[alg]
+  if (!hash) return // asymmetric: v6 verified it through the JWKS
+  const expected = createHmac(hash, secret).update(`${header}.${payload}`).digest()
+  const given = Buffer.from(signature ?? '', 'base64url')
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw new Error('JWT signature verification failed')
+}
+
+const isHttpUrl = (url: unknown) => {
+  try {
+    return typeof url === 'string' && new URL(url).protocol === 'http:'
+  } catch {
+    return false
   }
 }
 
@@ -118,10 +167,10 @@ export class OidcService {
     // v5 defaulted to client_secret_basic, v6 to client_secret_post: keep basic, with v5's encoding.
     const config = new client.Configuration(server, s.authOpenIDClientID!, { id_token_signed_response_alg: s.authOpenIDTokenSigningAlgorithm }, clientSecretBasicV5(s.authOpenIDClientSecret!))
     config.timeout = 10
-    // v5 verified the id_token signature against jwks_uri; v6 skips it unless asked.
-    client.enableNonRepudiationChecks(config)
+    // v5 verified every id_token signature; v6 skips it unless asked, and refuses HS* when asked (verifyIdTokenSignature).
+    if (!HMAC_HASH[s.authOpenIDTokenSigningAlgorithm!]) client.enableNonRepudiationChecks(config)
     // v5 allowed plain HTTP endpoints; keep providers on http working (porting/users-auth.md).
-    if (Object.values(server).some((url) => typeof url === 'string' && url.startsWith('http:'))) client.allowInsecureRequests(config)
+    if (Object.values(server).some(isHttpUrl)) client.allowInsecureRequests(config)
     this.configuration = config
     return config
   }
@@ -189,12 +238,14 @@ export class OidcService {
     try {
       const hostUrl = new URL(origin.origin)
       if (query.response_type && query.response_type !== 'code') return { status: 400, body: 'Invalid response_type, only code supported', cookies: [] }
-      const state = !isMobileFlow || !query.state ? client.randomState() : String(query.state)
+      // A client's state stays as `qs` gave it (legacy): an array or object state is never a reachable session.
+      const state: unknown = !isMobileFlow || !query.state ? client.randomState() : query.state
       const subfolder = this.s.authOpenIDSubfolderForRedirectURLs
       let redirectUri: string
       if (isMobileFlow) {
         if (!query.redirect_uri || !this.isValidRedirectUri(query.redirect_uri)) return { status: 400, body: 'Invalid redirect_uri', cookies: [] }
-        this.setMobileSession(state, query.redirect_uri)
+        // Legacy's LRU was keyed by the array object itself, which no later request can name.
+        if (typeof state === 'string') this.setMobileSession(state, query.redirect_uri)
         redirectUri = new URL(`${subfolder}/auth/openid/mobile-redirect`, hostUrl).toString()
       } else {
         redirectUri = new URL(`${subfolder}/auth/openid/callback`, hostUrl).toString()
@@ -207,7 +258,7 @@ export class OidcService {
       if (isMobileFlow) {
         if (!query.code_challenge) return { status: 400, body: 'code_challenge required for mobile flow (PKCE)', cookies: [] }
         if (query.code_challenge_method && query.code_challenge_method !== 'S256') return { status: 400, body: 'Only S256 code_challenge_method method supported', cookies: [] }
-        codeChallenge = String(query.code_challenge)
+        codeChallenge = String(query.code_challenge) // v5 `authorizationParams` String()s it too (`client.js:97-98`); nothing stores it
       } else {
         codeVerifier = client.randomPKCECodeVerifier()
         codeChallenge = await client.calculatePKCECodeChallenge(codeVerifier)
@@ -221,7 +272,7 @@ export class OidcService {
           scope: this.scope(),
           response_type: 'code',
           redirect_uri: redirectUri,
-          state,
+          state: String(state), // v5 `authorizationParams` String()s a non-string value (`client.js:97-98`)
           code_challenge: codeChallenge,
           code_challenge_method: String(query.code_challenge_method || 'S256')
         })
@@ -249,7 +300,12 @@ export class OidcService {
 
   private setMobileSession(state: string, uri: unknown): void {
     const now = Date.now()
-    for (const [k, v] of this.mobileSessions) if (v.expires <= now) this.mobileSessions.delete(k)
+    // Insertion order is expiry order (a reused state is re-inserted), so the sweep stops at the first live entry.
+    for (const [k, v] of this.mobileSessions) {
+      if (v.expires > now) break
+      this.mobileSessions.delete(k)
+    }
+    this.mobileSessions.delete(state)
     if (this.mobileSessions.size >= MAX_MOBILE_SESSIONS) this.mobileSessions.delete(this.mobileSessions.keys().next().value!)
     this.mobileSessions.set(state, { mobile_redirect_uri: uri, expires: now + TEN_MINUTES })
   }
@@ -285,7 +341,10 @@ export class OidcService {
       return isMobile ? { status: 400, body: 'No session', cookies: [] } : { redirect: loginError('No sign-in session'), cookies: [] }
     }
     // Passport errors with 'Unknown authentication strategy' while openid is not an active method: Express's 500 page.
-    if (!this.s.authActiveAuthMethods.includes('openid')) throw new OidcNotConfiguredError()
+    if (!this.s.authActiveAuthMethods.includes('openid')) throw new OidcNotConfiguredError('Unknown authentication strategy "openid-client"')
+    // v5's passport strategy: a callback with no parameters (or only `iss`, a third-party initiated login) starts a new request.
+    const params = Object.keys(query)
+    if (params.length === 0 || (params.length === 1 && params[0] === 'iss')) return this.restartAuthorization(config, session)
     if (query.code_verifier) session.code_verifier = String(query.code_verifier)
     // Legacy quirk (porting/users-auth.md): `mobile` holds the redirect_uri string, never `true`, so errors always take the web path.
     const isMobile = (session.mobile as unknown) === true
@@ -299,10 +358,12 @@ export class OidcService {
     let tokens: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers
     let userinfo: UserInfo
     try {
-      const current = new URL(session.sso_redirect_uri)
+      if (typeof session.state !== 'string') throw new Error(`state mismatch, expected ${session.state}, got: ${query.state}`)
+      const current = new URL(session.sso_redirect_uri!)
       // A repeated parameter stays repeated, and the grant refuses it as v5 did.
       for (const [k, v] of Object.entries(query)) if (k !== 'code_verifier') for (const one of [v].flat()) current.searchParams.append(k, String(one))
       tokens = await client.authorizationCodeGrant(config, current, { pkceCodeVerifier: session.code_verifier, expectedState: session.state, idTokenExpected: true })
+      verifyIdTokenSignature(tokens.id_token, this.s.authOpenIDTokenSigningAlgorithm!, this.s.authOpenIDClientSecret!)
       userinfo = (await client.fetchUserInfo(config, tokens.access_token, tokens.claims()!.sub)) as UserInfo
     } catch (error) {
       return fail(500, 'Error in callback', `[Auth] Error in openid callback - ${error}`)
@@ -326,6 +387,26 @@ export class OidcService {
     }
     logger.error('[Auth] No callback or already expired')
     return { redirect: loginError('No callback or already expired'), cookies: out }
+  }
+
+  /**
+   * v5 `OpenIDConnectStrategy.authenticate` without callback parameters: a new state and PKCE pair replace the session, and
+   * passport redirects (302, raw `Location`, empty body). The session keeps its redirect URI (porting/users-auth.md).
+   */
+  private async restartAuthorization(config: client.Configuration, session: AuthSession): Promise<OidcStep> {
+    const state = client.randomState()
+    const codeVerifier = client.randomPKCECodeVerifier()
+    const next: AuthSession = { key: session.key, state, response_type: 'code', code_verifier: codeVerifier, sso_redirect_uri: session.sso_redirect_uri }
+    const url = client.buildAuthorizationUrl(config, {
+      client_id: config.clientMetadata().client_id,
+      scope: this.scope(),
+      response_type: 'code',
+      ...(session.sso_redirect_uri ? { redirect_uri: session.sso_redirect_uri } : {}),
+      state,
+      code_challenge: await client.calculatePKCECodeChallenge(codeVerifier),
+      code_challenge_method: 'S256'
+    })
+    return { redirect: legacyQuery(url), bare: true, cookies: [{ name: OIDC_SESSION_COOKIE, value: JSON.stringify(next) }] }
   }
 
   /** Legacy `verifyCallback`: the user to log in, or null (legacy's `done(null, null, 'Unauthorized')`). A user it created is removed on failure. */
@@ -493,12 +574,13 @@ export class OidcService {
   /** `GET /auth/openid/config`: legacy `getIssuerConfig`. The fetch is unguarded, as legacy's axios call (owner decision 1). */
   async getIssuerConfig(issuer: string): Promise<{ status: number; body: unknown }> {
     const issuerUrl = issuer.endsWith('/') ? issuer.slice(0, -1) : issuer
-    let configUrl: URL
+    let configUrl: URL | null = null
     try {
       configUrl = new URL(`${issuerUrl}/.well-known/openid-configuration`)
       if (!configUrl.pathname.endsWith('/.well-known/openid-configuration')) throw new Error('Invalid pathname')
-    } catch {
-      logger.error(`[OidcAuth] Failed to get openid configuration. Invalid URL "null"`)
+    } catch (error) {
+      // Legacy logs the URL when it parsed and only the pathname check failed, `null` when it did not parse.
+      logger.error(`[OidcAuth] Failed to get openid configuration. Invalid URL "${configUrl}" ${error}`)
       return { status: 400, body: "Invalid request. Query param 'issuer' is invalid" }
     }
     try {
@@ -506,22 +588,25 @@ export class OidcService {
       const res = await fetch(configUrl)
       if (!res.ok) throw new Error(`Request failed with status code ${res.status}`)
       const text = await res.text()
-      let data: Record<string, unknown> = {}
+      let data: unknown = text
       try {
-        data = JSON.parse(text) ?? {}
+        data = JSON.parse(text)
       } catch {
-        data = {}
+        // axios keeps a body that is not JSON as a string
       }
+      // A JSON `null` body: legacy reads `data.issuer` of null, which throws, so 400 below.
+      if (data === null) throw new TypeError("Cannot read properties of null (reading 'issuer')")
+      const read = (key: string) => (typeof data === 'object' ? (data as Record<string, unknown>)[key] : undefined)
       return {
         status: 200,
         body: {
-          issuer: data.issuer,
-          authorization_endpoint: data.authorization_endpoint,
-          token_endpoint: data.token_endpoint,
-          userinfo_endpoint: data.userinfo_endpoint,
-          end_session_endpoint: data.end_session_endpoint,
-          jwks_uri: data.jwks_uri,
-          id_token_signing_alg_values_supported: data.id_token_signing_alg_values_supported
+          issuer: read('issuer'),
+          authorization_endpoint: read('authorization_endpoint'),
+          token_endpoint: read('token_endpoint'),
+          userinfo_endpoint: read('userinfo_endpoint'),
+          end_session_endpoint: read('end_session_endpoint'),
+          jwks_uri: read('jwks_uri'),
+          id_token_signing_alg_values_supported: read('id_token_signing_alg_values_supported')
         }
       }
     } catch (error) {

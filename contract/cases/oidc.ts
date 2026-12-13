@@ -46,6 +46,15 @@ export const cases: ContractCase[] = [
   oidcCase({ name: 'oidc: mobile login without a challenge (400)', path: `/auth/openid?response_type=code&redirect_uri=${encodeURIComponent('audiobookshelf://oauth')}` }),
   oidcCase({ name: 'oidc: mobile login with a plain challenge (400)', path: `/auth/openid?response_type=code&redirect_uri=${encodeURIComponent('audiobookshelf://oauth')}&code_challenge=abc&code_challenge_method=plain` }),
   oidcCase({ name: 'oidc: mobile login redirects to the provider', path: `/auth/openid?response_type=code&redirect_uri=${encodeURIComponent('audiobookshelf://oauth')}&state=client-state&code_challenge=abc&code_challenge_method=S256` }),
+  // v5 String()s a repeated state into the URL; legacy's LRU kept the array as its key, so no request can redeem it.
+  oidcCase({ name: 'oidc: mobile login with a repeated state', path: `/auth/openid?response_type=code&redirect_uri=${encodeURIComponent('audiobookshelf://oauth')}&state=a&state=b&code_challenge=abc&code_challenge_method=S256` }),
+  oidcCase({ name: 'oidc: mobile-redirect cannot redeem a repeated state (400)', path: '/auth/openid/mobile-redirect?code=x&state=a%2Cb' }),
+  oidcCase({
+    name: 'oidc: mobile-redirect answers an HTML redirect body when asked',
+    path: "/auth/openid/mobile-redirect?code=a'b&state=html-state",
+    headers: { accept: 'text/html, text/plain' },
+    setup: [...enableOidc.setup!, { method: 'GET', path: `/auth/openid?response_type=code&redirect_uri=${encodeURIComponent('audiobookshelf://oauth')}&state=html-state&code_challenge=abc`, as: 'anon' }]
+  }),
   oidcCase({ name: 'oidc: mobile-redirect with an unknown state (400)', path: '/auth/openid/mobile-redirect?code=x&state=unknown' }),
   oidcCase({ name: 'oidc: mobile-redirect with a repeated state (400)', path: '/auth/openid/mobile-redirect?code=x&state=a&state=b' }),
   oidcCase({ name: 'oidc: callback without a session (web redirect)', path: '/auth/openid/callback?code=x&state=y' }),
@@ -53,10 +62,23 @@ export const cases: ContractCase[] = [
   oidcCase({ name: 'oidc: issuer config as admin', path: `/auth/openid/config?issuer=${encodeURIComponent(issuer)}`, as: 'admin' }),
   oidcCase({ name: 'oidc: issuer config with a trailing slash', path: `/auth/openid/config?issuer=${encodeURIComponent(`${issuer}/`)}`, as: 'admin' }),
   oidcCase({ name: 'oidc: issuer config that is not found (400)', path: `/auth/openid/config?issuer=${encodeURIComponent('{{stubOrigin}}/users-auth/missing')}`, as: 'admin' }),
+  oidcCase({ name: 'oidc: issuer config whose document is null (400)', path: `/auth/openid/config?issuer=${encodeURIComponent(`${issuer}/null`)}`, as: 'admin' }),
+  oidcCase({ name: 'oidc: issuer config whose document is not JSON', path: `/auth/openid/config?issuer=${encodeURIComponent(`${issuer}/text`)}`, as: 'admin' }),
+  oidcCase({ name: 'oidc: issuer config with an unparsable issuer (400)', path: `/auth/openid/config?issuer=${encodeURIComponent('http://[bad')}`, as: 'admin' }),
   oidcCase({ name: 'oidc: issuer config without an issuer (400)', path: '/auth/openid/config', as: 'admin' }),
   oidcCase({ name: 'oidc: issuer config as user (403)', path: `/auth/openid/config?issuer=${encodeURIComponent(issuer)}`, as: 'user' }),
+  oidcCase({ name: 'oidc: issuer config as guest (403)', path: `/auth/openid/config?issuer=${encodeURIComponent(issuer)}`, as: 'guest' }),
+  oidcCase({ name: 'oidc: issuer config as tagged (403)', path: `/auth/openid/config?issuer=${encodeURIComponent(issuer)}`, as: 'tagged' }),
+  oidcCase({ name: 'oidc: issuer config as restricted (403)', path: `/auth/openid/config?issuer=${encodeURIComponent(issuer)}`, as: 'restricted' }),
+  // The fixture API key belongs to the admin.
+  oidcCase({ name: 'oidc: issuer config with the api key', path: `/auth/openid/config?issuer=${encodeURIComponent(issuer)}`, as: 'apikey' }),
   oidcCase({ name: 'oidc: issuer config as anon (401)', path: `/auth/openid/config?issuer=${encodeURIComponent(issuer)}` }),
   oidcCase({ name: 'oidc: logout after a local login', method: 'POST', path: '/logout' }),
   oidcCase({ name: 'oidc: logout after an openid login answers the end-session URL', method: 'POST', path: '/logout', headers: { cookie: 'auth_method=openid; openid_id_token=the-id-token' } }),
-  oidcCase({ name: 'oidc: logout after an openid-mobile login', method: 'POST', path: '/logout', headers: { cookie: 'auth_method=openid-mobile; openid_id_token=the-id-token' } })
+  oidcCase({ name: 'oidc: logout after an openid-mobile login', method: 'POST', path: '/logout', headers: { cookie: 'auth_method=openid-mobile; openid_id_token=the-id-token' } }),
+
+  // The fixture has no OpenID settings: legacy's getClient() throws, Express answers its 500 page; logout has no end-session URL.
+  { name: 'oidc: not configured: web login (500)', method: 'GET', path: `/auth/openid?callback=${callback}`, as: 'anon' },
+  { name: 'oidc: not configured: callback (500)', method: 'GET', path: '/auth/openid/callback?code=x&state=y', as: 'anon' },
+  { name: 'oidc: not configured: logout after an openid login', method: 'POST', path: '/logout', as: 'anon', headers: { cookie: 'auth_method=openid; openid_id_token=the-id-token' } }
 ]

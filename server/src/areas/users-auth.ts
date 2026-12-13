@@ -1,4 +1,4 @@
-import type { BaseDeps } from '../deps'
+import type { AppDeps, BaseDeps } from '../deps'
 import type { AreaBag } from '.'
 import { MeService } from '../services/users-auth/me'
 import { AccountService } from '../services/users-auth/account'
@@ -11,7 +11,6 @@ import { ApiKeysService } from '../services/users-auth/api-keys'
 import { AuthSettingsService } from '../services/users-auth/auth-settings'
 import { OidcService } from '../services/users-auth/oidc'
 import { userLoginResponse } from '../serializers/user'
-import type { AppDeps } from '../deps'
 import type { OpenPlaybackSession } from '../serializers/playback-session'
 
 /** A3 users and auth (me, users, API keys, OIDC, auth settings): the services built for this area, reached as `deps.areas.<area>` (owned by the area's worker). */

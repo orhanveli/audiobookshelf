@@ -1,5 +1,7 @@
-import { describe, expect, test } from 'bun:test'
-import { readOidcSession, signOidcSession } from '../../src/http/oidc-cookies'
+import { createHmac } from 'node:crypto'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { logger } from '../../src/lib/logger'
+import { negotiateRedirectBody, readOidcSession, signOidcSession } from '../../src/http/oidc-cookies'
 import { OidcService, type OidcDeps } from '../../src/services/users-auth/oidc'
 
 // Legacy `OidcAuthStrategy.isValidWebCallbackUrl` (`OidcAuthStrategy.js:526-561`): same origin, inside the router base path.
@@ -78,7 +80,43 @@ describe('oidc_session signing', () => {
     expect(readOidcSession('other', value, 2000)).toBeUndefined()
     expect(readOidcSession('secret', value, 1000 + 10 * 60 * 1000)).toBeUndefined()
     expect(readOidcSession('secret', value.replace(/^./, (ch) => (ch === 'A' ? 'B' : 'A')), 2000)).toBeUndefined()
-    expect(readOidcSession('', signOidcSession('x', '{}', 0).split('.')[0] + '.' + '', 0)).toBeUndefined()
+    // A value whose MAC is made with an empty key verifies only if the empty secret were accepted.
+    const payload = Buffer.from(JSON.stringify({ exp: Date.now() + 60_000, state: '{}' })).toString('base64url')
+    expect(readOidcSession('', `${payload}.${createHmac('sha256', '').update(payload).digest('base64url')}`)).toBeUndefined()
     expect(() => signOidcSession('', '{}')).toThrow()
   })
 })
+
+describe('redirect body negotiation (Express res.format: accepts 1.3, negotiator 0.6.3)', () => {
+  test.each([
+    [undefined, 'text'],
+    ['', 'text'],
+    ['*/*', 'text'],
+    ['text/html, text/plain', 'html'],
+    ['text/plain, text/html', 'text'],
+    ['text/plain;q=0, */*', 'html'],
+    ['text/*;q=0.5, text/html', 'html'],
+    ['text/html;q=0.5, text/plain;q=0.9', 'text'],
+    ['text/html;level=1', undefined],
+    ['application/json', undefined],
+    ['text/html;foo="a,b", text/plain;q=0.1', 'text']
+  ])('%p gives %p', (accept, body) => {
+    expect(negotiateRedirectBody(accept)).toBe(body as 'text' | 'html' | undefined)
+  })
+})
+
+describe('getIssuerConfig logging', () => {
+  test('names the URL when it parsed and only the pathname check failed, null when it did not parse', async () => {
+    const error = spyOn(logger, 'error')
+    try {
+      expect(await service.getIssuerConfig('https://idp.example/a?b')).toEqual({ status: 400, body: "Invalid request. Query param 'issuer' is invalid" })
+      expect(await service.getIssuerConfig('http://[bad')).toMatchObject({ status: 400 })
+      const lines = error.mock.calls.map((call) => String(call[0]))
+      expect(lines[0]).toStartWith('[OidcAuth] Failed to get openid configuration. Invalid URL "https://idp.example/a?b/.well-known/openid-configuration"')
+      expect(lines[1]).toStartWith('[OidcAuth] Failed to get openid configuration. Invalid URL "null"')
+    } finally {
+      error.mockRestore()
+    }
+  })
+})
+

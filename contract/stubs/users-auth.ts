@@ -1,6 +1,7 @@
 // A3 stub OpenID provider, issuer `{{stubOrigin}}/users-auth`. Authorization code flow with PKCE (S256), client_secret_basic,
 // RS256 id_tokens signed by a key made at start. `POST /users-auth/identity` (test only) sets who the next /authorize signs in;
-// `_forgeSignature: true` there breaks that login's id_token signature.
+// `_forgeSignature: true` there breaks that login's id_token signature; `_alg: 'HS256' | 'none'` signs it with the client
+// secret or not at all (default RS256).
 
 export const STUB_CLIENT = { id: 'contract-client', secret: 'contract-secret' }
 export const DEFAULT_IDENTITY = { sub: 'stub-sub-1', email: 'oidc@example.com', email_verified: true, preferred_username: 'oidcuser', groups: ['user'] }
@@ -9,8 +10,13 @@ const keyPair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', mod
 const publicJwk = { ...(await crypto.subtle.exportKey('jwk', keyPair.publicKey)), kid: 'stub-key', alg: 'RS256', use: 'sig' }
 
 const b64url = (data: string | ArrayBuffer) => Buffer.from(typeof data === 'string' ? data : new Uint8Array(data)).toString('base64url')
-async function signJwt(claims: Record<string, unknown>): Promise<string> {
-  const unsigned = `${b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'stub-key' }))}.${b64url(JSON.stringify(claims))}`
+async function signJwt(claims: Record<string, unknown>, alg: unknown = 'RS256'): Promise<string> {
+  const unsigned = `${b64url(JSON.stringify(alg === 'RS256' ? { alg, typ: 'JWT', kid: 'stub-key' } : { alg, typ: 'JWT' }))}.${b64url(JSON.stringify(claims))}`
+  if (alg === 'none') return `${unsigned}.`
+  if (alg === 'HS256') {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(STUB_CLIENT.secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+    return `${unsigned}.${b64url(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(unsigned)))}`
+  }
   return `${unsigned}.${b64url(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keyPair.privateKey, new TextEncoder().encode(unsigned)))}`
 }
 
@@ -60,9 +66,9 @@ export const routes = {
     if (challenge !== grant.challenge) return Response.json({ error: 'invalid_grant', error_description: 'PKCE verification failed' }, { status: 400 })
     const now = Math.floor(Date.now() / 1000)
     const accessToken = crypto.randomUUID()
-    const { _forgeSignature, ...identity } = grant.identity
+    const { _forgeSignature, _alg, ...identity } = grant.identity
     accessTokens.set(accessToken, identity)
-    const signed = await signJwt({ iss: issuerOf(req), sub: identity.sub, aud: STUB_CLIENT.id, iat: now, exp: now + 300 })
+    const signed = await signJwt({ iss: issuerOf(req), sub: identity.sub, aud: STUB_CLIENT.id, iat: now, exp: now + 300 }, _alg)
     const idToken = _forgeSignature ? signed.slice(0, -4) + (signed.endsWith('AAAA') ? 'BBBB' : 'AAAA') : signed
     return Response.json({ access_token: accessToken, token_type: 'Bearer', expires_in: 300, id_token: idToken })
   },
@@ -70,6 +76,9 @@ export const routes = {
     const identity = accessTokens.get((req.headers.get('authorization') ?? '').replace(/^Bearer /, ''))
     return identity ? Response.json(identity) : Response.json({ error: 'invalid_token' }, { status: 401 })
   },
+  // Discovery documents legacy's axios reads oddly: JSON `null` (reading `.issuer` throws: 400) and a body that is not JSON (kept as text: 200 `{}`).
+  'GET /users-auth/null/.well-known/openid-configuration': () => new Response('null', { headers: { 'content-type': 'application/json' } }),
+  'GET /users-auth/text/.well-known/openid-configuration': () => new Response('not json', { headers: { 'content-type': 'text/plain' } }),
   'GET /users-auth/jwks': () => Response.json({ keys: [publicJwk] }),
   'GET /users-auth/logout': () => new Response('logged out')
 }

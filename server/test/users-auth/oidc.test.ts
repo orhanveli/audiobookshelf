@@ -69,7 +69,7 @@ async function setup(settings: Record<string, unknown> = {}) {
     const callback = keep(jar, await get(back.pathname.slice(BASE.length) + back.search, jar))
     return { callback, jar }
   }
-  return { app, deps, get, identity, userAdded, webLogin }
+  return { app, deps, get, identity, userAdded, webLogin, issuer }
 }
 
 const errorOf = (res: Response) => new URL(res.headers.get('location')!, ORIGIN).searchParams.get('error')
@@ -124,6 +124,47 @@ describe('web login (legacy Auth.js /auth/openid + callback)', () => {
   })
 })
 
+describe('id_token signatures (ruling P2-R50)', () => {
+  const loggedIn = (res: Response) => !!new URL(res.headers.get('location')!, ORIGIN).searchParams.get('accessToken')
+
+  test('HS256: signed with the client secret logs in; a forged MAC or an RS256 token is refused', async () => {
+    const { webLogin, deps } = await setup({ authOpenIDTokenSigningAlgorithm: 'HS256' })
+    expect(errorOf((await webLogin({ _alg: 'HS256', _forgeSignature: true })).callback)).toBe('Error in callback')
+    expect(await deps.db.select().from(users).where(eq(users.username, 'oidcuser'))).toEqual([])
+    expect(errorOf((await webLogin({ _alg: 'RS256' })).callback)).toBe('Error in callback')
+    expect(loggedIn((await webLogin({ _alg: 'HS256' })).callback)).toBe(true)
+  })
+
+  test('alg none is refused, configured or not', async () => {
+    const none = await setup({ authOpenIDTokenSigningAlgorithm: 'none' })
+    expect(errorOf((await none.webLogin({ _alg: 'none' })).callback)).toBe('Error in callback')
+    const rs = await setup()
+    expect(errorOf((await rs.webLogin({ _alg: 'none' })).callback)).toBe('Error in callback')
+  })
+})
+
+describe('callback without parameters (v5 passport strategy restart)', () => {
+  test.each([[''], ['?iss=https%3A%2F%2Fidp.example']])('%p with a session starts a new authorization request, which completes', async (search) => {
+    const { get } = await setup()
+    const jar: Jar = {}
+    const start = keep(jar, await get('/auth/openid?callback=' + encodeURIComponent(`${BASE}/login`)))
+    const first = new URL(start.headers.get('location')!)
+    const restart = keep(jar, await get(`/auth/openid/callback${search}`, jar))
+    expect(restart.status).toBe(302)
+    expect(restart.headers.get('content-length')).toBe('0')
+    expect(restart.headers.get('vary')).toBeNull()
+    expect(await restart.text()).toBe('')
+    const second = new URL(restart.headers.get('location')!)
+    expect([...second.searchParams.keys()]).toEqual(['client_id', 'scope', 'response_type', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method'])
+    expect(second.searchParams.get('redirect_uri')).toBe(first.searchParams.get('redirect_uri'))
+    expect(second.searchParams.get('state')).not.toBe(first.searchParams.get('state'))
+    const provider = await fetch(second, { redirect: 'manual' })
+    const back = new URL(provider.headers.get('location')!)
+    const done = await get(back.pathname.slice(BASE.length) + back.search, jar)
+    expect(new URL(done.headers.get('location')!, ORIGIN).searchParams.get('accessToken')).toBeTruthy()
+  })
+})
+
 describe('mobile login', () => {
   const challenge = (verifier: string) => new Bun.CryptoHasher('sha256').update(verifier).digest('base64url')
 
@@ -153,6 +194,26 @@ describe('mobile login', () => {
     const body = (await done.json()) as { user: { refreshToken: string | null; accessToken: string } }
     expect(body.user.refreshToken).toBeTruthy()
     expect(body.user.accessToken).toBeTruthy()
+  })
+
+  test('a repeated state is written as v5 writes it (a,b) but never becomes a session', async () => {
+    const { get } = await setup()
+    const jar: Jar = {}
+    const start = keep(jar, await get(`/auth/openid?response_type=code&redirect_uri=${encodeURIComponent('audiobookshelf://oauth')}&state=a&state=b&code_challenge=abc&code_challenge_method=S256`))
+    expect(start.status).toBe(302)
+    expect(new URL(start.headers.get('location')!).search).toContain('&state=a%2Cb&')
+    const redirect = await get('/auth/openid/mobile-redirect?code=c&state=a%2Cb')
+    expect([redirect.status, await redirect.text()]).toEqual([400, 'State parameter mismatch'])
+    const callback = await get('/auth/openid/callback?code=c&state=a%2Cb', jar)
+    expect(errorOf(callback)).toBe('Error in callback')
+  })
+
+  test('the redirect body follows Express content negotiation and escape-html', async () => {
+    const { app, get } = await setup()
+    await get(`/auth/openid?response_type=code&redirect_uri=${encodeURIComponent('audiobookshelf://oauth')}&state=s1&code_challenge=abc`)
+    const res = await app.request(`${ORIGIN}${BASE}/auth/openid/mobile-redirect?code=a'b&state=s1`, { headers: { accept: 'text/html, text/plain' } })
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(await res.text()).toBe(`<p>Found. Redirecting to <a href="audiobookshelf://oauth?code=a&#39;b&amp;state=s1">audiobookshelf://oauth?code=a&#39;b&amp;state=s1</a></p>`)
   })
 
   test('plain challenge method 400; unknown redirect URI 400; response_type=token 400; web state 400', async () => {

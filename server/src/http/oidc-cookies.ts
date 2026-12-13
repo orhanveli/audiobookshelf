@@ -2,24 +2,10 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from 'hono'
 import type { AppEnv } from '../app'
 import { json } from './json'
+import { OIDC_SESSION_COOKIE, type OidcCookie, type OidcStep } from '../services/users-auth/oidc'
 import { readCookie, REFRESH_COOKIE, setRefreshCookie } from './cookies'
 
-/** A cookie an OIDC step sets; `value: null` clears it (Express `res.clearCookie(name)`). `maxAge` is in milliseconds, as Express takes it. */
-export interface OidcCookie {
-  name: string
-  value: string | null
-  maxAge?: number
-  httpOnly?: boolean
-  sameSite?: 'Lax' | 'Strict'
-  secure?: boolean
-  path?: string
-}
-
-/** What an OIDC route answers: a 302 (Express `res.redirect`), or a status with a text (`res.send(string)`) or JSON body. */
-export type OidcStep = { redirect: string; cookies: OidcCookie[] } | { status: number; body: string | object; cookies: OidcCookie[] }
-
-/** The signed cookie that replaces legacy's express-session for the OIDC authorization request (spec §5.2). */
-export const OIDC_SESSION_COOKIE = 'oidc_session'
+/** `oidc_session` (spec §5.2) lives 10 minutes. */
 const OIDC_SESSION_MAX_AGE = 10 * 60 * 1000
 const EPOCH = 'Thu, 01 Jan 1970 00:00:00 GMT'
 
@@ -81,32 +67,93 @@ function encodeUrl(url: string): string {
     .replace(/(?:[^\x21\x25\x26-\x3B\x3D\x3F-\x5B\x5D\x5F\x61-\x7A\x7E]|%(?:[^0-9A-Fa-f]|[0-9A-Fa-f][^0-9A-Fa-f]|$))+/g, encodeURI)
 }
 
-/** The `q` an Accept header gives a type (exact, `type/*` or `* /*`); 1 when there is no header, as `negotiator`. */
-function quality(accept: string | undefined, type: string): number {
-  if (!accept) return 1
-  let best = 0
-  for (const part of accept.split(',')) {
-    const [range, ...params] = part.trim().split(';')
-    const r = range!.trim().toLowerCase()
-    if (r !== type && r !== `${type.split('/')[0]}/*` && r !== '*/*') continue
-    const q = params.map((p) => p.trim()).find((p) => p.startsWith('q='))
-    best = Math.max(best, q ? Number(q.slice(2)) || 0 : 1)
+/** Splits on `sep` outside double quotes (negotiator `splitMediaTypes` / `splitParameters`). */
+function splitQuoted(str: string, sep: string): string[] {
+  const parts: string[] = []
+  for (const piece of str.split(sep)) {
+    const last = parts.length - 1
+    if (last >= 0 && (parts[last]!.match(/"/g)?.length ?? 0) % 2 === 1) parts[last] += sep + piece
+    else parts.push(piece)
   }
-  return best
+  return parts
 }
+
+/** negotiator 0.6.3 `parseAccept` (`lib/mediaType.js`): type, subtype, parameters before `q`, `q`, header index. */
+function parseAccept(accept: string) {
+  const out: Array<{ type: string; subtype: string; params: Record<string, string>; q: number; o: number }> = []
+  splitQuoted(accept, ',').forEach((entry, o) => {
+    const match = /^\s*([^\s/;]+)\/([^;\s]+)\s*(?:;(.*))?$/.exec(entry.trim())
+    if (!match) return
+    const params: Record<string, string> = {}
+    let q = 1
+    for (const pair of match[3] ? splitQuoted(match[3], ';').map((p) => p.trim()) : []) {
+      const at = pair.indexOf('=')
+      const key = (at === -1 ? pair : pair.slice(0, at)).toLowerCase()
+      const raw = at === -1 ? '' : pair.slice(at + 1)
+      const value = raw[0] === '"' && raw[raw.length - 1] === '"' ? raw.slice(1, -1) : raw
+      if (key === 'q') {
+        q = parseFloat(value)
+        break
+      }
+      params[key] = value
+    }
+    out.push({ type: match[1]!, subtype: match[2]!, params, q, o })
+  })
+  return out
+}
+
+/**
+ * Express `res.format({ text, html, default })` as `res.redirect` uses it (accepts 1.3 + negotiator 0.6.3): the provided type
+ * whose best-matching Accept entry (most specific, then highest q, then latest) ranks first by q, specificity, header order,
+ * then provided order; `text` without an Accept header; `undefined` when nothing is acceptable.
+ */
+export function negotiateRedirectBody(accept: string | undefined): 'text' | 'html' | undefined {
+  if (!accept) return 'text'
+  const entries = parseAccept(accept)
+  const ranked = (['text/plain', 'text/html'] as const).map((provided, i) => {
+    const [type, subtype] = provided.split('/')
+    let best = { s: 0, q: 0, o: -1, i }
+    for (const e of entries) {
+      let sp = 0
+      if (e.type.toLowerCase() === type) sp |= 4
+      else if (e.type !== '*') continue
+      if (e.subtype.toLowerCase() === subtype) sp |= 2
+      else if (e.subtype !== '*') continue
+      const keys = Object.keys(e.params)
+      if (keys.length > 0) {
+        if (!keys.every((k) => e.params[k] === '*' || (e.params[k] ?? '').toLowerCase() === '')) continue
+        sp |= 1
+      }
+      if ((best.s - sp || best.q - e.q || best.o - e.o) < 0) best = { s: sp, q: e.q, o: e.o, i }
+    }
+    return best
+  })
+  const winner = ranked.filter((p) => p.q > 0).sort((a, b) => b.q - a.q || b.s - a.s || a.o - b.o || a.i - b.i)[0]
+  return winner ? (winner.i === 0 ? 'text' : 'html') : undefined
+}
+
+/** The `escape-html` package, as Express escapes the redirect body. */
+const escapeHtml = (str: string) => str.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!)
 
 /** Express 4 `res.redirect(url)`: 302, `Location` through encodeurl, a text or HTML body by the Accept header, no ETag. */
 export function expressRedirect(c: Context<AppEnv>, url: string): Response {
   const address = encodeUrl(url)
-  const accept = c.req.header('accept')
-  const [text, html] = [quality(accept, 'text/plain'), quality(accept, 'text/html')]
   c.set('skipEtag', true)
   c.header('vary', 'Accept', { append: true })
   c.header('location', address)
-  if (!text && !html) return c.body('', 302)
-  if (text >= html) return c.body(`Found. Redirecting to ${address}`, 302, { 'content-type': 'text/plain; charset=utf-8' })
-  const u = Bun.escapeHTML(address)
-  return c.body(`<p>Found. Redirecting to <a href="${u}">${u}</a></p>`, 302, { 'content-type': 'text/html; charset=utf-8' })
+  const body = negotiateRedirectBody(c.req.header('accept'))
+  if (body === 'text') return c.body(`Found. Redirecting to ${address}`, 302, { 'content-type': 'text/plain; charset=utf-8' })
+  if (body === 'html') {
+    const u = escapeHtml(address)
+    return c.body(`<p>Found. Redirecting to <a href="${u}">${u}</a></p>`, 302, { 'content-type': 'text/html; charset=utf-8' })
+  }
+  return c.body('', 302)
+}
+
+/** Passport's `strategy.redirect(url)` (`passport/lib/middleware/authenticate.js`): 302, `Location` as given, `Content-Length: 0`. */
+function passportRedirect(c: Context<AppEnv>, url: string): Response {
+  c.set('skipEtag', true)
+  return c.body(null, 302, { location: url, 'content-length': '0' })
 }
 
 /** Writes an OIDC step: its cookies (signing `oidc_session`, `refresh_token` as /login sets it), then the redirect or body. */
@@ -117,7 +164,7 @@ export function writeOidcStep(c: Context<AppEnv>, step: OidcStep, secret: string
       c.header('set-cookie', expressCookie({ ...cookie, value: signOidcSession(secret, cookie.value), maxAge: OIDC_SESSION_MAX_AGE, httpOnly: true, sameSite: 'Lax' }), { append: true })
     } else c.header('set-cookie', expressCookie(cookie), { append: true })
   }
-  if ('redirect' in step) return expressRedirect(c, step.redirect)
+  if ('redirect' in step) return step.bare ? passportRedirect(c, step.redirect) : expressRedirect(c, step.redirect)
   if (typeof step.body === 'string') return c.body(step.body, step.status as 400, { 'content-type': 'text/html; charset=utf-8' })
   return json(c, step.body, step.status as 400)
 }

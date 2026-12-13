@@ -4,12 +4,12 @@ import type { AppDeps } from '../deps'
 import { authMiddleware } from '../auth/middleware'
 import { getRequestOrigin } from '../http/host-prefix'
 import { errorPage } from '../http/not-found'
-import { readOidcCookies, writeOidcStep, type OidcStep } from '../http/oidc-cookies'
+import { readOidcCookies, writeOidcStep } from '../http/oidc-cookies'
 import { json } from '../http/json'
 import { qsQuery } from '../http/query'
 import { sendStatus } from '../http/send-status'
 import { logger } from '../lib/logger'
-import { OidcNotConfiguredError } from '../services/users-auth/oidc'
+import { OidcNotConfiguredError, type OidcStep } from '../services/users-auth/oidc'
 import { clientOf } from './auth'
 
 /**
@@ -42,9 +42,9 @@ export function oidcRoutes(deps: AppDeps): Hono<AppEnv> {
         logger.error(`[Auth] Non-admin user "${user.username}" attempted to get issuer config`)
         return sendStatus(c, 403)
       }
-      const issuer = c.req.queries('issuer')
-      if (!issuer || issuer.length !== 1 || !issuer[0]) return c.body("Invalid request. Query param 'issuer' is required", 400, { 'content-type': 'text/html; charset=utf-8' })
-      const result = await oidc().getIssuerConfig(issuer[0])
+      const { issuer } = qsQuery(c)
+      if (!issuer || typeof issuer !== 'string') return c.body("Invalid request. Query param 'issuer' is required", 400, { 'content-type': 'text/html; charset=utf-8' })
+      const result = await oidc().getIssuerConfig(issuer)
       if (result.status !== 200) return c.body(result.body as string, result.status as 400, { 'content-type': 'text/html; charset=utf-8' })
       return json(c, result.body)
     })
