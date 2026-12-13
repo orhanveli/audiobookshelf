@@ -18,7 +18,10 @@ function bearerToken(header: string | undefined): string | undefined {
  */
 export const authMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   const deps = c.get('deps')
-  const relative = c.req.path.slice(`${deps.config.routerBasePath}/api`.length)
+  // `req.path` as legacy tests it: un-decoded and keeping a trailing slash, so `/cover/` needs a token (R30). `c.req.path` loses the slash.
+  const base = deps.config.routerBasePath
+  const raw = new URL(c.req.url).pathname
+  const relative = (raw.startsWith(base) ? raw : `${base}${raw}`).slice(`${base}/api`.length)
   if (c.req.method === 'GET' && NO_AUTH.some((pattern) => pattern.test(relative))) return next()
 
   const token = bearerToken(c.req.header('authorization')) ?? c.req.query('token')
