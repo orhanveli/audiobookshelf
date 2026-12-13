@@ -34,7 +34,7 @@ function sampleAbsPermissions(): string {
 const isValidRedirectURI = (uri: unknown) => typeof uri === 'string' && /^\w+:\/\/[\w.-]+(\/[\w./-]*)*$/i.test(uri)
 
 export class AuthSettingsService {
-  constructor(private readonly deps: { settings: SettingsService }) {}
+  constructor(private readonly deps: { settings: SettingsService; oidc?: { reset(): void } }) {}
 
   /** Legacy `ServerSettings.authenticationSettings` (`GET /auth-settings`), secrets included: admins only. */
   get(): Record<string, unknown> {
@@ -65,7 +65,7 @@ export class AuthSettingsService {
 
   /**
    * Legacy `MiscController.updateAuthSettings`: each known key is checked and an invalid value is logged and skipped (not refused).
-   * Saves when something changed. Switching auth methods needs no hook here: `/login` reads `authActiveAuthMethods` live.
+   * Saves when something changed. `/login` reads `authActiveAuthMethods` live; OIDC drops its cached client (`reset()`).
    */
   async update(patch: unknown): Promise<{ updated: boolean; serverSettings: unknown } | { error: string }> {
     if (patch === null || typeof patch !== 'object') return { error: 'Invalid auth settings update object' }
@@ -74,6 +74,7 @@ export class AuthSettingsService {
     const current = this.get()
     const originalMethods = [...settings.authActiveAuthMethods]
     let hasUpdates = false
+    let oidcChanged = false
 
     for (const key in current) {
       if (update[key] === undefined) continue
@@ -86,7 +87,7 @@ export class AuthSettingsService {
           if (methods.join() !== settings.authActiveAuthMethods.join()) {
             logger.debug(`[MiscController] Updating auth settings key "authActiveAuthMethods" from "${settings.authActiveAuthMethods.join()}" to "${methods.join()}"`)
             settings.authActiveAuthMethods = methods as string[]
-            hasUpdates = true
+            hasUpdates = oidcChanged = true
           }
         } else {
           logger.warn(`[MiscController] Invalid value for authActiveAuthMethods`)
@@ -101,7 +102,7 @@ export class AuthSettingsService {
         if (stored.some((uri) => !uris.includes(uri)) || uris.some((uri) => !stored.includes(uri))) {
           logger.debug(`[MiscController] Updating auth settings key "${key}" from "${stored}" to "${uris}"`)
           settings.authOpenIDMobileRedirectURIs = uris
-          hasUpdates = true
+          hasUpdates = oidcChanged = true
         }
       } else {
         const type = typeof update[key]
@@ -124,12 +125,15 @@ export class AuthSettingsService {
           // Legacy sets the sample on the settings object, where nothing reads or saves it: it only counts as an update.
           if (key !== 'authOpenIDSamplePermissions') settings[key] = value
           hasUpdates = true
+          if (key.startsWith('authOpenID') && key !== 'authOpenIDSamplePermissions') oidcChanged = true
         }
       }
     }
 
     if (hasUpdates) {
       await this.deps.settings.save()
+      // Legacy only re-creates the client when the active methods change (use/unuseAuthStrategy); any OIDC field change resets it here.
+      if (oidcChanged) this.deps.oidc?.reset()
       for (const method of SUPPORTED_AUTH_METHODS) {
         const active = settings.authActiveAuthMethods.includes(method)
         if (originalMethods.includes(method) && !active) logger.info(`[MiscController] Disabling active auth method "${method}"`)

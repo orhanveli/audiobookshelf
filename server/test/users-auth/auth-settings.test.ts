@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { BASE, login, makeApp, useTempDir } from '../auth/helpers'
 
 useTempDir()
@@ -60,3 +60,19 @@ describe('GET /auth-settings', () => {
     })
   })
 })
+
+describe('updateAuthSettings resets the OIDC client', () => {
+  test('once for a method or authOpenID* change, never for an unrelated one', async () => {
+    const { deps, patch } = await setup()
+    const reset = spyOn(deps.areas.usersAuth.oidc, 'reset')
+    await patch({ authLoginCustomMessage: 'hello' })
+    expect(reset).toHaveBeenCalledTimes(0)
+    await patch({ authOpenIDButtonText: 'Sign in', authOpenIDClientID: 'c' })
+    expect(reset).toHaveBeenCalledTimes(1)
+    await patch({ authActiveAuthMethods: ['local', 'openid'] })
+    expect(reset).toHaveBeenCalledTimes(2)
+    await patch({ authOpenIDButtonText: 'Sign in' }) // no change
+    expect(reset).toHaveBeenCalledTimes(2)
+  })
+})
+

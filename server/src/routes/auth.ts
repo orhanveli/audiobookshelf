@@ -10,6 +10,7 @@ import { errorPage } from '../http/not-found'
 import { logger } from '../lib/logger'
 import { endStatus, sendStatus } from '../http/send-status'
 import { userLoginResponse } from '../serializers/user'
+import { getRequestOrigin } from '../http/host-prefix'
 
 // passport-local `lookup`: absent, null and object values count as missing; scalars pass through for the type check.
 const credential = (value: unknown): unknown => (value === undefined || value === null || typeof value === 'object' ? null : value)
@@ -24,7 +25,7 @@ export const clientOf = (c: Context<AppEnv>) => ({
 const logFailedLogin = (name: string, ip: string | null, reason: string) =>
   name && logger.error(`[LocalAuth] Failed login attempt for username "${name}" from ip ${ip} (${reason})`)
 
-/** Ported from legacy Auth.initAuthRoutes (local strategy, refresh, logout) and Server.js (`/init`). OpenID is not ported yet. */
+/** Ported from legacy Auth.initAuthRoutes (local strategy, refresh, logout) and Server.js (`/init`). The OpenID routes are in `routes/oidc.ts`. */
 export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   const { config, tokens, users, settings } = deps
   const loginLimiter = createAuthRateLimiter(config.rateLimitAuth, config.routerBasePath)
@@ -84,9 +85,13 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
       }
       clearCookie(c, 'auth_method')
       const authMethod = readCookie(c, 'auth_method')
-      // shortcut: OpenID is not ported yet, so there is no end-session URL to send; the cookie is still cleared.
-      if (authMethod === 'openid' || authMethod === 'openid-mobile') clearCookie(c, 'openid_id_token')
-      return json(c, { redirect_url: null })
+      let logoutUrl: string | null = null
+      if (authMethod === 'openid' || authMethod === 'openid-mobile') {
+        logoutUrl = deps.areas.usersAuth.oidc.getEndSessionUrl(getRequestOrigin(c), readCookie(c, 'openid_id_token'), authMethod)
+        clearCookie(c, 'openid_id_token')
+      }
+      // The user agent goes on to the provider's logout URL, or stays when it is null.
+      return json(c, { redirect_url: logoutUrl })
     })
 
     .post('/init', async (c) => {
