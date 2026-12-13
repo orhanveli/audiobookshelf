@@ -15,7 +15,7 @@ function hotkeyName(e: KeyboardEvent): string | null {
 }
 
 /**
- * Legacy `layouts/default.vue` `keyDown` on window: ignored while an input, select, button, textarea or trix editor has
+ * Legacy `layouts/default.vue` `keyDown` on window (capture phase): ignored while an input, select, button, textarea or trix editor has
  * focus; then the first tier whose group holds the key takes it, in legacy order: open modal, open reader, batch
  * selection (Escape clears it), playing media.
  */
@@ -48,7 +48,8 @@ export function useHotkeys(): void {
         e.preventDefault()
       }
     }
-    window.addEventListener('keydown', keyDown)
-    return () => window.removeEventListener('keydown', keyDown)
+    // Capture phase: runs before Radix's document listener closes a dialog on Escape, so the modal tier still sees it open.
+    window.addEventListener('keydown', keyDown, { capture: true })
+    return () => window.removeEventListener('keydown', keyDown, { capture: true })
   }, [])
 }

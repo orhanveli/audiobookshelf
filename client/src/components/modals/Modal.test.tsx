@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { flushSync } from 'react-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { bus } from '@/lib/bus'
+import { useHotkeys } from '@/lib/hotkeys'
 import { useUiStore } from '@/stores/ui'
 import { Dropdown } from '../ui/Dropdown'
 import { Modal, type ModalProps } from './Modal'
@@ -85,6 +87,22 @@ describe('Modal', () => {
     act(() => bus.emit('modal-hotkey', 'Escape'))
     act(() => bus.emit('modal-hotkey', 'ArrowRight'))
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('Escape closes the modal and keeps a batch selection (legacy: the open modal takes Escape first)', () => {
+    useUiStore.setState({ selectedMediaItems: [{ id: 'li1' } as never] })
+    function WithHotkeys() {
+      useHotkeys()
+      const [open, setOpen] = useState(true)
+      // A browser runs microtasks between listeners, so React commits the close before a later listener runs; jsdom's
+      // synthetic dispatch does not, and flushSync stands in for that.
+      return <Modal name="test-modal" ariaLabel="Test modal" open={open} onOpenChange={(v) => flushSync(() => setOpen(v))} />
+    }
+    renderWithProviders(<WithHotkeys />)
+    // useHotkeys reads keyCode, which user-event leaves at 0.
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape', keyCode: 27 })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(useUiStore.getState().selectedMediaItems).toHaveLength(1)
   })
 
   it('Escape with a menu open closes only the menu; a second Escape closes the modal', async () => {
