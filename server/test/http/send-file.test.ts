@@ -248,6 +248,17 @@ describe('pipeFile', () => {
     expect(res.headers.get('content-type')).toBe('audio/mpeg')
     for (const name of ['etag', 'last-modified', 'accept-ranges', 'content-range', 'content-length']) expect([name, res.headers.get(name)]).toEqual([name, null])
   })
+
+  test('is sent chunked by Bun.serve, without a Content-Length, as Express pipes it', async () => {
+    const server = Bun.serve({ port: 0, fetch: app.fetch })
+    try {
+      const res = await fetch(`http://localhost:${server.port}/p`)
+      expect(Buffer.from(await res.arrayBuffer()).equals(body)).toBe(true)
+      expect([res.headers.get('content-length'), res.headers.get('transfer-encoding')]).toEqual([null, 'chunked'])
+    } finally {
+      server.stop(true)
+    }
+  })
 })
 
 // Differential test: the same file, options and request headers through legacy's Express and through sendFile.

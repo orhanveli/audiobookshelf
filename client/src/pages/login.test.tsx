@@ -67,6 +67,8 @@ describe('stored token', () => {
   ])('%s', async (_name, type, search, expected) => {
     localStorage.setItem('token', 'tok')
     server.use(http.post(routerBasePath + '/api/authorize', () => HttpResponse.json(authResponse(makeUser(type as 'root' | 'user')))))
+    // The item page (Task 5) loads its item in the route.
+    server.use(http.get(routerBasePath + '/api/items/1', () => HttpResponse.json({ id: '1', libraryId: 'lib1', mediaType: 'book', isMissing: false, isInvalid: false, media: { id: 'b1', tags: [], metadata: { title: 'Book', authors: [], series: [] } } })))
     const { router } = openLogin(search)
     await waitFor(() => expect(router.state.location.href).toBe(expected))
   })
