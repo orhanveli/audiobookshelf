@@ -109,7 +109,7 @@ export function LazyFolderChooser({ paths = [], onBack, onSelect }: { paths?: st
   return (
     <div className="w-full h-full bg-bg absolute top-0 left-0 px-4 py-4 z-10">
       <div className="flex items-center py-1 mb-2">
-        <button type="button" aria-label="Back" className="material-symbols text-3xl cursor-pointer hover:text-gray-300" onClick={onBack}>
+        <button type="button" aria-label={strings.ButtonBack} className="material-symbols text-3xl cursor-pointer hover:text-gray-300" onClick={onBack}>
           arrow_back
         </button>
         <p className="px-4 text-xl">{strings.HeaderChooseAFolder}</p>
