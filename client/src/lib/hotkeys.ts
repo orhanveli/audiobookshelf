@@ -14,7 +14,9 @@ const inGroup = (group: Record<string, string>, name: string): name is HotkeyNam
 function menuTrigger(el: Element): Element | null {
   let trigger: Element | null = null
   for (let menu = el.closest('[role="menu"]'); menu; menu = trigger?.closest('[role="menu"]') ?? null) {
-    trigger = document.getElementById(menu.getAttribute('aria-labelledby') ?? '')
+    const label = document.getElementById(menu.getAttribute('aria-labelledby') ?? '')
+    // A label inside the menu (a heading) is no trigger, and following it would find the same menu forever.
+    trigger = label && !menu.contains(label) ? label : null
   }
   return trigger
 }

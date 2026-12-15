@@ -158,6 +158,20 @@ test('a key in a closing button-opened menu (trigger without aria-controls) does
   expect(player).not.toHaveBeenCalled()
 })
 
+test('a menu labelled by an element inside itself has no trigger: the key goes to the player (no endless walk)', () => {
+  stream()
+  const menu = document.createElement('div')
+  menu.setAttribute('role', 'menu')
+  menu.setAttribute('aria-labelledby', 'menu-heading')
+  menu.innerHTML = '<h2 id="menu-heading">Menu</h2><div tabindex="0">One</div>'
+  document.body.appendChild(menu)
+  const item = menu.querySelector<HTMLElement>('[tabindex]')!
+  item.focus()
+  keyOn('ArrowDown', 40)
+  expect(player).toHaveBeenCalledWith('ArrowDown')
+  menu.remove()
+})
+
 test('Escape in an open menu while streaming closes the menu, not the player', async () => {
   stream()
   renderWithProviders(menuPick)
