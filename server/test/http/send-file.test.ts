@@ -7,6 +7,7 @@ import type { Server } from 'node:http'
 import type { AppEnv } from '../../src/app'
 import { loadConfig } from '../../src/config'
 import { notFound } from '../../src/http/not-found'
+import { logger } from '../../src/lib/logger'
 import { pipeFile, sendFile, xAccelResponse, type SendFileError, type SendFileOptions } from '../../src/http/send-file'
 
 // Legacy's own modules are the oracle.
@@ -257,6 +258,19 @@ describe('pipeFile', () => {
       expect([res.headers.get('content-length'), res.headers.get('transfer-encoding')]).toEqual([null, 'chunked'])
     } finally {
       server.stop(true)
+    }
+  })
+
+  test('a file gone before the stream reads it: logged through the logger, the response ends empty', async () => {
+    const errors = spyOn(logger, 'error').mockImplementation(() => {})
+    const server = Bun.serve({ port: 0, fetch: appFor(() => join(dir, 'vanished.jpg')).fetch })
+    try {
+      const res = await fetch(`http://localhost:${server.port}/p`)
+      expect([res.status, (await res.arrayBuffer()).byteLength]).toEqual([200, 0])
+      expect(errors.mock.calls.map((args) => [args[0], (args[1] as NodeJS.ErrnoException)?.code])).toEqual([[`[pipeFile] Failed to stream "${join(dir, 'vanished.jpg')}"`, 'ENOENT']])
+    } finally {
+      server.stop(true)
+      errors.mockRestore()
     }
   })
 })
