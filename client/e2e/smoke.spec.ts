@@ -130,12 +130,11 @@ test('language: switching to de changes the labels without a reload and survives
 })
 
 test('upload: a fixture mp3 becomes a new item after the scan', async ({ page }) => {
-  const cards = page.locator('[id^="book-card-"]')
-  await open(page, 'root', `/library/${BOOK_LIBRARY}/bookshelf`)
-  await expect(cards.first()).toBeVisible()
-  const before = await cards.count()
+  const headers = { authorization: `Bearer ${await login('root')}` }
+  const itemTotal = async () => ((await (await fetch(`${legacyOrigin}${basePath}/api/libraries/${BOOK_LIBRARY}/items?limit=1`, { headers })).json()) as { total: number }).total
+  const before = await itemTotal()
 
-  await page.goto(app('/upload'))
+  await open(page, 'root', '/upload')
   await page.getByTestId('upload-files').setInputFiles({ name: 'smoke-upload.mp3', mimeType: 'audio/mpeg', buffer: readFileSync(FIXTURE_MP3) })
   await page.getByLabel('Title', { exact: true }).fill('Smoke Upload')
   await page.getByLabel('Author', { exact: true }).fill('Smoke Author')
@@ -143,13 +142,13 @@ test('upload: a fixture mp3 becomes a new item after the scan', async ({ page })
   await page.getByRole('button', { name: 'Upload', exact: true }).click()
   expect((await uploaded).ok()).toBe(true)
 
-  await page.goto(app(`/library/${BOOK_LIBRARY}/bookshelf`))
-  await expect(cards).toHaveCount(before)
   // Legacy's file watcher does not see the new folder under the macOS temp dir, so the scan is started here as an admin
-  // would; the card then arrives by socket (`item_added`). Its title comes from the mp3's tags, not the upload form.
-  const scan = await fetch(`${legacyOrigin}${basePath}/api/libraries/${BOOK_LIBRARY}/scan`, { method: 'POST', headers: { authorization: `Bearer ${await login('root')}` } })
+  // would. It answers before it scans, so the item total is polled; the card's title comes from the mp3's tags.
+  const scan = await fetch(`${legacyOrigin}${basePath}/api/libraries/${BOOK_LIBRARY}/scan`, { method: 'POST', headers })
   expect(scan.ok).toBe(true)
-  await expect(cards).toHaveCount(before + 1)
+  await expect.poll(itemTotal).toBe(before + 1)
+  await page.goto(app(`/library/${BOOK_LIBRARY}/bookshelf`))
+  await expect(page.locator('[id^="book-card-"]')).toHaveCount(before + 1)
 })
 
 test('edit metadata, then match from a provider result', async ({ page }) => {
