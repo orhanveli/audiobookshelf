@@ -29,7 +29,7 @@ export function LibrariesTable({ onShowLibraryModal }: { onShowLibraryModal: (li
 
   // Legacy re-copied whenever the store list changed (`librariesUpdated` listener).
   const signature = JSON.stringify(libraries)
-  useEffect(() => setCopies(libraries), [signature]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setCopies(libraries), [signature])
   useEffect(() => () => clearTimeout(orderTimeout.current), [])
 
   const saveOrder = async () => {

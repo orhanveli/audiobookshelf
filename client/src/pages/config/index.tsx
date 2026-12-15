@@ -49,7 +49,6 @@ export function Page() {
   // Legacy initialised on mount and when the settings first arrived.
   useEffect(() => {
     if (!settings) initServerSettings()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverSettings])
 
   if (!settings) return null

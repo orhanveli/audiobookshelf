@@ -183,7 +183,6 @@ function SharePlayer({ mediaItemShare }: { mediaItemShare: PublicMediaItemShare 
       playerRef.current = null
     }
     // One player per share page, like legacy `mounted`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const coverImageLoaded = (e: SyntheticEvent<HTMLImageElement>) => {

@@ -89,7 +89,7 @@ export function Page() {
 
   useEffect(() => {
     if (!isGuest) void loadAuthSessions()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Runs once on mount, like legacy `mounted`.
   }, [])
 
   const logout = async (allDevices = false) => {

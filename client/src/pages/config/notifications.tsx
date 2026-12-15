@@ -44,7 +44,7 @@ export function Page() {
         console.error('Failed to get notification settings', error)
         toast.error(strings.ToastFailedToLoadData)
       })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Runs once on mount, like legacy `mounted`.
   }, [])
 
   useSocketEvent('notifications_updated', setNotificationSettings)

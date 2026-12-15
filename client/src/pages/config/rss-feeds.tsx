@@ -42,7 +42,7 @@ export function Page() {
 
   useEffect(() => {
     void reload()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Runs once on mount, like legacy `mounted`.
   }, [])
 
   const deleteFeedClick = (feed: RssFeedFull) => {

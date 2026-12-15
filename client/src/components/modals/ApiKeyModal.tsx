@@ -30,7 +30,6 @@ export function ApiKeyModal({ open, onOpenChange, apiKey, users, onCreated, onUp
     if (!open) return
     setNewApiKey(apiKey ? { name: apiKey.name, isActive: apiKey.isActive, userId: apiKey.userId } : { name: null, expiresIn: null, isActive: true, userId: null })
     // Legacy re-initialised each time the modal was shown.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   // Only show root user if the current user is root

@@ -26,7 +26,7 @@ export function Page() {
         toast.error(strings.ToastFailedToLoadData)
       })
       .finally(() => setProcessing(false))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Runs once on mount, like legacy `mounted`.
   }, [])
 
   return (

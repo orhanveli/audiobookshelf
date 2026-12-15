@@ -92,7 +92,6 @@ export function EditModal({ open, onOpenChange, library }: { open: boolean; onOp
     setSelectedTab('details')
     applyCopy(library ? mapLibraryToCopy(newLibraryData(), library) : newLibraryData())
     // Legacy re-initialised each time the modal was shown.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const title = library ? strings.HeaderUpdateLibrary : strings.HeaderNewLibrary

@@ -62,7 +62,6 @@ export function BackupsTable({ onLoaded, ref }: { onLoaded: (data: BackupsRespon
     mounted.current = true
     loadBackups()
     if (search.backup) toast.success(getString('ToastBackupAppliedSuccess'))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const confirmApply = async () => {

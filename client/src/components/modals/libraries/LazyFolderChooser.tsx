@@ -52,7 +52,7 @@ export function LazyFolderChooser({ paths = [], onBack, onSelect }: { paths?: st
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Runs once on mount, like legacy `mounted`.
   }, [])
 
   const isUsed = (d: Dir) => !!paths.find((path) => path.endsWith(d.path))

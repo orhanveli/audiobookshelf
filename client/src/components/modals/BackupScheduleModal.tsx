@@ -16,7 +16,6 @@ export function BackupScheduleModal({ open, onOpenChange, cronExpression, onCron
   useEffect(() => {
     if (open) setNewCronExpression(cronExpression)
     // Legacy re-initialised each time the modal was shown.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const submit = async () => {

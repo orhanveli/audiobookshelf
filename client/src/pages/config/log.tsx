@@ -59,7 +59,7 @@ export function Page() {
       active = false
       socket.emit('remove_log_listener')
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Reruns only for a new socket; the other values are read when it runs.
   }, [socket])
 
   useEffect(() => () => clearTimeout(searchTimeout.current), [])

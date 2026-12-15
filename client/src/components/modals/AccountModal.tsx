@@ -65,7 +65,6 @@ export function AccountModal({ open, onOpenChange, account }: { open: boolean; o
       .then((res) => setTags(res.tags))
       .catch((error) => console.error('Failed to load tags', error))
     // Legacy re-initialised each time the modal was shown.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const patch = (p: Partial<NewUser>) => setNewUser((u) => ({ ...u, ...p }))

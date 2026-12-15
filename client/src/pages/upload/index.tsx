@@ -70,7 +70,6 @@ export function Page() {
   // Legacy `selectedLibrary` watcher: the library list may load after mount.
   useEffect(() => {
     if (selectedLibrary && !selectedFolderId) applyLibraryDefaults(selectedLibrary, null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedLibrary])
 
   const libraryChanged = (id: string) => {
@@ -116,7 +115,6 @@ export function Page() {
   useEffect(() => {
     if (!selectionCount || !canFetchMetadata) return
     for (const item of items) void cards.current.get(item.index)?.fetchMetadata()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectionCount])
 
   const latest = useRef({ uploadReady, isDragging, selectedLibraryMediaType, onItemsSelected })
