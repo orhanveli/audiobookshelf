@@ -7,6 +7,18 @@ import { Hotkeys, KeyNames, type HotkeyName } from './constants'
 const inputTags = ['input', 'select', 'button', 'textarea', 'trix-editor']
 const inGroup = (group: Record<string, string>, name: string): name is HotkeyName => Object.values(group).includes(name)
 
+/**
+ * The element that opened the menu holding `el`, the outermost one when menus nest. Radix labels a menu by its trigger's
+ * id (`aria-labelledby`); the trigger's `aria-controls` is no help, it goes as soon as an Escape starts closing the menu.
+ */
+function menuTrigger(el: Element): Element | null {
+  let trigger: Element | null = null
+  for (let menu = el.closest('[role="menu"]'); menu; menu = trigger?.closest('[role="menu"]') ?? null) {
+    trigger = document.getElementById(menu.getAttribute('aria-labelledby') ?? '')
+  }
+  return trigger
+}
+
 /** Legacy `getHotkeyName`: the key name from `KeyNames`, prefixed `Shift-` with shift held; `null` for other keys. */
 function hotkeyName(e: KeyboardEvent): string | null {
   const keyName = KeyNames[e.keyCode || e.which]
@@ -16,7 +28,7 @@ function hotkeyName(e: KeyboardEvent): string | null {
 
 /**
  * Legacy `layouts/default.vue` `keyDown` on window (bubble phase): ignored while an input, select, button, textarea,
- * trix editor or open menu has focus; then the first tier whose group holds the key takes it, in legacy order: open modal, open
+ * trix editor or a menu opened from a button has focus; then the first tier whose group holds the key takes it, in legacy order: open modal, open
  * reader, batch selection (Escape clears it), playing media.
  *
  * The port adds a capture-phase listener that only records whether a modal or the reader was open at keydown. Radix
@@ -34,8 +46,9 @@ export function useHotkeys(): void {
       const name = hotkeyName(e)
       if (!name) return
       const active = document.activeElement
-      // A Radix menu moves focus to a div; legacy menus keep it on a button, which this guard skips (P4-R41).
-      if (active && (inputTags.includes(active.tagName.toLowerCase()) || active.closest('[role="menu"]'))) return
+      // Radix moves focus into an open menu. Legacy kept it on the menu's trigger: skipped when that is a button (P4-R41),
+      // not for the card more menu, which opens from a div (P4-R43).
+      if (active && (inputTags.includes(active.tagName.toLowerCase()) || menuTrigger(active)?.tagName === 'BUTTON')) return
 
       const ui = useUiStore.getState()
       if (atKeyDown.modal && inGroup(Hotkeys.Modal, name)) {

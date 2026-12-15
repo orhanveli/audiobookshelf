@@ -6,6 +6,7 @@ import type { LibraryItem } from '@/api/types/library-item'
 import { EditSeriesInputInnerModal } from '@/components/modals/EditSeriesInputInnerModal'
 import { Modal } from '@/components/modals/Modal'
 import { Dropdown } from '@/components/ui/Dropdown'
+import { MoreMenu } from '@/components/widgets/MoreMenu'
 import { renderWithProviders } from '@/test/render'
 import { usePlayerStore } from '@/stores/player'
 import { useUiStore } from '@/stores/ui'
@@ -124,6 +125,36 @@ test('ArrowDown in an open menu while streaming moves the highlight and leaves t
   const menu = await openMenu()
   keyOn('ArrowDown', 40)
   await waitFor(() => expect(menu.querySelector('[data-highlighted]')).not.toBeNull())
+  expect(player).not.toHaveBeenCalled()
+})
+
+// P4-R43: legacy's card more menu opens from a div and keeps focus on body, so the player still gets the keys there.
+test('ArrowDown in a menu opened from a div (card more menu) while streaming goes to the player', async () => {
+  stream()
+  renderWithProviders(
+    <MoreMenu items={[{ text: 'One', func: 'one' }]} open onOpenChange={() => {}} onAction={() => {}}>
+      <div aria-label="More">more</div>
+    </MoreMenu>
+  )
+  const item = await screen.findByRole('menuitem', { name: 'One' })
+  item.focus()
+  keyOn('ArrowDown', 40)
+  expect(player).toHaveBeenCalledWith('ArrowDown')
+})
+
+// In a browser an Escape closes the menu before the window listener runs: the trigger has lost `aria-controls`, while
+// the menu, still animating out, keeps focus. jsdom unmounts it at once, so the test sets that state up by hand.
+test('a key in a closing button-opened menu (trigger without aria-controls) does not reach the player', async () => {
+  stream()
+  renderWithProviders(
+    <MoreMenu items={[{ text: 'One', func: 'one' }]} open onOpenChange={() => {}} onAction={() => {}}>
+      <button type="button">more</button>
+    </MoreMenu>
+  )
+  const item = await screen.findByRole('menuitem', { name: 'One' })
+  screen.getByRole('button', { name: 'more' }).removeAttribute('aria-controls')
+  item.focus()
+  keyOn('Escape', 27)
   expect(player).not.toHaveBeenCalled()
 })
 
