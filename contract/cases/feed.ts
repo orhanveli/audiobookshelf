@@ -9,6 +9,7 @@ const podcast = one("SELECT id FROM libraryItems WHERE mediaType = 'podcast'")
 const fixtureCollection = one('SELECT id FROM collections WHERE name = ?', 'Fixture Collection') // Book 1, Book Solo (with a cover)
 const seriesA = one('SELECT id FROM series WHERE name = ?', 'Series A')
 const episode1 = one('SELECT id FROM feedEpisodes WHERE title = ?', 'Book 1 Part 1') // fixture-feed's, 01.mp3
+const fixtureFeedItem = db.query<{ entityId: string }, []>("SELECT entityId FROM feeds WHERE slug = 'fixture-feed'").get()!.entityId // Book 1
 db.close()
 
 // Legacy writes the request time into <lastBuildDate>.
@@ -58,6 +59,18 @@ export const cases: ContractCase[] = [
   feed('cover slug with a NUL (400)', '/feed/fix%00ture/cover'),
   feed('collection feed cover', '/feed/collection-feed/cover.jpg?ts=1', { setup: [open('collection', fixtureCollection, 'collection-feed')] }),
   feed('collection feed cover with any suffix', '/feed/collection-feed/coverart', { setup: [open('collection', fixtureCollection, 'collection-feed')] }),
+
+  // The fixture feed's book changed through A2's `PATCH /api/items/:id/media`: the GET rebuilds the feed with the new title.
+  feed('fixture feed XML after its book changed (rebuilt)', '/feed/fixture-feed', {
+    setup: [{ method: 'PATCH', path: `/api/items/${fixtureFeedItem}/media`, as: 'root', body: { metadata: { title: 'Changed <b>&</b> title' } } }],
+    mutates: true,
+    pairGroup: 'feed-rebuild',
+    dbTables: ['feeds', 'feedEpisodes'],
+    // Legacy writes the request time into <lastBuildDate>; the cover link's `?ts=` is the PATCH time on each server.
+    bodyMasks: [lastBuildDate, '\\?ts=[0-9]+'],
+    // Rebuild time, and entityUpdatedAt is the book's update time.
+    allow: ['/feeds/0/updatedAt', '/feeds/0/entityUpdatedAt']
+  }),
 
   // GET /feed/:slug/item/:episodeId/*
   feed('episode audio', `/feed/fixture-feed/item/${episode1}/media.mp3`),
