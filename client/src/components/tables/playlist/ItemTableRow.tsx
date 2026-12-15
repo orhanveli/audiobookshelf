@@ -148,7 +148,7 @@ export function ItemTableRow({ playlistId, item, isDragging, bookCoverAspectRati
       </div>
       <div className={cn('w-40 absolute top-0 -right-24 h-full transform transition-transform', !isHovering ? 'translate-x-0' : translateDistance)}>
         <div className="flex h-full items-center">
-          <Tooltip text={userIsFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="top">
+          <Tooltip html text={userIsFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="top">
             <ReadIconBtn disabled={isProcessingReadUpdate} isRead={userIsFinished} borderless className="mx-1 mt-0.5" onClick={toggleFinished} />
           </Tooltip>
           {userCanUpdate && (

@@ -5,7 +5,7 @@ import { Tooltip } from '../ui/Tooltip'
 export function ExplicitIndicator() {
   const strings = useStrings()
   return (
-    <Tooltip text={strings.LabelExplicit} direction="top">
+    <Tooltip html text={strings.LabelExplicit} direction="top">
       <span className="material-symbols fill text-sm ml-1 block!">explicit</span>
     </Tooltip>
   )

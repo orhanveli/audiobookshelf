@@ -73,7 +73,7 @@ export function Episodes({ libraryItem }: ItemEditTabProps) {
             <TextInputWithLabel value={maxEpisodesToDownload} onChange={setMaxEpisodesToDownload} disabled={checkingNewEpisodes} type="number" label={strings.LabelLimit} className="mr-2" inputClass="h-10">
               <div className="flex -mb-0.5">
                 <p className={`px-1 text-sm font-semibold ${checkingNewEpisodes ? 'text-gray-400' : ''}`}>{strings.LabelLimit}</p>
-                <Tooltip direction="top" text={strings.LabelMaxEpisodesToDownload}>
+                <Tooltip html direction="top" text={strings.LabelMaxEpisodesToDownload}>
                   <span className="material-symbols text-base">info</span>
                 </Tooltip>
               </div>

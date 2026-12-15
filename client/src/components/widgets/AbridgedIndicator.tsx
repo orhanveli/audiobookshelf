@@ -5,7 +5,7 @@ import { Tooltip } from '../ui/Tooltip'
 export function AbridgedIndicator() {
   const strings = useStrings()
   return (
-    <Tooltip text={strings.LabelAbridged} direction="top">
+    <Tooltip html text={strings.LabelAbridged} direction="top">
       <svg xmlns="http://www.w3.org/2000/svg" width="12px" height="12px" viewBox="0 0 512 512" className="ml-1">
         <path
           fill="white"

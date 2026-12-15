@@ -602,7 +602,7 @@ export function LazyBookshelf({ page = '', seriesId }: LazyBookshelfProps) {
           {(entityName === 'collections' || entityName === 'playlists') && (
             <div className="flex justify-center mt-4">
               {emptyMessageHelp}
-              <Tooltip text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
+              <Tooltip html text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
                 <a href="https://audiobookshelf.org/docs/documentation/libraries/common-content/playlists" target="_blank" rel="noreferrer" className="inline-flex">
                   <span className="material-symbols text-xl w-5 text-gray-200">help_outline</span>
                 </a>

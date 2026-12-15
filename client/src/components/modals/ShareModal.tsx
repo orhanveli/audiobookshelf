@@ -119,7 +119,7 @@ export function ShareModal() {
     >
       <div className="px-6 py-8 w-full text-sm rounded-lg bg-bg shadow-lg border border-black-300 overflow-y-auto overflow-x-hidden" style={{ maxHeight: '80vh' }}>
         <div className="absolute top-0 right-0 p-4">
-          <Tooltip text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
+          <Tooltip html text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
             <a href="https://audiobookshelf.org/docs/documentation/libraries/common-content/public-shares#media-item-shares" target="_blank" className="inline-flex">
               <span className="material-symbols text-xl w-5 text-gray-200">help_outline</span>
             </a>
@@ -163,7 +163,7 @@ export function ShareModal() {
             <div className="flex items-center w-full md:w-1/2 mb-4">
               <p className="text-sm text-gray-300 py-1 px-1">{strings.LabelDownloadable}</p>
               <ToggleSwitch size="sm" value={isDownloadable} onChange={setIsDownloadable} />
-              <Tooltip text={strings.LabelShareDownloadableHelp}>
+              <Tooltip html text={strings.LabelShareDownloadableHelp}>
                 <p className="pl-4 text-sm">
                   <span className="material-symbols icon-text text-sm">info</span>
                 </p>

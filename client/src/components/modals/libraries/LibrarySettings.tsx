@@ -10,7 +10,7 @@ import type { LibraryTabProps } from './types'
 
 function InfoLabel({ text, help }: { text: string; help: string }) {
   return (
-    <Tooltip text={help}>
+    <Tooltip html text={help}>
       <p className="pl-4 text-sm">
         {text} <span className="material-symbols icon-text text-sm">info</span>
       </p>

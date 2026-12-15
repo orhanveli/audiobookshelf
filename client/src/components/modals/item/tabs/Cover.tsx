@@ -242,7 +242,7 @@ export function Cover({ libraryItem, setProcessing }: ItemEditTabProps) {
               <div className="absolute top-0 left-0 w-full h-16 bg-linear-to-b from-black-600 to-transparent" />
               {userCanDelete && (
                 <div className="p-1 absolute top-1 right-1 text-red-500 rounded-full w-8 h-8 cursor-pointer hover:text-red-400 shadow-xs" onClick={removeCover}>
-                  <Tooltip direction="top" text={strings.LabelRemoveCover}>
+                  <Tooltip html direction="top" text={strings.LabelRemoveCover}>
                     <span className="material-symbols text-2xl">delete</span>
                   </Tooltip>
                 </div>

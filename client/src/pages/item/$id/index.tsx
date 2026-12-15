@@ -553,26 +553,26 @@ function ItemPage({ libraryItem }: { libraryItem: ItemPageLibraryItem }) {
               )}
 
               {showQueueBtn && (
-                <Tooltip text={isQueued ? strings.ButtonQueueRemoveItem : strings.ButtonQueueAddItem} direction="top">
+                <Tooltip html text={isQueued ? strings.ButtonQueueRemoveItem : strings.ButtonQueueAddItem} direction="top">
                   <IconBtn icon={isQueued ? 'playlist_add_check' : 'playlist_play'} bgColor={isQueued ? 'bg-primary' : 'bg-success/60'} className={cn('mx-0.5', isQueued && 'text-success')} onClick={queueBtnClick} />
                 </Tooltip>
               )}
 
               {userCanUpdate && (
-                <Tooltip text={strings.LabelEdit} direction="top">
+                <Tooltip html text={strings.LabelEdit} direction="top">
                   <IconBtn icon={''} outlined className="mx-0.5" ariaLabel={strings.LabelEdit} onClick={editClick} />
                 </Tooltip>
               )}
 
               {!isPodcast && (
-                <Tooltip text={userIsFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="top">
+                <Tooltip html text={userIsFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="top">
                   <ReadIconBtn disabled={isProcessingReadUpdate} isRead={userIsFinished} className="mx-0.5" onClick={() => toggleFinished()} />
                 </Tooltip>
               )}
 
               {/* Only admin or root user can download new episodes */}
               {isPodcast && userIsAdminOrUp && (
-                <Tooltip text={strings.LabelFindEpisodes} direction="top">
+                <Tooltip html text={strings.LabelFindEpisodes} direction="top">
                   <IconBtn icon="search" className="mx-0.5" ariaLabel={strings.LabelFindEpisodes} loading={fetchingRSSFeed} outlined onClick={() => void findEpisodesClick()} />
                 </Tooltip>
               )}

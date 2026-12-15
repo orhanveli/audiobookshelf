@@ -82,7 +82,7 @@ export function BatchQuickMatchModel() {
               <p className="text-base px-8 py-2">{strings.MessageBatchQuickMatchDescription}</p>
               <div className="flex px-8 items-end py-2">
                 <ToggleSwitch value={options.overrideCover} onChange={(overrideCover) => setOptions((o) => ({ ...o, overrideCover }))} />
-                <Tooltip text={strings.LabelUpdateCoverHelp}>
+                <Tooltip html text={strings.LabelUpdateCoverHelp}>
                   <p className="pl-4">
                     {strings.LabelUpdateCover} <span className="material-symbols icon-text">info</span>
                   </p>
@@ -90,7 +90,7 @@ export function BatchQuickMatchModel() {
               </div>
               <div className="flex px-8 items-end py-2">
                 <ToggleSwitch value={options.overrideDetails} onChange={(overrideDetails) => setOptions((o) => ({ ...o, overrideDetails }))} />
-                <Tooltip text={strings.LabelUpdateDetailsHelp}>
+                <Tooltip html text={strings.LabelUpdateDetailsHelp}>
                   <p className="pl-4">
                     {strings.LabelUpdateDetails} <span className="material-symbols icon-text">info</span>
                   </p>

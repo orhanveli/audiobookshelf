@@ -97,7 +97,7 @@ export function Page() {
 
           <div className="flex items-center py-2">
             <TextInput type="number" value={maxNotificationQueue} onChange={setMaxNotificationQueue} noSpinner disabled={savingSettings} paddingX={1} textCenter className="w-10" />
-            <Tooltip text={strings.LabelNotificationsMaxQueueSizeHelp} direction="right">
+            <Tooltip html text={strings.LabelNotificationsMaxQueueSizeHelp} direction="right">
               <p className="pl-2 md:pl-4 text-base md:text-lg">
                 {strings.LabelNotificationsMaxQueueSize}
                 <span className="material-symbols icon-text ml-1">info</span>
@@ -106,7 +106,7 @@ export function Page() {
           </div>
           <div className="flex items-center py-2">
             <TextInput type="number" value={maxFailedAttempts} onChange={setMaxFailedAttempts} noSpinner disabled={savingSettings} paddingX={1} textCenter className="w-10" />
-            <Tooltip text={strings.LabelNotificationsMaxFailedAttemptsHelp} direction="right">
+            <Tooltip html text={strings.LabelNotificationsMaxFailedAttemptsHelp} direction="right">
               <p className="pl-2 md:pl-4 text-base md:text-lg">
                 {strings.LabelNotificationsMaxFailedAttempts}
                 <span className="material-symbols icon-text ml-1">info</span>

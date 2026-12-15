@@ -232,12 +232,12 @@ export const PlayerUi = forwardRef<PlayerUiHandle, PlayerUiProps>(function Playe
             className="mx-2 block"
           />
 
-          <Tooltip direction="bottom" text={strings.LabelVolume}>
+          <Tooltip html direction="bottom" text={strings.LabelVolume}>
             <VolumeControl ref={volumeRef} value={volume} onChange={setVolume} className="mx-2 hidden sm:block" />
           </Tooltip>
 
           {!hideSleepTimer && (
-            <Tooltip direction="top" text={strings.LabelSleepTimer}>
+            <Tooltip html direction="top" text={strings.LabelSleepTimer}>
               <button aria-label={strings.LabelSleepTimer} className="text-gray-300 hover:text-white mx-1 lg:mx-2" onMouseDown={prevent} onMouseUp={prevent} onClick={click(props.onShowSleepTimer)}>
                 {!sleepTimerSet ? (
                   <span className="material-symbols text-2xl">snooze</span>
@@ -252,7 +252,7 @@ export const PlayerUi = forwardRef<PlayerUiHandle, PlayerUiProps>(function Playe
           )}
 
           {!isPodcast && !hideBookmarks && (
-            <Tooltip direction="top" text={strings.LabelViewBookmarks}>
+            <Tooltip html direction="top" text={strings.LabelViewBookmarks}>
               <button aria-label={strings.LabelViewBookmarks} className="text-gray-300 hover:text-white mx-1 lg:mx-2" onMouseDown={prevent} onMouseUp={prevent} onClick={click(props.onShowBookmarks)}>
                 <span className="material-symbols text-2xl">{bookmarks.length ? 'bookmarks' : 'bookmark_border'}</span>
               </button>
@@ -260,7 +260,7 @@ export const PlayerUi = forwardRef<PlayerUiHandle, PlayerUiProps>(function Playe
           )}
 
           {!!chapters.length && (
-            <Tooltip direction="top" text={strings.LabelViewChapters}>
+            <Tooltip html direction="top" text={strings.LabelViewChapters}>
               <button aria-label={strings.LabelViewChapters} className="text-gray-300 hover:text-white mx-1 lg:mx-2" onMouseDown={prevent} onMouseUp={prevent} onClick={click(showChapters)}>
                 <span className="material-symbols text-2xl">format_list_bulleted</span>
               </button>
@@ -268,14 +268,14 @@ export const PlayerUi = forwardRef<PlayerUiHandle, PlayerUiProps>(function Playe
           )}
 
           {!!playerQueueItems.length && (
-            <Tooltip direction="top" text={strings.LabelViewQueue}>
+            <Tooltip html direction="top" text={strings.LabelViewQueue}>
               <button aria-label={strings.LabelViewQueue} className="outline-hidden text-gray-300 mx-1 lg:mx-2 hover:text-white" onMouseDown={prevent} onMouseUp={prevent} onClick={click(props.onShowPlayerQueueItems)}>
                 <span className="material-symbols text-2.5xl sm:text-3xl">playlist_play</span>
               </button>
             </Tooltip>
           )}
 
-          <Tooltip direction="top" text={strings.LabelViewPlayerSettings}>
+          <Tooltip html direction="top" text={strings.LabelViewPlayerSettings}>
             <button aria-label={strings.LabelViewPlayerSettings} className="outline-hidden text-gray-300 mx-1 lg:mx-2 hover:text-white" onMouseDown={prevent} onMouseUp={prevent} onClick={click(() => setShowPlayerSettingsModal((v) => !v))}>
               <span className="material-symbols text-2xl sm:text-2.5xl">settings_slow_motion</span>
             </button>

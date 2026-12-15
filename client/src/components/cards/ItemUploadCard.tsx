@@ -158,7 +158,7 @@ export function ItemUploadCard({ item, mediaType, processing, provider, onRemove
               {!isPodcast ? (
                 <div className="flex items-end">
                   <TextInputWithLabel value={typed.author ?? itemData.author} onChange={edit('author')} disabled={processing} label={strings.LabelAuthor} />
-                  <Tooltip direction="top" text={strings.LabelUploaderItemFetchMetadataHelp}>
+                  <Tooltip html direction="top" text={strings.LabelUploaderItemFetchMetadataHelp}>
                     <button type="button" aria-label={strings.LabelUploaderItemFetchMetadataHelp} className="ml-2 mb-1 w-8 h-8 bg-bg border border-white/10 flex items-center justify-center rounded-full hover:bg-primary cursor-pointer" onClick={() => void fetchMetadata()}>
                       <span className="text-base text-white/80 font-mono material-symbols">sync</span>
                     </button>

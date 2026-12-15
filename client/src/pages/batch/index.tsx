@@ -297,7 +297,7 @@ export function Page() {
                 >
                   {strings.ButtonReset}
                 </Btn>
-                <Tooltip direction="bottom" text={strings.MessageBatchEditPopulateMapDetailsAllHelp}>
+                <Tooltip html direction="bottom" text={strings.MessageBatchEditPopulateMapDetailsAllHelp}>
                   <Btn
                     small
                     disabled={!hasSelectedBatchUsage}
@@ -323,7 +323,7 @@ export function Page() {
         {libraryItems.map((libraryItem: LibraryItem) => (
           <div key={libraryItem.id} className="w-full max-w-3xl border border-black-300 p-6 -ml-px -mt-px">
             <div className="flex items-center justify-end">
-              <Tooltip direction="bottom" text={strings.MessageBatchEditPopulateMapDetailsItemHelp}>
+              <Tooltip html direction="bottom" text={strings.MessageBatchEditPopulateMapDetailsItemHelp}>
                 <Btn small disabled={!hasSelectedBatchUsage} onClick={() => populateFromExisting(libraryItem.id)}>
                   {strings.ButtonBatchEditPopulateMapDetails}
                 </Btn>

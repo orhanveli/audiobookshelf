@@ -149,7 +149,7 @@ export function AddCreateModal() {
                   <p className="text-xl mb-2">{strings.MessageNoCollections}</p>
                   <div className="text-sm flex items-center justify-center text-gray-200">
                     <p>{strings.MessageBookshelfNoCollectionsHelp}</p>
-                    <Tooltip text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
+                    <Tooltip html text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
                       <a href="https://audiobookshelf.org/docs/documentation/libraries/common-content/playlists" target="_blank" className="inline-flex">
                         <span className="material-symbols text-xl w-5 text-gray-200">help_outline</span>
                       </a>

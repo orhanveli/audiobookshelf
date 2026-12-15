@@ -90,7 +90,7 @@ export function Schedule({ libraryItem, setProcessing }: ItemEditTabProps) {
               <>
                 <div className="flex items-center py-2">
                   <TextInput type="number" value={form.newMaxEpisodesToKeep} onChange={(v) => set({ newMaxEpisodesToKeep: v })} onCommit={(v) => set({ newMaxEpisodesToKeep: cleanCount(v) })} noSpinner paddingX={1} textCenter className="w-10 text-base" />
-                  <Tooltip text={strings.LabelMaxEpisodesToKeepHelp}>
+                  <Tooltip html text={strings.LabelMaxEpisodesToKeepHelp}>
                     <p className="pl-4 text-base">
                       {strings.LabelMaxEpisodesToKeep} <span className="material-symbols icon-text">info</span>
                     </p>
@@ -98,7 +98,7 @@ export function Schedule({ libraryItem, setProcessing }: ItemEditTabProps) {
                 </div>
                 <div className="flex items-center py-2">
                   <TextInput type="number" value={form.newMaxNewEpisodesToDownload} onChange={(v) => set({ newMaxNewEpisodesToDownload: v })} onCommit={(v) => set({ newMaxNewEpisodesToDownload: cleanCount(v) })} noSpinner paddingX={1} textCenter className="w-10 text-base" />
-                  <Tooltip text={strings.LabelUseZeroForUnlimited}>
+                  <Tooltip html text={strings.LabelUseZeroForUnlimited}>
                     <p className="pl-4 text-base">
                       {strings.LabelMaxEpisodesToDownloadPerCheck} <span className="material-symbols icon-text">info</span>
                     </p>

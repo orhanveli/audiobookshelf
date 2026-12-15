@@ -320,7 +320,7 @@ export function Page() {
                               {getSessionDeviceLabel(session)}
                             </span>
                             {session.current && (
-                              <Tooltip direction="top" text={strings.LabelCurrent} className="inline-flex shrink-0">
+                              <Tooltip html direction="top" text={strings.LabelCurrent} className="inline-flex shrink-0">
                                 <span className="material-symbols text-success text-sm leading-none">check</span>
                               </Tooltip>
                             )}

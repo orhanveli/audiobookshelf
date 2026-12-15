@@ -54,7 +54,7 @@ export function EbookFilesTableRow({ libraryItemId, showFullPath, file, libraryI
     <tr>
       <td className="px-4">
         {showFullPath ? file.metadata.path : file.metadata.relPath}{' '}
-        <Tooltip text={strings.LabelPrimaryEbook} className="inline-block">
+        <Tooltip html text={strings.LabelPrimaryEbook} className="inline-block">
           {isPrimary && <span className="material-symbols text-success align-text-bottom">check_circle</span>}
         </Tooltip>
       </td>

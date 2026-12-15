@@ -223,7 +223,7 @@ export function Appbar() {
 
           {currentLibrary && (
             <Link to="/config/stats" className="hover:text-gray-200 cursor-pointer w-8 h-8 hidden sm:flex items-center justify-center mx-1">
-              <Tooltip text={strings.HeaderYourStats} direction="bottom" className="flex items-center">
+              <Tooltip html text={strings.HeaderYourStats} direction="bottom" className="flex items-center">
                 <span className="material-symbols text-2xl" aria-label="User Stats" role="button">
                   &#xe01d;
                 </span>
@@ -233,7 +233,7 @@ export function Appbar() {
 
           {userCanUpload && currentLibrary && (
             <Link to="/upload" className="hover:text-gray-200 cursor-pointer w-8 h-8 flex items-center justify-center mx-1">
-              <Tooltip text={strings.ButtonUpload} direction="bottom" className="flex items-center">
+              <Tooltip html text={strings.ButtonUpload} direction="bottom" className="flex items-center">
                 <span className="material-symbols text-2xl" aria-label="Upload Media" role="button">
                   &#xf09b;
                 </span>
@@ -243,7 +243,7 @@ export function Appbar() {
 
           {userIsAdminOrUp && (
             <Link to="/config" className="hover:text-gray-200 cursor-pointer w-8 h-8 flex items-center justify-center mx-1">
-              <Tooltip text={strings.HeaderSettings} direction="bottom" className="flex items-center">
+              <Tooltip html text={strings.HeaderSettings} direction="bottom" className="flex items-center">
                 <span className="material-symbols text-2xl" aria-label="System Settings" role="button">
                   &#xe8b8;
                 </span>
@@ -270,29 +270,29 @@ export function Appbar() {
             </Btn>
           )}
           {isBookLibrary && (
-            <Tooltip text={selectedIsFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="bottom">
+            <Tooltip html text={selectedIsFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="bottom">
               <ReadIconBtn disabled={processingBatch} isRead={selectedIsFinished} onClick={toggleBatchRead} className="mx-1.5" />
             </Tooltip>
           )}
           {userCanUpdate && isBookLibrary && (
-            <Tooltip text={strings.LabelAddToCollection} direction="bottom">
+            <Tooltip html text={strings.LabelAddToCollection} direction="bottom">
               <IconBtn disabled={processingBatch} icon="collections_bookmark" ariaLabel={strings.LabelAddToCollection} onClick={() => openGlobalModal({ kind: 'batchCollections' })} className="mx-1.5" />
             </Tooltip>
           )}
           {userCanUpdate && (
-            <Tooltip text={strings.LabelEdit} direction="bottom">
+            <Tooltip html text={strings.LabelEdit} direction="bottom">
               <IconBtn disabled={processingBatch} icon="edit" bgColor="bg-warning" ariaLabel={strings.LabelEdit} className="mx-1.5" onClick={() => void navigate({ to: '/batch' })} />
             </Tooltip>
           )}
           {userCanDelete && (
-            <Tooltip text={strings.ButtonRemove} direction="bottom">
+            <Tooltip html text={strings.ButtonRemove} direction="bottom">
               <IconBtn disabled={processingBatch} icon="delete" bgColor="bg-error" ariaLabel={strings.ButtonRemove} className="mx-1.5" onClick={batchDeleteClick} />
             </Tooltip>
           )}
 
           {contextMenuItems.length > 0 && !processingBatch && <ContextMenuDropdown items={contextMenuItems} className="ml-1" onAction={contextMenuAction} />}
 
-          <Tooltip text={strings.LabelDeselectAll} direction="bottom" className="flex items-center">
+          <Tooltip html text={strings.LabelDeselectAll} direction="bottom" className="flex items-center">
             <span className={`material-symbols text-3xl px-4 hover:text-gray-100 cursor-pointer ${processingBatch ? 'text-gray-400' : ''}`} onClick={cancelSelectionMode}>
               close
             </span>

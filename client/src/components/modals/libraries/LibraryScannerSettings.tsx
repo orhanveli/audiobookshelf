@@ -71,7 +71,7 @@ export function LibraryScannerSettings({ library, onUpdate }: LibraryTabProps) {
 
       <div className="flex items-center justify-between md:justify-start mb-4">
         <p className="text-sm text-gray-300 pr-2">{strings.LabelMetadataOrderOfPrecedenceDescription}</p>
-        <Tooltip text={strings.LabelClickForMoreInfo} className="inline-flex">
+        <Tooltip html text={strings.LabelClickForMoreInfo} className="inline-flex">
           <a href="https://audiobookshelf.org/docs/documentation/libraries/book-library/book-metadata" target="_blank" rel="noreferrer" className="inline-flex" aria-label={strings.LabelClickForMoreInfo}>
             <span className="material-symbols text-xl w-5">help_outline</span>
           </a>

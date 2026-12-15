@@ -198,16 +198,16 @@ export function Page() {
                     </button>
 
                     {streamLibraryItemId && !streamingFromDifferentLibrary && (
-                      <Tooltip text={playerQueueEpisodeIdMap.has(episode.id) ? strings.MessageRemoveFromPlayerQueue : strings.MessageAddToPlayerQueue} className={playerQueueEpisodeIdMap.has(episode.id) ? 'text-success' : ''} direction="top">
+                      <Tooltip html text={playerQueueEpisodeIdMap.has(episode.id) ? strings.MessageRemoveFromPlayerQueue : strings.MessageAddToPlayerQueue} className={playerQueueEpisodeIdMap.has(episode.id) ? 'text-success' : ''} direction="top">
                         <IconBtn icon={playerQueueEpisodeIdMap.has(episode.id) ? 'playlist_add_check' : 'playlist_play'} borderless onClick={() => queueBtnClick(episode)} />
                       </Tooltip>
                     )}
 
-                    <Tooltip text={episode.progress?.isFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="top">
+                    <Tooltip html text={episode.progress?.isFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="top">
                       <ReadIconBtn disabled={episodesProcessingMap[episode.id]} isRead={!!episode.progress?.isFinished} borderless className="mx-1 mt-0.5" onClick={() => toggleEpisodeFinished(episode)} />
                     </Tooltip>
 
-                    <Tooltip text={strings.LabelYourPlaylists} direction="top">
+                    <Tooltip html text={strings.LabelYourPlaylists} direction="top">
                       <IconBtn icon="playlist_add" borderless onClick={() => clickAddToPlaylist(episode)} />
                     </Tooltip>
                   </div>

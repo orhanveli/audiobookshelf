@@ -263,7 +263,7 @@ export function Page() {
               <ToggleSwitch value={fetchEnabled} onChange={setFetchEnabled} label={strings.LabelAutoFetchMetadata} className="inline-flex" />
               <span className="pl-2 text-base">{strings.LabelAutoFetchMetadata}</span>
             </label>
-            <Tooltip text={strings.LabelAutoFetchMetadataHelp} className="inline-flex pt-4">
+            <Tooltip html text={strings.LabelAutoFetchMetadataHelp} className="inline-flex pt-4">
               <span className="pl-1 material-symbols icon-text text-sm cursor-pointer">info</span>
             </Tooltip>
 

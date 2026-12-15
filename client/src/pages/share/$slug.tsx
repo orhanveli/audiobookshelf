@@ -216,7 +216,7 @@ function SharePlayer({ mediaItemShare }: { mediaItemShare: PublicMediaItemShare 
             </div>
 
             {mediaItemShare.isDownloadable && (
-              <Tooltip direction="bottom" text={strings.LabelDownload} className="absolute top-0 left-0 m-4">
+              <Tooltip html direction="bottom" text={strings.LabelDownload} className="absolute top-0 left-0 m-4">
                 <button aria-label="Download" className="text-gray-300 hover:text-white" onClick={() => downloadFile(apiUrl(`/public/share/${mediaItemShare.slug}/download`))}>
                   <span className="material-symbols text-2xl sm:text-3xl">download</span>
                 </button>

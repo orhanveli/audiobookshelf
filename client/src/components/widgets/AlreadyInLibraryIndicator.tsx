@@ -5,7 +5,7 @@ import { Tooltip } from '../ui/Tooltip'
 export function AlreadyInLibraryIndicator() {
   const strings = useStrings()
   return (
-    <Tooltip text={strings.LabelAlreadyInYourLibrary} direction="top" className="inline-flex">
+    <Tooltip html text={strings.LabelAlreadyInYourLibrary} direction="top" className="inline-flex">
       <span className="material-symbols ml-1 text-sm text-success">check_circle</span>
     </Tooltip>
   )

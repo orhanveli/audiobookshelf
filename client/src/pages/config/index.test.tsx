@@ -60,6 +60,14 @@ describe('config/index', () => {
     await waitFor(() => expect(bodies[1]).toEqual({ scannerDisableWatcher: true }))
   })
 
+  it('a help tooltip renders the <br> of its i18n text as a line break (legacy innerHTML, P4-R45)', async () => {
+    const { user } = renderWithProviders(<Page />, { session: { user: admin, serverSettings } })
+    await user.hover(await screen.findByText('Find covers'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip.textContent).not.toContain('<br>')
+    expect(tip.querySelector('br')).not.toBeNull()
+  })
+
   it('the date, time and language dropdowns send their value', async () => {
     const bodies = patches()
     const { user } = renderWithProviders(<Page />, { session: { user: admin, serverSettings } })

@@ -23,7 +23,7 @@ export function Page() {
         headerText={strings.HeaderLibraries}
         headerItems={
           <>
-            <Tooltip text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
+            <Tooltip html text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
               <a href="https://audiobookshelf.org/docs/documentation/libraries/common-content/overview" target="_blank" rel="noreferrer" className="inline-flex" aria-label={strings.LabelClickForMoreInfo}>
                 <span className="material-symbols text-xl w-5 text-gray-200">help_outline</span>
               </a>

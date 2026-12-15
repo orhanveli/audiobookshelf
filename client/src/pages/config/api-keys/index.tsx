@@ -35,7 +35,7 @@ export function Page() {
                 <span>{numApiKeys}</span>
               </div>
             )}
-            <Tooltip text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
+            <Tooltip html text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
               <a href="https://audiobookshelf.org/docs/documentation/server-management/api-keys" target="_blank" rel="noreferrer" className="inline-flex" aria-label={strings.LabelClickForMoreInfo}>
                 <span className="material-symbols text-xl w-5 text-gray-200">help_outline</span>
               </a>
