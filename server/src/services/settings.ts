@@ -4,6 +4,7 @@ import type { AppConfig } from '../config'
 import type { Db } from '../db'
 import type { EmailSettings, NotificationSettings } from '../db/json-types'
 import { settings, users } from '../db/schema'
+import { logger, LogLevel } from '../lib/logger'
 import { sanitize } from '../lib/sanitize'
 import { SERVER_VERSION } from '../version'
 
@@ -72,6 +73,36 @@ export interface ServerSettings {
 }
 
 type Stored = Record<string, any>
+
+/** Legacy `ServerSettings.patchableSettingsKeys` (`objects/settings/ServerSettings.js:8-31`): what `PATCH /api/settings` may change. */
+export const PATCHABLE_SETTINGS_KEYS: ReadonlySet<string> = new Set([
+  'scannerParseSubtitle',
+  'scannerFindCovers',
+  'scannerCoverProvider',
+  'scannerPreferMatchedMetadata',
+  'scannerDisableWatcher',
+  'storeCoverWithItem',
+  'storeMetadataWithItem',
+  'allowIframe',
+  'allowedOrigins',
+  'backupSchedule',
+  'backupsToKeep',
+  'maxBackupSize',
+  'logLevel',
+  'homeBookshelfView',
+  'bookshelfView',
+  'dateFormat',
+  'timeFormat',
+  'language',
+  'chromecastEnabled',
+  'sortingIgnorePrefix'
+])
+
+// `ServerSettings.toJSONForBrowser` drops these.
+const HIDDEN_FROM_BROWSER = ['tokenSecret', 'authOpenIDClientID', 'authOpenIDClientSecret', 'authOpenIDMobileRedirectURIs', 'authOpenIDGroupClaim', 'authOpenIDAdvancedPermsClaim'] as const
+
+// Legacy `Logger.getLogLevelString`.
+const logLevelName = (level: unknown): string => Object.entries(LogLevel).find(([, n]) => n === level)?.[0] ?? 'UNKNOWN'
 
 /** Legacy `new EmailSettings()` (`objects/settings/EmailSettings.js` constructor): what `Database.emailSettings` is when no row was saved. A fresh object per call. */
 export const defaultEmailSettings = (): EmailSettings => ({
@@ -360,6 +391,31 @@ export class SettingsService {
     }
     this.serverSettings = loaded
     if (dirty) await this.save()
+  }
+
+  /**
+   * Legacy `ServerSettings.update(payload)`: copies each patchable key whose value differs (`!==`, so an array always counts as
+   * changed) as given, without type checks; true if any did. The logger reads `logLevel` per call, so a new level applies at once;
+   * the change is logged like legacy's `Logger.setLogLevel`. The caller saves.
+   */
+  update(patch: Record<string, unknown>): boolean {
+    const current = this.serverSettings as unknown as Record<string, unknown>
+    let hasUpdates = false
+    for (const key in patch) {
+      if (!PATCHABLE_SETTINGS_KEYS.has(key) || current[key] === patch[key]) continue
+      current[key] = patch[key]
+      if (key === 'logLevel') logger.debug(`Set Log Level to ${logLevelName(patch[key])}`)
+      hasUpdates = true
+    }
+    return hasUpdates
+  }
+
+  /** Legacy `ServerSettings.toJSONForBrowser()`: the settings without the secrets, plus the host's `timeZone` last. */
+  toJSONForBrowser(): Record<string, unknown> {
+    const json: Record<string, unknown> = { ...this.serverSettings }
+    for (const key of HIDDEN_FROM_BROWSER) delete json[key]
+    json.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+    return json
   }
 
   async save(): Promise<void> {

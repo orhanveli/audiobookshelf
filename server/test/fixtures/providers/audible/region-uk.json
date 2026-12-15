@@ -1,0 +1,345 @@
+{
+  "call": {
+    "provider": "Audible",
+    "method": "search",
+    "args": [
+      "Emma",
+      "Jane Austen",
+      null,
+      "uk"
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://api.audible.co.uk/1.0/catalog/products?num_results=10&products_sort_by=Relevance&title=Emma&author=Jane+Austen",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"product_filters\":[],\"products\":[{\"asin\":\"B004FTG9S4\"},{\"asin\":\"B0HV565ZWJ\"},{\"asin\":\"B077K75H3R\"},{\"asin\":\"B0H1GRY1D5\"},{\"asin\":\"B004FU0DVM\"},{\"asin\":\"B0HVR5HH88\"},{\"asin\":\"B0HVNNMFFZ\"},{\"asin\":\"B09HST3QS6\"},{\"asin\":\"1444956523\"},{\"asin\":\"B008P146E2\"}],\"response_groups\":[\"always-returned\"],\"total_results\":37}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B004FTG9S4?region=uk",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B004FTG9S4\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"description\":\"Emma can be enjoyed as a charming love story, a detective story, and a comic and lively picture of English life 200 years ago....\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"19378253031\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"19378271031\",\"name\":\"Classics\",\"type\":\"tag\"},{\"asin\":\"19378276031\",\"name\":\"Genre Fiction\",\"type\":\"tag\"},{\"asin\":\"19378301031\",\"name\":\"Literary Fiction\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/91vPHLv+ssL.jpg\",\"isAdult\":false,\"isbn\":\"9781405666060\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"asin\":\"B0C9M9NBGT\",\"name\":\"Jenny Agutter\"}],\"publisherName\":\"Audible Studios\",\"rating\":\"4.4\",\"region\":\"uk\",\"releaseDate\":\"2008-10-09T00:00:00.000Z\",\"runtimeLengthMin\":885,\"summary\":\"<p><b>Exclusively from Audible </b></p> <p><i>Emma</i> can be enjoyed as a charming love story, a detective story, and a comic and lively picture of English life 200 years ago. </p> <p>Austen's beautiful, clever, wilful but fallible heroine Emma Woodhouse believes she knows best. Perfectly content with her life she sees no need for either love or marriage, yet nothing pleases her more than meddling in the romantic lives of others. But when she fails to heed the warnings of her good friend Mr. Knightley and schemes to arrange a suitable match for her protégée, Harriet Smith, her carefully laid plans soon unravel and have consequences that she never expected. She discovers that she understands the feelings of others as little as she does her own heart. </p> <p>With a cast of unforgettable characters, it is a lively comedy of manners that explores the concerns of genteel women living in Regency times. </p> <p>Jane Austen was an English writer known primarily for her six major novels which focused on the British landed gentry at the end of the 18th century. Her plots often explore women's dependence on marriage in the pursuit of favourable social standing and economic security. </p> <p><i>Narrator Biography</i></p> <p>Jenny Agutter began her acting career as a child in 1964's <i>East of Sudan</i> and is well known for appearing in three adaptations of <i>The Railway Children</i>. She starred in the critically acclaimed 1971 film <i>Walkabout</i> as well as receiving a string of Hollywood roles. She won an Emmy for her role in <i>The Snow Goose</i> (1971), as well as a BAFTA for her role in <i>Equus</i> (1997). </p> <p>More recently she has appeared in several television dramas, including <i>Spooks</i> (2002-2003), and <i>Call the Midwife</i> since 2012. She has performed in numerous theatre productions, including roles with the National Theatre and the Royal Shakespeare Company. She has also narrated audiobooks like Dodie Smith’s <i>I Capture the Castle</i>, and featured in the Doctor Who audio dramas in<i>The Bride of Peladon</i>, and <i>The Minister of Chance</i>. In 2012 she was appointed OBE for her charity work.</p>\",\"title\":\"Emma\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B0HV565ZWJ?region=uk",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B0HV565ZWJ\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"copyright\":2022,\"description\":\"Emma Woodhouse, handsome, clever, and rich, with a comfortable home and a happy disposition, had lived nearly twenty-one years in the world with very little to distress or vex her. Possessed of leisure enough to meddle, and vanity enough to believe her meddling welcome, she has lately turned her...\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"19378253031\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"19378272031\",\"name\":\"Drama & Plays\",\"type\":\"tag\"},{\"asin\":\"19378333031\",\"name\":\"Literary History & Criticism\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/91MNEC61m8L.jpg\",\"isAdult\":false,\"isbn\":\"\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Mya Terrese\"}],\"publisherName\":\"Linden Hall Publishers\",\"ratings\":{\"value\":\"0.0\",\"numRatings\":0,\"numReviews\":0,\"distribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0},\"performanceDistribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0},\"storyDistribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0}},\"rating\":\"0.0\",\"region\":\"uk\",\"releaseDate\":\"2026-12-07T00:00:00.000Z\",\"runtimeLengthMin\":873,\"summary\":\"Emma Woodhouse, handsome, clever, and rich, with a comfortable home and a happy disposition, had lived nearly twenty-one years in the world with very little to distress or vex her. Possessed of leisure enough to meddle, and vanity enough to believe her meddling welcome, she has lately turned her considerable energies to the arrangement of other people's hearts, most particularly those of her protégée, the gentle Harriet Smith. That her schemes should go awry, that her own affections should prove the greatest mystery of all, and that the sensible Mr. Knightley should find occasion both to reprove and to astonish her, is perhaps no more than she deserves. A tale of folly, friendship, and the slow, instructive business of knowing one's own heart.\",\"title\":\"Emma by Jane Austen: A Witty Tale of Love, Mischief, and Self-Discovery (Grapevine Edition)\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B077K75H3R?region=uk",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B077K75H3R\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"description\":\"Ever since Colin Firth's Mr Darcy emerged from the lake in the BBC adaptation of Pride and Prejudice, the novels of Jane Austen have become more popular than ever, delighting millions of fans all over the world....\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"19378253031\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"19378419031\",\"name\":\"Romance\",\"type\":\"genre\"},{\"asin\":\"19378316031\",\"name\":\"Historical Fiction\",\"type\":\"tag\"},{\"asin\":\"19378348031\",\"name\":\"World Literature\",\"type\":\"tag\"},{\"asin\":\"19378357031\",\"name\":\"European\",\"type\":\"tag\"},{\"asin\":\"19378425031\",\"name\":\"Historical\",\"type\":\"tag\"},{\"asin\":\"19378429031\",\"name\":\"Regency\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/816XnAKPE+L.jpg\",\"isAdult\":false,\"isbn\":\"\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Alison Larkin\"}],\"publisherName\":\"Alison Larkin Presents\",\"ratings\":{\"value\":\"4.4\",\"numRatings\":316,\"numReviews\":62,\"distribution\":{\"five\":217,\"four\":53,\"three\":20,\"two\":11,\"one\":15},\"performanceDistribution\":{\"five\":181,\"four\":37,\"three\":23,\"two\":12,\"one\":18},\"storyDistribution\":{\"five\":219,\"four\":34,\"three\":7,\"two\":2,\"one\":3}},\"rating\":\"4.4\",\"region\":\"uk\",\"releaseDate\":\"2017-12-04T00:00:00.000Z\",\"runtimeLengthMin\":4862,\"summary\":\"<p>“…narrating the novels of Jane Austen reminded me that no matter how much the world changes, human nature never does.” (Alison Larkin)</p> <p>Ever since Colin Firth's Mr. Darcy emerged from the lake in the BBC adaptation of <i>Pride and Prejudice</i>, the novels of Jane Austen have become more popular than ever, delighting millions of fans all over the world. Now, Alison Larkin's critically acclaimed narrations of Austen's six completed novels are brought together in this very special 200th anniversary audio edition. \\\"Alison Larkin's narration will captivate listeners from the first sentence\\\", raves <i>AudioFile</i> magazine about the Earphones Award-winning recording of <i>Sense and Sensibility</i>, which starts the collection. </p> <p>Hailed by <i>The Times</i> as \\\"marvelously light footed...hugely entertaining,\\\" Alison Larkin is the perfect vessel to bring the deft, satirical novels of Jane Austen to sparkling new life.</p> <p>Alison Larkin is the best-selling author of <i>The English American</i>, a comedienne and the award-winning narrator of over 150 audiobooks. In addition to <i>Sense and Sensibility</i>, <i>Pride and Prejudice with Songs from Regency England</i>, <i>Mansfield Park</i>, <i>Persuasion & Poems, Emma</i> and <i>Northanger Abbey</i> and the <i>History of England</i> by Jane Austen, other classic narrations include Lewis Carroll's <i>Alice in Wonderland</i> and <i>Through the Looking Glass</i>;<i> Fairytales of the Fiercer Sex</i> by the Brothers Grimm, et al; Oscar Wilde's <i>The Importance of Being Earnest </i>(with James Warwick); <i>Peter Pan & the Inconsiderate Waiter</i>; and Agatha Christie's <i>The Secret Adversary</i>.</p> <p>Title and end music: \\\"The Lonely Ash Grove\\\", sung by Alison Larkin.</p>\",\"title\":\"The Complete Novels : Sense and Sensibility, Pride and Prejudice, Mansfield Park, Emma, Northanger Abbey and Persuasion\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B0H1GRY1D5?region=uk",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B0H1GRY1D5\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"copyright\":1997,\"description\":\"Jane Austen's enduring tale of romantic entanglement, read by Sophie Thompson and featuring an immersive musical soundtrack to enhance your audiobook listening experience! Emma is considered by many to be Jane Austen's finest work. Its heroine is fascinating, selfish and manipulative, running...\",\"formatType\":\"abridged\",\"genres\":[{\"asin\":\"19378253031\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"19378271031\",\"name\":\"Classics\",\"type\":\"tag\"},{\"asin\":\"19378316031\",\"name\":\"Historical Fiction\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/61rcZmTsKML.jpg\",\"isAdult\":false,\"isbn\":\"9781473694101\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Sophie Thompson\"}],\"publisherName\":\"Hodder & Stoughton\",\"ratings\":{\"value\":\"0.0\",\"numRatings\":0,\"numReviews\":0,\"distribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0},\"performanceDistribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0},\"storyDistribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0}},\"rating\":\"0.0\",\"region\":\"uk\",\"releaseDate\":\"2026-12-09T00:00:00.000Z\",\"runtimeLengthMin\":172,\"summary\":\"Jane Austen's enduring tale of romantic entanglement, read by Sophie Thompson and featuring an immersive musical soundtrack to enhance your audiobook listening experience!<br /><br />Emma is considered by many to be Jane Austen's finest work. Its heroine is fascinating, selfish and manipulative, running riot with other people's emotions and relationships. The author employs her greatest skills to bring about Emma's consequent crisis, awakening and happy resolution.<br /><br /><b>Booktrack is an immersive format that pairs traditional audiobook narration and complementary music. The tempo and rhythm of the score are in perfect harmony with the action and characters throughout the audiobook. Gently playing in the background, the music never overpowers or distracts from the narration so that listeners can enjoy every minute. When you purchase this Booktrack edition, you receive the exact narration as the traditional audiobook available, with the addition of music throughout. </b><br /><br />(P)1996 Hodder & Stoughton Audiobooks and (P)2018 Booktrack Holding Ltd (background soundtrack only)\",\"title\":\"Emma (Special Edition)\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B004FU0DVM?region=uk",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B004FU0DVM\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"description\":\"One of Jane Austen's most popular novels. Arrogant, self-willed, and egotistical, Emma is her most unusual heroine....\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"19378253031\",\"name\":\"Literature & Fiction\",\"type\":\"tag\"},{\"asin\":\"19378271031\",\"name\":\"Classics\",\"type\":\"tag\"},{\"asin\":\"19378316031\",\"name\":\"Historical Fiction\",\"type\":\"tag\"},{\"asin\":\"19378419031\",\"name\":\"Romance\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/8101sHPt4UL.jpg\",\"isAdult\":false,\"language\":\"english\",\"narrators\":[{\"name\":\"Juliet Stevenson\"}],\"publisherName\":\"Naxos AudioBooks\",\"rating\":\"4.6\",\"region\":\"us\",\"releaseDate\":\"2008-06-06T00:00:00.000Z\",\"runtimeLengthMin\":999,\"summary\":\"<p>One of Jane Austen's most popular novels. Arrogant, self-willed, and egotistical, Emma is her most unusual heroine.</p>\",\"title\":\"Emma [Naxos Edition]\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B0HVR5HH88?region=uk",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B0HVR5HH88\",\"authors\":[{\"name\":\"Jane Austen\"}],\"copyright\":2022,\"description\":\"Emma Woodhouse, handsome, clever, and comfortably independent, has little reason to doubt her own judgement. Having resolved never to marry, she finds a livelier occupation in arranging the romantic futures of those around her. Yet matchmaking, though an agreeable amusement to its practitioner...\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"19378253031\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"19378276031\",\"name\":\"Genre Fiction\",\"type\":\"tag\"},{\"asin\":\"19378294031\",\"name\":\"Coming of Age\",\"type\":\"tag\"},{\"asin\":\"19378347031\",\"name\":\"Women's Fiction\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/91YKdnu+dlL.jpg\",\"isAdult\":false,\"isbn\":\"\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"Maria Fugatie\"}],\"publisherName\":\"Iskavell Books\",\"ratings\":{\"value\":\"0.0\",\"numRatings\":0,\"numReviews\":0,\"distribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0},\"performanceDistribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0},\"storyDistribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0}},\"rating\":\"0.0\",\"region\":\"uk\",\"releaseDate\":\"2026-12-12T00:00:00.000Z\",\"runtimeLengthMin\":972,\"summary\":\"Emma Woodhouse, handsome, clever, and comfortably independent, has little reason to doubt her own judgement. Having resolved never to marry, she finds a livelier occupation in arranging the romantic futures of those around her. Yet matchmaking, though an agreeable amusement to its practitioner, proves less obedient to good intentions than Emma supposes. Her schemes bring misunderstandings, wounded feelings, and unwelcome revelations, while the counsel of Mr. Knightley challenges her confidence at every turn. Set among the manners and social distinctions of Highbury, Jane Austen’s Emma is a sparkling comedy of courtship, vanity, friendship, and self-discovery. With wit and gentle irony, it shows how easily affection may be mistaken, and how wisdom often begins with the correction of one’s own errors.\",\"title\":\"Emma Jane Austen: (Annotated)\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B0HVNNMFFZ?region=uk",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B0HVNNMFFZ\",\"authors\":[{\"name\":\"Jane Austen\"}],\"description\":\"This audiobook is narrated by an AI Voice. Emma by Jane Austen is a classic novel of romance, manners, and social comedy, centered on Emma Woodhouse, a clever, wealthy, and confident young woman who enjoys arranging romantic matches for those around her. Convinced of her own matchmaking...\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"19378253031\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"19378419031\",\"name\":\"Romance\",\"type\":\"genre\"},{\"asin\":\"19378316031\",\"name\":\"Historical Fiction\",\"type\":\"tag\"},{\"asin\":\"19378348031\",\"name\":\"World Literature\",\"type\":\"tag\"},{\"asin\":\"19378425031\",\"name\":\"Historical\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/91MCDP3IFqL.jpg\",\"isAdult\":false,\"isbn\":\"9798179350026\",\"language\":\"english\",\"literatureType\":\"fiction\",\"narrators\":[{\"name\":\"AI Voice Charlie\"}],\"publisherName\":\"CartiAudio.eu\",\"ratings\":{\"value\":\"0.0\",\"numRatings\":0,\"numReviews\":0,\"distribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0},\"performanceDistribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0},\"storyDistribution\":{\"five\":0,\"four\":0,\"three\":0,\"two\":0,\"one\":0}},\"rating\":\"0.0\",\"region\":\"uk\",\"releaseDate\":\"2026-12-11T00:00:00.000Z\",\"runtimeLengthMin\":927,\"summary\":\"This audiobook is narrated by an AI Voice. <br />Emma by Jane Austen is a classic novel of romance, manners, and social comedy, centered on Emma Woodhouse, a clever, wealthy, and confident young woman who enjoys arranging romantic matches for those around her. Convinced of her own matchmaking abilities, Emma frequently interferes in the lives of her friends and acquaintances, often misunderstanding their feelings and intentions. As her schemes lead to unexpected complications, she gradually discovers the limits of her judgment and learns important lessons about love, friendship, humility, and self-awareness. Set in the English countryside, Emma is a witty and insightful portrait of Regency society, filled with memorable characters, subtle humor, and observations on human nature.\",\"title\":\"Emma\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B09HST3QS6?region=uk",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B09HST3QS6\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"description\":\"Delve into the romanticism and imagination of Jane Austen in this collection of Austen’s greatest novels. Covering the span of her career, these six novels are just as charming now as they were two centuries ago in their first publications....\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"19378253031\",\"name\":\"Literature & Fiction\",\"type\":\"tag\"},{\"asin\":\"19378271031\",\"name\":\"Classics\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/71zxLOgrLAL.jpg\",\"isAdult\":false,\"language\":\"english\",\"narrators\":[{\"name\":\"PJ Roscoe\"},{\"name\":\"Kate Redding\"}],\"publisherName\":\"InAudio\",\"rating\":\"5.0\",\"region\":\"us\",\"releaseDate\":\"2021-10-11T00:00:00.000Z\",\"runtimeLengthMin\":3526,\"subtitle\":\"Sense and Sensibility, Pride and Prejudice, Mansfield Park, Emma, Northanger Abbey, Persuasion\",\"summary\":\"<p>Delve into the romanticism and imagination of Jane Austen in this collection of Austen’s greatest novels. Covering the span of her career, these six novels are just as charming now as they were two centuries ago in their first publications.</p> <p><i>Sense and Sensibility</i> – Austen’s first novel tells the story of the Dashwood ladies – Elinor, Marianne, and Margaret – as their family is forced to move to a new estate. Elinor and Marianne, the oldest of the trio, come of age in a tumultuous time, and the novel focuses on their romances, tribulations, and relationships with one another as they grow up.</p> <p><i>Pride and Prejudice</i> – Perhaps the most well-known and beloved of Austen’s novels, <i>Pride and Prejudice</i> is a story of love, redemption, and opening one’s heart and mind to something unknown. Elizabeth Bennet is part of family of girls in pursuit of husbands, but when she is approached by a man she views as prideful, she refuses his advances. Through a story full of comedic and heartbreaking moments, Elizabeth learns to look past prejudice to find something more.</p> <p><i>Mansfield Park</i> – When Fanny Price is very young, she is sent away to live with her aunt and uncle at Mansfield Park, a large estate filled with all of Fanny’s insufferable cousins and family members. The novel follows her life from childhood to adulthood at Mansfield Park as she grows up surrounded by cruelty and winds up in the middle of the dramatic romantic entanglements her family develops.</p> <p><i>Emma</i> - Emma Woodhouse has successfully played matchmaker for her friend and discovers that she has a taste for setting up romances. The matchmaking quickly gets out of Emma’s hands, and though she means well, each new connection creates difficulties and confusion. </p> <p><i>Northanger Abbey</i> - Catherine Moreland is an avid reader, a lover of sports, and an imaginative young woman. She loves to read gothic fiction, a romanticized, dark, and mysterious genre. As Catherine grows older, her imagination begins to get the better of her. Everyday scenarios become romanticized and dramatic, natural deaths become mysterious, and innocent motives are questioned as Catherine fancies herself a character in a Gothic drama.</p> <p><i>Persuasion</i> - <i>Persuasion</i> follows Anne Elliot, a strong young woman, as she is reacquainted with her once-fiancé Frederick Wentworth. The story follows the duo and their families as they face financial troubles, the strong emotions of jealousy and unrequited affection, and the societal pressures of the age. This is a story of the power of being true to one’s self and the power of love above societal struggles.</p>\",\"title\":\"Jane Austen's Greatest Novels\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/1444956523?region=uk",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"1444956523\",\"authors\":[{\"name\":\"Katy Birchall\"},{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"description\":\"Emma Woodhouse is pretty, clever and rich and sees no reason why she would ever need to get married....\",\"formatType\":\"unabridged\",\"genres\":[{\"asin\":\"18572091011\",\"name\":\"Children's Audiobooks\",\"type\":\"genre\"},{\"asin\":\"18572491011\",\"name\":\"Literature & Fiction\",\"type\":\"genre\"},{\"asin\":\"18572091011\",\"name\":\"Children's Audiobooks\",\"type\":\"tag\"},{\"asin\":\"18572503011\",\"name\":\"Classics\",\"type\":\"tag\"},{\"asin\":\"18572505011\",\"name\":\"Family Life\",\"type\":\"tag\"},{\"asin\":\"18572506011\",\"name\":\"Historical Fiction\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/81z6tLASGYL.jpg\",\"isAdult\":false,\"language\":\"english\",\"narrators\":[{\"name\":\"Claire Morgan\"}],\"publisherName\":\"Hodder Children's Books\",\"rating\":\"0.0\",\"region\":\"us\",\"releaseDate\":\"2019-10-17T00:00:00.000Z\",\"runtimeLengthMin\":209,\"summary\":\"<p>A fresh, funny and accessible re-telling of Jane Austen's classic story.  </p> <p>Emma Woodhouse is pretty, clever and rich and sees no reason why she would ever need to get married.   </p> <p>But she loves matchmaking for her neighbours, despite the advice of her friend Mr Knightley, who warns her against meddling. Her latest success - the wedding of her governess - makes her certain that she can find the right match for anyone.   </p> <p>Can Emma's lucky streak continue? Or will best laid plans unravel...as they always seem to do?    </p> <p>Katy Birchall is the author of The IT Girl and Secrets of a Teenage Heiress series. An Austen obsessive, she's incredibly excited to introduce Emma Woodhouse to a whole new raft of listeners.   </p> <p>The perfect way to discover Austen for the first time, this bright and bold collection features some of the most inspiring and famous heroines in English literature. </p>\",\"title\":\"Jane Austen's Emma\"}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B008P146E2?region=uk",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"asin\":\"B008P146E2\",\"authors\":[{\"asin\":\"B000APWOKO\",\"name\":\"Jane Austen\"}],\"description\":\"Penguin Classics presents Jane Austen’s Emma, adapted for audio and now available as a digital download as part of the Penguin English Library series....\",\"formatType\":\"abridged\",\"genres\":[{\"asin\":\"19378253031\",\"name\":\"Literature & Fiction\",\"type\":\"tag\"},{\"asin\":\"19378271031\",\"name\":\"Classics\",\"type\":\"tag\"}],\"image\":\"https://m.media-amazon.com/images/I/41ZT+TM-VOL.jpg\",\"isAdult\":false,\"language\":\"english\",\"narrators\":[{\"name\":\"Fiona Shaw\"}],\"publisherName\":\"Penguin Books Ltd\",\"rating\":\"4.2\",\"region\":\"us\",\"releaseDate\":\"2012-07-26T00:00:00.000Z\",\"runtimeLengthMin\":367,\"subtitle\":\"Penguin English Library\",\"summary\":\"<p>Penguin Classics presents Jane Austen’s <i>Emma,</i> adapted for audio and now available as a digital download as part of the Penguin English Library series. Read by the actress Fiona Shaw. </p> <p>\\\"I never have been in love; it is not my way, or my nature; and I do not think I ever shall.\\\" </p> <p>Beautiful, clever, rich - and single - Emma Woodhouse is perfectly content with her life and sees no need for either love or marriage. Nothing, however, delights her more than interfering in the romantic lives of others. But when she ignores the warnings of her good friend Mr Knightley and attempts to arrange a suitable match for her protégé Harriet Smith, her carefully laid plans soon unravel and have consequences that she never expected. </p> <p>With its imperfect but charming heroine and its witty and subtle exploration of relationships, <i>Emma</i> is often seen as Jane Austen’s most flawless work. </p> <p>Part of a series of vintage recordings taken from the Penguin Archives. Affordable, collectable, quality productions - perfect for on-the-go listening.</p>\",\"title\":\"Emma\"}"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "title": "Emma",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Jenny Agutter",
+      "publisher": "Audible Studios",
+      "publishedYear": "2008",
+      "description": "<p><b>Exclusively from Audible </b></p> <p><i>Emma</i> can be enjoyed as a charming love story, a detective story, and a comic and lively picture of English life 200 years ago. </p> <p>Austen's beautiful, clever, wilful but fallible heroine Emma Woodhouse believes she knows best. Perfectly content with her life she sees no need for either love or marriage, yet nothing pleases her more than meddling in the romantic lives of others. But when she fails to heed the warnings of her good friend Mr. Knightley and schemes to arrange a suitable match for her protégée, Harriet Smith, her carefully laid plans soon unravel and have consequences that she never expected. She discovers that she understands the feelings of others as little as she does her own heart. </p> <p>With a cast of unforgettable characters, it is a lively comedy of manners that explores the concerns of genteel women living in Regency times. </p> <p>Jane Austen was an English writer known primarily for her six major novels which focused on the British landed gentry at the end of the 18th century. Her plots often explore women's dependence on marriage in the pursuit of favourable social standing and economic security. </p> <p><i>Narrator Biography</i></p> <p>Jenny Agutter began her acting career as a child in 1964's <i>East of Sudan</i> and is well known for appearing in three adaptations of <i>The Railway Children</i>. She starred in the critically acclaimed 1971 film <i>Walkabout</i> as well as receiving a string of Hollywood roles. She won an Emmy for her role in <i>The Snow Goose</i> (1971), as well as a BAFTA for her role in <i>Equus</i> (1997). </p> <p>More recently she has appeared in several television dramas, including <i>Spooks</i> (2002-2003), and <i>Call the Midwife</i> since 2012. She has performed in numerous theatre productions, including roles with the National Theatre and the Royal Shakespeare Company. She has also narrated audiobooks like Dodie Smith’s <i>I Capture the Castle</i>, and featured in the Doctor Who audio dramas in<i>The Bride of Peladon</i>, and <i>The Minister of Chance</i>. In 2012 she was appointed OBE for her charity work.</p>",
+      "cover": "https://m.media-amazon.com/images/I/91vPHLv+ssL.jpg",
+      "asin": "B004FTG9S4",
+      "isbn": "9781405666060",
+      "genres": [
+        "Literature & Fiction"
+      ],
+      "tags": [
+        "Classics",
+        "Genre Fiction",
+        "Literary Fiction"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 885,
+      "region": "uk",
+      "rating": "4.4",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Emma by Jane Austen: A Witty Tale of Love, Mischief, and Self-Discovery (Grapevine Edition)",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Mya Terrese",
+      "publisher": "Linden Hall Publishers",
+      "publishedYear": "2026",
+      "description": "Emma Woodhouse, handsome, clever, and rich, with a comfortable home and a happy disposition, had lived nearly twenty-one years in the world with very little to distress or vex her. Possessed of leisure enough to meddle, and vanity enough to believe her meddling welcome, she has lately turned her considerable energies to the arrangement of other people's hearts, most particularly those of her protégée, the gentle Harriet Smith. That her schemes should go awry, that her own affections should prove the greatest mystery of all, and that the sensible Mr. Knightley should find occasion both to reprove and to astonish her, is perhaps no more than she deserves. A tale of folly, friendship, and the slow, instructive business of knowing one's own heart.",
+      "cover": "https://m.media-amazon.com/images/I/91MNEC61m8L.jpg",
+      "asin": "B0HV565ZWJ",
+      "isbn": "",
+      "genres": [
+        "Literature & Fiction"
+      ],
+      "tags": [
+        "Drama & Plays",
+        "Literary History & Criticism"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 873,
+      "region": "uk",
+      "rating": "0.0",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "The Complete Novels : Sense and Sensibility, Pride and Prejudice, Mansfield Park, Emma, Northanger Abbey and Persuasion",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Alison Larkin",
+      "publisher": "Alison Larkin Presents",
+      "publishedYear": "2017",
+      "description": "<p>“…narrating the novels of Jane Austen reminded me that no matter how much the world changes, human nature never does.” (Alison Larkin)</p> <p>Ever since Colin Firth's Mr. Darcy emerged from the lake in the BBC adaptation of <i>Pride and Prejudice</i>, the novels of Jane Austen have become more popular than ever, delighting millions of fans all over the world. Now, Alison Larkin's critically acclaimed narrations of Austen's six completed novels are brought together in this very special 200th anniversary audio edition. \"Alison Larkin's narration will captivate listeners from the first sentence\", raves <i>AudioFile</i> magazine about the Earphones Award-winning recording of <i>Sense and Sensibility</i>, which starts the collection. </p> <p>Hailed by <i>The Times</i> as \"marvelously light footed...hugely entertaining,\" Alison Larkin is the perfect vessel to bring the deft, satirical novels of Jane Austen to sparkling new life.</p> <p>Alison Larkin is the best-selling author of <i>The English American</i>, a comedienne and the award-winning narrator of over 150 audiobooks. In addition to <i>Sense and Sensibility</i>, <i>Pride and Prejudice with Songs from Regency England</i>, <i>Mansfield Park</i>, <i>Persuasion & Poems, Emma</i> and <i>Northanger Abbey</i> and the <i>History of England</i> by Jane Austen, other classic narrations include Lewis Carroll's <i>Alice in Wonderland</i> and <i>Through the Looking Glass</i>;<i> Fairytales of the Fiercer Sex</i> by the Brothers Grimm, et al; Oscar Wilde's <i>The Importance of Being Earnest </i>(with James Warwick); <i>Peter Pan & the Inconsiderate Waiter</i>; and Agatha Christie's <i>The Secret Adversary</i>.</p> <p>Title and end music: \"The Lonely Ash Grove\", sung by Alison Larkin.</p>",
+      "cover": "https://m.media-amazon.com/images/I/816XnAKPE+L.jpg",
+      "asin": "B077K75H3R",
+      "isbn": "",
+      "genres": [
+        "Literature & Fiction",
+        "Romance"
+      ],
+      "tags": [
+        "Historical Fiction",
+        "World Literature",
+        "European",
+        "Historical",
+        "Regency"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 4862,
+      "region": "uk",
+      "rating": "4.4",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Emma (Special Edition)",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Sophie Thompson",
+      "publisher": "Hodder & Stoughton",
+      "publishedYear": "2026",
+      "description": "Jane Austen's enduring tale of romantic entanglement, read by Sophie Thompson and featuring an immersive musical soundtrack to enhance your audiobook listening experience!<br /><br />Emma is considered by many to be Jane Austen's finest work. Its heroine is fascinating, selfish and manipulative, running riot with other people's emotions and relationships. The author employs her greatest skills to bring about Emma's consequent crisis, awakening and happy resolution.<br /><br /><b>Booktrack is an immersive format that pairs traditional audiobook narration and complementary music. The tempo and rhythm of the score are in perfect harmony with the action and characters throughout the audiobook. Gently playing in the background, the music never overpowers or distracts from the narration so that listeners can enjoy every minute. When you purchase this Booktrack edition, you receive the exact narration as the traditional audiobook available, with the addition of music throughout. </b><br /><br />(P)1996 Hodder & Stoughton Audiobooks and (P)2018 Booktrack Holding Ltd (background soundtrack only)",
+      "cover": "https://m.media-amazon.com/images/I/61rcZmTsKML.jpg",
+      "asin": "B0H1GRY1D5",
+      "isbn": "9781473694101",
+      "genres": [
+        "Literature & Fiction"
+      ],
+      "tags": [
+        "Classics",
+        "Historical Fiction"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 172,
+      "region": "uk",
+      "rating": "0.0",
+      "abridged": true,
+      "explicit": false
+    },
+    {
+      "title": "Emma [Naxos Edition]",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Juliet Stevenson",
+      "publisher": "Naxos AudioBooks",
+      "publishedYear": "2008",
+      "description": "<p>One of Jane Austen's most popular novels. Arrogant, self-willed, and egotistical, Emma is her most unusual heroine.</p>",
+      "cover": "https://m.media-amazon.com/images/I/8101sHPt4UL.jpg",
+      "asin": "B004FU0DVM",
+      "genres": null,
+      "tags": [
+        "Literature & Fiction",
+        "Classics",
+        "Historical Fiction",
+        "Romance"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 999,
+      "region": "us",
+      "rating": "4.6",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Emma Jane Austen: (Annotated)",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "Maria Fugatie",
+      "publisher": "Iskavell Books",
+      "publishedYear": "2026",
+      "description": "Emma Woodhouse, handsome, clever, and comfortably independent, has little reason to doubt her own judgement. Having resolved never to marry, she finds a livelier occupation in arranging the romantic futures of those around her. Yet matchmaking, though an agreeable amusement to its practitioner, proves less obedient to good intentions than Emma supposes. Her schemes bring misunderstandings, wounded feelings, and unwelcome revelations, while the counsel of Mr. Knightley challenges her confidence at every turn. Set among the manners and social distinctions of Highbury, Jane Austen’s Emma is a sparkling comedy of courtship, vanity, friendship, and self-discovery. With wit and gentle irony, it shows how easily affection may be mistaken, and how wisdom often begins with the correction of one’s own errors.",
+      "cover": "https://m.media-amazon.com/images/I/91YKdnu+dlL.jpg",
+      "asin": "B0HVR5HH88",
+      "isbn": "",
+      "genres": [
+        "Literature & Fiction"
+      ],
+      "tags": [
+        "Genre Fiction",
+        "Coming of Age",
+        "Women's Fiction"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 972,
+      "region": "uk",
+      "rating": "0.0",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Emma",
+      "subtitle": null,
+      "author": "Jane Austen",
+      "narrator": "AI Voice Charlie",
+      "publisher": "CartiAudio.eu",
+      "publishedYear": "2026",
+      "description": "This audiobook is narrated by an AI Voice. <br />Emma by Jane Austen is a classic novel of romance, manners, and social comedy, centered on Emma Woodhouse, a clever, wealthy, and confident young woman who enjoys arranging romantic matches for those around her. Convinced of her own matchmaking abilities, Emma frequently interferes in the lives of her friends and acquaintances, often misunderstanding their feelings and intentions. As her schemes lead to unexpected complications, she gradually discovers the limits of her judgment and learns important lessons about love, friendship, humility, and self-awareness. Set in the English countryside, Emma is a witty and insightful portrait of Regency society, filled with memorable characters, subtle humor, and observations on human nature.",
+      "cover": "https://m.media-amazon.com/images/I/91MCDP3IFqL.jpg",
+      "asin": "B0HVNNMFFZ",
+      "isbn": "9798179350026",
+      "genres": [
+        "Literature & Fiction",
+        "Romance"
+      ],
+      "tags": [
+        "Historical Fiction",
+        "World Literature",
+        "Historical"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 927,
+      "region": "uk",
+      "rating": "0.0",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Jane Austen's Greatest Novels",
+      "subtitle": "Sense and Sensibility, Pride and Prejudice, Mansfield Park, Emma, Northanger Abbey, Persuasion",
+      "author": "Jane Austen",
+      "narrator": "PJ Roscoe, Kate Redding",
+      "publisher": "InAudio",
+      "publishedYear": "2021",
+      "description": "<p>Delve into the romanticism and imagination of Jane Austen in this collection of Austen’s greatest novels. Covering the span of her career, these six novels are just as charming now as they were two centuries ago in their first publications.</p> <p><i>Sense and Sensibility</i> – Austen’s first novel tells the story of the Dashwood ladies – Elinor, Marianne, and Margaret – as their family is forced to move to a new estate. Elinor and Marianne, the oldest of the trio, come of age in a tumultuous time, and the novel focuses on their romances, tribulations, and relationships with one another as they grow up.</p> <p><i>Pride and Prejudice</i> – Perhaps the most well-known and beloved of Austen’s novels, <i>Pride and Prejudice</i> is a story of love, redemption, and opening one’s heart and mind to something unknown. Elizabeth Bennet is part of family of girls in pursuit of husbands, but when she is approached by a man she views as prideful, she refuses his advances. Through a story full of comedic and heartbreaking moments, Elizabeth learns to look past prejudice to find something more.</p> <p><i>Mansfield Park</i> – When Fanny Price is very young, she is sent away to live with her aunt and uncle at Mansfield Park, a large estate filled with all of Fanny’s insufferable cousins and family members. The novel follows her life from childhood to adulthood at Mansfield Park as she grows up surrounded by cruelty and winds up in the middle of the dramatic romantic entanglements her family develops.</p> <p><i>Emma</i> - Emma Woodhouse has successfully played matchmaker for her friend and discovers that she has a taste for setting up romances. The matchmaking quickly gets out of Emma’s hands, and though she means well, each new connection creates difficulties and confusion. </p> <p><i>Northanger Abbey</i> - Catherine Moreland is an avid reader, a lover of sports, and an imaginative young woman. She loves to read gothic fiction, a romanticized, dark, and mysterious genre. As Catherine grows older, her imagination begins to get the better of her. Everyday scenarios become romanticized and dramatic, natural deaths become mysterious, and innocent motives are questioned as Catherine fancies herself a character in a Gothic drama.</p> <p><i>Persuasion</i> - <i>Persuasion</i> follows Anne Elliot, a strong young woman, as she is reacquainted with her once-fiancé Frederick Wentworth. The story follows the duo and their families as they face financial troubles, the strong emotions of jealousy and unrequited affection, and the societal pressures of the age. This is a story of the power of being true to one’s self and the power of love above societal struggles.</p>",
+      "cover": "https://m.media-amazon.com/images/I/71zxLOgrLAL.jpg",
+      "asin": "B09HST3QS6",
+      "genres": null,
+      "tags": [
+        "Literature & Fiction",
+        "Classics"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 3526,
+      "region": "us",
+      "rating": "5.0",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Jane Austen's Emma",
+      "subtitle": null,
+      "author": "Katy Birchall, Jane Austen",
+      "narrator": "Claire Morgan",
+      "publisher": "Hodder Children's Books",
+      "publishedYear": "2019",
+      "description": "<p>A fresh, funny and accessible re-telling of Jane Austen's classic story.  </p> <p>Emma Woodhouse is pretty, clever and rich and sees no reason why she would ever need to get married.   </p> <p>But she loves matchmaking for her neighbours, despite the advice of her friend Mr Knightley, who warns her against meddling. Her latest success - the wedding of her governess - makes her certain that she can find the right match for anyone.   </p> <p>Can Emma's lucky streak continue? Or will best laid plans unravel...as they always seem to do?    </p> <p>Katy Birchall is the author of The IT Girl and Secrets of a Teenage Heiress series. An Austen obsessive, she's incredibly excited to introduce Emma Woodhouse to a whole new raft of listeners.   </p> <p>The perfect way to discover Austen for the first time, this bright and bold collection features some of the most inspiring and famous heroines in English literature. </p>",
+      "cover": "https://m.media-amazon.com/images/I/81z6tLASGYL.jpg",
+      "asin": "1444956523",
+      "genres": [
+        "Children's Audiobooks",
+        "Literature & Fiction"
+      ],
+      "tags": [
+        "Children's Audiobooks",
+        "Classics",
+        "Family Life",
+        "Historical Fiction"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 209,
+      "region": "us",
+      "rating": "0.0",
+      "abridged": false,
+      "explicit": false
+    },
+    {
+      "title": "Emma",
+      "subtitle": "Penguin English Library",
+      "author": "Jane Austen",
+      "narrator": "Fiona Shaw",
+      "publisher": "Penguin Books Ltd",
+      "publishedYear": "2012",
+      "description": "<p>Penguin Classics presents Jane Austen’s <i>Emma,</i> adapted for audio and now available as a digital download as part of the Penguin English Library series. Read by the actress Fiona Shaw. </p> <p>\"I never have been in love; it is not my way, or my nature; and I do not think I ever shall.\" </p> <p>Beautiful, clever, rich - and single - Emma Woodhouse is perfectly content with her life and sees no need for either love or marriage. Nothing, however, delights her more than interfering in the romantic lives of others. But when she ignores the warnings of her good friend Mr Knightley and attempts to arrange a suitable match for her protégé Harriet Smith, her carefully laid plans soon unravel and have consequences that she never expected. </p> <p>With its imperfect but charming heroine and its witty and subtle exploration of relationships, <i>Emma</i> is often seen as Jane Austen’s most flawless work. </p> <p>Part of a series of vintage recordings taken from the Penguin Archives. Affordable, collectable, quality productions - perfect for on-the-go listening.</p>",
+      "cover": "https://m.media-amazon.com/images/I/41ZT+TM-VOL.jpg",
+      "asin": "B008P146E2",
+      "genres": null,
+      "tags": [
+        "Literature & Fiction",
+        "Classics"
+      ],
+      "series": null,
+      "language": "English",
+      "duration": 367,
+      "region": "us",
+      "rating": "4.2",
+      "abridged": true,
+      "explicit": false
+    }
+  ]
+}

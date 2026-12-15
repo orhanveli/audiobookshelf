@@ -7,9 +7,6 @@ import { mediaProgressToOldJSON, type MediaProgressRow } from './media-progress'
 
 type Json = Record<string, any>
 
-// ServerSettings.toJSONForBrowser drops these.
-const HIDDEN_SETTINGS = ['tokenSecret', 'authOpenIDClientID', 'authOpenIDClientSecret', 'authOpenIDMobileRedirectURIs', 'authOpenIDGroupClaim', 'authOpenIDAdvancedPermsClaim'] as const
-
 /**
  * Legacy `User.toOldJSONForBrowser(hideRootToken, minimal)`. `progress` stands for the user's loaded `mediaProgresses`
  * (`loadUserMediaProgress`); minimal drops `mediaProgress` and `bookmarks`.
@@ -84,14 +81,10 @@ export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }
   const progress = await loadUserMediaProgress(deps, user.id)
   const devices = (await serverSettings.getEmailSettings()).ereaderDevices
 
-  const browserSettings: Json = { ...serverSettings.serverSettings }
-  for (const key of HIDDEN_SETTINGS) delete browserSettings[key]
-  browserSettings.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-
   return {
     user: userToOldJSONForBrowser(user, progress),
     userDefaultLibraryId: libraryIds.find((id) => canAccessLibrary(user, id)) ?? null,
-    serverSettings: browserSettings,
+    serverSettings: serverSettings.toJSONForBrowser(),
     ereaderDevices: devices.filter((d) => canUseDevice(d, user)),
     Source: config.source
   }

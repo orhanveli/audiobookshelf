@@ -1,0 +1,70 @@
+{
+  "call": {
+    "provider": "BookFinder",
+    "method": "search",
+    "args": [
+      null,
+      "google",
+      "The Way of Kings (Book 1) - Brandon Sanderson [64kbps] unabridged",
+      "B. Sanderson",
+      null,
+      null,
+      {}
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://www.googleapis.com/books/v1/volumes?q=intitle:The%20Way%20of%20Kings%20(Book%201)%20-%20Brandon%20Sanderson%20%5B64kbps%5D%20unabridged+inauthor:B.%20Sanderson",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{}"
+    },
+    {
+      "url": "https://api.audnex.us/authors?name=b.+sanderson",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "[{\"asin\":\"B001IGFHW6\",\"name\":\"Brandon Sanderson\"}]"
+    },
+    {
+      "url": "https://api.audnex.us/authors?name=the+way+of+kings",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "[]"
+    },
+    {
+      "url": "https://api.audnex.us/authors?name=brandon+sanderson",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "[{\"asin\":\"B001IGFHW6\",\"name\":\"Brandon Sanderson\"}]"
+    },
+    {
+      "url": "https://api.audnex.us/authors?name=unabridged",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "[]"
+    },
+    {
+      "url": "https://www.googleapis.com/books/v1/volumes?q=intitle:the%20way%20of%20kings+inauthor:brandon%20sanderson",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"items\":[{\"id\":\"g-The Way of Kings\",\"volumeInfo\":{\"title\":\"The Way of Kings\",\"authors\":[\"Brandon Sanderson\"],\"publisher\":\"Pub\",\"publisherDate\":\"2010-01-01\",\"description\":\"<p>About <b>it</b><script>x</script></p>\",\"industryIdentifiers\":[{\"type\":\"ISBN_10\",\"identifier\":\"0000000000\"}],\"categories\":[\"Fiction\"],\"imageLinks\":{\"smallThumbnail\":\"http://books.example/s.jpg\",\"thumbnail\":\"http://books.example/t.jpg\"}}}]}"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "id": "g-The Way of Kings",
+      "title": "The Way of Kings",
+      "subtitle": null,
+      "author": "Brandon Sanderson",
+      "publisher": "Pub",
+      "publishedYear": "2010",
+      "description": "<p>About <b>it</b></p>",
+      "cover": "https://books.example/t.jpg",
+      "genres": [
+        "Fiction"
+      ],
+      "isbn": "0000000000",
+      "descriptionPlain": "About it"
+    }
+  ]
+}

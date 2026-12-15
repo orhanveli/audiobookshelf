@@ -25,17 +25,6 @@ export interface PodcastCoverDownloader {
   uploadCoverFromUrl(item: LibraryItemExpanded, url: string, forceLibraryItemFolder?: boolean): Promise<{ cover?: string; error?: string }>
 }
 
-/** Legacy `utils/index.js` `validateUrl`: the normalized URL, or null (logged when the string does not parse). */
-export function validateUrl(rawUrl: unknown): string | null {
-  if (!rawUrl || typeof rawUrl !== 'string') return null
-  try {
-    return new URL(rawUrl).toString()
-  } catch (error) {
-    logger.error(`Invalid URL "${rawUrl}"`, error)
-    return null
-  }
-}
-
 /** Legacy `fileUtils.getFileTimestampsWithIno`: the stat with a bigint inode as a string, or null (logged). */
 async function getFileTimestampsWithIno(path: string) {
   try {
@@ -152,7 +141,9 @@ export class PodcastCreateService {
           const podcastId = randomUUID()
           const values = podcastValues(payload.media, serverSettings.podcastEpisodeSchedule, serverSettings.sortingPrefixes)
           let now = new Date()
-          tx.insert(podcasts).values({ id: podcastId, ...values, createdAt: now, updatedAt: now }).run()
+          tx.insert(podcasts)
+            .values({ id: podcastId, ...values, createdAt: now, updatedAt: now })
+            .run()
           now = new Date()
           tx.insert(libraryItems)
             .values({

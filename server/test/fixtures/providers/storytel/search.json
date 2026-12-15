@@ -1,0 +1,37 @@
+{
+  "call": {
+    "provider": "Storytel",
+    "method": "search",
+    "args": [
+      "Kürk Mantolu Madonna",
+      "Sabahattin Ali",
+      "tr"
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://www.storytel.com/api/search.action?request_locale=tr&q=K%C3%BCrk%20Mantolu%20Madonna%20Sabahattin%20Ali",
+      "status": 200,
+      "contentType": "application/json;charset=UTF-8",
+      "body": "{\"books\":[{\"abook\":{\"allowedToStream\":true,\"bitRate\":48,\"consumableFormatId\":\"196298\",\"copyright\":null,\"description\":\"\\\"Her gün, daima öğleden sonra oraya gidiyor, koridorlardaki resimlere bakıyormuş gibi ağır ağır, fakat büyük bir sabırsızlıkla asıl hedefine varmak isteyen adımlarımı zorla zapt ederek geziniyor, rastgele gözüme çarpmış gibi önünde durduğum \\\"Kürk Mantolu Madonna\\\"yı seyre dalıyor, ta kapılar kapanıncaya kadar orada bekliyordum.\\\"\\n\\nKimi tutkular rehberimiz olur yaşam boyunca. Kollarıyla bizi sarar. Sorgulamadan peşlerinden gideriz ve hiç pişman olmayacağımızı biliriz. Yapıtlarında insanların görünmeyen yüzlerini ortaya çıkaran Sabahattin Ali, bu kitabında güçlü bir tutkunun resmini çiziyor. Düzenin sildiği kişiliklere, yaşamın uçuculuğuna ve aşkın olanaksızlığına dair, yanıtlanması zor sorular soruyor.\",\"display\":true,\"edition\":0,\"id\":501680,\"isComing\":0,\"isbn\":\"9786052231289\",\"length\":20680000,\"lengthInHHMM\":\"5Saat 44Dak\",\"narratorAsString\":\"Mert Fırat\",\"narrators\":[{\"description\":null,\"id\":67221,\"language\":null,\"name\":\"Mert Fırat\"}],\"product\":null,\"publisher\":{\"description\":null,\"id\":2084,\"name\":\"YKY (Telif Hakkı: ONK Ajans)\"},\"releaseDate\":\"20180326\",\"releaseDateFormat\":\"2018-03-26\",\"time\":20680000000},\"abookMark\":null,\"book\":{\"AId\":501680,\"EId\":2081323,\"abridged\":0,\"authors\":[{\"description\":null,\"id\":67215,\"language\":null,\"name\":\"Sabahattin Ali\"}],\"authorsAsString\":\"Sabahattin Ali\",\"category\":{\"countryId\":237,\"description\":null,\"id\":13,\"nr\":0,\"title\":\"ROMAN\",\"urlName\":\"ROMAN\"},\"consumableId\":\"196298\",\"cover\":\"\\/images\\/200x200\\/0000501680.jpg\",\"coverE\":\"\\/images\\/e\\/200x200\\/0002081323.jpg\",\"grade\":4.53,\"haveRead\":0,\"href\":null,\"id\":501679,\"language\":{\"id\":19,\"isoValue\":\"tr\",\"localizedName\":\"Türkçe\",\"name\":\"Turkish\"},\"largeCover\":\"\\/images\\/320x320\\/0000501680.jpg\",\"largeCoverE\":\"\\/images\\/e\\/320x320\\/0002081323.jpg\",\"lastBookmarkTimeStamp\":0,\"latestReleaseDate\":\"20201116\",\"lengthTime\":20680000000,\"mappingStatus\":1,\"myGrade\":0,\"name\":\"Kürk Mantolu Madonna\",\"nrEndBookTotal\":0,\"nrEndBookWeek\":0,\"nrGrade\":28879,\"origName\":\"\",\"progress\":0,\"season\":null,\"series\":[],\"seriesOrder\":0,\"smallCover\":\"\\/images\\/80x80\\/0000501680.jpg\",\"tags\":[],\"translatorsAsString\":\"\",\"type\":3},\"ebook\":{\"allowedToStream\":true,\"consumableFormatId\":\"1073836\",\"copyright\":null,\"description\":\"\\\"Her gün, daima öğleden sonra oraya gidiyor, koridorlardaki resimlere bakıyormuş gibi ağır ağır, fakat büyük bir sabırsızlıkla asıl hedefine varmak isteyen adımlarımı zorla zapt ederek geziniyor, rastgele gözüme çarpmış gibi önünde durduğum \\\"Kürk Mantolu Madonna\\\"yı seyre dalıyor, ta kapılar kapanıncaya kadar orada bekliyordum.\\\"\\n\\nKimi tutkular rehberimiz olur yaşam boyunca. Kollarıyla bizi sarar. Sorgulamadan peşlerinden gideriz ve hiç pişman olmayacağımızı biliriz. Yapıtlarında insanların görünmeyen yüzlerini ortaya çıkaran Sabahattin Ali, bu kitabında güçlü bir tutkunun resmini çiziyor. Düzenin sildiği kişiliklere, yaşamın uçuculuğuna ve aşkın olanaksızlığına dair, yanıtlanması zor sorular soruyor.\",\"display\":true,\"edition\":0,\"id\":2081323,\"isComing\":0,\"isbn\":\"9789750832901\",\"nrChapters\":0,\"nrCharacters\":310877,\"nrPages\":0,\"product\":null,\"publisher\":{\"description\":null,\"id\":20489,\"name\":\"Yapı Kredi Yayınları\"},\"releaseDate\":\"20201116\",\"releaseDateFormat\":\"2020-11-16\"},\"ebookMark\":null,\"entityMetadata\":null,\"id\":0,\"matchInFields\":[\"name\"],\"owns\":0,\"restriction\":0,\"shareUrl\":\"https:\\/\\/www.storytel.com\\/tr\\/tr\\/books\\/kürk-mantolu-madonna-196298\",\"subscribesToSerie\":0}],\"suggestions\":[]}"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "title": "Kürk Mantolu Madonna",
+      "subtitle": null,
+      "author": "Sabahattin Ali",
+      "narrator": "Mert Fırat",
+      "publisher": "YKY (Telif Hakkı: ONK Ajans)",
+      "publishedYear": "2018",
+      "description": "\"Her gün, daima öğleden sonra oraya gidiyor, koridorlardaki resimlere bakıyormuş gibi ağır ağır, fakat büyük bir sabırsızlıkla asıl hedefine varmak isteyen adımlarımı zorla zapt ederek geziniyor, rastgele gözüme çarpmış gibi önünde durduğum \"Kürk Mantolu Madonna\"yı seyre dalıyor, ta kapılar kapanıncaya kadar orada bekliyordum.\"\n\nKimi tutkular rehberimiz olur yaşam boyunca. Kollarıyla bizi sarar. Sorgulamadan peşlerinden gideriz ve hiç pişman olmayacağımızı biliriz. Yapıtlarında insanların görünmeyen yüzlerini ortaya çıkaran Sabahattin Ali, bu kitabında güçlü bir tutkunun resmini çiziyor. Düzenin sildiği kişiliklere, yaşamın uçuculuğuna ve aşkın olanaksızlığına dair, yanıtlanması zor sorular soruyor.",
+      "cover": "https://www.storytel.com/images/640x640/0000501680.jpg",
+      "isbn": "9786052231289",
+      "genres": null,
+      "series": null,
+      "language": "Turkish",
+      "duration": 345,
+      "abridged": false
+    }
+  ]
+}

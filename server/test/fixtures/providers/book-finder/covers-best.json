@@ -1,0 +1,57 @@
+{
+  "call": {
+    "provider": "BookFinder",
+    "method": "findCovers",
+    "args": [
+      "best",
+      "Elantris",
+      "Brandon Sanderson",
+      {
+        "maxFuzzySearches": 0
+      }
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://www.googleapis.com/books/v1/volumes?q=intitle:Elantris+inauthor:Brandon%20Sanderson",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"items\":[{\"id\":\"g-Elantris\",\"volumeInfo\":{\"title\":\"Elantris\",\"authors\":[\"Brandon Sanderson\"],\"publisher\":\"Pub\",\"publisherDate\":\"2010-01-01\",\"description\":\"<p>About <b>it</b><script>x</script></p>\",\"industryIdentifiers\":[{\"type\":\"ISBN_10\",\"identifier\":\"0000000000\"}],\"categories\":[\"Fiction\"],\"imageLinks\":{\"smallThumbnail\":\"http://books.example/s.jpg\",\"thumbnail\":\"http://books.example/t.jpg\"}}}]}"
+    },
+    {
+      "url": "https://api.fantlab.ru/search-works?q=Elantris%20Brandon%20Sanderson&page=1&onlymatches=1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "[{\"work_id\":7,\"work_type_id\":1},{\"work_id\":8,\"work_type_id\":12}]"
+    },
+    {
+      "url": "https://api.fantlab.ru/work/7/extended",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"authors\":[{\"name\":\" Brandon Sanderson \"}],\"work_id\":7,\"work_name\":\"Elantris\",\"work_year\":2005,\"image\":\"/images/w7\",\"editions_blocks\":{\"10\":{\"list\":[{\"edition_id\":70,\"isbn\":\"978-0\"}]}}}"
+    },
+    {
+      "url": "https://api.fantlab.ru/edition/70",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"image\":\"/images/e70\"}"
+    },
+    {
+      "url": "https://api.audible.com/1.0/catalog/products?num_results=10&products_sort_by=Relevance&title=Elantris&author=Brandon+Sanderson",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"products\":[{\"asin\":\"B003P2WO5E\"}]}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B003P2WO5E",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"asin\":\"B003P2WO5E\",\"title\":\"Elantris\",\"subtitle\":\"The Stormlight Archive\",\"authors\":[{\"name\":\"Brandon Sanderson\"}],\"narrators\":[{\"name\":\"Michael Kramer\"},{\"name\":\"Kate Reading\"}],\"publisherName\":\"Macmillan Audio\",\"summary\":\"<p>Epic</p>\",\"releaseDate\":\"2010-08-31\",\"image\":\"https://img.example/B003P2WO5E.jpg\",\"genres\":[{\"type\":\"genre\",\"name\":\"Fantasy\"},{\"type\":\"tag\",\"name\":\"Epic\"},{\"type\":\"tag\",\"name\":\"Epic\"}],\"seriesPrimary\":{\"name\":\"The Stormlight Archive\",\"position\":\"Book 1\"},\"language\":\"english\",\"runtimeLengthMin\":1200,\"formatType\":\"unabridged\",\"region\":\"us\",\"rating\":\"4.8\",\"isAdult\":false}"
+    }
+  ],
+  "legacyOutput": [
+    "https://books.example/t.jpg",
+    "https://fantlab.ru/images/e70",
+    "https://img.example/B003P2WO5E.jpg"
+  ]
+}
