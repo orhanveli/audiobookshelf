@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { startSwapServer } from '../scripts/sw-swap-server.ts'
 
 const LEGACY_DIST = fileURLToPath(new URL('../../legacy/client/dist', import.meta.url))
@@ -19,9 +19,11 @@ const workerVersion = (page: Page) =>
       })
   )
 
+// The legacy worker loads workbox from jsDelivr; serve legacy's own copy so the check needs no network.
+const serveWorkbox = (context: BrowserContext) => context.route('https://cdn.jsdelivr.net/npm/workbox-cdn@5.1.4/workbox/*', (route) => route.fulfill({ path: WORKBOX_DIR + new URL(route.request().url()).pathname.split('/').pop(), contentType: 'text/javascript' }))
+
 test('the new worker replaces the legacy one on the same URL and scope and clears its caches', async ({ context, page }) => {
-  // The legacy worker loads workbox from jsDelivr; serve legacy's own copy so the check needs no network.
-  await context.route('https://cdn.jsdelivr.net/npm/workbox-cdn@5.1.4/workbox/*', (route) => route.fulfill({ path: WORKBOX_DIR + new URL(route.request().url()).pathname.split('/').pop(), contentType: 'text/javascript' }))
+  await serveWorkbox(context)
   const server = await startSwapServer(LEGACY_DIST)
   try {
     await page.goto(`${server.origin}/audiobookshelf/`)
@@ -38,6 +40,28 @@ test('the new worker replaces the legacy one on the same URL and scope and clear
     expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toBe(`${server.origin}/audiobookshelf/sw.js`)
     expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.scope)).toBe(`${server.origin}/audiobookshelf/`)
     await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([])
+  } finally {
+    await server.stop()
+  }
+})
+
+test('an installed PWA opened on the start URL legacy served from its cache is reloaded into the new client', async ({ context, page }) => {
+  await serveWorkbox(context)
+  const server = await startSwapServer(LEGACY_DIST)
+  const start = `${server.origin}/audiobookshelf/?standalone=true`
+  try {
+    await page.goto(start)
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/audiobookshelf/sw.js'))
+    const cachedUrls = () => page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => r.url)))).flat())
+    await expect.poll(async () => (await cachedUrls()).some((u) => u.includes('standalone=true'))).toBe(true)
+
+    server.swap(CLIENT_DIST)
+    // Legacy's worker answers the start URL from its precache, so this first launch gets the old page.
+    await page.goto(start)
+
+    await expect.poll(() => workerVersion(page)).toBe('2.39.0')
+    await expect(page.locator('#app > *').first()).toBeAttached()
+    await expect(page.locator('#__nuxt')).toHaveCount(0)
   } finally {
     await server.stop()
   }
