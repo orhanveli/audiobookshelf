@@ -1,6 +1,7 @@
+import { apiErrorText } from '@/lib/http'
 import { useEffect, useState } from 'react'
 import { useCurrentLibrary } from '@/api/libraries'
-import { createPodcastsFromOpml, errorText } from '@/api/podcasts'
+import { createPodcastsFromOpml } from '@/api/podcasts'
 import type { OpmlFeed } from '@/api/types/podcasts'
 import { useStrings } from '@/lib/i18n'
 import { toast } from '@/lib/toast'
@@ -32,7 +33,7 @@ export function OpmlFeedsModal({ open, onOpenChange, feeds }: { open: boolean; o
       .then(() => onOpenChange(false))
       .catch((error: unknown) => {
         console.error('Failed to create podcast', payload, error)
-        toast.error(errorText(error) || strings.ToastPodcastCreateFailed)
+        toast.error(apiErrorText(error) || strings.ToastPodcastCreateFailed)
       })
       .finally(() => setProcessing(false))
   }

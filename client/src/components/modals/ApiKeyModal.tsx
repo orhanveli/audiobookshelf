@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { ApiKey, UserWithSession } from '@/api/types/config'
-import { api, ApiError } from '@/lib/http'
+import { api, apiErrorText } from '@/lib/http'
 import { useStrings } from '@/lib/i18n'
 import { isRoot } from '@/lib/permissions'
 import { toast } from '@/lib/toast'
@@ -18,8 +18,6 @@ interface NewApiKey {
   userId: string | null
 }
 
-const errorText = (error: unknown): string => (error instanceof ApiError && typeof error.data === 'string' ? error.data : '')
-
 /** Legacy `modals/ApiKeyModal.vue`: create a key (name, expiry, user) or edit its active flag and user. */
 export function ApiKeyModal({ open, onOpenChange, apiKey, users, onCreated, onUpdated }: { open: boolean; onOpenChange: (open: boolean) => void; apiKey: ApiKey | null; users: UserWithSession[]; onCreated: (apiKey: ApiKey) => void; onUpdated: (apiKey: ApiKey) => void }) {
   const strings = useStrings()
@@ -32,7 +30,6 @@ export function ApiKeyModal({ open, onOpenChange, apiKey, users, onCreated, onUp
     if (!open) return
     setNewApiKey(apiKey ? { name: apiKey.name, isActive: apiKey.isActive, userId: apiKey.userId } : { name: null, expiresIn: null, isActive: true, userId: null })
     // Legacy re-initialised each time the modal was shown.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   // Only show root user if the current user is root
@@ -55,7 +52,7 @@ export function ApiKeyModal({ open, onOpenChange, apiKey, users, onCreated, onUp
     } catch (error) {
       setProcessing(false)
       console.error('Failed to update apiKey', error)
-      toast.error(errorText(error) || strings.ToastFailedToUpdate)
+      toast.error(apiErrorText(error) || strings.ToastFailedToUpdate)
     }
   }
 
@@ -73,7 +70,7 @@ export function ApiKeyModal({ open, onOpenChange, apiKey, users, onCreated, onUp
     } catch (error) {
       setProcessing(false)
       console.error('Failed to create apiKey', error)
-      toast.error(errorText(error) || strings.ToastFailedToCreate)
+      toast.error(apiErrorText(error) || strings.ToastFailedToCreate)
     }
   }
 

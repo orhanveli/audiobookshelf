@@ -153,7 +153,7 @@ function CollectionPage({ collectionId, initialRssFeed, collection }: { collecti
               )}
 
               {rssFeed && (
-                <Tooltip text={strings.LabelOpenRSSFeed} direction="top">
+                <Tooltip html text={strings.LabelOpenRSSFeed} direction="top">
                   <IconBtn icon="rss_feed" className="mx-0.5" bgColor="bg-success" outlined ariaLabel={strings.LabelOpenRSSFeed} onClick={showRSSFeedModal} />
                 </Tooltip>
               )}

@@ -65,7 +65,7 @@ export function Page() {
         toast.error(strings.ToastFailedToLoadData)
       })
       .finally(() => setLoading(false))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Runs once on mount, like legacy `mounted`.
   }, [])
 
   const getAccessibleBy = (device: EReaderDevice) => {
@@ -143,7 +143,7 @@ export function Page() {
         headerText={strings.HeaderEmailSettings}
         description=""
         headerItems={
-          <Tooltip text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
+          <Tooltip html text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
             <a href="https://audiobookshelf.org/docs/documentation/libraries/book-library/ebooks" target="_blank" rel="noreferrer" className="inline-flex" aria-label={strings.LabelClickForMoreInfo}>
               <span className="material-symbols text-xl w-5 text-gray-200">help_outline</span>
             </a>
@@ -164,7 +164,7 @@ export function Page() {
             <div className="w-full md:w-1/2 px-1">
               <div className="flex items-center">
                 <ToggleSwitch labeledBy="email-settings-secure" value={form.secure} onChange={(secure) => set({ secure })} disabled={savingSettings} />
-                <Tooltip text={strings.LabelEmailSettingsSecureHelp}>
+                <Tooltip html text={strings.LabelEmailSettingsSecureHelp}>
                   <div className="pl-4 flex items-center">
                     <span id="email-settings-secure">{strings.LabelEmailSettingsSecure}</span>
                     <span className="material-symbols text-lg pl-1">info</span>
@@ -175,7 +175,7 @@ export function Page() {
             <div className="w-full md:w-1/2 px-1">
               <div className="flex items-center">
                 <ToggleSwitch labeledBy="email-settings-reject-unauthorized" value={form.rejectUnauthorized} onChange={(rejectUnauthorized) => set({ rejectUnauthorized })} disabled={savingSettings} />
-                <Tooltip text={strings.LabelEmailSettingsRejectUnauthorizedHelp}>
+                <Tooltip html text={strings.LabelEmailSettingsRejectUnauthorizedHelp}>
                   <div className="pl-4 flex items-center">
                     <span id="email-settings-reject-unauthorized">{strings.LabelEmailSettingsRejectUnauthorized}</span>
                     <span className="material-symbols text-lg pl-1">info</span>

@@ -99,7 +99,8 @@ export function Page() {
   useEffect(() => {
     void loadSessions(0)
     void loadOpenSessions()
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    // Runs once on mount, like legacy `mounted`.
+  }, [])
 
   const sortColumn = (column: string) => {
     const desc = sortBy === column ? !sortDesc : sortDesc

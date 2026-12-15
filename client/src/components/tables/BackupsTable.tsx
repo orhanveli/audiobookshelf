@@ -6,7 +6,7 @@ import { routerBasePath } from '@/config'
 import { browser } from '@/lib/browser'
 import { downloadFile } from '@/lib/download'
 import { bytesPretty, formatDatetime } from '@/lib/format'
-import { ApiError } from '@/lib/http'
+import { apiErrorText } from '@/lib/http'
 import { getString, useStrings } from '@/lib/i18n'
 import { toast } from '@/lib/toast'
 import { useSession } from '@/stores/session'
@@ -22,7 +22,6 @@ export interface BackupsTableHandle {
   loadBackups: () => void
 }
 
-const errorData = (error: unknown): string => (error instanceof ApiError && typeof error.data === 'string' ? error.data : '')
 const sorted = (backups: Backup[]) => [...backups].sort((a, b) => b.createdAt - a.createdAt)
 
 /** Legacy `tables/BackupsTable.vue`: upload, create, restore (confirm dialog), download and delete backups. */
@@ -63,7 +62,6 @@ export function BackupsTable({ onLoaded, ref }: { onLoaded: (data: BackupsRespon
     mounted.current = true
     loadBackups()
     if (search.backup) toast.success(getString('ToastBackupAppliedSuccess'))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const confirmApply = async () => {
@@ -75,7 +73,7 @@ export function BackupsTable({ onLoaded, ref }: { onLoaded: (data: BackupsRespon
       browser.replace(`${routerBasePath}/config/backups?backup=1`)
     } catch (error) {
       console.error('Failed to apply backup', error)
-      toast.error(errorData(error) || strings.ToastBackupRestoreFailed)
+      toast.error(apiErrorText(error) || strings.ToastBackupRestoreFailed)
     } finally {
       setIsApplyingBackup(false)
     }
@@ -122,7 +120,7 @@ export function BackupsTable({ onLoaded, ref }: { onLoaded: (data: BackupsRespon
       toast.success(strings.ToastBackupUploadSuccess)
     } catch (error) {
       console.error(error)
-      toast.error(errorData(error) || strings.ToastBackupUploadFailed)
+      toast.error(apiErrorText(error) || strings.ToastBackupUploadFailed)
     } finally {
       setProcessing(false)
     }

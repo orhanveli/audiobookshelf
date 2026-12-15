@@ -1,8 +1,9 @@
+import { apiErrorText } from '@/lib/http'
 import { useEffect, useRef, useState } from 'react'
 import { quickMatchItem, rescanItem, updateItemMedia } from '@/api/item-edit'
 import { useLibraries } from '@/api/libraries'
 import { useTasks } from '@/api/tasks'
-import { errorText, type ItemEditTabProps } from '@/lib/item-edit'
+import { type ItemEditTabProps } from '@/lib/item-edit'
 import { getString, useStrings } from '@/lib/i18n'
 import { isAdminOrUp } from '@/lib/permissions'
 import { toast } from '@/lib/toast'
@@ -11,6 +12,7 @@ import { Btn } from '../../../ui/Btn'
 import { Tooltip } from '../../../ui/Tooltip'
 import { BookDetailsEdit, type BookDetailsEditHandle } from '../../../widgets/BookDetailsEdit'
 import { PodcastDetailsEdit, type PodcastDetailsEditHandle } from '../../../widgets/PodcastDetailsEdit'
+import { escapeHtml } from '@/lib/sanitize'
 
 const libraryScanActions = ['library-scan', 'library-match-all']
 
@@ -56,7 +58,7 @@ export function Details({ libraryItem, processing, setProcessing, onClose }: Ite
       })
       .catch((error) => {
         console.error('Failed to match', error)
-        toast.error(errorText(error) || 'Failed to match')
+        toast.error(apiErrorText(error) || 'Failed to match')
       })
       .finally(() => setQuickMatching(false))
   }
@@ -117,7 +119,7 @@ export function Details({ libraryItem, processing, setProcessing, onClose }: Ite
 
       <div className={`absolute bottom-0 left-0 w-full py-2 md:py-4 bg-bg ${isScrollable ? 'box-shadow-md-up' : 'border-t border-white/5'}`}>
         <div className="flex items-center px-4">
-          <Tooltip disabled={quickMatching} text={getString('MessageQuickMatchDescription', [libraryProvider])} direction="bottom" className="mr-2 md:mr-4">
+          <Tooltip html disabled={quickMatching} text={getString('MessageQuickMatchDescription', [escapeHtml(libraryProvider)])} direction="bottom" className="mr-2 md:mr-4">
             {userIsAdminOrUp && (
               <Btn loading={quickMatching} color="bg-bg" type="button" className="h-full" small onClick={(e) => (e.stopPropagation(), e.preventDefault(), quickMatch())}>
                 {strings.ButtonQuickMatch}

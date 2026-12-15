@@ -42,7 +42,6 @@ export function NotificationEditModal({ open, onOpenChange, notification, notifi
       setForm(withEventDefaults(newForm()))
     }
     // Legacy re-initialised each time the modal was shown.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const submitForm = async (e: FormEvent) => {

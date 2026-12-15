@@ -11,6 +11,7 @@ import { useSession } from '@/stores/session'
 import { IconBtn } from '../ui/IconBtn'
 import { LoadingIndicator } from '../ui/LoadingIndicator'
 import { ebookPath, type ReaderProps } from './Reader'
+import { extname } from '@/lib/path'
 
 // This is % with respect to the screen width
 const MAX_SCALE = 400
@@ -19,11 +20,6 @@ const MIN_SCALE = 10
 // Legacy used the unprefixed `/libarchive/worker-bundle.js` (the server rewrote it); here under the base path.
 Archive.init({ workerUrl: routerBasePath + '/libarchive/worker-bundle.js' })
 
-const extname = (p: string) => {
-  const base = p.slice(p.lastIndexOf('/') + 1)
-  const dot = base.lastIndexOf('.')
-  return dot > 0 ? base.slice(dot) : ''
-}
 const basename = (p: string, ext: string) => {
   const base = p.slice(p.lastIndexOf('/') + 1)
   return ext && base.endsWith(ext) ? base.slice(0, -ext.length) : base

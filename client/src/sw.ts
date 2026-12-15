@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
-// Replaces the legacy @nuxtjs/pwa worker at the same URL and scope. Legacy's only cache entry is a workbox precache of the
-// start URL (`?standalone=true`), served cache-first, so this worker caches nothing, clears every cache it finds, reloads
-// an installed app that the legacy worker opened on that cached page, and has no fetch handler.
+// Replaces the legacy @nuxtjs/pwa worker at the same URL and scope. Legacy's only cache is a workbox precache of the start
+// URL (`?standalone=true`), served cache-first (no runtime caches, no offline page). This worker caches nothing, deletes
+// that cache only (other apps on the origin keep theirs), reloads an installed app that legacy opened on the cached page,
+// and has no fetch handler.
 import { CLIENT_VERSION } from './config'
 
 declare const self: ServiceWorkerGlobalScope
@@ -14,10 +15,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       await self.clients.claim()
-      const keys = await caches.keys()
-      await Promise.all(keys.map((k) => caches.delete(k)))
-      // Caches exist only in a browser coming from legacy, so this runs once. Ordinary tabs keep their page (P4-R42).
-      if (!keys.length) return
+      // Workbox 5 names its precache `workbox-precache-v2-<scope>` (P4-R44). Deleted once, so the reload below runs once;
+      // ordinary tabs keep their page (P4-R42).
+      if (!(await caches.delete(`workbox-precache-v2-${self.registration.scope}`))) return
       const windows = await self.clients.matchAll({ type: 'window' })
       // Not awaited: the navigation's request waits for this activation to finish.
       for (const c of windows) if (new URL(c.url).searchParams.has('standalone')) c.navigate(c.url).catch(() => {})

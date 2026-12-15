@@ -452,7 +452,7 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
             <div className="w-38 min-w-38 md:w-40 md:min-w-40 px-1 pl-8">{strings.LabelStart}</div>
             <div className="grow px-1 min-w-54">{strings.LabelTitle}</div>
             <div className="w-7 min-w-7 px-1 flex items-center justify-center">
-              <Tooltip text={allChaptersLocked ? strings.TooltipUnlockAllChapters : strings.TooltipLockAllChapters} direction="bottom">
+              <Tooltip html text={allChaptersLocked ? strings.TooltipUnlockAllChapters : strings.TooltipLockAllChapters} direction="bottom">
                 <button
                   aria-label={allChaptersLocked ? strings.TooltipUnlockAllChapters : strings.TooltipLockAllChapters}
                   className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors duration-150 ${allChaptersLocked ? 'text-orange-400 hover:text-orange-300' : 'text-gray-300 hover:text-white'}`}
@@ -475,7 +475,7 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
                 <div className="w-8 min-w-8 md:w-12 md:min-w-12">#{chapter.id + 1}</div>
                 <div className="w-38 min-w-38 md:w-40 md:min-w-40 px-1">
                   <div className="flex items-center gap-1">
-                    <Tooltip text={strings.TooltipSubtractOneSecond} direction="bottom">
+                    <Tooltip html text={strings.TooltipSubtractOneSecond} direction="bottom">
                       <button aria-label={strings.TooltipSubtractOneSecond} className={`w-6 h-6 rounded-full flex items-center justify-center text-gray-300 hover:text-white transform hover:scale-110 duration-150 flex-shrink-0 ${cannotSubtract ? 'opacity-50 cursor-not-allowed' : ''}`} disabled={cannotSubtract} onClick={() => incrementChapterTime(chapter, -1)}>
                         <span className="material-symbols text-sm">remove</span>
                       </button>
@@ -489,7 +489,7 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
                       )}
                     </div>
 
-                    <Tooltip text={strings.TooltipAddOneSecond} direction="bottom">
+                    <Tooltip html text={strings.TooltipAddOneSecond} direction="bottom">
                       <button aria-label={strings.TooltipAddOneSecond} className={`w-6 h-6 rounded-full flex items-center justify-center text-gray-300 hover:text-white transform hover:scale-110 duration-150 flex-shrink-0 ${cannotAdd ? 'opacity-50 cursor-not-allowed' : ''}`} disabled={cannotAdd} onClick={() => incrementChapterTime(chapter, 1)}>
                         <span className="material-symbols text-sm">add</span>
                       </button>
@@ -501,7 +501,7 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
                 </div>
                 <div className="w-7 min-w-7 px-1 py-1">
                   <div className="flex items-center justify-center">
-                    <Tooltip text={isLocked ? strings.TooltipUnlockChapter : strings.TooltipLockChapter} direction="bottom">
+                    <Tooltip html text={isLocked ? strings.TooltipUnlockChapter : strings.TooltipLockChapter} direction="bottom">
                       <button aria-label={isLocked ? strings.TooltipUnlockChapter : strings.TooltipLockChapter} className={`w-7 h-7 rounded-full flex items-center justify-center transform hover:scale-110 duration-150 flex-shrink-0 ${isLocked ? 'text-orange-400 hover:text-orange-300' : 'text-gray-300 hover:text-white'}`} onClick={(e) => toggleChapterLock(chapter, e)}>
                         <span className="material-symbols text-base">{isLocked ? 'lock' : 'lock_open'}</span>
                       </button>
@@ -510,7 +510,7 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
                 </div>
                 <div className="w-32 min-w-32 px-2 py-1">
                   <div className="flex items-center">
-                    <Tooltip text={strings.MessageRemoveChapter} direction="bottom">
+                    <Tooltip html text={strings.MessageRemoveChapter} direction="bottom">
                       {newChapters.length > 1 && (
                         <button aria-label={strings.MessageRemoveChapter} className="w-7 h-7 rounded-full flex items-center justify-center text-gray-300 hover:text-error transform hover:scale-110 duration-150" onClick={() => removeChapter(chapter)}>
                           <span className="material-symbols text-base">delete</span>
@@ -518,12 +518,12 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
                       )}
                     </Tooltip>
 
-                    <Tooltip text={strings.MessageInsertChapterBelow} direction="bottom">
+                    <Tooltip html text={strings.MessageInsertChapterBelow} direction="bottom">
                       <button aria-label={strings.MessageInsertChapterBelow} className="w-7 h-7 rounded-full flex items-center justify-center text-gray-300 hover:text-success transform hover:scale-110 duration-150" onClick={() => addChapter(chapter)}>
                         <span className="material-symbols text-lg">add_row_below</span>
                       </button>
                     </Tooltip>
-                    <Tooltip text={isSelected && isPlayingChapter ? strings.MessagePauseChapter : strings.MessagePlayChapter} direction="bottom">
+                    <Tooltip html text={isSelected && isPlayingChapter ? strings.MessagePauseChapter : strings.MessagePlayChapter} direction="bottom">
                       <button
                         aria-label={isSelected && isPlayingChapter ? strings.MessagePauseChapter : strings.MessagePlayChapter}
                         disabled={!getAudioTrackForTime(chapter.start)}
@@ -534,7 +534,7 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
                       </button>
                     </Tooltip>
                     {isSelected && (isPlayingChapter || isLoadingChapter) && (
-                      <Tooltip text={strings.TooltipAdjustChapterStart} direction="bottom">
+                      <Tooltip html text={strings.TooltipAdjustChapterStart} direction="bottom">
                         <div className="ml-2 text-xs text-gray-300 font-mono min-w-10 cursor-pointer hover:text-white transition-colors duration-150" onClick={() => adjustChapterStartTime(chapter)}>
                           {elapsedTime}s
                         </div>
@@ -559,7 +559,7 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
               <TextInput value={bulkChapterInput} onChange={setBulkChapterInput} placeholder={strings.PlaceholderBulkChapterInput} className="text-xs grow min-w-52" onKeyUp={(e) => e.key === 'Enter' && handleBulkChapterAdd()} />
             </div>
             <div className="w-39 min-w-39 px-1 py-1">
-              <Tooltip text={strings.TooltipAddChapters} direction="bottom" className="inline-block align-middle">
+              <Tooltip html text={strings.TooltipAddChapters} direction="bottom" className="inline-block align-middle">
                 <button className={`w-5 h-5 rounded-full flex items-center justify-center text-gray-300 hover:text-success transform hover:scale-110 duration-150 flex-shrink-0 ${!bulkChapterInput.trim() ? 'opacity-50 cursor-not-allowed' : ''}`} aria-label={strings.TooltipAddChapters} disabled={!bulkChapterInput.trim()} onClick={handleBulkChapterAdd}>
                   <span className="material-symbols text-lg">add</span>
                 </button>
@@ -575,7 +575,7 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
             <Btn small onClick={setChaptersFromTracks}>
               {strings.ButtonSetChaptersFromTracks}
             </Btn>
-            <Tooltip text={strings.MessageSetChaptersFromTracksDescription} direction="top" className="flex items-center mx-1 cursor-default">
+            <Tooltip html text={strings.MessageSetChaptersFromTracksDescription} direction="top" className="flex items-center mx-1 cursor-default">
               <span className="material-symbols text-xl text-gray-200">info</span>
             </Tooltip>
           </div>
@@ -702,7 +702,7 @@ function Chapters({ libraryItem, reload }: { libraryItem: ExpandedBookItem; relo
                   <Btn small color="bg-primary" onClick={() => closeLookup(applyChapterNamesOnly(newChapters, chapterData.chapters, lockedChapters))}>
                     {strings.ButtonMapChapterTitles}
                   </Btn>
-                  <Tooltip text={strings.MessageMapChapterTitles} direction="top" className="flex items-center">
+                  <Tooltip html text={strings.MessageMapChapterTitles} direction="top" className="flex items-center">
                     <span className="material-symbols text-xl text-gray-200">info</span>
                   </Tooltip>
                 </div>

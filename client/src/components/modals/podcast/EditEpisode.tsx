@@ -1,5 +1,6 @@
+import { apiErrorText } from '@/lib/http'
 import { useEffect, useRef, useState } from 'react'
-import { errorText, getEpisode } from '@/api/podcasts'
+import { getEpisode } from '@/api/podcasts'
 import type { PodcastEpisode } from '@/api/types/library-item'
 import { bus } from '@/lib/bus'
 import { Hotkeys } from '@/lib/constants'
@@ -84,7 +85,7 @@ export function EditEpisode() {
     const episodeId = episodeTableEpisodeIds[index]
     setProcessing(true)
     const episode = await getEpisode(libraryItem.id, episodeId).catch((error: unknown) => {
-      toast.error(errorText(error) || failMessage)
+      toast.error(apiErrorText(error) || failMessage)
       return null
     })
     setProcessing(false)

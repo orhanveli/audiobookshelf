@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useLibraries } from '@/api/libraries'
 import type { UserPermissions, UserType, User } from '@/api/types/user'
-import { api, ApiError } from '@/lib/http'
+import { api, apiErrorText } from '@/lib/http'
 import { useStrings } from '@/lib/i18n'
 import { toast } from '@/lib/toast'
 import { useSession } from '@/stores/session'
@@ -31,8 +31,6 @@ const fromAccount = (account: User): NewUser => ({ username: account.username, e
 
 /** Legacy `userTypeUpdated`: the permission set of the chosen type. */
 const permissionsForType = (type: UserType): UserPermissions => ({ download: type !== 'guest', update: type === 'admin', delete: type === 'admin', upload: type === 'admin', accessExplicitContent: type === 'admin', accessAllLibraries: true, accessAllTags: true, selectedTagsNotAccessible: false, createEreader: type === 'admin' })
-
-const errorText = (error: unknown): string => (error instanceof ApiError && typeof error.data === 'string' ? error.data : '')
 
 function PermissionRow({ id, label, value, onChange }: { id?: string; label: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -67,7 +65,6 @@ export function AccountModal({ open, onOpenChange, account }: { open: boolean; o
       .then((res) => setTags(res.tags))
       .catch((error) => console.error('Failed to load tags', error))
     // Legacy re-initialised each time the modal was shown.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const patch = (p: Partial<NewUser>) => setNewUser((u) => ({ ...u, ...p }))
@@ -121,7 +118,7 @@ export function AccountModal({ open, onOpenChange, account }: { open: boolean; o
     } catch (error) {
       setProcessing(false)
       console.error('Failed to update account', error)
-      toast.error(errorText(error) || strings.ToastFailedToUpdate)
+      toast.error(apiErrorText(error) || strings.ToastFailedToUpdate)
     }
   }
 
@@ -137,7 +134,7 @@ export function AccountModal({ open, onOpenChange, account }: { open: boolean; o
     } catch (error) {
       setProcessing(false)
       console.error('Failed to create account', error)
-      toast.error(errorText(error) || 'Failed to create account')
+      toast.error(apiErrorText(error) || 'Failed to create account')
     }
   }
 

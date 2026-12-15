@@ -39,7 +39,7 @@ export function UsersTable({ onEdit, onNumUsers }: { onEdit: (user: UserWithSess
   // Legacy emitted `numUsers` only after `loadUsers`, not on later socket events.
   useEffect(() => {
     if (!isFetching) onNumUsers(users.length)
-  }, [isFetching]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isFetching])
   useSocketEvent('user_added', (user) => addUpdateUserInList(user))
   useSocketEvent('user_updated', (user) => addUpdateUserInList(user))
   useSocketEvent('user_removed', (user) => removeUserFromList(user))

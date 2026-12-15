@@ -22,7 +22,7 @@ const workerVersion = (page: Page) =>
 // The legacy worker loads workbox from jsDelivr; serve legacy's own copy so the check needs no network.
 const serveWorkbox = (context: BrowserContext) => context.route('https://cdn.jsdelivr.net/npm/workbox-cdn@5.1.4/workbox/*', (route) => route.fulfill({ path: WORKBOX_DIR + new URL(route.request().url()).pathname.split('/').pop(), contentType: 'text/javascript' }))
 
-test('the new worker replaces the legacy one on the same URL and scope and clears its caches', async ({ context, page }) => {
+test('the new worker replaces the legacy one on the same URL and scope and clears only its cache', async ({ context, page }) => {
   await serveWorkbox(context)
   const server = await startSwapServer(LEGACY_DIST)
   try {
@@ -31,6 +31,8 @@ test('the new worker replaces the legacy one on the same URL and scope and clear
     // Legacy precaches its start URL: there is something to clear.
     await expect.poll(() => page.evaluate(() => caches.keys())).not.toEqual([])
     expect(await workerVersion(page)).toBeNull()
+    // Another app under the same origin: its cache is not legacy's and must survive (P4-R44).
+    await page.evaluate(async () => (await caches.open('other-app')).put('/other-app/x', new Response('x')))
 
     server.swap(CLIENT_DIST)
     await page.reload()
@@ -39,7 +41,7 @@ test('the new worker replaces the legacy one on the same URL and scope and clear
     await expect.poll(() => workerVersion(page)).toBe('2.39.0')
     expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toBe(`${server.origin}/audiobookshelf/sw.js`)
     expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.scope)).toBe(`${server.origin}/audiobookshelf/`)
-    await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([])
+    await expect.poll(() => page.evaluate(() => caches.keys())).toEqual(['other-app'])
   } finally {
     await server.stop()
   }

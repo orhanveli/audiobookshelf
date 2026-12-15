@@ -355,7 +355,7 @@ export function MediaPlayerContainer() {
           </div>
         </div>
         <div className="grow" />
-        <Tooltip direction="top" text={strings.LabelClosePlayer}>
+        <Tooltip html direction="top" text={strings.LabelClosePlayer}>
           <button aria-label={strings.LabelClosePlayer} className="material-symbols sm:px-2 py-1 lg:p-4 cursor-pointer text-xl sm:text-2xl" onClick={closePlayer}>
             close
           </button>

@@ -122,7 +122,7 @@ export function Page() {
         <div className="flex items-center py-2">
           {/* Legacy passed `small`, which is not a ToggleSwitch prop: the default size. */}
           <ToggleSwitch value={enableBackups} disabled={updatingServerSettings} onChange={(v) => (setEnableBackups(v), void updateBackupsSettings({ enable: v }))} />
-          <Tooltip text={strings.LabelBackupsEnableAutomaticBackupsHelp}>
+          <Tooltip html text={strings.LabelBackupsEnableAutomaticBackupsHelp}>
             <p className="pl-4 text-lg">
               {strings.LabelBackupsEnableAutomaticBackups} <span className="material-symbols icon-text">info</span>
             </p>
@@ -156,7 +156,7 @@ export function Page() {
 
         <div className="flex items-center py-2">
           <TextInput type="number" value={backupsToKeep} onChange={setBackupsToKeep} onCommit={(v) => void updateBackupsSettings({ keepValue: v })} noSpinner disabled={updatingServerSettings} paddingX={1} textCenter className="w-10" />
-          <Tooltip text={strings.LabelBackupsNumberToKeepHelp}>
+          <Tooltip html text={strings.LabelBackupsNumberToKeepHelp}>
             <p className="pl-4 text-lg">
               {strings.LabelBackupsNumberToKeep} <span className="material-symbols icon-text">info</span>
             </p>
@@ -165,7 +165,7 @@ export function Page() {
 
         <div className="flex items-center py-2">
           <TextInput type="number" value={maxBackupSize} onChange={setMaxBackupSize} onCommit={(v) => void updateBackupsSettings({ maxValue: v })} noSpinner disabled={updatingServerSettings} paddingX={1} textCenter className="w-10" />
-          <Tooltip text={strings.LabelBackupsMaxBackupSizeHelp}>
+          <Tooltip html text={strings.LabelBackupsMaxBackupSizeHelp}>
             <p className="pl-4 text-lg">
               {strings.LabelBackupsMaxBackupSize} <span className="material-symbols icon-text">info</span>
             </p>

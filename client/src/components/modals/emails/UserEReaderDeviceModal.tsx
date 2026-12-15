@@ -27,7 +27,6 @@ export function UserEReaderDeviceModal({ open, onOpenChange, existingDevices, er
     if (!open) return
     setDevice(ereaderDevice ? { name: ereaderDevice.name, email: ereaderDevice.email, availabilityOption: ereaderDevice.availabilityOption || 'specificUsers', users: ereaderDevice.users || [userId] } : { name: '', email: '', availabilityOption: 'specificUsers', users: [userId] })
     // Legacy re-initialised each time the modal was shown.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const submit = async (ereaderDevices: EReaderDevice[], logText: string) => {

@@ -21,7 +21,8 @@ export function ApiKeysTable({ onEdit, onNumApiKeys }: { onEdit: (apiKey: ApiKey
   const dateFormat = serverSettings?.dateFormat
   const timeFormat = serverSettings?.timeFormat
 
-  useEffect(() => onNumApiKeys(apiKeys.length), [apiKeys.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Runs when the count changes, not when the parent passes a new callback.
+  useEffect(() => onNumApiKeys(apiKeys.length), [apiKeys.length])
 
   const getExpiresAtText = (apiKey: ApiKey) => (new Date(apiKey.expiresAt as string).getTime() < Date.now() ? strings.LabelExpired : formatJsDatetime(new Date(apiKey.expiresAt as string), dateFormat, timeFormat))
 

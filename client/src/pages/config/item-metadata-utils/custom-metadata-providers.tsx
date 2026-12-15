@@ -26,7 +26,7 @@ export function Page() {
         toast.error(strings.ToastFailedToLoadData)
       })
       .finally(() => setProcessing(false))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Runs once on mount, like legacy `mounted`.
   }, [])
 
   return (
@@ -40,7 +40,7 @@ export function Page() {
         }
         headerItems={
           <>
-            <Tooltip text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
+            <Tooltip html text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
               <a href="https://audiobookshelf.org/docs/documentation/community/community-providers" target="_blank" rel="noreferrer" className="inline-flex" aria-label={strings.LabelClickForMoreInfo}>
                 <span className="material-symbols text-xl w-5 text-gray-200">help_outline</span>
               </a>

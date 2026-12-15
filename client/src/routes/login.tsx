@@ -4,6 +4,6 @@ import { Page } from '@/pages/login'
 
 // Legacy `layout: 'blank'`: outside the authenticated layout, no socket.
 export const Route = createFileRoute('/login')({
-  validateSearch: searchKeys('redirect', 'accessToken', 'error', 'autoLaunch'),
+  validateSearch: searchKeys('redirect', 'error', 'autoLaunch'),
   component: Page
 })

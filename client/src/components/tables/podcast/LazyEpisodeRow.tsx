@@ -142,16 +142,16 @@ export function LazyEpisodeRow({ index, libraryItemId, episode, sortKey, isSelec
             </button>
 
             {libraryItemIdStreaming && !streamingFromDifferentLibrary && (
-              <Tooltip text={isQueued ? strings.MessageRemoveFromPlayerQueue : strings.MessageAddToPlayerQueue} className={isQueued ? 'text-success' : ''} direction="top">
+              <Tooltip html text={isQueued ? strings.MessageRemoveFromPlayerQueue : strings.MessageAddToPlayerQueue} className={isQueued ? 'text-success' : ''} direction="top">
                 <IconBtn icon={isQueued ? 'playlist_add_check' : 'playlist_play'} borderless onClick={queueBtnClick} />
               </Tooltip>
             )}
 
-            <Tooltip text={userIsFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="top">
+            <Tooltip html text={userIsFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="top">
               <ReadIconBtn disabled={isProcessingReadUpdate} isRead={userIsFinished} borderless className="mx-1 mt-0.5" onClick={() => toggleFinished()} />
             </Tooltip>
 
-            <Tooltip text={strings.LabelYourPlaylists} direction="top">
+            <Tooltip html text={strings.LabelYourPlaylists} direction="top">
               <IconBtn icon="playlist_add" ariaLabel={strings.LabelYourPlaylists} borderless onClick={() => onAddToPlaylist(episode)} />
             </Tooltip>
 

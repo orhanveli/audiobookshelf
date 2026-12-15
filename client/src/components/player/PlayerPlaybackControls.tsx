@@ -42,12 +42,12 @@ export function PlayerPlaybackControls({ loading, seekLoading, paused, hasNextCh
       <div className="flex items-center justify-center grow">
         {!loading ? (
           <>
-            <Tooltip direction="top" text={strings.ButtonPreviousChapter} className="mr-4 lg:mr-8">
+            <Tooltip html direction="top" text={strings.ButtonPreviousChapter} className="mr-4 lg:mr-8">
               <button aria-label={strings.ButtonPreviousChapter} className="text-gray-300" onMouseDown={prevent} onMouseUp={prevent} onClick={click(onPrevChapter)}>
                 <span className="material-symbols text-2xl sm:text-3xl">first_page</span>
               </button>
             </Tooltip>
-            <Tooltip direction="top" text={jumpBackwardText}>
+            <Tooltip html direction="top" text={jumpBackwardText}>
               <button aria-label={jumpBackwardText} className="text-gray-300" onMouseDown={prevent} onMouseUp={prevent} onClick={click(onJumpBackward)}>
                 <span className="material-symbols text-2xl sm:text-3xl">replay</span>
               </button>
@@ -55,12 +55,12 @@ export function PlayerPlaybackControls({ loading, seekLoading, paused, hasNextCh
             <button aria-label={paused ? strings.ButtonPlay : strings.ButtonPause} className={`p-2 shadow-xs bg-accent flex items-center justify-center rounded-full text-primary mx-4 lg:mx-8 ${seekLoading ? 'animate-spin' : ''}`} onMouseDown={prevent} onMouseUp={prevent} onClick={click(onPlayPause)}>
               <span className="material-symbols fill text-2xl">{seekLoading ? 'autorenew' : paused ? 'play_arrow' : 'pause'}</span>
             </button>
-            <Tooltip direction="top" text={jumpForwardText}>
+            <Tooltip html direction="top" text={jumpForwardText}>
               <button aria-label={jumpForwardText} className="text-gray-300" onMouseDown={prevent} onMouseUp={prevent} onClick={click(onJumpForward)}>
                 <span className="material-symbols text-2xl sm:text-3xl">forward_media</span>
               </button>
             </Tooltip>
-            <Tooltip direction="top" text={hasNextLabel} className="ml-4 lg:ml-8">
+            <Tooltip html direction="top" text={hasNextLabel} className="ml-4 lg:ml-8">
               <button aria-label={hasNextLabel} disabled={!hasNext} className="text-gray-300 disabled:text-gray-500" onMouseDown={prevent} onMouseUp={prevent} onClick={click(() => hasNext && onNext())}>
                 <span className="material-symbols text-2xl sm:text-3xl">last_page</span>
               </button>

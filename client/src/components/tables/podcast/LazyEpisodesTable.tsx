@@ -276,7 +276,7 @@ export function LazyEpisodesTable({ libraryItem, ref }: LazyEpisodesTableProps) 
         <div className="flex items-center">
           {isSelectionMode ? (
             <>
-              <Tooltip text={selectedIsFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="bottom">
+              <Tooltip html text={selectedIsFinished ? strings.MessageMarkAsNotFinished : strings.MessageMarkAsFinished} direction="bottom">
                 <ReadIconBtn disabled={processing} isRead={selectedIsFinished} onClick={() => batchUpdateEpisodesFinished(selectedEpisodes, !selectedIsFinished)} className="mx-1.5" />
               </Tooltip>
               <Btn color="bg-error" disabled={processing} small className="h-9" onClick={() => removeEpisode(selectedEpisodes)}>

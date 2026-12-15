@@ -8,15 +8,13 @@ import { Btn } from '@/components/ui/Btn'
 import { TextareaWithLabel } from '@/components/ui/TextareaWithLabel'
 import { TextInput } from '@/components/ui/TextInput'
 import { TextInputWithLabel } from '@/components/ui/TextInputWithLabel'
-import { ApiError, api } from '@/lib/http'
+import { api, apiErrorText } from '@/lib/http'
 import { supplant, useStrings } from '@/lib/i18n'
 import { userCan } from '@/lib/permissions'
 import { toast } from '@/lib/toast'
 import { useSession } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
 import { Modal } from '../Modal'
-
-const errorText = (error: unknown) => (error instanceof ApiError && typeof error.data === 'string' ? error.data : null)
 
 /** Legacy `components/modals/authors/EditModal.vue`. Mounted once by GlobalModals; open with `openGlobalModal({ kind: 'editAuthor', author })`. */
 export function EditModal() {
@@ -77,7 +75,7 @@ export function EditModal() {
     setProcessing(true)
     const result = await api.patch<AuthorUpdateResult>(`/api/authors/${authorId}`, updatePayload).catch((error: unknown) => {
       console.error('Failed', error)
-      toast.error(errorText(error) || strings.ToastFailedToUpdate)
+      toast.error(apiErrorText(error) || strings.ToastFailedToUpdate)
       return null
     })
     if (result) {
@@ -123,7 +121,7 @@ export function EditModal() {
       })
       .catch((error: unknown) => {
         console.error('Failed', error)
-        toast.error(errorText(error) || strings.ToastRemoveFailed)
+        toast.error(apiErrorText(error) || strings.ToastRemoveFailed)
       })
       .finally(() => setProcessing(false))
   }

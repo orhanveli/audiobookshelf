@@ -1,8 +1,9 @@
+import { apiErrorText } from '@/lib/http'
 import { useState } from 'react'
 import { checkNewEpisodes, updateItemMedia } from '@/api/item-edit'
 import type { PodcastMedia } from '@/api/types/library-item'
 import { bytesPretty, formatDate, secondsToTimestamp } from '@/lib/format'
-import { errorText, type ItemEditTabProps } from '@/lib/item-edit'
+import { type ItemEditTabProps } from '@/lib/item-edit'
 import { getString, useStrings } from '@/lib/i18n'
 import { isAdminOrUp } from '@/lib/permissions'
 import { toast } from '@/lib/toast'
@@ -57,7 +58,7 @@ export function Episodes({ libraryItem }: ItemEditTabProps) {
       })
       .catch((error) => {
         console.error('Failed', error)
-        toast.error(errorText(error, 'Unknown Error'))
+        toast.error(apiErrorText(error, 'Unknown Error'))
       })
       .finally(() => setCheckingNewEpisodes(false))
   }
@@ -72,7 +73,7 @@ export function Episodes({ libraryItem }: ItemEditTabProps) {
             <TextInputWithLabel value={maxEpisodesToDownload} onChange={setMaxEpisodesToDownload} disabled={checkingNewEpisodes} type="number" label={strings.LabelLimit} className="mr-2" inputClass="h-10">
               <div className="flex -mb-0.5">
                 <p className={`px-1 text-sm font-semibold ${checkingNewEpisodes ? 'text-gray-400' : ''}`}>{strings.LabelLimit}</p>
-                <Tooltip direction="top" text={strings.LabelMaxEpisodesToDownload}>
+                <Tooltip html direction="top" text={strings.LabelMaxEpisodesToDownload}>
                   <span className="material-symbols text-base">info</span>
                 </Tooltip>
               </div>

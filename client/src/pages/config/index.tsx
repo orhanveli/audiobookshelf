@@ -22,7 +22,7 @@ const normalizePrefixes = (val: string[] | undefined) => [...new Set(val?.map((p
 /** A label with the legacy info icon whose tooltip carries the help text. */
 function HelpLabel({ id, label, help }: { id: string; label: string; help: string }) {
   return (
-    <Tooltip text={help}>
+    <Tooltip html text={help}>
       <p className="pl-4">
         <span id={id}>{label}</span> <span className="material-symbols icon-text">info</span>
       </p>
@@ -49,7 +49,6 @@ export function Page() {
   // Legacy initialised on mount and when the settings first arrived.
   useEffect(() => {
     if (!settings) initServerSettings()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverSettings])
 
   if (!settings) return null

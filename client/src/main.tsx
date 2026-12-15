@@ -5,9 +5,11 @@ import { createRoot } from 'react-dom/client'
 import { queryClient } from '@/api/query-client'
 import { configureHttp } from '@/lib/http'
 import { initLanguage } from '@/lib/i18n'
+import { takeOidcToken } from '@/lib/oidc-token'
 import { router } from '@/router'
 import '@/styles/index.css'
 
+takeOidcToken()
 // Legacy plugins/i18n.js applied localStorage `lang` at start-up.
 void initLanguage()
 // Legacy axios interceptor: a failed token refresh lands on /login (no `redirect`).

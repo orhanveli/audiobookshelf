@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ensureLibrary } from '@/api/libraries'
 import type { Library } from '@/api/types/library'
 import { Constants } from '@/lib/constants'
-import { api, ApiError } from '@/lib/http'
+import { api, apiErrorText } from '@/lib/http'
 import { getString, useStrings } from '@/lib/i18n'
 import { toast } from '@/lib/toast'
 import { useLibraryStore } from '@/stores/library'
@@ -73,8 +73,6 @@ function libraryUpdatePayload(copy: LibraryCopy, library: Library): Record<strin
   return payload
 }
 
-const errorText = (error: unknown): string | null => (error instanceof ApiError && typeof error.data === 'string' && error.data ? error.data : null)
-
 /** Legacy `modals/libraries/EditModal.vue`: create or edit a library over five tabs. */
 export function EditModal({ open, onOpenChange, library }: { open: boolean; onOpenChange: (open: boolean) => void; library?: Library | null }) {
   const strings = useStrings()
@@ -94,7 +92,6 @@ export function EditModal({ open, onOpenChange, library }: { open: boolean; onOp
     setSelectedTab('details')
     applyCopy(library ? mapLibraryToCopy(newLibraryData(), library) : newLibraryData())
     // Legacy re-initialised each time the modal was shown.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const title = library ? strings.HeaderUpdateLibrary : strings.HeaderNewLibrary
@@ -131,7 +128,7 @@ export function EditModal({ open, onOpenChange, library }: { open: boolean; onOp
       toast.success(getString('ToastLibraryUpdateSuccess', [res.name]))
     } catch (error) {
       console.error(error)
-      toast.error(errorText(error) ?? strings.ToastFailedToUpdate)
+      toast.error(apiErrorText(error) || strings.ToastFailedToUpdate)
       setProcessing(false)
     }
   }
@@ -147,7 +144,7 @@ export function EditModal({ open, onOpenChange, library }: { open: boolean; onOp
       if (!useLibraryStore.getState().currentLibraryId) void ensureLibrary(res.id)
     } catch (error) {
       console.error(error)
-      toast.error(errorText(error) ?? strings.ToastLibraryCreateFailed)
+      toast.error(apiErrorText(error) || strings.ToastLibraryCreateFailed)
       setProcessing(false)
     }
   }

@@ -37,7 +37,7 @@ export function useYearCanvas<S>(opts: { load: () => Promise<S>; draw: (stats: S
 
   useEffect(() => {
     void init()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Reruns only when the caller's deps change; `init` reads the latest options through a ref.
   }, opts.deps)
 
   return dataUrl

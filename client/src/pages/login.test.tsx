@@ -9,6 +9,7 @@ import { useSession } from '@/stores/session'
 import { makeLibrary, makeUser, renderApp, serverSettings, useAppHandlers } from '@/test/app'
 import { fakeSocketModule } from '@/test/fake-socket'
 import { server } from '@/test/msw'
+import { takeOidcToken } from '@/lib/oidc-token'
 
 vi.mock('socket.io-client', () => fakeSocketModule())
 
@@ -26,7 +27,7 @@ beforeEach(() => {
 })
 
 describe('stored token', () => {
-  test('?accessToken= is stored and removed from the address bar before /api/authorize is sent', async () => {
+  test('?accessToken= is stored and removed from the address bar at start-up, before /api/authorize is sent', async () => {
     const events: string[] = []
     const replaceState = vi.spyOn(window.history, 'replaceState')
     replaceState.mockImplementation(function (this: History, ...args) {
@@ -39,7 +40,8 @@ describe('stored token', () => {
       })
     )
     window.history.pushState(null, '', `${routerBasePath}/login?accessToken=t9&autoLaunch=0`)
-    const { router } = renderApp('/login?accessToken=t9&autoLaunch=0')
+    takeOidcToken() // main.tsx, before the app renders
+    const { router } = renderApp('/login?autoLaunch=0')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/library/lib1'))
     expect(events[0]).toBe(`replaceState http://localhost:3000${routerBasePath}/login?autoLaunch=0`)

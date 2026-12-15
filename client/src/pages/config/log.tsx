@@ -59,7 +59,7 @@ export function Page() {
       active = false
       socket.emit('remove_log_listener')
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Reruns only for a new socket; the other values are read when it runs.
   }, [socket])
 
   useEffect(() => () => clearTimeout(searchTimeout.current), [])
@@ -96,7 +96,7 @@ export function Page() {
         headerText={strings.HeaderLogs}
         description={strings.MessageLogsDescription}
         headerItems={
-          <Tooltip text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
+          <Tooltip html text={strings.LabelClickForMoreInfo} className="inline-flex ml-2">
             <a href="https://audiobookshelf.org/docs/documentation/server-management/server-logs" target="_blank" rel="noreferrer" className="inline-flex" aria-label={strings.LabelClickForMoreInfo}>
               <span className="material-symbols text-xl w-5 text-gray-200">help_outline</span>
             </a>

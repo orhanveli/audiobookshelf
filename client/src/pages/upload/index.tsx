@@ -11,9 +11,9 @@ import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { Alert } from '@/components/widgets/Alert'
 import { Constants } from '@/lib/constants'
-import { api } from '@/lib/http'
+import { api, apiErrorText } from '@/lib/http'
 import { getString, useStrings } from '@/lib/i18n'
-import { errorText } from '@/lib/item-edit'
+
 import { toast } from '@/lib/toast'
 import { getItemsFromDrop, getItemsFromPicker, joinPath, type UploadFile, type UploadItem, type UploadItemsResult } from '@/lib/upload-helpers'
 import { useLibraryStore } from '@/stores/library'
@@ -70,7 +70,6 @@ export function Page() {
   // Legacy `selectedLibrary` watcher: the library list may load after mount.
   useEffect(() => {
     if (selectedLibrary && !selectedFolderId) applyLibraryDefaults(selectedLibrary, null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedLibrary])
 
   const libraryChanged = (id: string) => {
@@ -116,7 +115,6 @@ export function Page() {
   useEffect(() => {
     if (!selectionCount || !canFetchMetadata) return
     for (const item of items) void cards.current.get(item.index)?.fetchMetadata()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectionCount])
 
   const latest = useRef({ uploadReady, isDragging, selectedLibraryMediaType, onItemsSelected })
@@ -178,7 +176,7 @@ export function Page() {
       return true
     } catch (error) {
       console.error('Failed to upload item', error)
-      toast.error(errorText(error, 'Oops, something went wrong...'))
+      toast.error(apiErrorText(error, 'Oops, something went wrong...'))
       return false
     }
   }
@@ -263,7 +261,7 @@ export function Page() {
               <ToggleSwitch value={fetchEnabled} onChange={setFetchEnabled} label={strings.LabelAutoFetchMetadata} className="inline-flex" />
               <span className="pl-2 text-base">{strings.LabelAutoFetchMetadata}</span>
             </label>
-            <Tooltip text={strings.LabelAutoFetchMetadataHelp} className="inline-flex pt-4">
+            <Tooltip html text={strings.LabelAutoFetchMetadataHelp} className="inline-flex pt-4">
               <span className="pl-1 material-symbols icon-text text-sm cursor-pointer">info</span>
             </Tooltip>
 

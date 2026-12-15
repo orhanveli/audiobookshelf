@@ -323,7 +323,7 @@ export function BookShelfToolbar({ page, isHome = false, selectedSeries = null, 
             </div>
             <div className="grow" />
             {seriesRssFeed && (
-              <Tooltip text={strings.LabelOpenRSSFeed} direction="top">
+              <Tooltip html text={strings.LabelOpenRSSFeed} direction="top">
                 <IconBtn icon="rss_feed" className="mx-0.5" size={7} iconFontSize="1.2rem" bgColor="bg-success" outlined onClick={showOpenSeriesRSSFeed} />
               </Tooltip>
             )}

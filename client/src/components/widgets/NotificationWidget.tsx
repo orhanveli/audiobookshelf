@@ -69,11 +69,11 @@ export function NotificationWidget({ className }: { className?: string }) {
       >
         <div className="flex h-full items-center justify-center">
           {tasksRunning ? (
-            <Tooltip text={strings.LabelTasks} direction="bottom" className="flex items-center">
+            <Tooltip html text={strings.LabelTasks} direction="bottom" className="flex items-center">
               <LoadingSpinner />
             </Tooltip>
           ) : (
-            <Tooltip text={strings.LabelActivities} direction="bottom" className="flex items-center">
+            <Tooltip html text={strings.LabelActivities} direction="bottom" className="flex items-center">
               <span className="material-symbols text-1.5xl" aria-label={strings.LabelActivities} role="button">
                 notifications
               </span>

@@ -67,7 +67,7 @@ export function EbookFilesTable({ libraryItem, className }: { libraryItem: Libra
                 <th className="text-left w-24 min-w-24">{strings.LabelSize}</th>
                 <th className="text-left px-4 w-24">
                   {strings.LabelRead}{' '}
-                  <Tooltip text={strings.LabelReadEbookWithoutProgress} direction="top" className="inline-block">
+                  <Tooltip html text={strings.LabelReadEbookWithoutProgress} direction="top" className="inline-block">
                     <span className="material-symbols text-sm align-middle">info</span>
                   </Tooltip>
                 </th>

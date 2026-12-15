@@ -45,7 +45,8 @@ export function UserSessionsPage({ id }: { id: string }) {
     setCurrentPage(data.page)
     setListeningSessions(data.sessions)
   }
-  useEffect(() => void loadSessions(0), []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Runs once on mount, like legacy `mounted`.
+  useEffect(() => void loadSessions(0), [])
 
   if (!user) return null
   const dateFormat = serverSettings?.dateFormat

@@ -88,14 +88,14 @@ export function AuthorCard({ author: authorMount, width, height = 192, sizeMulti
 
             {/* Search icon btn */}
             <div data-testid="match" style={show(!searching && isHovering && userCanUpdate)} className="absolute top-0 left-0 p-2e cursor-pointer hover:text-white text-gray-200 transform hover:scale-125 duration-150" onClick={stop(() => void searchAuthor())}>
-              <Tooltip text={strings.ButtonQuickMatch} direction="bottom">
+              <Tooltip html text={strings.ButtonQuickMatch} direction="bottom">
                 <span className="material-symbols" style={{ fontSize: '1.125em' }}>
                   search
                 </span>
               </Tooltip>
             </div>
             <div data-testid="edit" style={show(isHovering && !searching && userCanUpdate)} className="absolute top-0 right-0 p-2e cursor-pointer hover:text-white text-gray-200 transform hover:scale-125 duration-150" onClick={stop(() => onEdit?.(author))}>
-              <Tooltip text={strings.LabelEdit} direction="bottom">
+              <Tooltip html text={strings.LabelEdit} direction="bottom">
                 <span className="material-symbols" style={{ fontSize: '1.125em' }}>
                   edit
                 </span>

@@ -5,8 +5,7 @@ import { Btn } from '../ui/Btn'
 import { Checkbox } from '../ui/Checkbox'
 import { Dialog, DialogContent, DialogTitle } from '../ui/shadcn/dialog'
 import './Confirm.css'
-
-const escapeHtml = (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+import { escapeHtml } from '@/lib/sanitize'
 
 /** Legacy `prompt/Confirm.vue`: renders `useUiStore().confirm` (`showConfirm(options)`). */
 export function Confirm() {

@@ -2,7 +2,6 @@ import type { RefObject } from 'react'
 import { useLibrary } from '@/api/libraries'
 import type { FilterData, FilterDataEntity } from '@/api/types/library'
 import type { LibraryItem } from '@/api/types/library-item'
-import { ApiError } from '@/lib/http'
 import { useLibraryStore } from '@/stores/library'
 import type { EditItemTab } from '@/stores/ui'
 
@@ -14,9 +13,6 @@ export interface ItemEditTabProps {
   onClose: () => void
   onSelectTab: (tab: EditItemTab) => void
 }
-
-/** Legacy `error.response.data` when it is text, else `fallback`. */
-export const errorText = (error: unknown, fallback = ''): string => (error instanceof ApiError && typeof error.data === 'string' && error.data) || fallback
 
 /** Shared logic of legacy `widgets/BookDetailsEdit.vue` and `widgets/PodcastDetailsEdit.vue`. */
 
