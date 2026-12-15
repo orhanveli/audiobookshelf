@@ -141,11 +141,7 @@ export function Page() {
     if (started.current) return
     started.current = true
     void (async () => {
-      // Token passed as query parameter after a successful OIDC login: stored, then removed from the address bar and history.
-      if (search.accessToken) {
-        localStorage.setItem('token', search.accessToken)
-        removeQueryParam('accessToken')
-      }
+      // An OIDC login's `?accessToken=` was stored and removed before the app started (main.tsx, P4-R47).
       if (localStorage.getItem('token') && (await checkAuth())) return // a valid user needs no status check
       await checkStatus()
     })()
