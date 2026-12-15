@@ -1,8 +1,8 @@
-import { Hono, type Context, type MiddlewareHandler } from 'hono'
+import { Hono, type MiddlewareHandler } from 'hono'
 import type { AppEnv } from '../../app'
-import { getClientIp } from '../../auth/client-ip'
-import { canDelete, canUpdate } from '../../auth/item-access'
+import { canDelete, canUpdate, isAdminOrUp } from '../../auth/item-access'
 import type { AppDeps } from '../../deps'
+import { clientOf } from '../auth'
 import { json } from '../../http/json'
 import { qsQuery } from '../../http/query'
 import { requireLibraryItem } from '../../http/library-item'
@@ -14,7 +14,6 @@ import { isPodcastMedia } from '../../services/library-items'
 import { getStoredSession, listSessions, minifiedUsers, removeStoredSession, removeStoredSessions } from '../../services/playback/session-admin'
 import { itemHasAudioTracks } from '../../services/playback/sessions'
 import { createMediaItemShare, deleteMediaItemShare } from '../../services/playback/shares'
-import type { ClientInfo } from '../../services/tokens'
 
 declare module 'hono' {
   interface ContextVariableMap {
@@ -23,20 +22,12 @@ declare module 'hono' {
   }
 }
 
-/** Legacy `requestIp.getClientIp(req)` and the user agent, as `getDeviceInfo` reads them. */
-const clientOf = (c: Context<AppEnv>): ClientInfo => ({
-  ip: getClientIp(c.req.raw.headers, c.env?.server?.requestIP(c.req.raw)?.address),
-  userAgent: c.req.header('user-agent')
-})
-
-const isAdminOrUp = (type: string | null) => type === 'root' || type === 'admin'
-
 /** Legacy `SessionController.openSessionMiddleware`: the open session (404), owned by the user unless admin (403). */
 const openSessionMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   const user = c.get('user')!
   const playbackSession = c.get('deps').areas.playback.playbackSessions.getSession(c.req.param('id')!)
   if (!playbackSession) return sendStatus(c, 404)
-  if (playbackSession.userId !== user.id && !isAdminOrUp(user.type)) {
+  if (playbackSession.userId !== user.id && !isAdminOrUp(user)) {
     logger.error(`[SessionController] Non-admin user "${user.username}" attempting to access session belonging to another user "${c.req.param('id')}"`)
     return sendStatus(c, 403)
   }
@@ -53,7 +44,7 @@ const storedSessionMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
     logger.error(`[SessionController] Unable to find playback session with id=${id}`)
     return sendStatus(c, 404)
   }
-  if (playbackSession.userId !== user.id && !isAdminOrUp(user.type)) {
+  if (playbackSession.userId !== user.id && !isAdminOrUp(user)) {
     logger.error(`[SessionController] Non-admin user "${user.username}" attempted to access session belonging to another user "${id}"`)
     return sendStatus(c, 403)
   }
@@ -100,14 +91,14 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // Legacy `UserController.getOnlineUsers` (mounted before users-auth's `/users/:id`). `res.json` runs each session's `toJSON`.
   router.get('/users/online', (c) => {
-    if (!isAdminOrUp(c.get('user')!.type)) return sendStatus(c, 403)
+    if (!isAdminOrUp(c.get('user')!)) return sendStatus(c, 403)
     return json(c, { usersOnline: deps.ports.realtime.getUsersOnline(), openSessions: sessions().sessions.map(playbackSessionToJSON) })
   })
 
   // Legacy `SessionController.getAllWithUserData`: 404 (not 403) for non-admins.
   router.get('/sessions', async (c) => {
     const user = c.get('user')!
-    if (!isAdminOrUp(user.type)) {
+    if (!isAdminOrUp(user)) {
       logger.error(`[SessionController] getAllWithUserData: Non-admin user "${user.username}" requested all session data`)
       return sendStatus(c, 404)
     }
@@ -125,7 +116,7 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
   // Legacy `SessionController.getOpenSessions`.
   router.get('/sessions/open', async (c) => {
     const user = c.get('user')!
-    if (!isAdminOrUp(user.type)) {
+    if (!isAdminOrUp(user)) {
       logger.error(`[SessionController] getOpenSessions: Non-admin user "${user.username}" requested open session data`)
       return sendStatus(c, 404)
     }
@@ -139,7 +130,7 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
   // Legacy `SessionController.batchDelete`.
   router.post('/sessions/batch/delete', async (c) => {
     const user = c.get('user')!
-    if (!isAdminOrUp(user.type)) {
+    if (!isAdminOrUp(user)) {
       logger.error(`[SessionController] Non-admin user "${user.username}" attempted to batch delete sessions`)
       return sendStatus(c, 403)
     }
@@ -205,11 +196,12 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
   // Legacy `ShareController.createMediaItemShare` (ApiRouter.js:331).
   router.post('/share/mediaitem', async (c) => {
     const user = c.get('user')!
-    if (!isAdminOrUp(user.type)) {
+    if (!isAdminOrUp(user)) {
       logger.error(`[ShareController] Non-admin user "${user.username}" attempted to create item share`)
       return sendStatus(c, 403)
     }
     const result = await createMediaItemShare(c.get('deps'), user, c.get('body') ?? {})
+    if (!result.ok && result.message === undefined) return sendStatus(c, result.status as 403)
     if (!result.ok) return c.body(result.message!, result.status as 400, { 'content-type': 'text/html; charset=utf-8' })
     return json(c, result.value, 201)
   })
@@ -217,7 +209,7 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
   // Legacy `ShareController.deleteMediaItemShare`.
   router.delete('/share/mediaitem/:id', async (c) => {
     const user = c.get('user')!
-    if (!isAdminOrUp(user.type)) {
+    if (!isAdminOrUp(user)) {
       logger.error(`[ShareController] Non-admin user "${user.username}" attempted to delete item share`)
       return sendStatus(c, 403)
     }

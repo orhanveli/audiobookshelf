@@ -1,16 +1,11 @@
-import { access, lstat, readdir } from 'node:fs/promises'
+import { lstat, readdir } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { eq, inArray } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { libraryFolders, libraryItems } from '../../db/schema'
+import { pathExists } from '../../lib/legacy-utils'
 import { logger } from '../../lib/logger'
 import { lookupUploadDirectory } from '../../lib/upload-path'
-
-const pathExists = (path: string) =>
-  access(path).then(
-    () => true,
-    () => false
-  )
 
 /** The project root (legacy `global.appRoot`): the folder that holds `server/`, `client/` and `node_modules/`. */
 // shortcut: derived from this source file's location, so only right when the server runs from source; a bundled build must pass its install root (`appRoot`).

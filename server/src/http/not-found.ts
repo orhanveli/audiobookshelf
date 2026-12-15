@@ -5,11 +5,11 @@ import type { AppEnv } from '../app'
 // encodeurl@1.0.2: percent-encode what a URL cannot contain, leave valid %XX alone, replace lone surrogates.
 const ENCODE_CHARS = /(?:[^\x21\x25\x26-\x3B\x3D\x3F-\x5B\x5D\x5F\x61-\x7A\x7E]|%(?:[^0-9A-Fa-f]|[0-9A-Fa-f][^0-9A-Fa-f]|$))+/g
 const LONE_SURROGATE = /(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF]([^\uDC00-\uDFFF]|$)/g
-const encodeUrl = (url: string): string => url.replace(LONE_SURROGATE, '$1�$2').replace(ENCODE_CHARS, encodeURI)
+export const encodeUrl = (url: string): string => url.replace(LONE_SURROGATE, '$1�$2').replace(ENCODE_CHARS, encodeURI)
 
 // escape-html@1.0.3
 const HTML_ESCAPES: Record<string, string> = { '"': '&quot;', '&': '&amp;', "'": '&#39;', '<': '&lt;', '>': '&gt;' }
-const escapeHtml = (text: string): string => text.replace(/["'&<>]/g, (ch) => HTML_ESCAPES[ch]!)
+export const escapeHtml = (text: string): string => text.replace(/["'&<>]/g, (ch) => HTML_ESCAPES[ch]!)
 
 /** finalhandler@1.2.0 `createHtmlDocument`. */
 export const htmlDocument = (message: string): string => {

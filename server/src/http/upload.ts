@@ -6,18 +6,12 @@ import { Readable } from 'node:stream'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import type { Context, MiddlewareHandler } from 'hono'
 import type { AppEnv } from '../app'
+import type { UploadedFile } from '../lib/http-types'
 import { logger } from '../lib/logger'
 import { disableIdleTimeout } from './send-file'
 import { sendStatus } from './send-status'
 
-export interface UploadedFile {
-  name: string
-  size: number
-  mimetype: string
-  tempFilePath: string
-  /** Moves the temp file to `dest` (rename, copy + delete across devices); the parent folder must exist, as in legacy. */
-  mv(dest: string): Promise<void>
-}
+export type { UploadedFile } from '../lib/http-types'
 
 // express-fileupload's `isSafeFromPollution` on an object: every own name of Object.prototype is dropped (P2-R28).
 const UNSAFE_KEYS = new Set(Object.getOwnPropertyNames(Object.prototype))
@@ -50,6 +44,9 @@ export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }
   const parser = busboy({ headers: Object.fromEntries(c.req.raw.headers), defCharset: 'utf8', defParamCharset: 'utf8' })
   const writes: Promise<void>[] = []
   const created: string[] = []
+  /** Rejects the parse below; set once it starts. After a failure, later parts are drained and not written. */
+  let fail: ((error: unknown) => void) | undefined
+  let failed = false
 
   parser.on('field', (name, value) => {
     if (UNSAFE_KEYS.has(name)) return
@@ -60,7 +57,7 @@ export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }
   })
   parser.on('file', (field, stream, info) => {
     // express-fileupload ignores these field names; nothing may be written for them, or the file would outlive the request
-    if (UNSAFE_KEYS.has(field)) return void stream.resume()
+    if (UNSAFE_KEYS.has(field) || failed) return void stream.resume()
     const tempFilePath = join(opts.tmpDir, `tmp-${(tempCounter = tempCounter >= 65536 ? 1 : tempCounter + 1)}-${Date.now()}`)
     created.push(tempFilePath)
     const out = createWriteStream(tempFilePath)
@@ -86,12 +83,18 @@ export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }
       stream.on('error', reject)
       stream.pipe(out)
     })
-    written.catch(() => {}) // a failed part is reported through the parser's error or the Promise.all below, not as an unhandled rejection
+    // A failed write unpipes the part, so busboy would wait for it to drain and never close: drain it and fail the upload now.
+    written.catch((error) => {
+      failed = true
+      stream.resume()
+      fail?.(error)
+    })
     writes.push(written)
   })
 
   try {
     await new Promise<void>((resolve, reject) => {
+      fail = reject
       parser.on('error', reject)
       parser.on('close', resolve)
       Readable.fromWeb(body as unknown as NodeReadableStream).on('error', reject).pipe(parser)

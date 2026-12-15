@@ -1,10 +1,10 @@
-import { access } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, relative } from 'node:path'
 import { Hono } from 'hono'
 import type { AppEnv } from '../app'
 import type { AppDeps } from '../deps'
 import { sendFile } from '../http/send-file'
 import { sendStatus } from '../http/send-status'
+import { pathExists } from '../lib/legacy-utils'
 import { logger } from '../lib/logger'
 
 // Legacy `routers/HlsRouter.js`. No auth: the open stream id is the credential, as in legacy.
@@ -17,9 +17,6 @@ const validateStreamFilePath = (streamDir: string, filepath: string): boolean =>
   const rel = relative(streamDir, filepath)
   return !!rel && !rel.startsWith('..') && !isAbsolute(rel)
 }
-
-/** Legacy `fs.pathExists` (fs-extra): true for anything that exists, file or directory. */
-const pathExists = (path: string) => access(path).then(() => true, () => false)
 
 /** A4 `/hls/:stream/:file`, mounted at `<base>/hls`. Pre-mounted in `app.ts` (S4); the area adds its routes here. */
 export function hlsRoutes(deps: AppDeps): Hono<AppEnv> {

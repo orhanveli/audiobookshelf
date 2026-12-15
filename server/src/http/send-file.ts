@@ -254,9 +254,14 @@ export function pipeFile(c: Context<AppEnv>, absPath: string, contentType: strin
   const body = new ReadableStream({
     type: 'direct',
     async pull(controller: { write(chunk: Uint8Array): void; flush(): unknown; close(): void }) {
-      for await (const chunk of Bun.file(absPath).stream()) {
-        controller.write(chunk)
-        await controller.flush()
+      try {
+        for await (const chunk of Bun.file(absPath).stream()) {
+          controller.write(chunk)
+          await controller.flush()
+        }
+      } catch (error) {
+        // The file went away after the caller's check (or failed mid-read): Bun would print the raw error and reset the connection.
+        logger.error(`[pipeFile] Failed to stream "${absPath}"`, error)
       }
       controller.close()
     }

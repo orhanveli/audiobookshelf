@@ -1,4 +1,5 @@
 import { asc, eq, sql } from 'drizzle-orm'
+import { isAdminOrUp } from '../auth/item-access'
 import type { AppDeps } from '../deps'
 import type { EreaderDevice } from '../db/json-types'
 import { libraries, mediaProgresses, type UserRow } from '../db/schema'
@@ -49,7 +50,7 @@ export const userToOldJSONMinimal = (user: UserRow): { id: string; username: str
 
 /** Legacy `EmailSettings.checkUserCanAccessDevice`. */
 export function canUseDevice(device: EreaderDevice, user: UserRow): boolean {
-  const adminOrUp = user.type === 'root' || user.type === 'admin'
+  const adminOrUp = isAdminOrUp(user)
   const availability = device.availabilityOption || 'adminOrUp'
   if (availability === 'adminOrUp' && adminOrUp) return true
   if (availability === 'userOrUp' && (adminOrUp || user.type === 'user')) return true
@@ -75,7 +76,7 @@ export function loadUserMediaProgress({ db }: Pick<AppDeps, 'db'>, userId: strin
  * Legacy `Auth.getUserLoginResponsePayload`: what /login and /auth/refresh send. The caller then adds
  * `user.refreshToken` and `user.accessToken` (in the order legacy does, which differs between the two routes).
  */
-export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }, deps: AppDeps): Promise<{ user: Json; userDefaultLibraryId: string | null; serverSettings: Json; ereaderDevices: EreaderDevice[]; Source: string }> {
+export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }, deps: Pick<AppDeps, 'db' | 'config' | 'settings'>): Promise<{ user: Json; userDefaultLibraryId: string | null; serverSettings: Json; ereaderDevices: EreaderDevice[]; Source: string }> {
   const { db, config, settings: serverSettings } = deps
   const libraryIds = (await db.select({ id: libraries.id }).from(libraries).orderBy(asc(libraries.displayOrder))).map((l) => l.id)
   const progress = await loadUserMediaProgress(deps, user.id)

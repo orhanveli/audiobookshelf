@@ -1,11 +1,9 @@
 import type { Context } from 'hono'
 import { getCookie } from 'hono/cookie'
+import { isRequestSecure } from './host-prefix'
 
 export const REFRESH_COOKIE = 'refresh_token'
 const EPOCH = 'Thu, 01 Jan 1970 00:00:00 GMT'
-
-/** Legacy `isRequestSecure`: behind a TLS-terminating proxy that says so with `x-forwarded-proto` (list or single value). */
-export const isRequestSecure = (c: Context): boolean => (c.req.header('x-forwarded-proto') ?? '').toLowerCase().split(',').some((p) => p.trim() === 'https')
 
 export const readCookie = (c: Context, name: string): string | undefined => getCookie(c, name)
 

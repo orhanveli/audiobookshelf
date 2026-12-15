@@ -1,11 +1,12 @@
 import { eq, sql } from 'drizzle-orm'
+import { isAdminOrUp } from '../auth/item-access'
 import type { Db } from '../db'
 import { users, type UserRow } from '../db/schema'
 import type { UserPermissions } from '../db/json-types'
 
 /** Legacy `User.getDefaultPermissionsForUserType`. */
 export function defaultPermissions(type: string): UserPermissions {
-  const elevated = type === 'root' || type === 'admin'
+  const elevated = isAdminOrUp({ type })
   return {
     download: true,
     update: elevated,

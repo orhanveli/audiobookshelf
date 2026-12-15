@@ -1,4 +1,4 @@
-import type { AppDeps, BaseDeps } from '../deps'
+import type { BaseDeps } from '../deps'
 import type { AreaBag } from '.'
 import { MeService } from '../services/users-auth/me'
 import { AccountService } from '../services/users-auth/account'
@@ -36,8 +36,7 @@ export interface UsersAuthArea extends AreaBag {
 export function createUsersAuthArea(base: BaseDeps): UsersAuthArea {
   const listening = new ListeningService({ db: base.db })
   const userStats = new UserStatsQueries({ db: base.db })
-  // `base` becomes the app's deps once the bags are built (composition.ts); the login response reads it at request time.
-  const oidc = new OidcService({ ...base, loginResponse: (user) => userLoginResponse(user, base as AppDeps) })
+  const oidc = new OidcService({ ...base, loginResponse: (user) => userLoginResponse(user, base) })
   return {
     me: new MeService({ db: base.db, libraryItems: base.libraryItems }),
     progress: new ProgressService({ db: base.db }),

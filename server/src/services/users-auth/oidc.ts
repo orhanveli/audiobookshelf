@@ -1,21 +1,19 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import * as client from 'openid-client'
 import { and, eq, sql } from 'drizzle-orm'
+import { isAdminOrUp } from '../../auth/item-access'
 import type { AppConfig } from '../../config'
 import type { Db } from '../../db'
 import type { UserPermissions } from '../../db/json-types'
 import { users, type UserRow } from '../../db/schema'
-import type { getRequestOrigin } from '../../http/host-prefix'
 import type { Plan3Ports } from '../../ports'
+import type { RequestOrigin } from '../../lib/http-types'
 import { logger } from '../../lib/logger'
 import { userToOldJSONForBrowser } from '../../serializers/user'
-import type { SettingsService } from '../settings'
+import { isOpenIDAuthSettingsValid, type SettingsService } from '../settings'
 import type { ClientInfo, TokenService } from '../tokens'
 import { defaultPermissions, type UserService } from '../users'
 import { PERMISSION_MAPPING } from './auth-settings'
-
-/** S3 `getRequestOrigin`'s result. */
-export type RequestOrigin = ReturnType<typeof getRequestOrigin>
 
 /** A cookie an OIDC step sets; `value: null` clears it (Express `res.clearCookie(name)`). `maxAge` is in milliseconds, as Express takes it. */
 export interface OidcCookie {
@@ -152,16 +150,10 @@ export class OidcService {
     return this.deps.settings.serverSettings
   }
 
-  /** Legacy `ServerSettings.isOpenIDAuthSettingsValid`. */
-  private isConfigured(): boolean {
-    const s = this.s
-    return !!(s.authOpenIDIssuerURL && s.authOpenIDAuthorizationURL && s.authOpenIDTokenURL && s.authOpenIDUserInfoURL && s.authOpenIDJwksURL && s.authOpenIDClientID && s.authOpenIDClientSecret && s.authOpenIDTokenSigningAlgorithm)
-  }
-
   /** Legacy `getClient()`: the client from the stored settings, no discovery. Throws `OidcNotConfiguredError` like legacy. */
   private client(): client.Configuration {
     if (this.configuration) return this.configuration
-    if (!this.isConfigured()) throw new OidcNotConfiguredError()
+    if (!isOpenIDAuthSettingsValid(this.s)) throw new OidcNotConfiguredError()
     const s = this.s
     const server: client.ServerMetadata = {
       issuer: s.authOpenIDIssuerURL!,
@@ -535,7 +527,7 @@ export class OidcService {
   /** Legacy `updateUserPermissions` + `User.updatePermissionsFromExternalJSON` (`models/User.js:982`). */
   private async updateUserPermissions(user: UserRow, userinfo: UserInfo): Promise<UserRow> {
     const claim = this.s.authOpenIDAdvancedPermsClaim
-    if (!claim || user.type === 'admin' || user.type === 'root') return user
+    if (!claim || isAdminOrUp(user)) return user
     const abs = userinfo[claim] as Record<string, any> | undefined
     if (!abs) throw new Error(`Advanced permissions claim ${claim} not found in userinfo`)
 

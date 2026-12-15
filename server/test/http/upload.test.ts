@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import * as fs from 'node:fs'
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Writable } from 'node:stream'
 import { Hono } from 'hono'
 import type { AppEnv } from '../../src/app'
 import { receiveUpload, removeUploadTempFiles, requireUploadPermission, sweepUploadTempFiles } from '../../src/http/upload'
@@ -151,6 +153,27 @@ describe('receiveUpload', () => {
     expect(error).toBeInstanceOf(Error)
     expect(readdirSync(tmpDir)).toHaveLength(0)
   })
+  test('a temp-file write that fails mid-upload rejects instead of hanging (the part is drained, busboy closes)', async () => {
+    const tmpDir = join(dir, 'enospc')
+    let writes = 0
+    // A disk that fills up after a few chunks: the write fails while the pipe waits for 'drain'.
+    const full = spyOn(fs, 'createWriteStream').mockImplementation((() =>
+      new Writable({
+        highWaterMark: 1024,
+        write(_chunk, _enc, cb) {
+          if (++writes > 3) return cb(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }))
+          setTimeout(cb, 1)
+        }
+      })) as never)
+    let error: unknown
+    try {
+      const res = await post(async (c) => (await receiveUpload(c, { tmpDir }).catch((e) => (error = e)), c.text('done')), multipart([filePart('f', 'x.bin', 'application/octet-stream')], 8), uploader)
+      expect(await res.text()).toBe('done')
+    } finally {
+      full.mockRestore()
+    }
+    expect((error as NodeJS.ErrnoException).code).toBe('ENOSPC')
+  }, 5000)
 })
 
 describe('requireUploadPermission', () => {

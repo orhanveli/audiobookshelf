@@ -1,13 +1,7 @@
 import type { Database } from 'bun:sqlite'
-import { access } from 'node:fs/promises'
+import { pathExists } from '../../lib/legacy-utils'
 import { logger } from '../../lib/logger'
 import { audioFileCounts, bookTotals, booksAddedForYear, listeningSessionsForYear, numAuthorsAddedForYear, sizeByMediaType } from '../queries/admin-stats'
-
-const pathExists = (path: string) =>
-  access(path).then(
-    () => true,
-    () => false
-  )
 
 type TimeMap = Record<string, number>
 const top = (map: TimeMap, key: 'name' | 'genre') =>

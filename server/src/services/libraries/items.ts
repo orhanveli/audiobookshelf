@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
-import { checkCanAccessLibraryItem } from '../../auth/item-access'
+import { checkCanAccessLibraryItem, isAdminOrUp } from '../../auth/item-access'
 import type { Db } from '../../db'
 import { bookSeries, books, libraryItems, series, type UserRow } from '../../db/schema'
 import { logger } from '../../lib/logger'
@@ -58,7 +58,7 @@ export class LibraryItemListService {
       library.mediaType === 'book'
         ? await getFilteredLibraryItems(this.db, library.id, user, filterGroup, filterValue, sortBy, opts.sortDesc, opts.collapseseries, opts.include, opts.limit, opts.offset, false, settings)
         : await getFilteredPodcastLibraryItems(this.db, library.id, user, filterGroup, filterValue, sortBy, opts.sortDesc, opts.include, opts.limit, opts.offset, settings)
-    const includeShare = (user.type === 'admin' || user.type === 'root') && opts.include.includes('share')
+    const includeShare = isAdminOrUp(user) && opts.include.includes('share')
     return { libraryItems: found.map((li) => this.toListJSON(li, includeShare)), count }
   }
 

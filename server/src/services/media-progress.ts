@@ -5,15 +5,13 @@ import type { MediaProgressExtraData } from '../db/json-types'
 import { books, libraryItems, mediaProgresses, podcastEpisodes, podcasts, type UserRow } from '../db/schema'
 import { formatSequelizeDate, parseSequelizeBool } from '../db/types'
 import { logger } from '../lib/logger'
+import { isNullOrNaN } from '../lib/legacy-utils'
 import type { MediaProgressRow } from '../serializers/media-progress'
 
 // Legacy `User.createUpdateMediaProgressFromPayload` (`models/User.js:730`) and `MediaProgress.applyProgressUpdate`
 // (`models/MediaProgress.js:190`), shared by every route that writes progress (session sync, local session sync, `/me/progress`).
 
 export type ProgressResult = { mediaProgress: MediaProgressRow } | { error: string; statusCode: number }
-
-/** Legacy `isNullOrNaN` (`utils/index.js:53`). */
-const isNullOrNaN = (n: unknown) => n === null || Number.isNaN(Number(n))
 
 /**
  * The columns a payload may write on an existing row (P2-R20). Legacy's `set(payload)` writes any attribute the body names
