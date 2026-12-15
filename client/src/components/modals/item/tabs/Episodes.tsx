@@ -1,8 +1,9 @@
+import { apiErrorText } from '@/lib/http'
 import { useState } from 'react'
 import { checkNewEpisodes, updateItemMedia } from '@/api/item-edit'
 import type { PodcastMedia } from '@/api/types/library-item'
 import { bytesPretty, formatDate, secondsToTimestamp } from '@/lib/format'
-import { errorText, type ItemEditTabProps } from '@/lib/item-edit'
+import { type ItemEditTabProps } from '@/lib/item-edit'
 import { getString, useStrings } from '@/lib/i18n'
 import { isAdminOrUp } from '@/lib/permissions'
 import { toast } from '@/lib/toast'
@@ -57,7 +58,7 @@ export function Episodes({ libraryItem }: ItemEditTabProps) {
       })
       .catch((error) => {
         console.error('Failed', error)
-        toast.error(errorText(error, 'Unknown Error'))
+        toast.error(apiErrorText(error, 'Unknown Error'))
       })
       .finally(() => setCheckingNewEpisodes(false))
   }

@@ -4,7 +4,7 @@ import type { LibraryItem } from '@/api/types/library-item'
 import { routerBasePath } from '@/config'
 import { bus } from '@/lib/bus'
 import { downloadFile } from '@/lib/download'
-import { ApiError, api, apiUrl } from '@/lib/http'
+import { api, apiUrl, apiErrorText } from '@/lib/http'
 import { supplant, useStrings } from '@/lib/i18n'
 import { isAdminOrUp, userCan } from '@/lib/permissions'
 import { toast } from '@/lib/toast'
@@ -21,8 +21,6 @@ import { ReadIconBtn } from '../ui/ReadIconBtn'
 import { Tooltip } from '../ui/Tooltip'
 import { NotificationWidget } from '../widgets/NotificationWidget'
 import './Appbar.css'
-
-const errorText = (error: unknown, fallback: string) => (error instanceof ApiError && typeof error.data === 'string' && error.data) || fallback
 
 /** Legacy `app/Appbar.vue`: logo, library switcher, search, tasks, links, user button, and the batch-selection bar over it. */
 export function Appbar() {
@@ -81,7 +79,7 @@ export function Appbar() {
           })
           .catch((error) => {
             console.error('Audio metadata embed failed', error)
-            toast.error(errorText(error, 'Failed to embed metadata'))
+            toast.error(apiErrorText(error, 'Failed to embed metadata'))
           })
       }
     })
@@ -100,7 +98,7 @@ export function Appbar() {
           })
           .catch((error) => {
             console.error('Batch Re-Scan failed', error)
-            toast.error(errorText(error, 'Failed to batch re-scan'))
+            toast.error(apiErrorText(error, 'Failed to batch re-scan'))
           })
       }
     })
@@ -125,7 +123,7 @@ export function Appbar() {
       .post<{ libraryItems: LibraryItem[] }>('/api/items/batch/get', { libraryItemIds: ids() })
       .then((res) => res.libraryItems)
       .catch((error) => {
-        const errorMsg = errorText(error, 'Failed to get items')
+        const errorMsg = apiErrorText(error, 'Failed to get items')
         console.error(errorMsg, error)
         toast.error(errorMsg)
         return [] as LibraryItem[]

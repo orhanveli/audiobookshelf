@@ -1,8 +1,9 @@
+import { apiErrorText } from '@/lib/http'
 import { useEffect, useRef, useState } from 'react'
 import { quickMatchItem, rescanItem, updateItemMedia } from '@/api/item-edit'
 import { useLibraries } from '@/api/libraries'
 import { useTasks } from '@/api/tasks'
-import { errorText, type ItemEditTabProps } from '@/lib/item-edit'
+import { type ItemEditTabProps } from '@/lib/item-edit'
 import { getString, useStrings } from '@/lib/i18n'
 import { isAdminOrUp } from '@/lib/permissions'
 import { toast } from '@/lib/toast'
@@ -56,7 +57,7 @@ export function Details({ libraryItem, processing, setProcessing, onClose }: Ite
       })
       .catch((error) => {
         console.error('Failed to match', error)
-        toast.error(errorText(error) || 'Failed to match')
+        toast.error(apiErrorText(error) || 'Failed to match')
       })
       .finally(() => setQuickMatching(false))
   }

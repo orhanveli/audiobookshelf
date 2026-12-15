@@ -1,5 +1,6 @@
+import { apiErrorText } from '@/lib/http'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { downloadEpisodes, errorText } from '@/api/podcasts'
+import { downloadEpisodes } from '@/api/podcasts'
 import type { LibraryItem } from '@/api/types/library-item'
 import type { PodcastFeedEpisode } from '@/api/types/misc'
 import { bytesPretty, dateDistanceFromNow, elapsedPretty } from '@/lib/format'
@@ -166,7 +167,7 @@ export function EpisodeFeed({ open, onOpenChange, libraryItem, episodes, downloa
       .catch((error: unknown) => {
         console.error('Failed to download episodes', error)
         setProcessing(false)
-        toast.error(errorText(error) || 'Failed to download episodes')
+        toast.error(apiErrorText(error) || 'Failed to download episodes')
         setSelectedEpisodes({})
         setSelectAll(false)
       })

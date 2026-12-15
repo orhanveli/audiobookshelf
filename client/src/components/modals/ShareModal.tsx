@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { MediaItemShare } from '@/api/types/misc'
 import { routerBasePath } from '@/config'
-import { ApiError, api } from '@/lib/http'
+import { api, apiErrorText } from '@/lib/http'
 import { elapsedPrettyExtended, formatDatetime } from '@/lib/format'
 import { supplant, useStrings } from '@/lib/i18n'
 import { randomId } from '@/lib/random-id'
@@ -15,12 +15,9 @@ import { TextInput } from '../ui/TextInput'
 import { ToggleSwitch } from '../ui/ToggleSwitch'
 import { Tooltip } from '../ui/Tooltip'
 import { Modal } from './Modal'
+import { escapeHtml } from '@/lib/sanitize'
 
 type DurationUnit = 'minutes' | 'hours' | 'days'
-
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
-const errorText = (error: unknown, fallback: string) => (error instanceof ApiError && typeof error.data === 'string' && error.data) || fallback
 
 /**
  * Legacy `components/modals/ShareModal.vue`: a book's public share (URL, downloadable, expiry), or a form to create one.
@@ -76,7 +73,7 @@ export function ShareModal() {
       .then(() => setCurrentShare(null))
       .catch((error: unknown) => {
         console.error('deleteShare', error)
-        toast.error(errorText(error, 'Failed to delete share'))
+        toast.error(apiErrorText(error, 'Failed to delete share'))
       })
       .finally(() => setProcessing(false))
   }
@@ -100,7 +97,7 @@ export function ShareModal() {
       .then((data) => setCurrentShare(data))
       .catch((error: unknown) => {
         console.error('openShare', error)
-        toast.error(errorText(error, 'Failed to share item'))
+        toast.error(apiErrorText(error, 'Failed to share item'))
       })
       .finally(() => setProcessing(false))
   }

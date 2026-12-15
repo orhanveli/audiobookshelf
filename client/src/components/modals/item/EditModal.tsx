@@ -1,9 +1,10 @@
+import { apiErrorText } from '@/lib/http'
 import { useEffect, useState, type ComponentType } from 'react'
 import { fetchExpandedItem } from '@/api/item-edit'
 import type { LibraryItem } from '@/api/types/library-item'
 import { bus } from '@/lib/bus'
 import type { ItemEditTabProps } from '@/lib/item-edit'
-import { errorText } from '@/lib/item-edit'
+
 import { useStrings, type Strings } from '@/lib/i18n'
 import { isAdminOrUp, userCan } from '@/lib/permissions'
 import { useSocketEvent } from '@/lib/socket'
@@ -142,7 +143,7 @@ export function EditModal() {
     const bookId = bookshelfBookIds[index]
     setProcessing(true)
     const book = await fetchExpandedItem(bookId).catch((error) => {
-      toast.error(errorText(error, 'Failed to fetch book'))
+      toast.error(apiErrorText(error, 'Failed to fetch book'))
       return null
     })
     setProcessing(false)

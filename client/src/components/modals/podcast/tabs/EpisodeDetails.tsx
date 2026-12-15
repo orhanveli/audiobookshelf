@@ -1,5 +1,6 @@
+import { apiErrorText } from '@/lib/http'
 import { useEffect, useRef, useState } from 'react'
-import { errorText, updateEpisode } from '@/api/podcasts'
+import { updateEpisode } from '@/api/podcasts'
 import type { LibraryItem, PodcastEpisode } from '@/api/types/library-item'
 import { episodeTypes } from '@/lib/constants'
 import { formatJsDate } from '@/lib/format'
@@ -80,7 +81,7 @@ export function EpisodeDetails({ processing, onProcessingChange, libraryItem, ep
     onProcessingChange(true)
     const updateResult = await updateEpisode(libraryItem.id, episode.id, updatedDetails).catch((error: unknown) => {
       console.error('Failed update episode', error)
-      toast.error(errorText(error) || strings.ToastFailedToUpdate)
+      toast.error(apiErrorText(error) || strings.ToastFailedToUpdate)
       return false
     })
     onProcessingChange(false)

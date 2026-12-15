@@ -1,5 +1,6 @@
 // Port of legacy `mixins/uploadHelpers.js`: turns a drop or a file picker selection into upload items.
 import { Constants } from './constants'
+import { extname } from './path'
 
 export type UploadFileType = keyof typeof Constants.SupportedFileTypes
 /** Null while no library is selected (legacy then treats the drop like a non-book library). */
@@ -34,13 +35,7 @@ type ItemFiles = Pick<UploadItem, 'itemFiles' | 'otherFiles' | 'ignoredFiles'> &
 
 const isDir = (n: TreeNode): n is TreeDir => 'isDirectory' in n && n.isDirectory === true
 
-// Node `path.posix` (legacy used the `path` browser polyfill) for the cases uploads hit.
-function extname(name: string): string {
-  const i = name.lastIndexOf('.')
-  if (i <= 0 || /^\.+$/.test(name)) return ''
-  return name.slice(i)
-}
-
+// Node `path.posix.basename` (legacy used the `path` browser polyfill) for the cases uploads hit.
 function basename(name: string, ext: string): string {
   return ext && name.endsWith(ext) ? name.slice(0, -ext.length) : name
 }

@@ -1,3 +1,4 @@
+import { apiErrorText } from '@/lib/http'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { removeCover as removeCoverRequest, setCoverFromUrl, setLocalCover, uploadCover, useAuthedObjectUrl } from '@/api/item-edit'
 import { useBookCoverAspectRatio } from '@/api/libraries'
@@ -5,7 +6,7 @@ import { useSearchProviders } from '@/api/search-providers'
 import type { LibraryFile } from '@/api/types/item-page'
 import type { LibraryItem } from '@/api/types/library-item'
 import { getLibraryItemCoverSrcById, placeholderCoverSrc } from '@/lib/covers'
-import { errorText, type ItemEditTabProps } from '@/lib/item-edit'
+import { type ItemEditTabProps } from '@/lib/item-edit'
 import { useStrings } from '@/lib/i18n'
 import { userCan } from '@/lib/permissions'
 import { useSocket, useSocketEvent } from '@/lib/socket'
@@ -187,7 +188,7 @@ export function Cover({ libraryItem, setProcessing }: ItemEditTabProps) {
       })
       .catch((error) => {
         console.error('Failed', error)
-        toast.error(errorText(error) || strings.ToastUnknownError)
+        toast.error(apiErrorText(error) || strings.ToastUnknownError)
       })
       .finally(() => setProcessingUpload(false))
   }
@@ -198,7 +199,7 @@ export function Cover({ libraryItem, setProcessing }: ItemEditTabProps) {
     removeCoverRequest(libraryItem.id)
       .catch((error) => {
         console.error('Failed to remove cover', error)
-        const msg = errorText(error)
+        const msg = apiErrorText(error)
         if (msg) toast.error(msg)
       })
       .finally(() => setProcessing(false))
@@ -214,7 +215,7 @@ export function Cover({ libraryItem, setProcessing }: ItemEditTabProps) {
       .then(() => setImageUrl(''))
       .catch((error) => {
         console.error('Failed to update cover', error)
-        toast.error(errorText(error) || strings.ToastCoverUpdateFailed)
+        toast.error(apiErrorText(error) || strings.ToastCoverUpdateFailed)
       })
       .finally(() => setProcessing(false))
   }
@@ -224,7 +225,7 @@ export function Cover({ libraryItem, setProcessing }: ItemEditTabProps) {
     setLocalCover(libraryItem.id, coverFile.metadata.path)
       .catch((error) => {
         console.error('Failed to set local cover', error)
-        toast.error(errorText(error) || strings.ToastCoverUpdateFailed)
+        toast.error(apiErrorText(error) || strings.ToastCoverUpdateFailed)
       })
       .finally(() => setProcessing(false))
   }

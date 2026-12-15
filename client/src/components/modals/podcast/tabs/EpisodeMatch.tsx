@@ -1,5 +1,6 @@
+import { apiErrorText } from '@/lib/http'
 import { useEffect, useState, type FormEvent } from 'react'
-import { errorText, searchEpisode, updateEpisode } from '@/api/podcasts'
+import { searchEpisode, updateEpisode } from '@/api/podcasts'
 import type { PodcastFeedEpisode } from '@/api/types/misc'
 import { dateDistanceFromNow } from '@/lib/format'
 import { useStrings } from '@/lib/i18n'
@@ -63,7 +64,7 @@ export function EpisodeMatch({ processing, onProcessingChange, libraryItem, epis
       .catch((error: unknown) => {
         console.error('Failed update episode', error)
         onProcessingChange(false)
-        toast.error(errorText(error) || 'Failed to update episode')
+        toast.error(apiErrorText(error) || 'Failed to update episode')
       })
   }
 
@@ -79,7 +80,7 @@ export function EpisodeMatch({ processing, onProcessingChange, libraryItem, epis
       })
       .catch((error: unknown) => {
         console.error('Failed to search for episode', error)
-        toast.error(errorText(error) || 'Failed to search for episode')
+        toast.error(apiErrorText(error) || 'Failed to search for episode')
         onProcessingChange(false)
       })
   }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ListeningSession } from '@/api/types/config'
 import { formatDatetime, elapsedPrettyExtended, elapsedPretty, secondsToTimestamp } from '@/lib/format'
-import { api, ApiError } from '@/lib/http'
+import { api, apiErrorText } from '@/lib/http'
 import { getString, useStrings } from '@/lib/i18n'
 import { getPlayMethodName } from '@/lib/listening-sessions'
 import { toast } from '@/lib/toast'
@@ -9,8 +9,6 @@ import { useSession } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
 import { Btn } from '../ui/Btn'
 import { Modal } from './Modal'
-
-const errorText = (error: unknown): string => (error instanceof ApiError && typeof error.data === 'string' ? error.data : '')
 
 function DetailRow({ label, children, small }: { label: string; children: React.ReactNode; small?: boolean }) {
   return (
@@ -52,7 +50,7 @@ export function ListeningSessionModal({ open, onOpenChange, session, onRemovedSe
     } catch (error) {
       setProcessing(false)
       console.error('Failed to delete session', error)
-      toast.error(errorText(error) || strings.ToastSessionDeleteFailed)
+      toast.error(apiErrorText(error) || strings.ToastSessionDeleteFailed)
     }
   }
 
@@ -67,7 +65,7 @@ export function ListeningSessionModal({ open, onOpenChange, session, onRemovedSe
       onClosedSession?.()
     } catch (error) {
       console.error('Failed to close session', error)
-      toast.error(errorText(error) || strings.ToastSessionCloseFailed)
+      toast.error(apiErrorText(error) || strings.ToastSessionCloseFailed)
     }
     setProcessing(false)
   }

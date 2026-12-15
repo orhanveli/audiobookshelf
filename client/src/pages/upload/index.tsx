@@ -11,9 +11,9 @@ import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { Alert } from '@/components/widgets/Alert'
 import { Constants } from '@/lib/constants'
-import { api } from '@/lib/http'
+import { api, apiErrorText } from '@/lib/http'
 import { getString, useStrings } from '@/lib/i18n'
-import { errorText } from '@/lib/item-edit'
+
 import { toast } from '@/lib/toast'
 import { getItemsFromDrop, getItemsFromPicker, joinPath, type UploadFile, type UploadItem, type UploadItemsResult } from '@/lib/upload-helpers'
 import { useLibraryStore } from '@/stores/library'
@@ -178,7 +178,7 @@ export function Page() {
       return true
     } catch (error) {
       console.error('Failed to upload item', error)
-      toast.error(errorText(error, 'Oops, something went wrong...'))
+      toast.error(apiErrorText(error, 'Oops, something went wrong...'))
       return false
     }
   }

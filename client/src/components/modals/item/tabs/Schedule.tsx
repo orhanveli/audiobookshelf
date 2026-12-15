@@ -1,7 +1,8 @@
+import { apiErrorText } from '@/lib/http'
 import { useRef, useState } from 'react'
 import { updateItemMedia } from '@/api/item-edit'
 import type { PodcastMedia } from '@/api/types/library-item'
-import { errorText, type ItemEditTabProps } from '@/lib/item-edit'
+import { type ItemEditTabProps } from '@/lib/item-edit'
 import { useStrings } from '@/lib/i18n'
 import { toast } from '@/lib/toast'
 import { Btn } from '../../../ui/Btn'
@@ -60,7 +61,7 @@ export function Schedule({ libraryItem, setProcessing }: ItemEditTabProps) {
     setProcessing(true)
     const updateResult = await updateItemMedia(libraryItem.id, updatePayload).catch((error) => {
       console.error('Failed to update', error)
-      toast.error(errorText(error) || strings.ToastFailedToUpdate)
+      toast.error(apiErrorText(error) || strings.ToastFailedToUpdate)
       return false as const
     })
     setProcessing(false)

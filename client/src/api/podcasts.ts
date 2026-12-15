@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { api, ApiError } from '@/lib/http'
+import { api } from '@/lib/http'
 import type { LibraryItem, PodcastEpisode } from './types/library-item'
 import type { EpisodeDownloadsResponse, EpisodeSearchResult, ItunesPodcast, OpmlFeed, PodcastFeed, PodcastTitlesResponse, RecentEpisodesResponse } from './types/podcasts'
 
@@ -12,7 +12,6 @@ export const podcastKeys = {
 const enc = encodeURIComponent
 
 /** The server's text body (legacy `error.response.data`), or `''`. */
-export const errorText = (error: unknown): string => (error instanceof ApiError && typeof error.data === 'string' ? error.data : '')
 
 /** Legacy latest page `loadRecentEpisodes` (loaded on every mount). */
 export function useRecentEpisodes(libraryId: string, page = 0) {

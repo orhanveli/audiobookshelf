@@ -8,7 +8,7 @@ import { ErrorScreen } from '@/components/app/ErrorScreen'
 import { PlayerUi, type PlayerUiHandle } from '@/components/player/PlayerUi'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { bus } from '@/lib/bus'
-import { Constants, Hotkeys, KeyNames, type HotkeyName } from '@/lib/constants'
+import { Constants, Hotkeys, type HotkeyName } from '@/lib/constants'
 import { placeholderCoverSrc } from '@/lib/covers'
 import { downloadFile } from '@/lib/download'
 import { apiUrl } from '@/lib/http'
@@ -18,6 +18,7 @@ import { useWindowSize } from '@/lib/use-window-size'
 import { loadUserSettings, useUserSettings } from '@/stores/user-settings'
 import type AudioTrack from '@/players/AudioTrack'
 import LocalAudioPlayer from '@/players/LocalAudioPlayer'
+import { hotkeyName } from '@/lib/hotkeys'
 
 /** Legacy `pages/share/_slug.vue` (blank layout, no session): the 404 screen when the share did not load. */
 export function Page() {
@@ -26,12 +27,6 @@ export function Page() {
   return <SharePlayer mediaItemShare={mediaItemShare} />
 }
 
-// Legacy `getHotkeyName`.
-function hotkeyName(e: KeyboardEvent): string | null {
-  const keyName = KeyNames[e.keyCode || e.which]
-  if (!keyName) return null
-  return e.shiftKey ? 'Shift-' + keyName : keyName
-}
 const audioPlayerHotkeys: string[] = Object.values(Hotkeys.AudioPlayer)
 
 function SharePlayer({ mediaItemShare }: { mediaItemShare: PublicMediaItemShare }) {

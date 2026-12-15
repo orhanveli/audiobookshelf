@@ -1,8 +1,8 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useBookCoverAspectRatio } from '@/api/libraries'
-import { errorText, updateEpisodeProgress, useRecentEpisodes } from '@/api/podcasts'
-import { api } from '@/lib/http'
+import { updateEpisodeProgress, useRecentEpisodes } from '@/api/podcasts'
+import { api, apiErrorText } from '@/lib/http'
 import type { LibraryItem } from '@/api/types/library-item'
 import type { RecentEpisode } from '@/api/types/podcasts'
 import { BookShelfToolbar } from '@/components/app/BookShelfToolbar'
@@ -95,7 +95,7 @@ export function Page() {
     if (openingItem.current) return
     openingItem.current = true
     const fullLibraryItem = await api.get<LibraryItem>(`/api/items/${encodeURIComponent(episode.libraryItemId)}`).catch((error: unknown) => {
-      toast.error(errorText(error) || 'Failed to get library item')
+      toast.error(apiErrorText(error) || 'Failed to get library item')
       return null
     })
     openingItem.current = false

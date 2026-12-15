@@ -1,7 +1,8 @@
+import { apiErrorText } from '@/lib/http'
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { useCurrentLibrary } from '@/api/libraries'
-import { createPodcast, errorText } from '@/api/podcasts'
+import { createPodcast } from '@/api/podcasts'
 import type { LibraryFolder } from '@/api/types/library'
 import type { ItunesPodcast, PodcastFeed } from '@/api/types/podcasts'
 import { podcastTypes } from '@/lib/constants'
@@ -135,7 +136,7 @@ export function NewModal({ open, onOpenChange, podcastData, podcastFeedData }: N
       .catch((error: unknown) => {
         console.error('Failed to create podcast', error)
         setProcessing(false)
-        toast.error(errorText(error) || strings.ToastPodcastCreateFailed)
+        toast.error(apiErrorText(error) || strings.ToastPodcastCreateFailed)
       })
   }
 

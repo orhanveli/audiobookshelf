@@ -9,7 +9,7 @@ import { TextInputWithLabel } from '@/components/ui/TextInputWithLabel'
 import { Alert } from '@/components/widgets/Alert'
 import { routerBasePath } from '@/config'
 import { browser } from '@/lib/browser'
-import { ApiError, api } from '@/lib/http'
+import { api, apiErrorText } from '@/lib/http'
 import { setServerLanguageCode, useStrings } from '@/lib/i18n'
 import { isAdminOrUp, isRoot } from '@/lib/permissions'
 import { toast } from '@/lib/toast'
@@ -30,8 +30,6 @@ function removeQueryParam(key: string): void {
  * did). Tabs and newlines are refused too: the URL parser drops them, so `/<tab>/host` would read as `//host`.
  */
 const isAppPath = (p: string) => /^\/(?![/\\])/.test(p) && !/[\t\n\r]/.test(p)
-
-const errorData = (error: unknown) => (error instanceof ApiError ? error.data || 'Unknown Error' : 'Unknown Error')
 
 /** Legacy `pages/login.vue` (blank layout): stored-token check, server setup, local and OpenID login. */
 export function Page() {
@@ -171,7 +169,7 @@ export function Page() {
       .then(() => true)
       .catch((err) => {
         console.error('Failed', err)
-        toast.error(String(errorData(err)))
+        toast.error(apiErrorText(err, 'Unknown Error'))
         return false
       })
     if (!success) {
@@ -189,7 +187,7 @@ export function Page() {
     setProcessing(true)
     const authRes = await login(username, password).catch((err) => {
       console.error('Failed', err)
-      setError(String(errorData(err)))
+      setError(apiErrorText(err, 'Unknown Error'))
       return false as const
     })
     if (authRes && 'error' in authRes) setError(authRes.error)

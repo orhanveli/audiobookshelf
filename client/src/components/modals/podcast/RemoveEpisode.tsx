@@ -1,5 +1,6 @@
+import { apiErrorText } from '@/lib/http'
 import { useEffect, useState } from 'react'
-import { errorText, removeEpisode } from '@/api/podcasts'
+import { removeEpisode } from '@/api/podcasts'
 import type { LibraryItem, PodcastEpisode } from '@/api/types/library-item'
 import { getString, useStrings } from '@/lib/i18n'
 import { toast } from '@/lib/toast'
@@ -36,7 +37,7 @@ export function RemoveEpisode({ open, onOpenChange, libraryItem, episodes, onCle
         .then(() => true)
         .catch((error: unknown) => {
           console.error('Failed to remove episode', error)
-          toast.error(errorText(error) || 'Failed to remove episode')
+          toast.error(apiErrorText(error) || 'Failed to remove episode')
           return false
         })
       if (!success) break
