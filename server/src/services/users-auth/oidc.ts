@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import * as client from 'openid-client'
 import { and, eq, sql } from 'drizzle-orm'
+import { isAdminOrUp } from '../../auth/item-access'
 import type { AppConfig } from '../../config'
 import type { Db } from '../../db'
 import type { UserPermissions } from '../../db/json-types'
@@ -13,7 +14,6 @@ import { isOpenIDAuthSettingsValid, type SettingsService } from '../settings'
 import type { ClientInfo, TokenService } from '../tokens'
 import { defaultPermissions, type UserService } from '../users'
 import { PERMISSION_MAPPING } from './auth-settings'
-
 
 /** A cookie an OIDC step sets; `value: null` clears it (Express `res.clearCookie(name)`). `maxAge` is in milliseconds, as Express takes it. */
 export interface OidcCookie {
@@ -527,7 +527,7 @@ export class OidcService {
   /** Legacy `updateUserPermissions` + `User.updatePermissionsFromExternalJSON` (`models/User.js:982`). */
   private async updateUserPermissions(user: UserRow, userinfo: UserInfo): Promise<UserRow> {
     const claim = this.s.authOpenIDAdvancedPermsClaim
-    if (!claim || user.type === 'admin' || user.type === 'root') return user
+    if (!claim || isAdminOrUp(user)) return user
     const abs = userinfo[claim] as Record<string, any> | undefined
     if (!abs) throw new Error(`Advanced permissions claim ${claim} not found in userinfo`)
 

@@ -29,7 +29,6 @@ const crash = (c: Context) => errorPage(c, 500, 'Internal Server Error')
 const answer = (c: Context, result: { status: number; message?: string }) => (result.message === undefined ? sendStatus(c, result.status as ContentfulStatusCode) : text(c, result.message, result.status as ContentfulStatusCode))
 // A legacy manager's own answer (`EmailManager`, `BackupManager.requestApplyBackup`): 200 (`sendStatus`) on success.
 const portResult = (c: Context, result: PortResult) => (result.ok ? sendStatus(c, 200) : answer(c, result))
-// Legacy `user.isAdminOrUp`.
 
 /**
  * A route param as Express gives it: the raw path segment `fromEnd` places before the last one (after one trailing slash,

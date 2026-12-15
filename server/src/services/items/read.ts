@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
-import { checkCanAccessLibraryItem } from '../../auth/item-access'
+import { checkCanAccessLibraryItem, isAdminOrUp } from '../../auth/item-access'
 import type { Db } from '../../db'
 import { libraryItems, mediaProgresses, type UserRow } from '../../db/schema'
 import type { Plan3Ports } from '../../ports'
@@ -67,7 +67,7 @@ export class ItemReadService {
       json.rssFeed = feed ? feedToOldJSONMinified(feed) : null
     }
 
-    if (json.mediaType === 'book' && (user.type === 'root' || user.type === 'admin') && includeEntities.includes('share')) {
+    if (json.mediaType === 'book' && isAdminOrUp(user) && includeEntities.includes('share')) {
       json.mediaItemShare = this.shares.findByMediaItemId(item.media.id)
     }
 

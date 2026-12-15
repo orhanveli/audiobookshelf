@@ -1,4 +1,5 @@
 import type { Db } from '../../db'
+import { isAdminOrUp } from '../../auth/item-access'
 import type { UserRow } from '../../db/schema'
 import { feedToOldJSONMinified } from '../../serializers/feed'
 import { libraryItemToOldJSONMinified } from '../../serializers/library-item'
@@ -47,7 +48,7 @@ export class PersonalizedService {
     const settings = { sortingIgnorePrefix: this.settings.serverSettings.sortingIgnorePrefix }
     const isBook = library.mediaType === 'book'
     const isPodcast = library.mediaType === 'podcast'
-    const share = (user.type === 'admin' || user.type === 'root') && include.includes('share')
+    const share = isAdminOrUp(user) && include.includes('share')
     const shelves: unknown[] = []
     const audioOrEbook = (items: Json[], ids: { readonly audio: readonly [string, string, string]; readonly ebook: readonly [string, string, string] }, total: number, audioType: string) => {
       const ebookOnly = items.filter((li) => li.media.ebookFormat && !li.media.numTracks)

@@ -1,4 +1,5 @@
 import { asc, eq, sql } from 'drizzle-orm'
+import { isAdminOrUp } from '../auth/item-access'
 import type { AppDeps } from '../deps'
 import type { EreaderDevice } from '../db/json-types'
 import { libraries, mediaProgresses, type UserRow } from '../db/schema'
@@ -49,7 +50,7 @@ export const userToOldJSONMinimal = (user: UserRow): { id: string; username: str
 
 /** Legacy `EmailSettings.checkUserCanAccessDevice`. */
 export function canUseDevice(device: EreaderDevice, user: UserRow): boolean {
-  const adminOrUp = user.type === 'root' || user.type === 'admin'
+  const adminOrUp = isAdminOrUp(user)
   const availability = device.availabilityOption || 'adminOrUp'
   if (availability === 'adminOrUp' && adminOrUp) return true
   if (availability === 'userOrUp' && (adminOrUp || user.type === 'user')) return true

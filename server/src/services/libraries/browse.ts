@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import { isAdminOrUp } from '../../auth/item-access'
 import type { Db } from '../../db'
 import { books, libraryItems, mediaProgresses, series, type UserRow } from '../../db/schema'
 import { logger } from '../../lib/logger'
@@ -65,7 +66,7 @@ export class LibraryBrowseService {
     else if (o.sortBy === 'addedAt') order = sql`createdAt ${dir}`
     else if (o.sortBy === 'updatedAt') order = sql`updatedAt ${dir}`
     const sqlPaging = o.sortBy === 'numBooks' ? null : paging
-    const includeEmpty = user.type === 'admin' || user.type === 'root'
+    const includeEmpty = isAdminOrUp(user)
     const found = await getLibraryAuthors(this.db, library.id, userPermissionBookWhere(user), includeEmpty, order, sqlPaging?.limit, sqlPaging ? sqlPaging.page * sqlPaging.limit : undefined)
     let result = found.authors
     // The numBooks sort is done after the query, on everything.

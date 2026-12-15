@@ -80,7 +80,6 @@ function imageOptions(c: Context<AppEnv>, query: Record<string, unknown>): Cache
   return { format: (query.format || (accept && (accept.includes('image/webp') || accept === '*/*') ? 'webp' : 'jpeg')) as string, height: clamp(query.height), width: clamp(query.width) }
 }
 
-
 /** Express `req.query.hard == 1`: JavaScript's loose equality on the query value. */
 const looseEqualsOne = (value: unknown) => value !== undefined && Number(String(value)) === 1
 

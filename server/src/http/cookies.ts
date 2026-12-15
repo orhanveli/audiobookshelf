@@ -5,7 +5,6 @@ import { isRequestSecure } from './host-prefix'
 export const REFRESH_COOKIE = 'refresh_token'
 const EPOCH = 'Thu, 01 Jan 1970 00:00:00 GMT'
 
-
 export const readCookie = (c: Context, name: string): string | undefined => getCookie(c, name)
 
 /**
