@@ -1,5 +1,6 @@
 import type { Chapter } from '@/api/types/library-item'
 import type { ChapterLookupData, LookupChapter } from '@/api/types/audiobook-tools'
+import { extname } from './path'
 
 // Pure ports of the chapter-editing methods of legacy `pages/audiobook/_id/chapters.vue` (legacy mutated in place; these return new values).
 
@@ -41,10 +42,9 @@ export function checkChapters(newChapters: EditorChapter[], chapters: Chapter[],
   return { chapters: out, hasChanges }
 }
 
-/** Node `path.basename(name, path.extname(name))` for a bare file name. */
+/** Legacy `path.basename(name, path.extname(name))` for a bare file name. */
 function stripExtension(filename: string): string {
-  const dot = filename.lastIndexOf('.')
-  return dot > 0 ? filename.slice(0, dot) : filename
+  return filename.slice(0, filename.length - extname(filename).length)
 }
 
 /** Legacy `setChaptersFromTracks`. */

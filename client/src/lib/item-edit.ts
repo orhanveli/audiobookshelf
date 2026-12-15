@@ -14,8 +14,6 @@ export interface ItemEditTabProps {
   onSelectTab: (tab: EditItemTab) => void
 }
 
-/** Legacy `error.response.data` when it is text, else `fallback`. */
-
 /** Shared logic of legacy `widgets/BookDetailsEdit.vue` and `widgets/PodcastDetailsEdit.vue`. */
 
 /** The current library's filter data (legacy `libraries.filterData`). */
