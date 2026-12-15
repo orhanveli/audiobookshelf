@@ -6,6 +6,8 @@ import type { Actor, ContractCase } from '../src/types'
 // no feed, so `rssFeed` is null.
 const db = new Database(path.resolve(import.meta.dir, '../fixtures/data/config/absdatabase.sqlite'), { readonly: true })
 const seriesA = db.query<{ id: string }, []>("SELECT id FROM series WHERE name = 'Series A'").get()!.id
+const restricted = db.query<{ id: string }, []>("SELECT id FROM users WHERE username = 'restricted'").get()!.id
+const podcasts = db.query<{ id: string }, []>("SELECT id FROM libraries WHERE name = 'Podcasts'").get()!.id
 db.close()
 
 const unknown = '00000000-0000-4000-8000-000000000000'
@@ -38,5 +40,15 @@ export const cases: ContractCase[] = [
     dbTables: ['series'],
     // `updatedAt` is the write time on each server
     allow: ['/series/0/updatedAt', '/updatedAt']
+  },
+
+  // `restricted` moved to the Podcasts library only (A3's PATCH /users/:id), so Series A (Books) is in an inaccessible library: 404
+  {
+    name: 'series: get a series in an inaccessible library as restricted (404)',
+    method: 'GET',
+    path: series(seriesA),
+    as: 'restricted',
+    setup: [{ method: 'PATCH', path: `/api/users/${restricted}`, as: 'root', body: { permissions: { accessAllLibraries: false }, librariesAccessible: [podcasts] } }],
+    mutates: true
   }
 ]

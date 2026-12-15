@@ -15,6 +15,7 @@ const book1 = itemTitled('Book 1')
 const solo = itemTitled('Book Solo')
 const ebook = itemTitled('Ebook Only')
 const podcast = db.query<{ id: string }, []>("SELECT id FROM libraryItems WHERE mediaType = 'podcast'").get()!.id
+const restricted = db.query<{ id: string }, []>("SELECT id FROM users WHERE username = 'restricted'").get()!.id // book library only
 db.close()
 
 const unknown = '00000000-0000-4000-8000-000000000000'
@@ -175,5 +176,17 @@ export const cases: ContractCase[] = [
     setup: openFeed,
     mutates: true,
     dbTables: ['collections', 'collectionBooks', 'feeds', 'feedEpisodes']
+  },
+
+  // `restricted` (book library only) gets `update` first (A3's PATCH /users/:id), so the 403 is the library access check
+  {
+    name: 'collections: create in an inaccessible library (403)',
+    method: 'POST',
+    path: '/api/collections',
+    as: 'restricted',
+    body: { name: 'Nope', libraryId: podcastsLibrary, books: [podcast] },
+    setup: [{ method: 'PATCH', path: `/api/users/${restricted}`, as: 'root', body: { permissions: { update: true } } }],
+    mutates: true,
+    dbTables
   }
 ]
