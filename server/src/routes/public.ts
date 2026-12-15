@@ -95,7 +95,7 @@ export function publicRoutes(deps: AppDeps): Hono<AppEnv> {
   router.get('/share/:slug/track/:index', async (c) => {
     const sessionId = shareCookie(c)
     if (!sessionId) return html(c, 'Share session not set', 404)
-    const found = findShareSession(deps.shares, c.req.param('slug'), sessionId)
+    const found = await findShareSession(shareDeps, c.req.param('slug'), sessionId)
     if (!found.ok) return failure(c, found)
     const index = Number.parseInt(c.req.param('index'))
     const audioTrack = found.value.session.audioTracks.find((t) => t.index === index)
@@ -108,7 +108,7 @@ export function publicRoutes(deps: AppDeps): Hono<AppEnv> {
   router.get('/share/:slug/cover', async (c) => {
     const sessionId = shareCookie(c)
     if (!sessionId) return html(c, 'Share session not set', 404)
-    const found = findShareSession(deps.shares, c.req.param('slug'), sessionId)
+    const found = await findShareSession(shareDeps, c.req.param('slug'), sessionId)
     if (!found.ok) return failure(c, found)
     const coverPath = found.value.session.coverPath
     if (!coverPath) return html(c, 'Cover image not found', 404)
@@ -118,7 +118,7 @@ export function publicRoutes(deps: AppDeps): Hono<AppEnv> {
   router.get('/share/:slug/download', async (c) => {
     const sessionId = shareCookie(c)
     if (!sessionId) return html(c, 'Share session not set', 404)
-    const found = findShareSession(deps.shares, c.req.param('slug'), sessionId, { download: true })
+    const found = await findShareSession(shareDeps, c.req.param('slug'), sessionId, { download: true })
     if (!found.ok) return failure(c, found)
     const { session } = found.value
     const libraryItem = await shareDownloadItem(deps.db, session.libraryItemId)
@@ -147,10 +147,10 @@ export function publicRoutes(deps: AppDeps): Hono<AppEnv> {
     }
   })
 
-  router.patch('/share/:slug/progress', (c) => {
+  router.patch('/share/:slug/progress', async (c) => {
     const sessionId = shareCookie(c)
     if (!sessionId) return html(c, 'Share session not set', 404)
-    const result: PortResult = updateShareProgress(deps.shares, c.req.param('slug'), sessionId, c.get('body')?.currentTime)
+    const result: PortResult = await updateShareProgress(shareDeps, c.req.param('slug'), sessionId, c.get('body')?.currentTime)
     if (!result.ok) return failure(c, result)
     return sendNoContent(c)
   })

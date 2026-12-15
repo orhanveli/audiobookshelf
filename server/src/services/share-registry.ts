@@ -60,6 +60,11 @@ export class ShareRegistry {
     return open ? mediaItemShareJSONForClient(open.mediaItemShare) : null
   }
 
+  /** The stored `userId` of an open share (the admin who created it; P2-R51 re-checks their access). */
+  ownerIdOf(shareId: string): string | null {
+    return this.openShares.find((s) => s.id === shareId)?.mediaItemShare.userId ?? null
+  }
+
   /** Legacy `openMediaItemShare`: track a newly created share (stored as legacy stores the instance `create()` returned) and tell the admins. */
   add(share: NewMediaItemShare): void {
     if (share.expiresAt) this.schedule(share, mediaItemShareToJSONCreated(share))

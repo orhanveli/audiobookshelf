@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { join } from 'node:path'
-import { eq } from 'drizzle-orm'
-import { libraryItems, mediaItemShares } from '../../src/db/schema'
+import { eq, sql } from 'drizzle-orm'
+import { books, libraries, libraryItems, mediaItemShares, podcastEpisodes, users } from '../../src/db/schema'
 import { BASE, FIXTURE_DB, login, makeApp, post, useTempDir } from '../auth/helpers'
 import { recordingPorts } from '../helpers/recording-ports'
 import { ShareRegistry } from '../../src/services/share-registry'
@@ -24,7 +24,12 @@ async function setup() {
   const open = (slug: string, cookie?: string) => app.request(`${BASE}/public/share/${slug}`, { headers: cookie ? { cookie: `share_session_id=${cookie}` } : {} })
   const shareRow = async (slug: string) => (await deps.db.select().from(mediaItemShares).where(eq(mediaItemShares.slug, slug)))[0]
   const adminEvents = (event: string) => calls.filter((c) => c.port === 'realtime' && c.method === 'adminEmitter' && c.args[0] === event).map((c) => c.args[1])
-  return { app, deps, share, open, shareRow, adminEvents }
+  /** Merges `permissions` into the fixture admin's (who may access every library, tag and explicit item). */
+  const limitAdmin = async (permissions: Record<string, unknown>) => {
+    const [row] = await deps.db.select().from(users).where(eq(users.username, 'admin'))
+    await deps.db.update(users).set({ permissions: { ...row!.permissions!, ...permissions } }).where(eq(users.id, row!.id))
+  }
+  return { app, deps, share, open, shareRow, adminEvents, limitAdmin }
 }
 
 describe('share expiry', () => {
@@ -177,5 +182,56 @@ describe('share download', () => {
     expect(res.headers.get('content-disposition')).toBe('attachment; filename="book.m4b"')
     expect(res.headers.get('content-type')).toBe('audio/mp4')
     expect((await res.arrayBuffer()).byteLength).toBe(Bun.file(SOLO_M4B).size)
+  })
+})
+
+// P2-R51 (legacy security bug, fixed): legacy lets any admin share any book or episode, and serves it whatever the owner may open.
+describe('P2-R51: shares publish only what their owner may open', () => {
+  test('creating a share of an item the admin may not open: 403 Forbidden, nothing written', async () => {
+    const { deps, share, shareRow, adminEvents, limitAdmin } = await setup()
+    await limitAdmin({ accessExplicitContent: false }) // Book Solo is explicit
+    const res = await share({})
+    expect([res.status, await res.text()]).toEqual([403, 'Forbidden'])
+    expect(await shareRow('unit-share')).toBeUndefined()
+    expect(adminEvents('share_open')).toEqual([])
+
+    // A podcast episode is checked through its podcast's library item.
+    const [books] = await deps.db.select().from(libraries).where(eq(libraries.mediaType, 'book'))
+    await limitAdmin({ accessExplicitContent: true, accessAllLibraries: false, librariesAccessible: [books!.id] })
+    const [episode] = await deps.db.select({ id: podcastEpisodes.id }).from(podcastEpisodes).limit(1)
+    const denied = await share({ mediaItemType: 'podcastEpisode', mediaItemId: episode!.id })
+    expect([denied.status, await denied.text()]).toEqual([403, 'Forbidden'])
+    expect(await shareRow('unit-share')).toBeUndefined()
+    expect((await share({})).status).toBe(201) // the books library is still allowed
+  })
+
+  test('the owner loses access: the share and its routes answer as a missing share (404); an owner who is gone too', async () => {
+    const { app, deps, share, open, limitAdmin } = await setup()
+    await deps.db.update(books).set({ audioFiles: sql`json_set(${books.audioFiles}, '$[0].metadata.path', ${SOLO_M4B})` }).where(eq(books.id, solo.mediaId))
+    expect((await share({ isDownloadable: true })).status).toBe(201)
+    const opened = await open('unit-share')
+    expect(opened.status).toBe(200)
+    const { playbackSession } = (await opened.json()) as { playbackSession: { deviceInfo: { deviceId: string }; audioTracks: Array<{ index: number }> } }
+    const sid = playbackSession.deviceInfo.deviceId
+    const cookie = { cookie: `share_session_id=${sid}` }
+    const statuses = async () => [
+      (await open('unit-share')).status,
+      (await open('unit-share', sid)).status,
+      (await app.request(`${BASE}/public/share/unit-share/track/${playbackSession.audioTracks[0]!.index}`, { headers: cookie })).status,
+      (await app.request(`${BASE}/public/share/unit-share/cover`, { headers: cookie })).status,
+      (await app.request(`${BASE}/public/share/unit-share/download`, { headers: cookie })).status,
+      (await app.request(`${BASE}/public/share/unit-share/progress`, { method: 'PATCH', headers: { ...cookie, 'content-type': 'application/json' }, body: JSON.stringify({ currentTime: 1 }) })).status
+    ]
+    expect(await statuses()).toEqual([200, 200, 200, 404, 200, 204]) // the cover: Book Solo has none
+
+    await limitAdmin({ accessExplicitContent: false })
+    expect(await statuses()).toEqual([404, 404, 404, 404, 404, 404])
+    await limitAdmin({ accessExplicitContent: true })
+    expect((await open('unit-share')).status).toBe(200)
+
+    // The owner's row is gone (the share row's userId is set null; the registry still names the old id).
+    const [admin] = await deps.db.select().from(users).where(eq(users.username, 'admin'))
+    await deps.db.delete(users).where(eq(users.id, admin!.id))
+    expect((await open('unit-share')).status).toBe(404)
   })
 })

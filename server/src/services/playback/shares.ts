@@ -1,6 +1,7 @@
 import { eq, or } from 'drizzle-orm'
 import type { Db } from '../../db'
-import { books, libraries, libraryItems, mediaItemShares, podcastEpisodes } from '../../db/schema'
+import { checkCanAccessLibraryItem, type AccessCheckedItem } from '../../auth/item-access'
+import { books, libraries, libraryItems, mediaItemShares, podcastEpisodes, podcasts, users } from '../../db/schema'
 import { parseSequelizeBool } from '../../db/types'
 import { isUUID } from '../../lib/legacy-utils'
 import { logger } from '../../lib/logger'
@@ -25,6 +26,36 @@ export interface ShareDeps {
 
 const SHARE_COOKIE_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 30
 
+/** What `checkCanAccessLibraryItem` reads of the library item holding a book or a podcast episode (through its podcast). */
+async function mediaItemAccessFields(db: Db, mediaItemType: string | null, mediaItemId: string | null): Promise<AccessCheckedItem | undefined> {
+  if (!mediaItemId) return undefined
+  const row =
+    mediaItemType === 'book'
+      ? await db.select({ libraryId: libraryItems.libraryId, explicit: books.explicit, tags: books.tags }).from(books).innerJoin(libraryItems, eq(libraryItems.mediaId, books.id)).where(eq(books.id, mediaItemId)).get()
+      : mediaItemType === 'podcastEpisode'
+        ? await db
+            .select({ libraryId: libraryItems.libraryId, explicit: podcasts.explicit, tags: podcasts.tags })
+            .from(podcastEpisodes)
+            .innerJoin(podcasts, eq(podcasts.id, podcastEpisodes.podcastId))
+            .innerJoin(libraryItems, eq(libraryItems.mediaId, podcasts.id))
+            .where(eq(podcastEpisodes.id, mediaItemId))
+            .get()
+        : undefined
+  return row && { libraryId: row.libraryId, media: { explicit: row.explicit, tags: row.tags } }
+}
+
+/**
+ * P2-R51: whether the share's owner may no longer open its item (always when the owner is gone). False when no library item holds
+ * the media item (legacy serves what it can).
+ */
+async function shareHidden(db: Db, shares: ShareRegistry, share: MediaItemShareClientJSON): Promise<boolean> {
+  const item = await mediaItemAccessFields(db, share.mediaItemType, share.mediaItemId)
+  if (!item) return false
+  const ownerId = shares.ownerIdOf(share.id)
+  const owner = ownerId ? await db.select().from(users).where(eq(users.id, ownerId)).get() : undefined
+  return !owner || !checkCanAccessLibraryItem(owner, item)
+}
+
 /** Legacy `createMediaItemShare` after the admin check: the created share's `toJSONForClient()` (201). */
 export async function createMediaItemShare({ db, shares }: Pick<ShareDeps, 'db' | 'shares'>, user: AuthedUser, body: Record<string, any>): Promise<PortResult<ReturnType<typeof mediaItemShareToJSONForClient>>> {
   const { slug, expiresAt, mediaItemType, mediaItemId, isDownloadable } = body
@@ -42,6 +73,12 @@ export async function createMediaItemShare({ db, shares }: Pick<ShareDeps, 'db' 
     const table = mediaItemType === 'book' ? books : podcastEpisodes
     const [mediaItem] = await db.select({ id: table.id }).from(table).where(eq(table.id, mediaItemId)).limit(1)
     if (!mediaItem) return { ok: false, status: 404, message: 'Media item not found' }
+    // P2-R51 (legacy security bug, fixed): a share publishes the item anonymously, so the admin must be able to open it.
+    const accessFields = await mediaItemAccessFields(db, mediaItemType, mediaItemId)
+    if (accessFields && !checkCanAccessLibraryItem(user, accessFields)) {
+      logger.error(`[ShareController] User "${user.username}" attempted to share ${mediaItemType} "${mediaItemId}" that they don't have access to`)
+      return { ok: false, status: 403 }
+    }
 
     const now = new Date()
     const share: NewMediaItemShare = {
@@ -129,6 +166,10 @@ export async function openMediaItemShare(deps: ShareDeps, slug: string, startTim
     out.result = { ok: false, status: 404, message: 'Media item share not found' }
     return out
   }
+  if (await shareHidden(deps.db, shares, mediaItemShare)) {
+    logger.warn(`[ShareController] Media item share not found with slug ${slug}`)
+    return out
+  }
 
   if (cookieSessionId) {
     const playbackSession = shares.findPlaybackSessionBySessionId(cookieSessionId)
@@ -206,12 +247,12 @@ export async function openMediaItemShare(deps: ShareDeps, slug: string, startTim
 }
 
 /**
- * The checks every cookie route makes after "Share session not set": the share by slug (404), `isDownloadable` for a download
- * (403), then the open share session of this share (404).
+ * The checks every cookie route makes after "Share session not set": the share by slug (404; also a share whose owner may no longer
+ * open its item, P2-R51), `isDownloadable` for a download (403), then the open share session of this share (404).
  */
-export function findShareSession(shares: ShareRegistry, slug: string, sessionId: string, { download = false } = {}): PortResult<{ share: MediaItemShareClientJSON; session: OpenPlaybackSession }> {
+export async function findShareSession({ db, shares }: Pick<ShareDeps, 'db' | 'shares'>, slug: string, sessionId: string, { download = false } = {}): Promise<PortResult<{ share: MediaItemShareClientJSON; session: OpenPlaybackSession }>> {
   const share = shares.findBySlug(slug)
-  if (!share) return { ok: false, status: 404 }
+  if (!share || (await shareHidden(db, shares, share))) return { ok: false, status: 404 }
   if (download && !share.isDownloadable) return { ok: false, status: 403, message: 'Download is not allowed for this item' }
   const session = shares.findPlaybackSessionBySessionId(sessionId)
   if (!session || session.mediaItemShareId !== share.id) return { ok: false, status: 404, message: 'Share session not found' }
@@ -219,9 +260,9 @@ export function findShareSession(shares: ShareRegistry, slug: string, sessionId:
 }
 
 /** Legacy `updateMediaItemShareProgress` after the cookie check (204). */
-export function updateShareProgress(shares: ShareRegistry, slug: string, sessionId: string, currentTime: any): PortResult {
+export async function updateShareProgress(deps: Pick<ShareDeps, 'db' | 'shares'>, slug: string, sessionId: string, currentTime: any): Promise<PortResult> {
   if (currentTime === null || typeof currentTime === 'object' || isNaN(currentTime) || currentTime < 0) return { ok: false, status: 400, message: 'Invalid current time' }
-  const found = findShareSession(shares, slug, sessionId)
+  const found = await findShareSession(deps, slug, sessionId)
   if (!found.ok) return found
   const { session } = found.value
   // Math.min coerces a numeric string, as in legacy.

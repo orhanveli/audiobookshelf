@@ -210,6 +210,7 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
       return sendStatus(c, 403)
     }
     const result = await createMediaItemShare(c.get('deps'), user, c.get('body') ?? {})
+    if (!result.ok && result.message === undefined) return sendStatus(c, result.status as 403)
     if (!result.ok) return c.body(result.message!, result.status as 400, { 'content-type': 'text/html; charset=utf-8' })
     return json(c, result.value, 201)
   })
