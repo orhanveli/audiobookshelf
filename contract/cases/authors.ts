@@ -15,6 +15,12 @@ const solo = itemId('Book Solo')
 const ebook = itemId('Ebook Only')
 const book1 = itemId('Book 1')
 const books = db.query<{ id: string }, []>("SELECT id FROM libraries WHERE name = 'Books'").get()!.id
+const userId = (name: string) => db.query<{ id: string }, [string]>('SELECT id FROM users WHERE username = ?').get(name)!.id
+const podcasts = db.query<{ id: string }, []>("SELECT id FROM libraries WHERE name = 'Podcasts'").get()!.id
+// `restricted` moved to the Podcasts library only, so Author One (Books) is in an inaccessible library: 404, not 403
+const podcastsOnly = [{ method: 'PATCH' as const, path: `/api/users/${userId('restricted')}`, as: 'root' as const, body: { permissions: { accessAllLibraries: false }, librariesAccessible: [podcasts] } }]
+// `user` gets `update` but not `upload`, so the 403 is `uploadImage`'s own check
+const updateOnly = [{ method: 'PATCH' as const, path: `/api/users/${userId('user')}`, as: 'root' as const, body: { permissions: { update: true, upload: false } } }]
 db.close()
 
 const unknown = '00000000-0000-4000-8000-000000000000'
@@ -142,5 +148,9 @@ export const cases: ContractCase[] = [
     dbTables: ['authors'],
     allow: [...stamped(2), '/author/updatedAt'],
     files: [`<METADATA>/authors/${one}.jpg`]
-  }
+  },
+
+  // Need A3's PATCH /users/:id in their setup
+  { name: 'authors: get an author in an inaccessible library as restricted (404)', method: 'GET', path: author(one, '?include=items'), as: 'restricted', setup: podcastsOnly, mutates: true },
+  { name: 'authors: upload image with update but without upload (403) as user', method: 'POST', path: author(one, '/image'), as: 'user', setup: updateOnly, mutates: true, body: { url: 'http://x/a.jpg' } }
 ]

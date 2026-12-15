@@ -20,7 +20,9 @@ const files = {
   epub: ino('Ebook Only', 'book.epub'),
   ep1: ino('Fixture Podcast', 'ep1.mp3')
 }
+const tagged = db.query<{ id: string }, []>("SELECT id FROM users WHERE username = 'tagged'").get()!.id
 db.close()
+const grantTagged = [{ method: 'PATCH' as const, path: `/api/users/${tagged}`, as: 'root' as const, body: { permissions: { update: true, delete: true } } }]
 
 const unknown = '00000000-0000-4000-8000-000000000000'
 const media = (id: string) => `/api/items/${id}/media`
@@ -353,5 +355,21 @@ export const cases: ContractCase[] = [
   { name: 'items: ffprobe of an unknown file as admin (404)', method: 'GET', path: `/api/items/${solo}/ffprobe/1`, as: 'admin' },
   { name: 'items: metadata object as user (403)', method: 'GET', path: `/api/items/${solo}/metadata-object`, as: 'user' },
   { name: 'items: metadata object of an ebook-only item as admin (400)', method: 'GET', path: `/api/items/${ebook}/metadata-object`, as: 'admin' },
-  { name: 'items: metadata object of a podcast as admin (400)', method: 'GET', path: `/api/items/${podcast}/metadata-object`, as: 'admin' }
+  { name: 'items: metadata object of a podcast as admin (400)', method: 'GET', path: `/api/items/${podcast}/metadata-object`, as: 'admin' },
+
+  // `tagged` cannot see Book 1 (tag `adult`); root gives it `update` and `delete` first (A3's PATCH /users/:id), so the 403 is the batch
+  // access check (`ensureUserCanAccessLibraryItemsForBatch`), not the permission check. Nothing is written.
+  {
+    name: 'items: batch update with a hidden id as tagged with update (403)',
+    method: 'POST',
+    path: '/api/items/batch/update',
+    as: 'tagged',
+    setup: grantTagged,
+    mutates: true,
+    body: [
+      { id: ebook, mediaPayload: { tags: ['x'] } },
+      { id: book1, mediaPayload: { tags: ['x'] } }
+    ]
+  },
+  { name: 'items: batch delete with a hidden id as tagged with delete (403)', method: 'POST', path: '/api/items/batch/delete', as: 'tagged', setup: grantTagged, mutates: true, body: { libraryItemIds: [ebook, book1] } }
 ]
