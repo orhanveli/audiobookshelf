@@ -29,11 +29,13 @@ async function openPlayer(page: Page) {
 const modal = '.modal:visible'
 
 /** Opens the player, clicks `selector` and waits until what it opens (`opened`) is shown. */
-const click = (selector: string, opened = modal) => async (page: Page) => {
-  await openPlayer(page)
-  await page.locator(selector).click()
-  await page.locator(opened).first().waitFor({ state: 'visible' })
-}
+const click =
+  (selector: string, opened = modal) =>
+  async (page: Page) => {
+    await openPlayer(page)
+    await page.locator(selector).click()
+    await page.locator(opened).first().waitFor({ state: 'visible' })
+  }
 
 export const routes: ParityRoute[] = [
   { name: 'player-open', path: `/item/${BOOK_ID}`, actor: 'user', prepare: openPlayer },
