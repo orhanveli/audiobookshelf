@@ -16,6 +16,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The server's error text (legacy `error.response.data`, when it is a string), otherwise `fallback`. */
+export const apiErrorText = (error: unknown, fallback = ''): string => (error instanceof ApiError && typeof error.data === 'string' && error.data) || fallback
+
 export interface ApiRequest {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   query?: Record<string, string | number | boolean | null | undefined>

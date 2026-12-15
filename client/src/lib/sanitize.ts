@@ -1,26 +1,9 @@
 // Ports of legacy plugins/init.client.js sanitizeFilename / sanitizeSlug.
+import { extname } from './path'
 
 /** Legacy measured with Buffer.byteLength(_, 'utf16le'): two bytes per UTF-16 code unit. */
 function utf16ByteLength(str: string): number {
   return str.length * 2
-}
-
-/** Node `path.posix.extname` for a name without separators (the sanitizer has already removed `/` and `\`). */
-function extname(name: string): string {
-  let startDot = -1
-  let end = -1
-  let preDotState = 0
-  for (let i = name.length - 1; i >= 0; i--) {
-    if (end === -1) end = i + 1
-    if (name[i] === '.') {
-      if (startDot === -1) startDot = i
-      else if (preDotState !== 1) preDotState = 1
-    } else if (startDot !== -1) {
-      preDotState = -1
-    }
-  }
-  if (startDot === -1 || end === -1 || preDotState === 0 || (preDotState === 1 && startDot === end - 1 && startDot === 1)) return ''
-  return name.slice(startDot, end)
 }
 
 export function sanitizeFilename(filename: string | null | undefined, colonReplacement = ' - '): string | false {
@@ -137,3 +120,6 @@ export function sanitizeHtml(html: string): string {
   cleanChildren(doc.body)
   return doc.body.innerHTML
 }
+
+/** Legacy `prompt/Confirm.vue` `escapeHtml`: text made safe to put inside HTML. */
+export const escapeHtml = (value: string): string => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')

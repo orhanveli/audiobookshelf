@@ -22,7 +22,7 @@ function menuTrigger(el: Element): Element | null {
 }
 
 /** Legacy `getHotkeyName`: the key name from `KeyNames`, prefixed `Shift-` with shift held; `null` for other keys. */
-function hotkeyName(e: KeyboardEvent): string | null {
+export function hotkeyName(e: KeyboardEvent): string | null {
   const keyName = KeyNames[e.keyCode || e.which]
   if (!keyName) return null
   return e.shiftKey ? 'Shift-' + keyName : keyName
