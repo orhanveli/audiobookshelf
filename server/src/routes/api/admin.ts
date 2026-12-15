@@ -14,13 +14,12 @@ import { canEmbed } from '../../services/admin/tools'
 import { isPodcastMedia, type LibraryItemExpanded } from '../../services/library-items'
 import { bookHasAudioTracks } from '../../serializers/book'
 import { canAccessLibrary } from '../../auth/library-access'
-import { canUpload, checkCanAccessLibraryItem } from '../../auth/item-access'
+import { canUpload, checkCanAccessLibraryItem, isAdminOrUp } from '../../auth/item-access'
 import { cronValidate } from '../../lib/cron-validate'
 import { logger } from '../../lib/logger'
 import { UploadError } from '../../lib/upload-path'
 import { join } from 'node:path'
 import { canUseDevice } from '../../serializers/user'
-import type { AuthedUser } from '../../services/tokens'
 
 // Legacy `res.status(n).send('text')`.
 const text = (c: Context, body: string, status: ContentfulStatusCode) => c.body(body, status, { 'content-type': 'text/html; charset=utf-8' })
@@ -31,7 +30,6 @@ const answer = (c: Context, result: { status: number; message?: string }) => (re
 // A legacy manager's own answer (`EmailManager`, `BackupManager.requestApplyBackup`): 200 (`sendStatus`) on success.
 const portResult = (c: Context, result: PortResult) => (result.ok ? sendStatus(c, 200) : answer(c, result))
 // Legacy `user.isAdminOrUp`.
-const isAdminOrUp = (user: AuthedUser) => user.type === 'admin' || user.type === 'root'
 
 /**
  * A route param as Express gives it: the raw path segment `fromEnd` places before the last one (after one trailing slash,

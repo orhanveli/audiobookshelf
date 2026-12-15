@@ -1,13 +1,7 @@
-import { access } from 'node:fs/promises'
 import { and, eq, gte, lt, sql } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { books, libraryItems, mediaProgresses, playbackSessions } from '../../db/schema'
-
-/** `fsExtra.pathExists`. */
-const pathExists = (p: string) => access(p).then(
-  () => true,
-  () => false
-)
+import { pathExists } from '../../lib/legacy-utils'
 
 /**
  * Legacy passes `'<year>-01-01'` to Sequelize, which reads it with moment as local midnight and compares the column with

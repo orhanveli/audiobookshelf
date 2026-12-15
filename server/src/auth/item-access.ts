@@ -3,6 +3,8 @@ import type { LibraryItemExpanded } from '../services/library-items'
 import { canAccessLibrary } from './library-access'
 
 // Legacy `User` getters (`models/User.js`): the permission, and only while the account is active.
+/** Legacy `User.isAdminOrUp`. */
+export const isAdminOrUp = (user: Pick<UserRow, 'type'>): boolean => user.type === 'admin' || user.type === 'root'
 export const canAccessExplicitContent = (user: UserRow): boolean => !!user.permissions?.accessExplicitContent && !!user.isActive
 export const canDelete = (user: UserRow): boolean => !!user.permissions?.delete && !!user.isActive
 export const canUpdate = (user: UserRow): boolean => !!user.permissions?.update && !!user.isActive

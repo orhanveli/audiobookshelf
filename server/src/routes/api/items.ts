@@ -3,8 +3,7 @@ import { extname, join } from 'node:path'
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AppEnv } from '../../app'
-import { canDownload } from '../../auth/item-access'
-import type { UserRow } from '../../db/schema'
+import { canDownload, isAdminOrUp } from '../../auth/item-access'
 import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
 import { requireAuthor } from '../../http/author'
@@ -81,7 +80,6 @@ function imageOptions(c: Context<AppEnv>, query: Record<string, unknown>): Cache
   return { format: (query.format || (accept && (accept.includes('image/webp') || accept === '*/*') ? 'webp' : 'jpeg')) as string, height: clamp(query.height), width: clamp(query.width) }
 }
 
-const isAdminOrUp = (user: UserRow) => user.type === 'root' || user.type === 'admin'
 
 /** Express `req.query.hard == 1`: JavaScript's loose equality on the query value. */
 const looseEqualsOne = (value: unknown) => value !== undefined && Number(String(value)) === 1

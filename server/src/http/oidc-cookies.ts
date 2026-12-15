@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from 'hono'
 import type { AppEnv } from '../app'
 import { json } from './json'
+import { encodeUrl, escapeHtml } from './not-found'
 import { OIDC_SESSION_COOKIE, type OidcCookie, type OidcStep } from '../services/users-auth/oidc'
 import { readCookie, REFRESH_COOKIE, setRefreshCookie } from './cookies'
 
@@ -58,13 +59,6 @@ function expressCookie(cookie: OidcCookie): string {
   if (cookie.secure) out += '; Secure'
   if (cookie.sameSite) out += `; SameSite=${cookie.sameSite}`
   return out
-}
-
-/** The `encodeurl` package (Express `res.location`): percent-encode what a URL may not hold, keep valid `%XX` escapes. */
-function encodeUrl(url: string): string {
-  return url
-    .replace(/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF]([^\uDC00-\uDFFF]|$)/g, '$1�$2')
-    .replace(/(?:[^\x21\x25\x26-\x3B\x3D\x3F-\x5B\x5D\x5F\x61-\x7A\x7E]|%(?:[^0-9A-Fa-f]|[0-9A-Fa-f][^0-9A-Fa-f]|$))+/g, encodeURI)
 }
 
 /** Splits on `sep` outside double quotes (negotiator `splitMediaTypes` / `splitParameters`). */
@@ -131,9 +125,6 @@ export function negotiateRedirectBody(accept: string | undefined): 'text' | 'htm
   const winner = ranked.filter((p) => p.q > 0).sort((a, b) => b.q - a.q || b.s - a.s || a.o - b.o || a.i - b.i)[0]
   return winner ? (winner.i === 0 ? 'text' : 'html') : undefined
 }
-
-/** The `escape-html` package, as Express escapes the redirect body. */
-const escapeHtml = (str: string) => str.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!)
 
 /** Express 4 `res.redirect(url)`: 302, `Location` through encodeurl, a text or HTML body by the Accept header, no ETag. */
 export function expressRedirect(c: Context<AppEnv>, url: string): Response {

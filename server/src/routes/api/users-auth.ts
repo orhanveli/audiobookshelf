@@ -2,14 +2,13 @@ import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AppEnv } from '../../app'
 import type { AppDeps } from '../../deps'
-import { checkCanAccessLibraryItem } from '../../auth/item-access'
+import { checkCanAccessLibraryItem, isAdminOrUp } from '../../auth/item-access'
 import { readCookie, REFRESH_COOKIE, setRefreshCookie } from '../../http/cookies'
 import { json } from '../../http/json'
 import { qsQuery } from '../../http/query'
 import { sendStatus } from '../../http/send-status'
 import { createAuthRateLimiter } from '../../auth/rate-limit'
 import type { UserRow } from '../../db/schema'
-import type { AuthedUser } from '../../services/tokens'
 import { logger } from '../../lib/logger'
 import { clientOf } from '../auth'
 import { playbackSessionToJSON, type OpenPlaybackSession } from '../../serializers/playback-session'
@@ -78,7 +77,6 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     return { time, title }
   }
-  const isAdminOrUp = (user: AuthedUser) => user.type === 'root' || user.type === 'admin'
   /**
    * Legacy `UserController.middleware`: a non-admin only reaches its own `:id`, and never with PATCH, POST or DELETE; then the `:id`
    * user (404 when unknown). Answers the response to send, else the `:id` user (null on `/users`).

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { and, asc, eq, or, sql } from 'drizzle-orm'
+import { isAdminOrUp } from '../../auth/item-access'
 import { canAccessLibrary } from '../../auth/library-access'
 import type { Db } from '../../db'
 import { bookAuthors, bookSeries, books, collections, customMetadataProviders, libraries, libraryFolders, libraryItems, playbackSessions, podcastEpisodes, podcasts, type LibraryRow, type UserRow } from '../../db/schema'
@@ -22,7 +23,6 @@ type Json = Record<string, any>
 export type WriteResult<T = unknown> = PortResult<T>
 const bad = (message: string): WriteResult<never> => ({ ok: false, status: 400, message })
 const forbidden: WriteResult<never> = { ok: false, status: 403 }
-const isAdminOrUp = (user: UserRow) => user.type === 'admin' || user.type === 'root'
 
 /** Legacy `Library.getDefaultLibrarySettingsForMediaType`. */
 export function defaultLibrarySettings(mediaType: string): LibrarySettings {

@@ -8,7 +8,8 @@ import { mimeTypeOf } from '../lib/mime'
 import { contentDisposition } from './content-disposition'
 import { disableIdleTimeout } from './send-file'
 
-export type ZipEntry = { path: string; name: string } | { dir: string; name: string }
+import type { ZipEntry } from '../lib/http-types'
+export type { ZipEntry }
 
 // Constants of legacy/server/libs/archiver/compress-commons (zip-archive-output-stream.js, constants.js).
 const ZIP64_MAGIC = 0xffffffff

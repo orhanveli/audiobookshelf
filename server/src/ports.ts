@@ -3,7 +3,7 @@
 // Each method is named after the legacy call it replaces. `ports/noop.ts` is the production implementation until Plan 3.
 import type { EreaderDevice, Notification } from './db/json-types'
 import type { LibraryFolderRow } from './db/schema'
-import type { UploadedFile } from './http/upload'
+import type { UploadedFile } from './lib/http-types'
 import type { OpenPlaybackSession } from './serializers/playback-session'
 import type { LibraryItemExpanded } from './services/library-items'
 import type { LibraryWithFolders } from './services/libraries'

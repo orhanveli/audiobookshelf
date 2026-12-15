@@ -1,31 +1,10 @@
 import type { EmailSettings } from '../../db/json-types'
 import { logger } from '../../lib/logger'
+import { areEquivalent, copyValue } from '../../lib/equivalence'
+import { isNullOrNaN } from '../../lib/legacy-utils'
 import type { SettingsService } from '../settings'
 
 type Payload = Record<string, any>
-
-/** Legacy `isNullOrNaN` (`utils/index.js:53`). */
-const isNullOrNaN = (n: unknown) => n === null || Number.isNaN(Number(n))
-
-/** Legacy `areEquivalent` (`utils/areEquivalent.js`) for JSON values: `===`, both NaN, or arrays/objects equal key by key (key order ignored). */
-function areEquivalent(a: any, b: any): boolean {
-  if (a === b) return true
-  if (!a !== !b) return false
-  if (typeof a !== typeof b) return false
-  if (typeof a === 'number') return Number.isNaN(a) && Number.isNaN(b)
-  if (typeof a !== 'object') return false
-  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((v, i) => areEquivalent(v, b[i]))
-  const [ka, kb] = [Object.keys(a).sort(), Object.keys(b).sort()]
-  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && areEquivalent(a[k], b[k]))
-}
-
-/** Legacy `copyValue` (`utils/index.js:151`): a deep copy in which `''` and `undefined` become null. */
-function copyValue(val: any): any {
-  if (val === undefined || val === '') return null
-  if (!val || typeof val !== 'object') return val
-  if (Array.isArray(val)) return val.map(copyValue)
-  return Object.fromEntries(Object.keys(val).map((k) => [k, copyValue(val[k])]))
-}
 
 const AVAILABILITY = ['adminOrUp', 'userOrUp', 'guestOrUp', 'specificUsers']
 const KEYS = ['host', 'port', 'secure', 'rejectUnauthorized', 'user', 'pass', 'testAddress', 'fromAddress', 'ereaderDevices'] as const

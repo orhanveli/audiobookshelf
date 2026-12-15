@@ -1,5 +1,6 @@
 import type { Notification, NotificationSettings } from '../../db/json-types'
 import { logger } from '../../lib/logger'
+import { isNullOrNaN } from '../../lib/legacy-utils'
 import { SERVER_VERSION } from '../../version'
 import type { SettingsService } from '../settings'
 
@@ -112,9 +113,6 @@ export const notificationData = {
     }
   ]
 }
-
-/** Legacy `isNullOrNaN` (`utils/index.js:53`): global `isNaN` coerces with `Number`. */
-const isNullOrNaN = (n: unknown) => n === null || Number.isNaN(Number(n))
 
 type Payload = Record<string, any>
 

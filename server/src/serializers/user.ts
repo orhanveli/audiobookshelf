@@ -75,7 +75,7 @@ export function loadUserMediaProgress({ db }: Pick<AppDeps, 'db'>, userId: strin
  * Legacy `Auth.getUserLoginResponsePayload`: what /login and /auth/refresh send. The caller then adds
  * `user.refreshToken` and `user.accessToken` (in the order legacy does, which differs between the two routes).
  */
-export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }, deps: AppDeps): Promise<{ user: Json; userDefaultLibraryId: string | null; serverSettings: Json; ereaderDevices: EreaderDevice[]; Source: string }> {
+export async function userLoginResponse(user: UserRow & { isOldToken?: boolean }, deps: Pick<AppDeps, 'db' | 'config' | 'settings'>): Promise<{ user: Json; userDefaultLibraryId: string | null; serverSettings: Json; ereaderDevices: EreaderDevice[]; Source: string }> {
   const { db, config, settings: serverSettings } = deps
   const libraryIds = (await db.select({ id: libraries.id }).from(libraries).orderBy(asc(libraries.displayOrder))).map((l) => l.id)
   const progress = await loadUserMediaProgress(deps, user.id)

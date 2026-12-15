@@ -6,18 +6,12 @@ import { Readable } from 'node:stream'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import type { Context, MiddlewareHandler } from 'hono'
 import type { AppEnv } from '../app'
+import type { UploadedFile } from '../lib/http-types'
 import { logger } from '../lib/logger'
 import { disableIdleTimeout } from './send-file'
 import { sendStatus } from './send-status'
 
-export interface UploadedFile {
-  name: string
-  size: number
-  mimetype: string
-  tempFilePath: string
-  /** Moves the temp file to `dest` (rename, copy + delete across devices); the parent folder must exist, as in legacy. */
-  mv(dest: string): Promise<void>
-}
+export type { UploadedFile } from '../lib/http-types'
 
 // express-fileupload's `isSafeFromPollution` on an object: every own name of Object.prototype is dropped (P2-R28).
 const UNSAFE_KEYS = new Set(Object.getOwnPropertyNames(Object.prototype))

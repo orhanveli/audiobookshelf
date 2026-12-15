@@ -129,7 +129,8 @@ export const defaultNotificationSettings = (): NotificationSettings => ({
   notificationDelay: 1000
 })
 
-const isOpenIDValid = (s: ServerSettings): boolean => !!(s.authOpenIDIssuerURL && s.authOpenIDAuthorizationURL && s.authOpenIDTokenURL && s.authOpenIDUserInfoURL && s.authOpenIDJwksURL && s.authOpenIDClientID && s.authOpenIDClientSecret && s.authOpenIDTokenSigningAlgorithm)
+/** Legacy `ServerSettings.isOpenIDAuthSettingsValid`. */
+export const isOpenIDAuthSettingsValid = (s: ServerSettings): boolean => !!(s.authOpenIDIssuerURL && s.authOpenIDAuthorizationURL && s.authOpenIDTokenURL && s.authOpenIDUserInfoURL && s.authOpenIDJwksURL && s.authOpenIDClientID && s.authOpenIDClientSecret && s.authOpenIDTokenSigningAlgorithm)
 
 /** Legacy `new ServerSettings()` with no stored row. */
 function defaults(config: AppConfig, logLevel: number): ServerSettings {
@@ -245,7 +246,7 @@ function fromStored(s: Stored, config: AppConfig, logLevel: number): ServerSetti
   }
 
   if (!Array.isArray(out.authActiveAuthMethods)) out.authActiveAuthMethods = ['local']
-  if (out.authActiveAuthMethods.includes('openid') && !isOpenIDValid(out)) {
+  if (out.authActiveAuthMethods.includes('openid') && !isOpenIDAuthSettingsValid(out)) {
     out.authActiveAuthMethods.splice(out.authActiveAuthMethods.indexOf('openid'), 1)
   }
   if (out.authActiveAuthMethods.length === 0) out.authActiveAuthMethods = ['local']

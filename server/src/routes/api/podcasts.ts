@@ -19,10 +19,9 @@ import { userPermissionPodcastWhere } from '../../services/permission-filters'
 import { validateUrl } from '../../lib/validate-url'
 import type { PodcastCoverDownloader } from '../../services/podcasts/create'
 import { buildEpisodeZipFileEntries, type EpisodeBatchError } from '../../services/podcasts/episodes'
-import { canDelete, canDownload, canUpdate } from '../../auth/item-access'
+import { canDelete, canDownload, canUpdate, isAdminOrUp } from '../../auth/item-access'
 
 type Json = Record<string, any>
-const isAdminOrUp = (type: string | null | undefined) => type === 'admin' || type === 'root'
 const text = (c: Context<AppEnv>, status: 400 | 404 | 500, message: string) => c.body(message, status, { 'content-type': 'text/html; charset=utf-8' })
 // Legacy `sendErrorResult`
 const sendErrorResult = (c: Context<AppEnv>, result: EpisodeBatchError) => (result.errorMessage ? text(c, result.errorStatus as 400, result.errorMessage) : sendStatus(c, result.errorStatus))
@@ -35,7 +34,7 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
     new Hono<AppEnv>()
       .post('/podcasts', async (c) => {
         const user = c.get('user')!
-        if (!isAdminOrUp(user.type)) {
+        if (!isAdminOrUp(user)) {
           logger.error(`[PodcastController] Non-admin user "${user.username}" attempted to create podcast`)
           return sendStatus(c, 403)
         }
@@ -51,7 +50,7 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       .post('/podcasts/feed', async (c) => {
         const user = c.get('user')!
-        if (!isAdminOrUp(user.type)) {
+        if (!isAdminOrUp(user)) {
           logger.error(`[PodcastController] Non-admin user "${user.username}" attempted to get podcast feed`)
           return sendStatus(c, 403)
         }
@@ -63,7 +62,7 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       .post('/podcasts/opml/parse', (c) => {
         const user = c.get('user')!
-        if (!isAdminOrUp(user.type)) {
+        if (!isAdminOrUp(user)) {
           logger.error(`[PodcastController] Non-admin user "${user.username}" attempted to get feeds from opml`)
           return sendStatus(c, 403)
         }
@@ -74,7 +73,7 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       .post('/podcasts/opml/create', async (c) => {
         const user = c.get('user')!
-        if (!isAdminOrUp(user.type)) {
+        if (!isAdminOrUp(user)) {
           logger.error(`[PodcastController] Non-admin user "${user.username}" attempted to bulk create podcasts`)
           return sendStatus(c, 403)
         }
@@ -158,7 +157,7 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       .get('/podcasts/:id/checknew', requirePodcastItem, async (c) => {
         const user = c.get('user')!
-        if (!isAdminOrUp(user.type)) {
+        if (!isAdminOrUp(user)) {
           logger.error(`[PodcastController] Non-admin user "${user.username}" attempted to check/download episodes`)
           return sendStatus(c, 403)
         }
@@ -175,7 +174,7 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       .get('/podcasts/:id/clear-queue', requirePodcastItem, (c) => {
         const user = c.get('user')!
-        if (!isAdminOrUp(user.type)) {
+        if (!isAdminOrUp(user)) {
           logger.error(`[PodcastController] Non-admin user "${user.username}" attempting to clear download queue`)
           return sendStatus(c, 403)
         }
@@ -186,7 +185,7 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
       .get('/podcasts/:id/downloads', requirePodcastItem, (c) => json(c, { downloads: deps.ports.podcastDownloads.getEpisodeDownloadsInQueue(podcastItem(c).id) }))
       .post('/podcasts/:id/download-episodes', requirePodcastItem, (c) => {
         const user = c.get('user')!
-        if (!isAdminOrUp(user.type)) {
+        if (!isAdminOrUp(user)) {
           logger.error(`[PodcastController] Non-admin user "${user.username}" attempted to download episodes`)
           return sendStatus(c, 403)
         }
@@ -197,7 +196,7 @@ export function podcastRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       .post('/podcasts/:id/match-episodes', requirePodcastItem, async (c) => {
         const user = c.get('user')!
-        if (!isAdminOrUp(user.type)) {
+        if (!isAdminOrUp(user)) {
           logger.error(`[PodcastController] Non-admin user "${user.username}" attempted to download episodes`)
           return sendStatus(c, 403)
         }
