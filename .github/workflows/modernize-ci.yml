@@ -83,3 +83,45 @@ jobs:
 
       - name: Contract suite, shard ${{ matrix.shard }}/4
         run: bun contract/src/run.ts --shard ${{ matrix.shard }}/4
+
+  client-e2e:
+    name: Client smoke flows and service-worker swap (Playwright)
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NUSQLITE3_PATH: ${{ github.workspace }}/.ci/nusqlite3/libnusqlite3.so
+      FFMPEG_PATH: /usr/bin/ffmpeg
+      FFPROBE_PATH: /usr/bin/ffprobe
+    steps:
+      - uses: actions/checkout@v7
+
+      # Bun, Node 24, ffmpeg, libnusqlite3, `bun install --frozen-lockfile` and the legacy server build.
+      - uses: ./.github/actions/setup-contract
+
+      # The legacy server serves the legacy client to the specs; sw-replace.spec.ts also loads its service worker.
+      - name: Build legacy client
+        working-directory: legacy/client
+        run: npm ci && npm run generate
+
+      - name: Install Playwright Chromium
+        working-directory: client
+        run: bunx playwright install --with-deps chromium
+
+      - name: Build client
+        run: bun --bun run --cwd client build
+
+      # From client/: its own @playwright/test (the root has none, so a root bunx would fetch another copy).
+      - name: Smoke flows
+        working-directory: client
+        run: bunx playwright test
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            client/playwright-report/
+            client/test-results/
+          retention-days: 7

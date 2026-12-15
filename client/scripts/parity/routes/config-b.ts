@@ -33,7 +33,13 @@ export const routes: ParityRoute[] = [
   { name: 'config-email', path: '/config/email', actor: 'root' },
   { name: 'config-notifications', path: '/config/notifications', actor: 'root' },
   { name: 'config-rss-feeds', path: '/config/rss-feeds', actor: 'root' },
-  { name: 'config-log', path: '/config/log', actor: 'root' },
+  {
+    name: 'config-log',
+    path: '/config/log',
+    actor: 'root',
+    // The lines are the server's live log (timestamps, request ids): masked, so the screen around them is what is compared.
+    prepare: async (page) => void (await page.addStyleTag({ content: '#log-container > * { visibility: hidden !important; }' }))
+  },
   { name: 'config-stats', path: '/config/stats', actor: 'root' },
   { name: 'config-stats-user', path: '/config/stats', actor: 'user' },
   {

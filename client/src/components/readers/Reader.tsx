@@ -261,7 +261,7 @@ function ReaderShell({ libraryItem, keepProgress, fileId, settings, setSettings,
   )
 
   return (
-    <div id="reader" data-theme={theme} className={`group absolute top-0 left-0 w-full z-60 data-[theme=dark]:bg-primary data-[theme=dark]:text-white data-[theme=light]:bg-white data-[theme=light]:text-black data-[theme=sepia]:bg-[rgb(244,236,216)] data-[theme=sepia]:text-[#5b4636]${streamLibraryItem ? ' reader-player-open' : ''}`}>
+    <div id="reader" data-theme={theme} className={`group absolute top-0 left-0 w-full z-60 data-[theme=dark]:bg-primary data-[theme=dark]:text-white data-[theme=light]:bg-white data-[theme=light]:text-black data-[theme=sepia]:bg-[rgb(244,236,216)] data-[theme=sepia]:text-[#5b4636] ${streamLibraryItem ? 'reader-player-open' : ''}`}>
       <div className="absolute top-4 left-4 z-20 flex items-center">
         {isEpub && (
           <button onClick={toggleToC} type="button" aria-label="Table of contents menu" className="inline-flex opacity-80 hover:opacity-100">

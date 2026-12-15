@@ -71,7 +71,8 @@ const json = (body: unknown) => ({ status: 200, contentType: 'application/json',
 async function settle(page: Page) {
   await page.waitForLoadState('networkidle')
   await page.mouse.move(0, 0)
-  await page.waitForTimeout(300)
+  // Hover styles and menus settle once no animation is left running (run.ts turns transitions off).
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
 }
 
 async function search(page: Page, text: string) {

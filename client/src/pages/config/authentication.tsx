@@ -264,7 +264,8 @@ export function Page() {
 
         <div className="w-full flex items-center justify-between p-4">
           {enableOpenIDAuth && <p className="text-sm text-warning">{strings.MessageAuthenticationOIDCChangesRestart}</p>}
-          <Btn color="bg-success" paddingX={8} small className="text-base" loading={savingSettings} onClick={saveSettings}>
+          {/* Legacy `class="text-base"` lost to the button's own `text-sm` (CSS order); `Btn`'s tailwind-merge would keep it. */}
+          <Btn color="bg-success" paddingX={8} small loading={savingSettings} onClick={saveSettings}>
             {strings.ButtonSave}
           </Btn>
         </div>

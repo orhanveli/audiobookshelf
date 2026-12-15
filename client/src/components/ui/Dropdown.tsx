@@ -24,7 +24,8 @@ export function longLabel(label: string | undefined, selected: DropdownItem | un
 }
 
 export function dropdownButtonClass(small: boolean | undefined, disabled: boolean | undefined): string {
-  return cn(small ? 'h-9' : 'h-10', disabled ? 'cursor-not-allowed border-gray-600 bg-primary/70 border-opacity-70 text-gray-400' : 'cursor-pointer border-gray-600 bg-primary text-gray-100')
+  // Legacy also had `border-opacity-70`, a no-op in Tailwind 4; tailwind-merge reads it as a border colour and dropped `border-gray-600`.
+  return cn(small ? 'h-9' : 'h-10', disabled ? 'cursor-not-allowed border-gray-600 bg-primary/70 text-gray-400' : 'cursor-pointer border-gray-600 bg-primary text-gray-100')
 }
 
 export interface DropdownProps<T extends string | number> {
