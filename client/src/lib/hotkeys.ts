@@ -15,8 +15,8 @@ function hotkeyName(e: KeyboardEvent): string | null {
 }
 
 /**
- * Legacy `layouts/default.vue` `keyDown` on window (bubble phase): ignored while an input, select, button, textarea or
- * trix editor has focus; then the first tier whose group holds the key takes it, in legacy order: open modal, open
+ * Legacy `layouts/default.vue` `keyDown` on window (bubble phase): ignored while an input, select, button, textarea,
+ * trix editor or open menu has focus; then the first tier whose group holds the key takes it, in legacy order: open modal, open
  * reader, batch selection (Escape clears it), playing media.
  *
  * The port adds a capture-phase listener that only records whether a modal or the reader was open at keydown. Radix
@@ -34,7 +34,8 @@ export function useHotkeys(): void {
       const name = hotkeyName(e)
       if (!name) return
       const active = document.activeElement
-      if (active && inputTags.includes(active.tagName.toLowerCase())) return
+      // A Radix menu moves focus to a div; legacy menus keep it on a button, which this guard skips (P4-R41).
+      if (active && (inputTags.includes(active.tagName.toLowerCase()) || active.closest('[role="menu"]'))) return
 
       const ui = useUiStore.getState()
       if (atKeyDown.modal && inGroup(Hotkeys.Modal, name)) {

@@ -117,12 +117,23 @@ test('Escape in a menu inside a modal closes only the menu; the next closes the 
   expect(onClose).toHaveBeenCalledTimes(1)
 })
 
-test('ArrowDown in an open menu while streaming moves the highlight', async () => {
+// P4-R41: legacy menus keep focus on a button, so its button guard skips player hotkeys while a menu is open.
+test('ArrowDown in an open menu while streaming moves the highlight and leaves the volume alone', async () => {
   stream()
   renderWithProviders(menuPick)
   const menu = await openMenu()
   keyOn('ArrowDown', 40)
   await waitFor(() => expect(menu.querySelector('[data-highlighted]')).not.toBeNull())
+  expect(player).not.toHaveBeenCalled()
+})
+
+test('Escape in an open menu while streaming closes the menu, not the player', async () => {
+  stream()
+  renderWithProviders(menuPick)
+  await openMenu()
+  keyOn('Escape', 27)
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+  expect(player).not.toHaveBeenCalled()
 })
 
 test('Escape in an open menu with a batch selection closes the menu', async () => {
