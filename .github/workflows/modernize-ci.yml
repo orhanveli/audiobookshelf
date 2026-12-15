@@ -53,7 +53,10 @@ jobs:
         working-directory: contract
         run: bun test
 
-      # New client (Plan 4): both tsconfigs (app and node-side scripts), unit tests, production build.
+      # New client (Plan 4): formatting, both tsconfigs (app and node-side scripts), unit tests, production build.
+      - name: Client formatting
+        run: bunx prettier --check client
+
       - name: Type-check client
         run: bun run --cwd client typecheck
 
