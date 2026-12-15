@@ -65,10 +65,6 @@ export async function createMediaItemShare({ db, shares }: Pick<ShareDeps, 'db' 
   if (!['book', 'podcastEpisode'].includes(mediaItemType)) return { ok: false, status: 400, message: 'Invalid media item type' }
 
   try {
-    // Check if the media item share already exists by slug or mediaItemId
-    const [existing] = await db.select().from(mediaItemShares).where(or(eq(mediaItemShares.slug, slug), eq(mediaItemShares.mediaItemId, mediaItemId))).limit(1)
-    if (existing) return { ok: false, status: 409, message: existing.mediaItemId === mediaItemId ? 'Item is already shared' : 'Slug is already in use' }
-
     // Check that media item exists
     const table = mediaItemType === 'book' ? books : podcastEpisodes
     const [mediaItem] = await db.select({ id: table.id }).from(table).where(eq(table.id, mediaItemId)).limit(1)
@@ -79,6 +75,11 @@ export async function createMediaItemShare({ db, shares }: Pick<ShareDeps, 'db' 
       logger.error(`[ShareController] User "${user.username}" attempted to share ${mediaItemType} "${mediaItemId}" that they don't have access to`)
       return { ok: false, status: 403 }
     }
+
+    // P2-R53: after the 404 and 403 (legacy checks this first), so a restricted admin cannot learn whether an item they may not open is shared.
+    // Check if the media item share already exists by slug or mediaItemId
+    const [existing] = await db.select().from(mediaItemShares).where(or(eq(mediaItemShares.slug, slug), eq(mediaItemShares.mediaItemId, mediaItemId))).limit(1)
+    if (existing) return { ok: false, status: 409, message: existing.mediaItemId === mediaItemId ? 'Item is already shared' : 'Slug is already in use' }
 
     const now = new Date()
     const share: NewMediaItemShare = {

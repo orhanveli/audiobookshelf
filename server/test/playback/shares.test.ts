@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { eq, sql } from 'drizzle-orm'
 import { books, libraries, libraryItems, mediaItemShares, podcastEpisodes, users } from '../../src/db/schema'
 import { BASE, FIXTURE_DB, login, makeApp, post, useTempDir } from '../auth/helpers'
@@ -205,9 +205,23 @@ describe('P2-R51: shares publish only what their owner may open', () => {
     expect((await share({})).status).toBe(201) // the books library is still allowed
   })
 
+  // P2-R53: 404 (no such item) → 403 (no access) → 409 (already shared), so a restricted admin cannot learn whether an item they may not open is shared.
+  test('create order: a missing item 404, then the access 403, then the already-shared 409', async () => {
+    const { share, limitAdmin } = await setup()
+    expect((await share({})).status).toBe(201)
+    const again = await share({ slug: 'other-slug' })
+    expect([again.status, await again.text()]).toEqual([409, 'Item is already shared'])
+    await limitAdmin({ accessExplicitContent: false }) // Book Solo is explicit
+    const denied = await share({ slug: 'other-slug' })
+    expect([denied.status, await denied.text()]).toEqual([403, 'Forbidden'])
+    const missing = await share({ slug: 'unit-share', mediaItemId: crypto.randomUUID() })
+    expect([missing.status, await missing.text()]).toEqual([404, 'Media item not found'])
+  })
+
   test('the owner loses access: the share and its routes answer as a missing share (404); an owner who is gone too', async () => {
     const { app, deps, share, open, limitAdmin } = await setup()
-    await deps.db.update(books).set({ audioFiles: sql`json_set(${books.audioFiles}, '$[0].metadata.path', ${SOLO_M4B})` }).where(eq(books.id, solo.mediaId))
+    // Real files for the track and the cover, so each serving route answers 200 until the owner loses access.
+    await deps.db.update(books).set({ audioFiles: sql`json_set(${books.audioFiles}, '$[0].metadata.path', ${SOLO_M4B})`, coverPath: join(dirname(SOLO_M4B), 'cover.jpg') }).where(eq(books.id, solo.mediaId))
     expect((await share({ isDownloadable: true })).status).toBe(201)
     const opened = await open('unit-share')
     expect(opened.status).toBe(200)
@@ -222,7 +236,7 @@ describe('P2-R51: shares publish only what their owner may open', () => {
       (await app.request(`${BASE}/public/share/unit-share/download`, { headers: cookie })).status,
       (await app.request(`${BASE}/public/share/unit-share/progress`, { method: 'PATCH', headers: { ...cookie, 'content-type': 'application/json' }, body: JSON.stringify({ currentTime: 1 }) })).status
     ]
-    expect(await statuses()).toEqual([200, 200, 200, 404, 200, 204]) // the cover: Book Solo has none
+    expect(await statuses()).toEqual([200, 200, 200, 200, 200, 204])
 
     await limitAdmin({ accessExplicitContent: false })
     expect(await statuses()).toEqual([404, 404, 404, 404, 404, 404])
