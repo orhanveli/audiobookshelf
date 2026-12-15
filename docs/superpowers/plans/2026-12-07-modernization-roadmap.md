@@ -8,7 +8,7 @@ The spec spans several subsystems, so it is delivered as a sequence of plans. Ea
 |---|---|---|---|---|---|
 | 0 | GHCR publishing + legacy `2.38.0` rollback image | `chore/ghcr-publish` → `master` | — | 1 | written |
 | 1 | Backend foundation: layout move, Bun workspace, config, SQLite/Drizzle, contract harness + fixtures, HTTP skeleton, auth, first endpoints, porting guide, CI | `feat/modernize-stack` | — | 1 (sequential) | done (2026-12-08, head 08e0e4ce) |
-| 2 | Backend API areas: every remaining `/api`, `/hls`, `/public`, `/feed`, OIDC route ported to contract parity; shared SSRF-safe `fetch` wrapper and the static/media Range helper come first | sub-branches of `feat/modernize-stack` | 1 | one worker per area (≈6–8) | after 1 |
+| 2 | Backend API areas: every remaining `/api`, `/hls`, `/public`, `/feed`, OIDC route ported to contract parity; shared SSRF-safe `fetch` wrapper and the static/media Range helper come first | sub-branches of `feat/modernize-stack` | 1 | one worker per area (≈6–8) | done (2026-12-15, head b0bb375d) |
 | 3 | Realtime + background: Socket.IO service, scanner, watcher, cron, tasks, podcasts, backups, ffmpeg, email/notifications | sub-branches | 1 (parts of 2) | 3–4 | after 1 |
 | 4 | Frontend: React rewrite of `legacy/client` (Vite SPA, shadcn/ui, TanStack Query/Router, Zustand; same look) | sub-branches | 1 (runs against legacy server; API unchanged) | 3–5 | after 1, parallel with 2–3 |
 | 5 | Docker image, full parity sweep, rollback check, cutover | `feat/modernize-stack` → `master` | 2, 3, 4 | 1 | last. At cutover re-check `.github/workflows/ghcr-publish.yml`: its `paths` filter and build context still use the pre-move layout (`client/**`, `server/**`, `index.js`, `tsconfig.server.json`, `Dockerfile`) |
@@ -24,6 +24,16 @@ Most carries are rows in `server/PORTING.md` (pending contract cases, OIDC, logg
 - **Plan 2 planning:** contract CI time grows with mutating cases (two server starts each). Before the case count doubles, group cases that can share a fresh server pair, or split areas into a job matrix (20-minute job timeout).
 - **Plan 2 settings/auth area:** the "local auth disabled" login behaviour is unit-tested only; per-case `env`/`setup` (contract README) now lets it become a contract case.
 - **Plan 5 or a separate fix:** the Cypress "Component Tests" job fails with `* is not a valid URL` on `master` too (run 47887273166 on b7fc1d60); expect a red check on branch PRs until fixed.
+
+## Carried from Plan 2
+
+Every route of `ApiRouter`, `HlsRouter`, `PublicRouter`, `/feed`, `/auth/openid*` and the `Server.js` routes is ported (inventory in the Task F report). Most carries are rows in `server/porting/*.md`. These are not:
+
+- **Plan 3, ports to implement** (`server/src/ports.ts`, `Plan3Ports`; `ports/noop.ts` answers the 500 page / does nothing until then): `RealtimePort`, `TaskPort`, `LibraryScanPort`, `WatcherPort`, `CronPort`, `PodcastDownloadPort`, `TranscodePort`, `MediaToolsPort`, `BackupPort`, `NotificationPort`, `EmailPort`. `PodcastDownloadPort` keeps legacy's queue-wide check in `clearDownloadQueue` (progress ledger, A6.3 correction).
+- **Plan 3, pending cases:** `contract/cases/pending/plan3/{admin,items,libraries,playback,podcasts}.ts` move into `contract/cases/` once their port exists (header of each file names the port).
+- **Plan 3, cron hooks:** the routes already call `ports.cron.updateLibraryScanCron`, `checkUpdatePodcastCron` and `updateBackupCronSchedule`; `removeCronForLibrary` is deliberately not called on library delete (legacy bug kept, row in `server/porting/libraries.md`). Plan 3 owns the cron schedules themselves.
+- **Plan 3, log listener socket events:** `set_log_listener` and `remove_log_listener` (admin sockets) and the `log` event must call the listener registry in `server/src/lib/log-sinks.ts` (`addListener`, via `deps.areas.admin`).
+- **Plan 5:** `contract/cases/pending/` keeps only recorded deviations (never registered, they differ from legacy on purpose): the cases for fixes over legacy, which the owner should know about before cutover, are listed in `server/porting/*.md` (security fixes such as P2-R21's per-request lists and P2-R50's OIDC ID-token algorithms, P2-R20 progress allow-list, P2-R23 Bun `Content-Disposition`, P2-R30, P2-R33, P2-R44; path case R22 in `porting/libraries.md`). Plan 5's parity sweep expects these diffs and nothing else. Re-check the CI contract shard count after Plan 3 adds cases (slowest shard was 2.2 min of 4 shards at Plan 2 close).
 
 ## Carried from Plan 4
 
