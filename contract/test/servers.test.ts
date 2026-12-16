@@ -214,6 +214,16 @@ describe.skipIf(!legacyBuilt)('startServers (legacy smoke, stop, order, signals)
     expect(steps).toEqual(['prepare:legacy', 'prepare:next', 'spawn:legacy', 'spawn:next'])
   }, 90_000)
 
+  test('onStep gets prepare:<name> with that server\'s dirs, before spawn:<name>', async () => {
+    const seen: { step: string; dirs?: { configDir: string; metadataDir: string; mediaDir: string }; db?: boolean }[] = []
+    const t = await startServers({ area: 'dirs', only: 'legacy', onStep: (step, dirs) => seen.push({ step, dirs, db: dirs && existsSync(path.join(dirs.configDir, 'absdatabase.sqlite')) }) })
+    await t.stop()
+    expect(seen.map((s) => s.step)).toEqual(['prepare:legacy', 'spawn:legacy'])
+    const { configDir, metadataDir, mediaDir } = t.legacy
+    expect(seen[0]).toEqual({ step: 'prepare:legacy', dirs: { configDir, metadataDir, mediaDir }, db: true })
+    expect(seen[1]!.dirs).toBeUndefined()
+  }, 90_000)
+
   // Real signals, in a separate process (the handlers call process.exit(130)).
   describe.each([
     ['one SIGINT', 1],

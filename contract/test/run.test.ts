@@ -184,7 +184,7 @@ describe('{{setup.<n>.<key>…}}', () => {
 })
 
 describe('runGroups (which cases share a server pair)', () => {
-  const names = (groups: { cases: ContractCase[] }[]) => groups.map((g) => g.cases.map((c) => c.name))
+  const names = (groups: { cases: { name: string }[] }[]) => groups.map((g) => g.cases.map((c) => c.name))
 
   test('read-only cases share one pair in file order; mutating, env and setup cases each get a fresh pair', () => {
     const groups = runGroups([
