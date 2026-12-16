@@ -1,6 +1,7 @@
 import { chmodSync } from 'node:fs'
 import { isIPv6 } from 'node:net'
 import type { AppConfig } from './config'
+import type { SocketService } from './realtime/socket-service'
 
 /**
  * Listen like legacy Server.js: on `HOST=unix/<path>` use that unix socket and make it world read/writable
@@ -22,6 +23,11 @@ export function startServer(handler: (request: Request, server: Bun.Server<undef
     return server
   }
   return Bun.serve({ port: config.port, hostname: config.host, fetch: handler, maxRequestBodySize, ...socket } as Options)
+}
+
+/** The production `fetch`: Socket.IO requests (both mount paths) go to the socket engines, everything else to Hono. */
+export function socketAwareFetch(sockets: SocketService, app: { fetch: (request: Request, env: { server: Bun.Server<undefined> }) => Response | Promise<Response> }) {
+  return (request: Request, server: Bun.Server<undefined>) => sockets.handleRequest(request, server) ?? app.fetch(request, { server })
 }
 
 /** The three forms of legacy Server.js's listen log line (the contract harness waits for the `HOST=127.0.0.1` one). `port` is the bound port. */

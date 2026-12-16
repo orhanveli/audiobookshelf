@@ -3,15 +3,12 @@ import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { io } from 'socket.io-client'
-import { createApp } from '../src/app'
 import * as areas from '../src/areas'
+import { idleService } from '../src/background'
 import { buildDeps } from '../src/composition'
 import { loadConfig } from '../src/config'
 import { LongTimeout } from '../src/lib/long-timeout'
-import { FfmpegRunner } from '../src/media/ffmpeg'
-import type { SocketService } from '../src/realtime/socket-service'
-import { startServer } from '../src/serve'
+import * as real from '../src/ports/real'
 import { FIXTURE_DB } from './auth/helpers'
 
 let dir: string
@@ -63,30 +60,40 @@ test('a startup failure after the share registry loaded clears its expiry timers
   }
 })
 
-test('buildDeps starts nothing: a socket connect to an app served from its deps gets no connect before afterListen; deps.media is the FfmpegRunner', async () => {
+// A child process, so a handle `buildDeps` leaves open (timer, engine heartbeat, child) shows as a process that does not exit.
+test('buildDeps starts nothing: a socket connect to an app served from its deps gets no connect without afterListen, and the process exits by itself; deps.media is the FfmpegRunner', async () => {
   const startDir = mkdtempSync(join(tmpdir(), 'abs-composition-start-'))
   copyFileSync(FIXTURE_DB, join(startDir, 'absdatabase.sqlite'))
-  const spies = [spyOn(console, 'info').mockImplementation(() => {}), spyOn(console, 'error').mockImplementation(() => {})]
-  const config = loadConfig({ CONFIG_PATH: startDir, METADATA_PATH: join(startDir, 'metadata'), SQLITE_CUSTOM_LIB_PATH: process.env.SQLITE_CUSTOM_LIB_PATH, PORT: '0', HOST: '127.0.0.1' })
-  const deps = await buildDeps(config)
-  const app = createApp(deps)
-  const sockets = deps.background.sockets as SocketService
-  const server = startServer((request, s) => sockets.handleRequest(request, s) ?? app.fetch(request, { server: s }), config, sockets.serveOptions())
-  const client = io(`http://127.0.0.1:${server.port}`, { path: '/socket.io/', transports: ['websocket'], forceNew: true, reconnection: false })
   try {
-    expect(deps.media).toBeInstanceOf(FfmpegRunner)
-    const connected = await new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => resolve(false), 500)
-      client.once('connect', () => (clearTimeout(timer), resolve(true)))
-    })
-    expect(connected).toBe(false)
+    const child = Bun.spawn(['bun', join(import.meta.dir, 'helpers/start-nothing.ts'), startDir], { stdout: 'pipe', stderr: 'pipe' })
+    const exited = await Promise.race([child.exited, Bun.sleep(10_000).then(() => 'timeout' as const)])
+    if (exited === 'timeout') child.kill('SIGKILL')
+    const stdout = await new Response(child.stdout).text()
+    expect([exited, stdout.split('\n').find((line) => line.startsWith('RESULT '))]).toEqual([0, 'RESULT {"connected":false,"media":true}'])
   } finally {
-    client.disconnect()
-    await server.stop(true)
-    await sockets.stop()
-    deps.shares.close()
-    deps.sqlite.close()
-    for (const spy of spies) spy.mockRestore()
     rmSync(startDir, { recursive: true, force: true })
+  }
+})
+
+test("buildDeps fails at start-up when the binaries or sockets slot is not SH's own service", async () => {
+  const createPorts = real.createPorts
+  for (const [slot, message] of [
+    ['binaries', 'background.binaries must be the FfmpegRunner'],
+    ['sockets', 'background.sockets must be the SocketService']
+  ] as const) {
+    const wrongDir = mkdtempSync(join(tmpdir(), 'abs-composition-wiring-'))
+    const spies = [spyOn(console, 'info').mockImplementation(() => {}), spyOn(console, 'error').mockImplementation(() => {})]
+    const wired = spyOn(real, 'createPorts').mockImplementation((ctx) => {
+      const created = createPorts(ctx)
+      return { ...created, background: { ...created.background, [slot]: idleService } }
+    })
+    try {
+      const config = loadConfig({ CONFIG_PATH: wrongDir, METADATA_PATH: join(wrongDir, 'metadata'), SQLITE_CUSTOM_LIB_PATH: process.env.SQLITE_CUSTOM_LIB_PATH })
+      await expect(buildDeps(config)).rejects.toThrow(message)
+    } finally {
+      wired.mockRestore()
+      for (const spy of spies) spy.mockRestore()
+      rmSync(wrongDir, { recursive: true, force: true })
+    }
   }
 })

@@ -20,7 +20,7 @@ afterEach(() => {
 async function composeObserved() {
   const createPorts = real.createPorts
   const noopPorts = noop.noopPorts
-  const seen: { ctx?: PortContext; created?: ReturnType<typeof real.createPorts>; noop?: Plan3Ports; early?: unknown } = {}
+  const seen: { ctx?: PortContext; created?: ReturnType<typeof real.createPorts>; noop?: Plan3Ports; early?: unknown; earlyPorts?: unknown } = {}
   spies.push(
     spyOn(noop, 'noopPorts').mockImplementation((...args) => (seen.noop = noopPorts(...args))),
     spyOn(real, 'createPorts').mockImplementation((ctx) => {
@@ -29,6 +29,11 @@ async function composeObserved() {
         ctx.deps()
       } catch (error) {
         seen.early = error
+      }
+      try {
+        ctx.ports()
+      } catch (error) {
+        seen.earlyPorts = error
       }
       return (seen.created = createPorts(ctx))
     })
@@ -59,12 +64,13 @@ test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketS
   expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', ...idle].sort())
   for (const slot of idle) expect(background[slot]).toBe(idleService)
   expect(deps.background).toBe(background)
-  expect(deps.media).toBe(background.binaries as FfmpegRunner)
+  expect<unknown>(deps.media).toBe(background.binaries)
 })
 
-test('ctx.deps() read before composition throws "deps read before buildDeps finished", and answers the deps after', async () => {
-  const { deps, ctx, early } = await composeObserved()
+test('ctx.deps() and ctx.ports() read while createPorts runs throw "<deps|ports> read before buildDeps finished", and answer after', async () => {
+  const { deps, ctx, early, earlyPorts } = await composeObserved()
   expect(early).toEqual(new Error('deps read before buildDeps finished'))
+  expect(earlyPorts).toEqual(new Error('ports read before buildDeps finished'))
   expect(ctx!.deps()).toBe(deps)
   expect(ctx!.ports()).toBe(deps.ports)
 })

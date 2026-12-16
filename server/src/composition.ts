@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createAreas, initAreas } from './areas'
+import type { BackgroundServices } from './background'
 import type { AppDeps, BaseDeps } from './deps'
 import type { AppConfig } from './config'
 import { createDb } from './db'
@@ -9,10 +10,11 @@ import { openSqlite } from './db/sqlite'
 import { sweepUploadTempFiles } from './http/upload'
 import { logger } from './lib/logger'
 import { useSortingPrefixes } from './lib/sorting'
-import type { FfmpegRunner } from './media/ffmpeg'
+import { FfmpegRunner } from './media/ffmpeg'
 import type { Plan3Ports } from './ports'
 import type { PortContext } from './ports/context'
 import { createPorts } from './ports/real'
+import { SocketService } from './realtime/socket-service'
 import { FeedCore } from './services/feed-core'
 import { FilterDataCache } from './services/filter-data-cache'
 import { LibraryItemService } from './services/library-items'
@@ -56,6 +58,7 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
     await tokens.init()
     const filterData = new FilterDataCache({ db })
     let composed: AppDeps | undefined
+    let activePorts: Plan3Ports | undefined
     const ctx: PortContext = {
       config,
       db,
@@ -65,21 +68,24 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
       libraryItems,
       tokens,
       filterData,
-      ports: () => ports,
+      ports: () => {
+        if (!activePorts) throw new Error('ports read before buildDeps finished')
+        return activePorts
+      },
       deps: () => {
         if (!composed) throw new Error('deps read before buildDeps finished')
         return composed
       }
     }
     const real = createPorts(ctx)
+    assertCoreServices(real.background)
     const ports = opts.ports ?? real.ports
+    activePorts = ports
     const feeds = new FeedCore({ db, ports })
     shares = new ShareRegistry({ db, ports })
     // Legacy `Server.js:204`: drop expired shares and schedule the rest before serving.
     await shares.init()
-    // `binaries` is always SH3's `FfmpegRunner` (no area replaces it).
-    const media = real.background.binaries as FfmpegRunner
-    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, libraryItems, tokens, ports, background: real.background, media, feeds, shares, filterData }
+    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, libraryItems, tokens, ports, background: real.background, media: real.background.binaries, feeds, shares, filterData }
     // Same object as `base`, so a bag that keeps `base` reads `areas` at request time (never while the bags are built).
     const deps: AppDeps = Object.assign(base, { areas: createAreas(base) })
     composed = deps
@@ -91,4 +97,10 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
     sqlite.close()
     throw error
   }
+}
+
+/** `binaries` and `sockets` are SH's own slots (no area replaces them): a wrong wiring fails start-up, not the first transcode or request. */
+export function assertCoreServices(background: BackgroundServices): asserts background is BackgroundServices & { binaries: FfmpegRunner; sockets: SocketService } {
+  if (!(background.binaries instanceof FfmpegRunner)) throw new Error('background.binaries must be the FfmpegRunner')
+  if (!(background.sockets instanceof SocketService)) throw new Error('background.sockets must be the SocketService')
 }

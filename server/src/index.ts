@@ -1,11 +1,10 @@
 import { createApp } from './app'
 import { startBackground, stopBackground } from './background'
-import { buildDeps } from './composition'
+import { assertCoreServices, buildDeps } from './composition'
 import { ConfigError, loadConfig } from './config'
 import { SchemaVersionError } from './db/schema-version'
 import { LogLevel, logger } from './lib/logger'
-import type { SocketService } from './realtime/socket-service'
-import { listeningMessage, startServer } from './serve'
+import { listeningMessage, socketAwareFetch, startServer } from './serve'
 import { createShutdown, installProcessHandlers } from './shutdown'
 import { SERVER_VERSION } from './version'
 
@@ -42,9 +41,10 @@ async function main() {
   const app = createApp(deps)
   logger.info(`[Server] Serving from base path "${config.routerBasePath || '/'}"`)
 
-  // The `sockets` slot is always SH2's `SocketService` (no area replaces it). Socket.IO requests go to its engines, the rest to Hono.
-  const sockets = deps.background.sockets as SocketService
-  server = startServer((request, bunServer) => sockets.handleRequest(request, bunServer) ?? app.fetch(request, { server: bunServer }), config, sockets.serveOptions())
+  // `buildDeps` already asserted this; repeated here to type `sockets`.
+  assertCoreServices(deps.background)
+  const { sockets } = deps.background
+  server = startServer(socketAwareFetch(sockets, app), config, sockets.serveOptions())
   logger.info(listeningMessage(config, server.port ?? config.port))
   // Legacy `SocketAuthority.initialize` right after `listen()`. `SocketService.start()` binds synchronously, so in the same tick as
   // `Bun.serve`: no Socket.IO request is served before its engines are bound.
