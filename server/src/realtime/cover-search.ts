@@ -67,6 +67,12 @@ export class CoverSearch {
     return true
   }
 
+  /** For `SocketService.stop()`: aborts every running search (each clears its provider timers and reports nothing). Legacy never calls its `cancelAllSearches`, so no log line. */
+  abortAll(): void {
+    for (const abortController of this.activeSearches.values()) abortController.abort()
+    this.activeSearches.clear()
+  }
+
   private async searchPodcastCovers(title: string, signal: AbortSignal, onResult: (r: CoverSearchResult) => void, onError: (provider: string, message: string) => void) {
     try {
       const results = await this.executeWithTimeout(() => this.ctx.deps().areas.metadata.podcastFinder.findCovers(title), signal)

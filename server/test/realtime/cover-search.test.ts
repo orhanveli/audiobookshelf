@@ -184,6 +184,25 @@ describe('CoverSearch', () => {
     }
   })
 
+  test('abortAll ends every running search at once: no result, no complete, no error, timers cleared', async () => {
+    const f = finders(() => new Promise(() => {}), () => new Promise(() => {}))
+    const search = new CoverSearch(ctxWith(f))
+    const events: unknown[] = []
+    const record = (name: string) => (...args: unknown[]) => events.push([name, ...args])
+    const searches = [
+      search.startSearch('r1', { title: 'T', provider: 'all' }, record('result'), record('complete'), record('error')),
+      search.startSearch('r2', { title: 'T', podcast: true }, record('result'), record('complete'), record('error'))
+    ]
+    await Promise.resolve()
+    search.abortAll()
+    const timeout = Bun.sleep(1000).then(() => 'hung')
+    // resolving well before the 10 s provider timeout shows the abort, not a timer, ended them
+    expect(await Promise.race([Promise.all(searches).then(() => 'done'), timeout])).toBe('done')
+    expect(events).toEqual([])
+    expect(search.cancelSearch('r1')).toBe(false)
+    expect(search.cancelSearch('r2')).toBe(false)
+  })
+
   test('the same requestId twice runs once; cancelSearch answers whether a search was running', async () => {
     let release!: () => void
     const gate = new Promise<void>((r) => (release = r))

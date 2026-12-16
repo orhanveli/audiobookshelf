@@ -36,6 +36,7 @@ export class SocketService implements RealtimePort {
   private readonly clients = new Map<string, SocketClient>()
   private readonly mounts: Mount[]
   private readonly coverSearch: CoverSearch
+  private started = false
 
   constructor(private readonly ctx: PortContext) {
     const basePath = ctx.config.routerBasePath
@@ -59,14 +60,19 @@ export class SocketService implements RealtimePort {
   }
 
   async start(): Promise<void> {
+    this.started = true
     for (const { path, io, engine } of this.mounts) {
       io.bind(engine as never)
       io.on('connection', (socket) => this.onConnection(path, socket))
     }
   }
 
-  /** Legacy `close()`. */
+  /** Legacy `close()`; also ends running cover searches so their provider timers do not outlive the service. */
   async stop(): Promise<void> {
+    // Never started (a signal during startup): nothing is bound, and socket.io's `close()` would throw on the missing engine.
+    if (!this.started) return
+    this.started = false
+    this.coverSearch.abortAll()
     logger.info('[SocketAuthority] closing...')
     await Promise.all(
       this.mounts.map(
@@ -188,7 +194,7 @@ export class SocketService implements RealtimePort {
     socket.on('message_all_users', (payload: { message?: unknown } | null | undefined) => {
       const user = this.clients.get(socket.id)?.user
       if (user && isAdminOrUp(user)) {
-        // Legacy reads `payload.message` unchecked and crashes the process on a missing payload; nothing is sent here (porting/realtime.md).
+        // Security (availability) fix: legacy reads `payload.message` unchecked and a missing payload crashes the process; nothing is sent (porting/realtime.md).
         if (payload == null) return
         this.emitter('admin_message', payload.message || '')
       } else {

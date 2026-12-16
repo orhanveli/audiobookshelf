@@ -1,8 +1,12 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { logSinks } from '../../src/lib/log-sinks'
 import { logger } from '../../src/lib/logger'
+import type { PortContext } from '../../src/ports/context'
+import { CoverSearch } from '../../src/realtime/cover-search'
+import { SocketService } from '../../src/realtime/socket-service'
 import { libraryItemToOldJSONExpanded } from '../../src/serializers/library-item'
 import { userToJSONForPublic } from '../../src/services/playback/sessions'
-import { useTempDir } from '../auth/helpers'
+import { logs, useTempDir } from '../auth/helpers'
 import { nextEvent, record, roundTrip, startSockets, useSocketCleanup, wire } from './socket-helpers'
 
 useTempDir()
@@ -67,10 +71,11 @@ describe('auth', () => {
     const admin = await s.authed('admin')
     const seen = record(admin.socket)
     const unauthed = await s.connected()
+    const line = `[SocketAuthority] Unauth socket ${unauthed.id} disconnected (Reason: client namespace disconnect)`
     unauthed.disconnect()
-    // the server sees the disconnect once the client is gone; poll the client list instead of sleeping blindly
-    for (let i = 0; i < 50 && s.sockets.getUsersOnline().length !== 1; i++) await Bun.sleep(10)
-    await Bun.sleep(50)
+    // wait until the server has run its disconnect handler (it logs this line), then flush the admin's connection
+    for (let i = 0; i < 200 && !logs.info.mock.calls.some((c) => c[1] === line); i++) await Bun.sleep(5)
+    expect(logs.info.mock.calls.some((c) => c[1] === line)).toBe(true)
     await roundTrip(admin.socket)
     expect(seen).toEqual([])
   })
@@ -129,6 +134,18 @@ describe('mount paths and transports', () => {
       expect([res.status, await res.json()]).toEqual([400, { code: 0, message: 'Transport unknown' }])
     }
     for (const path of ['/socket.io', '/audiobookshelf/socket.iox/', '/api/socket.io/']) expect((await get(path)).status).toBe(404)
+  })
+
+  test('CORS answers origin * on both mounts, as legacy sets it', async () => {
+    const s = await startSockets()
+    for (const path of ['/socket.io/', '/audiobookshelf/socket.io/']) {
+      const res = await fetch(`http://localhost:${s.server.port}${path}?EIO=4&transport=polling`, { headers: { Origin: 'http://x.example' } })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('access-control-allow-origin')).toBe('*')
+      const preflight = await fetch(`http://localhost:${s.server.port}${path}?EIO=4&transport=polling`, { method: 'OPTIONS', headers: { Origin: 'http://x.example', 'Access-Control-Request-Method': 'POST' } })
+      expect(preflight.headers.get('access-control-allow-origin')).toBe('*')
+      expect(preflight.headers.get('access-control-allow-methods')).toBe('GET,POST')
+    }
   })
 
   test('both transports work', async () => {
@@ -290,15 +307,36 @@ describe('client events', () => {
     const seenAgain = logsOf(again.socket)
     again.socket.emit('set_log_listener', 2)
     await roundTrip(again.socket)
+    const removed = spyOn(logSinks, 'removeListener')
+    const againId = again.socket.id
     const offline = nextEvent(admin.socket, 'user_offline')
     again.socket.disconnect()
     await offline
-    logger.info('probe after disconnect')
+    expect(removed).toHaveBeenCalledWith(againId)
+    removed.mockRestore()
     expect(seenAgain).toEqual([])
   })
 })
 
 describe('stop', () => {
+  test('stop before start resolves and does nothing', async () => {
+    const s = await startSockets()
+    const fresh = new SocketService(s.ctx)
+    const timeout = Bun.sleep(2000).then(() => 'hung')
+    expect(await Promise.race([fresh.stop().then(() => 'stopped'), timeout])).toBe('stopped')
+  })
+
+  test('stop aborts running cover searches, clearing their provider timers', async () => {
+    const aborted = spyOn(CoverSearch.prototype, 'abortAll')
+    try {
+      const s = await startSockets()
+      await s.stop()
+      expect(aborted).toHaveBeenCalledTimes(1)
+    } finally {
+      aborted.mockRestore()
+    }
+  })
+
   test('stop closes both servers and disconnects clients', async () => {
     const s = await startSockets()
     const a = await s.authed('user', '/socket.io/')
