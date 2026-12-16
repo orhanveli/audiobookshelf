@@ -65,6 +65,11 @@ export class UserService {
     )
   }
 
+  /** Legacy socket auth `user.lastSeen = Date.now(); user.save({ hooks: false })`: Sequelize also bumps `updatedAt`. */
+  async touchLastSeen(userId: string, at: Date): Promise<void> {
+    this.db.transaction((tx) => tx.update(users).set({ lastSeen: at, updatedAt: at }).where(eq(users.id, userId)).run(), { behavior: 'immediate' })
+  }
+
   /**
    * Legacy `Database.createRootUser`: only when no root exists yet, checked and inserted in one immediate transaction
    * (R10, see PORTING step 6) so two concurrent /init calls cannot both win. `token` is the old non-expiring access token legacy stores.
