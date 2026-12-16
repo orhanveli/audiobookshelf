@@ -1,0 +1,12 @@
+{
+  "name": "@abs/contract",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fixtures:build": "bun fixtures/build.ts"
+  },
+  "devDependencies": {
+    "socket.io": "4.8.4",
+    "socket.io-client": "4.8.4"
+  }
+}

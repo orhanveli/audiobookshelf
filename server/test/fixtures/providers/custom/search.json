@@ -1,0 +1,61 @@
+{
+  "call": {
+    "provider": "BookFinder",
+    "method": "search",
+    "args": [
+      null,
+      "custom-6b0f5a6e-3c1d-4c55-9a7e-2f1c4d3b9a01",
+      "Elantris",
+      "Brandon Sanderson",
+      "9780765350374",
+      null,
+      {}
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://custom.provider.test/abs/search?mediaType=book&query=Elantris&author=Brandon+Sanderson&isbn=9780765350374",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"matches\":[{\"title\":\"Elantris\",\"subtitle\":42,\"author\":[\"Brandon\",\"Sanderson\"],\"narrator\":[{\"x\":1}],\"publisher\":\"Tor\",\"publishedYear\":2005,\"description\":\"<p>Hi<script>x()</script></p>\",\"cover\":\"https://img.example/e.jpg\",\"isbn\":9780765350374,\"asin\":\"B0000ASIN0\",\"genres\":\" Fantasy, ,Epic,Fantasy\",\"tags\":[\"a\",\" b \",\"a\",\"\"],\"series\":[{\"series\":\"Elantris\",\"sequence\":1},{\"series\":5},{\"series\":\"X\",\"sequence\":{\"n\":1}}],\"language\":\"English\",\"duration\":\"1200\"},{\"title\":\"Bare\",\"duration\":null,\"genres\":[1,2],\"tags\":\"\",\"series\":[]},{\"duration\":[],\"description\":7,\"extra\":\"dropped\"}]}"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "title": "Elantris",
+      "subtitle": "42",
+      "author": "Brandon,Sanderson",
+      "publisher": "Tor",
+      "publishedYear": "2005",
+      "description": "<p>Hi</p>",
+      "cover": "https://img.example/e.jpg",
+      "isbn": "9780765350374",
+      "asin": "B0000ASIN0",
+      "genres": [
+        "Fantasy",
+        "Epic"
+      ],
+      "tags": [
+        "a",
+        "b"
+      ],
+      "series": [
+        {
+          "series": "Elantris",
+          "sequence": "1"
+        },
+        {
+          "series": "X"
+        }
+      ],
+      "language": "English",
+      "duration": 1200
+    },
+    {
+      "title": "Bare"
+    },
+    {
+      "duration": 0
+    }
+  ]
+}

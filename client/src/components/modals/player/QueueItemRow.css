@@ -1,0 +1,4 @@
+/* Legacy modals/player/QueueItemRow.vue scoped style. */
+.queue-item-row-content {
+  max-width: calc(100% - 48px - 128px);
+}

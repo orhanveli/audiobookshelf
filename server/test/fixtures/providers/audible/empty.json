@@ -1,0 +1,21 @@
+{
+  "call": {
+    "provider": "Audible",
+    "method": "search",
+    "args": [
+      "qzxv wprtk blorft",
+      "",
+      null,
+      ""
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://api.audible.com/1.0/catalog/products?num_results=10&products_sort_by=Relevance&title=qzxv+wprtk+blorft",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"product_filters\":[],\"products\":[],\"response_groups\":[\"always-returned\"],\"total_results\":0}"
+    }
+  ],
+  "legacyOutput": []
+}

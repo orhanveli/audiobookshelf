@@ -1,0 +1,32 @@
+[
+  {
+    "id": "c59d3101-50eb-4b4d-8050-944da1df161a",
+    "asin": null,
+    "name": "Author Two",
+    "description": null,
+    "imagePath": null,
+    "libraryId": "0d9693ea-6530-4308-81d2-031badf5d98f",
+    "addedAt": 1796753910443,
+    "updatedAt": 1796753910443
+  },
+  {
+    "id": "2e275724-ca1a-4220-a52d-694d7063c3ea",
+    "asin": null,
+    "name": "Author Three",
+    "description": null,
+    "imagePath": null,
+    "libraryId": "0d9693ea-6530-4308-81d2-031badf5d98f",
+    "addedAt": 1796753910457,
+    "updatedAt": 1796753910457
+  },
+  {
+    "id": "c2cd5d40-f24f-4f7a-b16a-a64f820d8ae1",
+    "asin": null,
+    "name": "Author One",
+    "description": null,
+    "imagePath": "/private/tmp/abs-contract-build/metadata/authors/c2cd5d40-f24f-4f7a-b16a-a64f820d8ae1.jpg",
+    "libraryId": "0d9693ea-6530-4308-81d2-031badf5d98f",
+    "addedAt": 1796753910504,
+    "updatedAt": 1796753910610
+  }
+]

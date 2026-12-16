@@ -1,0 +1,24 @@
+.userAudiobooksTable {
+  border-collapse: collapse;
+  width: 100%;
+  border: 1px solid #474747;
+}
+.userAudiobooksTable tr:nth-child(even) {
+  background-color: #2e2e2e;
+}
+.userAudiobooksTable tr:not(:first-child) {
+  background-color: #373838;
+}
+.userAudiobooksTable tr:hover:not(:first-child) {
+  background-color: #474747;
+}
+.userAudiobooksTable tr.isFinished {
+  background-color: rgba(76, 175, 80, 0.1);
+}
+.userAudiobooksTable td {
+  padding: 4px 8px;
+}
+.userAudiobooksTable th {
+  padding: 4px 8px;
+  font-size: 0.75rem;
+}

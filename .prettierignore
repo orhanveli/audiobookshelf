@@ -1,0 +1,3 @@
+client/src/vendor/
+client/public/
+client/src/routeTree.gen.ts

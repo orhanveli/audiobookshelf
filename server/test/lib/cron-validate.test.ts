@@ -1,0 +1,50 @@
+import { describe, expect, test } from 'bun:test'
+import { cronValidate } from '../../src/lib/cron-validate'
+
+// @ts-expect-error legacy CommonJS, no types
+const legacy = (await import('../../../legacy/server/libs/nodeCron')).default as { validate(expression: string): boolean }
+
+describe('cronValidate', () => {
+  test('valid and invalid expressions', () => {
+    expect(cronValidate('*/5 * * * *')).toBe(true)
+    expect(cronValidate('0 0 * * 1-5')).toBe(true)
+    expect(cronValidate('61 * * * *')).toBe(false)
+    expect(cronValidate('* * *')).toBe(false)
+  })
+
+  // Legacy expands a range before it checks it, so `0-4000000000` never returns. Bounds are checked first here.
+  test.each([
+    '0-4000000000 * * * *', '* 0-4000000000 * * *', '* * 0-4000000000 * *', '* * * 1-4000000000 *', '* * * * 0-4000000000', '0-4000000000 * * * * *',
+    '0-99999999999999999999 * * * *', '*/5 1-4000000000/2 * * *', '* * * * * * 0-4000000000'
+  ])('a huge range is answered at once: %j', (expression) => {
+    const start = performance.now()
+    const answer = cronValidate(expression)
+    expect(performance.now() - start).toBeLessThan(100)
+    // the last case has a valid sixth field and a seventh one legacy never checks
+    expect(answer).toBe(expression === '* * * * * * 0-4000000000')
+  })
+  test.each([
+    ['0-59 * * * *', true], ['0-60 * * * *', false], ['* 0-23 * * *', true], ['* 0-24 * * *', false], ['* * 1-31 * *', true],
+    ['* * 0-31 * *', false], ['* * * 1-12 *', true], ['* * * 0-12 *', false], ['* * * 1-13 *', false], ['* * * * 0-7', true], ['* * * * 0-8', false],
+    ['0-59 0-59 0-23 1-31 1-12 0-7', true], ['0-60 0-59 0-23 1-31 1-12 0-7', false], ['5-1 * * * *', true], ['5-100 * * * *', false]
+  ])('range endpoints are checked against the field bounds: %j -> %p', (expression, expected) => {
+    expect(cronValidate(expression)).toBe(expected)
+  })
+
+  // The oracle is legacy's own `validate`: names, ranges, steps, six fields, junk and the odd cases it lets through.
+  test.each([
+    '* * * * *', '* * * * * *', '0 0 * * 0', '0 0 * * 7', '0 0 * * 8', '0 0 1 1 *', '0 0 0 * *', '0 0 32 * *', '0 0 * 13 *', '0 24 * * *', '60 * * * *',
+    '0 0 * jan *', '0 0 * January,Sep *', '0 0 * * mon', '0 0 * * Monday,Sat', '0 0 * * fri-sun', '0 0 * foo *', '1-5 * * * *', '5-1 * * * *',
+    '*/0 * * * *', '*/a * * * *', '1,2,3 * * * *', '1,,3 * * * *', '1/5 * * * *', '10-20/5 * * * *', '*/15 */2 * * *', '  0   0 * * *  ', '0 0 * * * * *',
+    '', ' ', 'abc', '@daily', '- - - - -', '-1 * * * *', '1.5 * * * *', '0 0 * * 1-5,0', '0 0 1-31/2 * *', '0 0 * 1-12 *', '0 0 * 0-12 *', '0 0 * * 0-7',
+    '* * * * * 1', '99 99 99 99 99 99', '0 0,12 * * *', '0 */6 * * *', 'a b c d e'
+  ])('same answer as legacy node-cron: %j', (expression) => {
+    expect(cronValidate(expression)).toBe(legacy.validate(expression))
+  })
+})
+
+// Documented deviation (porting/foundation.md): legacy lets a step filter out-of-range values after expanding the range; the port rejects the endpoint.
+test.each(['0-61/7 * * * *', '* 0-24/5 * * *', '* * 1-32/5 * *', '* * * 1-13/2 *', '* * * * 0-8/3'])('out-of-range endpoint with a step: legacy valid, port invalid: %j', (expression) => {
+  expect(legacy.validate(expression)).toBe(true)
+  expect(cronValidate(expression)).toBe(false)
+})

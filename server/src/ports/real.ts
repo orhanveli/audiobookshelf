@@ -1,0 +1,61 @@
+import { type BackgroundServices, idleService } from '../background'
+import { FfmpegRunner } from '../media/ffmpeg'
+import type { Plan3Ports } from '../ports'
+import { SocketService } from '../realtime/socket-service'
+import { TaskService } from '../realtime/task-service'
+import type { PortContext } from './context'
+import { noopPorts } from './noop'
+
+/** Production ports and their services. Each area replaces only its own lines (`// <port>: <area> replaces`), keeping the comment lines between them. */
+export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: BackgroundServices; sockets: SocketService } {
+  const noop = noopPorts(ctx.config, ctx.settings)
+  const sockets = new SocketService(ctx)
+  const binaries = new FfmpegRunner(ctx)
+  const ports: Plan3Ports = {
+    realtime: sockets,
+    // realtime: SH2
+    tasks: new TaskService(ctx),
+    // tasks: SH1
+    scan: noop.scan,
+    // scan: SC replaces
+    watcher: noop.watcher,
+    // watcher: WC replaces
+    cron: noop.cron,
+    // cron: WC replaces
+    podcastDownloads: noop.podcastDownloads,
+    // podcastDownloads: PD replaces
+    transcode: noop.transcode,
+    // transcode: MT replaces
+    mediaTools: noop.mediaTools,
+    // mediaTools: MT replaces
+    backups: noop.backups,
+    // backups: BN replaces
+    notifications: noop.notifications,
+    // notifications: BN replaces
+    email: noop.email
+    // email: BN replaces
+  }
+  const background: BackgroundServices = {
+    streams: idleService,
+    // streams: MT replaces
+    binaries,
+    // binaries: SH3
+    backups: idleService,
+    // backups: BN replaces
+    cron: idleService,
+    // cron: WC replaces
+    watcher: idleService,
+    // watcher: WC replaces
+    sockets,
+    // sockets: SH2
+    scan: idleService,
+    // scan: SC replaces
+    downloads: idleService,
+    // downloads: PD replaces
+    mediaTools: idleService,
+    // mediaTools: MT replaces
+    notifications: idleService
+    // notifications: BN replaces
+  }
+  return { ports, background, sockets }
+}

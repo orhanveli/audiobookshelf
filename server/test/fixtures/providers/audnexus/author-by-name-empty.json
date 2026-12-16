@@ -1,0 +1,20 @@
+{
+  "call": {
+    "provider": "Audnexus",
+    "method": "findAuthorByName",
+    "args": [
+      "qzxv wprtk blorft",
+      null,
+      3
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://api.audnex.us/authors?name=qzxv+wprtk+blorft",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "[]"
+    }
+  ],
+  "legacyOutput": null
+}

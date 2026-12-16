@@ -1,0 +1,38 @@
+{
+  "call": {
+    "provider": "OpenLibrary",
+    "method": "searchTitle",
+    "args": [
+      "Sense and Sensibility and Sea Monsters"
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://openlibrary.org//search.json?title=Sense%20and%20Sensibility%20and%20Sea%20Monsters",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"numFound\":1,\"start\":0,\"numFoundExact\":true,\"num_found\":1,\"documentation_url\":\"https://openlibrary.org/dev/docs/api/search\",\"q\":\"\",\"offset\":null,\"docs\":[{\"author_key\":[\"OL3906694A\",\"OL21594A\"],\"author_name\":[\"Ben H. Winters\",\"Jane Austen\"],\"cover_edition_key\":\"OL24790847M\",\"cover_height\":996,\"cover_i\":9278302,\"cover_width\":621,\"ebook_access\":\"printdisabled\",\"edition_count\":5,\"first_publish_year\":2009,\"has_fulltext\":true,\"ia\":[\"sensesensibility00wint_0\"],\"ia_collection\":[\"internetarchivebooks\",\"printdisabled\"],\"key\":\"/works/OL14903331W\",\"language\":[\"eng\"],\"public_scan_b\":false,\"title\":\"Sense and Sensibility and Sea Monsters\"}]}"
+    },
+    {
+      "url": "https://openlibrary.org//works/OL14903331W.json",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"description\": {\"type\": \"/type/text\", \"value\": \"\\\"As our story opens, the Dashwood sisters are evicted from their childhood home and sent to live on a mysterious island full of savage creatures and dark secrets. While sensible Elinor falls in love with Edward Ferrars, her romantic sister Marianne is courted by both the handsome Willoughby and the hideous man-monster Colonel Brandon. Can the Dashwood sisters triumph over meddlesome matriarchs and unscrupulous rogues to find true love? Or will they fall prey to the tentacles that are forever snapping at their heels?\\\"--P. [4] of cover.\"}, \"covers\": [9278302], \"key\": \"/works/OL14903331W\", \"authors\": [{\"type\": {\"key\": \"/type/author_role\"}, \"author\": {\"key\": \"/authors/OL3906694A\"}}, {\"type\": {\"key\": \"/type/author_role\"}, \"author\": {\"key\": \"/authors/OL21594A\"}}], \"title\": \"Sense and Sensibility and Sea Monsters\", \"subjects\": [\"Humor, form, parodies\", \"Fiction, horror\", \"Parodies, imitations\", \"Young women\", \"Fiction\", \"Sisters\", \"Courtship\", \"Monsters\", \"Islands\", \"Social classes\", \"nyt:trade-fiction-paperback=2009-10-04\", \"New York Times bestseller\", \"Families\", \"Inheritance and succession\", \"Parodies\", \"Sea monsters\"], \"type\": {\"key\": \"/type/work\"}, \"genres\": [\"/tags/OL171T\"], \"latest_revision\": 14, \"revision\": 14, \"created\": {\"type\": \"/type/datetime\", \"value\": \"2010-03-11T23:58:17.208144\"}, \"last_modified\": {\"type\": \"/type/datetime\", \"value\": \"2026-09-07T12:28:47.231109\"}}"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "title": "Sense and Sensibility and Sea Monsters",
+      "author": "Ben H. Winters, Jane Austen",
+      "publishedYear": "2009",
+      "edition": "OL24790847M",
+      "cover": "https://covers.openlibrary.org/b/OLID/OL24790847M-L.jpg",
+      "id": "OL14903331W",
+      "key": "/works/OL14903331W",
+      "covers": [
+        "https://covers.openlibrary.org/b/id/9278302-L.jpg"
+      ],
+      "description": "\"As our story opens, the Dashwood sisters are evicted from their childhood home and sent to live on a mysterious island full of savage creatures and dark secrets. While sensible Elinor falls in love with Edward Ferrars, her romantic sister Marianne is courted by both the handsome Willoughby and the hideous man-monster Colonel Brandon. Can the Dashwood sisters triumph over meddlesome matriarchs and unscrupulous rogues to find true love? Or will they fall prey to the tentacles that are forever snapping at their heels?\"--P. [4] of cover."
+    }
+  ]
+}

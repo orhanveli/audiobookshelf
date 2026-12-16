@@ -1,0 +1,74 @@
+{
+  "36320c2b-22ea-40c4-a968-5cedeb9e4b35": {
+    "results": [
+      {
+        "id": "7ae8a326-77b4-473d-910c-7a76794365a2",
+        "ino": "264271921",
+        "oldLibraryItemId": null,
+        "libraryId": "0d9693ea-6530-4308-81d2-031badf5d98f",
+        "folderId": "d8158dc5-1e20-4b65-8604-e66223f2aa25",
+        "path": "/private/tmp/abs-contract-media/books/Author One/Series A/Book 1",
+        "relPath": "Author One/Series A/Book 1",
+        "isFile": false,
+        "mtimeMs": 1796753900817,
+        "ctimeMs": 1796753900817,
+        "birthtimeMs": 1796749777761,
+        "addedAt": 1796753910502,
+        "updatedAt": 1796753910600,
+        "isMissing": false,
+        "isInvalid": false,
+        "mediaType": "book",
+        "media": {
+          "id": "2105e8ff-2653-49aa-aa62-ae5fa77ede69",
+          "metadata": {
+            "title": "Book 1",
+            "titleIgnorePrefix": "Book 1",
+            "subtitle": null,
+            "authorName": "Author One",
+            "authorNameLF": "One, Author",
+            "narratorName": "Narrator Two",
+            "seriesName": "Series A #1",
+            "genres": [
+              "Fiction"
+            ],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": false,
+            "abridged": false,
+            "series": {
+              "id": "36320c2b-22ea-40c4-a968-5cedeb9e4b35",
+              "name": "Series A",
+              "sequence": "1"
+            }
+          },
+          "coverPath": null,
+          "tags": [
+            "adult"
+          ],
+          "numTracks": 2,
+          "numAudioFiles": 2,
+          "numChapters": 2,
+          "duration": 6.112654,
+          "size": 18898
+        },
+        "numFiles": 2,
+        "size": 18898
+      }
+    ],
+    "total": 1,
+    "limit": 0,
+    "page": 0,
+    "sortDesc": false,
+    "filterBy": "series.MzYzMjBjMmItMjJlYS00MGM0LWE5NjgtNWNlZGViOWU0YjM1",
+    "mediaType": "book",
+    "minified": true,
+    "collapseseries": false,
+    "include": "",
+    "offset": 0
+  }
+}
