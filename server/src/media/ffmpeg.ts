@@ -73,7 +73,25 @@ async function readLines(stream: ReadableStream<Uint8Array>, onLine: (line: stri
     current = lines.pop()!
     for (const line of lines) onLine(line)
   }
+  current += decoder.decode() // the bytes held back for a split character
   if (current) onLine(current)
+}
+
+// Legacy `BinaryManager.defaultRequiredBinaries` executables (`managers/BinaryManager.js:324-325`), in legacy's order.
+const BINARIES = [
+  { name: 'ffmpeg', envVariable: 'FFMPEG_PATH', key: 'ffmpegPath' },
+  { name: 'ffprobe', envVariable: 'FFPROBE_PATH', key: 'ffprobePath' }
+] as const
+type BinaryName = (typeof BINARIES)[number]['name']
+
+/**
+ * Legacy `Binary.find` steps 1-2 (`managers/BinaryManager.js:239-246`): the env path if the file exists, else the first one on PATH.
+ * No version check, and steps 3-4 (legacy's own download folders) are not ported (`porting/media.md`).
+ */
+async function findBinary(name: BinaryName, configured: string | undefined): Promise<string | null> {
+  if (configured && (await Bun.file(configured).exists())) return configured
+  const onPath = Bun.which(name)
+  return onPath && (await Bun.file(onPath).exists()) ? onPath : null
 }
 
 /**
@@ -83,29 +101,46 @@ async function readLines(stream: ReadableStream<Uint8Array>, onLine: (line: stri
 export class FfmpegRunner {
   /** Running children, each with its kill function. */
   private readonly children = new Map<Subprocess, () => void>()
+  /** Paths `start()` resolved, like legacy rewriting `process.env.FFMPEG_PATH` / `FFPROBE_PATH`. */
+  private readonly resolved: Partial<Record<BinaryName, string>> = {}
 
   constructor(private readonly ctx: Pick<PortContext, 'config'>) {}
 
-  /** Resolved path: `FFMPEG_PATH`, else `Bun.which('ffmpeg')`, else the bare name. */
+  /** The path `start()` found; before `start()` (or when none was found) `FFMPEG_PATH`, else `Bun.which('ffmpeg')`, else the bare name. */
   get ffmpegPath(): string {
-    return this.ctx.config.ffmpegPath ?? Bun.which('ffmpeg') ?? 'ffmpeg'
+    return this.resolved.ffmpeg ?? this.ctx.config.ffmpegPath ?? Bun.which('ffmpeg') ?? 'ffmpeg'
   }
 
-  /** Resolved path: `FFPROBE_PATH`, else `Bun.which('ffprobe')`, else the bare name. */
+  /** The path `start()` found; before `start()` (or when none was found) `FFPROBE_PATH`, else `Bun.which('ffprobe')`, else the bare name. */
   get ffprobePath(): string {
-    return this.ctx.config.ffprobePath ?? Bun.which('ffprobe') ?? 'ffprobe'
+    return this.resolved.ffprobe ?? this.ctx.config.ffprobePath ?? Bun.which('ffprobe') ?? 'ffprobe'
   }
 
   /**
-   * Legacy `BinaryManager.findRequiredBinaries` log lines (`managers/BinaryManager.js:400-415`), path lookup only: no version
-   * check and no download (the Docker image ships ffmpeg); a missing binary is logged and start still resolves.
+   * Legacy `BinaryManager.init` (`managers/BinaryManager.js:337-364`), path lookup only (no download, `porting/media.md`).
+   * `SKIP_BINARIES_CHECK=1`: no lookup, and an unset `FFMPEG_PATH` / `FFPROBE_PATH` fails the start-up (legacy: fatal, exit 1).
+   * Otherwise each binary is looked up and logged as `findRequiredBinaries` does (`:400-415`); a missing one is logged and start still resolves.
    */
   async start(): Promise<void> {
+    const { config } = this.ctx
+    if (config.skipBinariesCheck) {
+      for (const { envVariable, key } of BINARIES) {
+        if (!config[key]) {
+          const message = `[BinaryManager] Environment variable ${envVariable} must be set`
+          logger.fatal(message)
+          throw new Error(message)
+        }
+      }
+      logger.info('[BinaryManager] Skipping check for binaries')
+      return
+    }
     const missing: string[] = []
-    for (const [name, path] of [['ffmpeg', this.ffmpegPath], ['ffprobe', this.ffprobePath]] as const) {
-      // The bare name means PATH had none: a file of that name in the working directory is not what spawn would run.
-      if (path !== name && (await Bun.file(path).exists())) {
+    for (const { name, envVariable, key } of BINARIES) {
+      const path = await findBinary(name, config[key])
+      if (path) {
         logger.info(`[BinaryManager] Found valid executable ${name} at ${path}`)
+        if (config[key] !== path) logger.info(`[BinaryManager] Updating process.env.${envVariable}`)
+        this.resolved[name] = path
       } else {
         logger.info(`[BinaryManager] ${name} not found or not a valid version`)
         missing.push(name)
@@ -142,7 +177,8 @@ export class FfmpegRunner {
         if (progress) opts.onProgress!(progress)
       })
       await proc.exited
-      return { code: proc.exitCode, killed, stderrTail }
+      // A kill that lands after ffmpeg finished (stderr closed, not yet deregistered) does not make a finished run `killed`.
+      return { code: proc.exitCode, killed: killed && proc.signalCode === 'SIGKILL', stderrTail }
     } catch (error) {
       kill() // a throwing callback must not leave the child running
       await proc.exited
@@ -155,20 +191,16 @@ export class FfmpegRunner {
 
   /**
    * Legacy `libs/nodeFfprobe`: its arguments, the parsed JSON (with `-show_error`, a file ffprobe cannot read answers
-   * `{ error: { code, string } }`), or rejects when ffprobe cannot run or its output is not JSON (with the stderr text when there is one).
-   * The file is passed after `-i` (legacy: bare last argument; same output) so a name starting with `-` is never an option.
+   * `{ error: { code, string } }`), or rejects when ffprobe cannot run or with the `JSON.parse` error (legacy never reads stderr).
+   * The file is passed after `-i` (legacy: bare last argument; same output) so a name starting with `-` is never an option (`porting/media.md`).
    */
   async ffprobeJson(file: string): Promise<Record<string, unknown>> {
     const args = ['-hide_banner', '-loglevel', 'fatal', '-show_error', '-show_format', '-show_streams', '-show_programs', '-show_chapters', '-show_private_data', '-print_format', 'json', '-i', file]
-    const proc = Bun.spawn([this.ffprobePath, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+    const proc = Bun.spawn([this.ffprobePath, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' })
     this.children.set(proc, () => proc.kill('SIGKILL'))
     try {
-      const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
-      try {
-        return JSON.parse(stdout)
-      } catch (error) {
-        throw stderr.trim() ? new Error(stderr.trim()) : error
-      }
+      const [stdout] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
+      return JSON.parse(stdout)
     } finally {
       this.children.delete(proc)
     }

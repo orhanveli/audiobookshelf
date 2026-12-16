@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test'
-import { copyFile, mkdtemp, stat } from 'node:fs/promises'
+import { chmod, copyFile, mkdtemp, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig } from '../../src/config'
@@ -14,8 +14,10 @@ const runnerWith = (env: Record<string, string | undefined> = {}) =>
   new FfmpegRunner({ config: loadConfig({ FFMPEG_PATH: process.env.FFMPEG_PATH, FFPROBE_PATH: process.env.FFPROBE_PATH, ...env }) })
 const runner = runnerWith()
 const tempDir = () => mkdtemp(join(tmpdir(), 'abs-ffmpeg-'))
-// A 60 s input read at native rate (`-re`): runs until killed. The frequency makes its command line findable in `ps`.
-const longRun = (freq: number) => ['-re', '-f', 'lavfi', '-i', `sine=f=${freq}:d=60`, '-f', 'null', '-']
+// A 60 s input read at native rate (`-re`): runs until killed. A per-run frequency makes its command line findable in `ps`,
+// even while the same test file runs in another worktree.
+const FREQ = 1000 + Math.floor(Math.random() * 8000) * 10
+const longRun = (n: number) => ['-re', '-f', 'lavfi', '-i', `sine=f=${FREQ + n}:d=60`, '-f', 'null', '-']
 const runningWith = async (marker: string) => (await new Response(Bun.spawn(['ps', '-A', '-o', 'args=']).stdout).text()).split('\n').filter((l) => l.includes(marker))
 
 afterEach(() => runner.stop())
@@ -73,23 +75,24 @@ test('abort kills the child: result killed true, no process left', async () => {
   const controller = new AbortController()
   setTimeout(() => controller.abort(), 200)
   const started = Date.now()
-  const result = await runner.ffmpeg(longRun(1231), { signal: controller.signal })
+  const result = await runner.ffmpeg(longRun(1), { signal: controller.signal })
   expect(result).toMatchObject({ code: null, killed: true })
   expect(Date.now() - started).toBeLessThan(10_000)
-  expect(await runningWith('sine=f=1231:d=60')).toEqual([])
+  expect(await runningWith(`sine=f=${FREQ + 1}:d=60`)).toEqual([])
 })
 
 test('an already aborted signal kills the child at once', async () => {
-  const result = await runner.ffmpeg(longRun(1232), { signal: AbortSignal.abort() })
+  const result = await runner.ffmpeg(longRun(2), { signal: AbortSignal.abort() })
   expect(result).toMatchObject({ code: null, killed: true })
 })
 
 test('stop kills every running child', async () => {
-  const runs = [runner.ffmpeg(longRun(1233)), runner.ffmpeg(longRun(1234))]
+  const runs = [runner.ffmpeg(longRun(3)), runner.ffmpeg(longRun(4))]
   await Bun.sleep(200)
-  expect(await runningWith('sine=f=123')).toHaveLength(2)
+  const ours = async () => [...(await runningWith(`sine=f=${FREQ + 3}:`)), ...(await runningWith(`sine=f=${FREQ + 4}:`))]
+  expect(await ours()).toHaveLength(2)
   await runner.stop()
-  expect(await runningWith('sine=f=123')).toEqual([])
+  expect(await ours()).toEqual([])
   for (const result of await Promise.all(runs)) expect(result).toMatchObject({ code: null, killed: true })
 })
 
@@ -134,6 +137,14 @@ test('ffprobeJson answers the error object for a missing file and rejects when f
   await expect(runnerWith({ FFPROBE_PATH: '/nonexistent/ffprobe' }).ffprobeJson(TINY_MP3)).rejects.toThrow()
 })
 
+test('ffprobeJson rejects with the JSON.parse error when the output is not JSON (legacy ignores stderr)', async () => {
+  const fake = join(await tempDir(), 'ffprobe')
+  await writeFile(fake, '#!/bin/sh\necho "not json"\necho "some stderr text" >&2\n')
+  await chmod(fake, 0o755)
+  const rejection = runnerWith({ FFPROBE_PATH: fake }).ffprobeJson(TINY_MP3)
+  await expect(rejection).rejects.toBeInstanceOf(SyntaxError)
+})
+
 test('extractCoverArt writes the attached picture and resolves the output path; resolves false for tiny.mp3 (no picture)', async () => {
   const dir = await tempDir()
   const output = join(dir, 'new-dir', 'cover.jpg') // the folder is created, like legacy's ensureDir
@@ -168,32 +179,80 @@ test("the arguments of extractCoverArt equal legacy's", async () => {
   }
 })
 
-test('start logs the resolved ffmpeg and ffprobe paths; a missing binary logs an error naming it and start still resolves', async () => {
-  const infos = spyOn(logger, 'info').mockImplementation(() => {})
-  const errors = spyOn(logger, 'error').mockImplementation(() => {})
-  try {
-    await runner.start()
-    expect(infos.mock.calls.map((c) => c[0])).toEqual([
-      `[BinaryManager] Found valid executable ffmpeg at ${runner.ffmpegPath}`,
-      `[BinaryManager] Found valid executable ffprobe at ${runner.ffprobePath}`
-    ])
-    expect(errors).not.toHaveBeenCalled()
-    infos.mockClear()
+const ON_PATH = { ffmpeg: Bun.which('ffmpeg'), ffprobe: Bun.which('ffprobe') }
 
-    const missing = runnerWith({ FFMPEG_PATH: '/nonexistent' })
-    expect(missing.ffmpegPath).toBe('/nonexistent')
-    await missing.start()
-    expect(infos.mock.calls.map((c) => c[0])).toEqual(['[BinaryManager] ffmpeg not found or not a valid version', `[BinaryManager] Found valid executable ffprobe at ${missing.ffprobePath}`])
-    expect(errors.mock.calls.map((c) => c[0])).toEqual(['[BinaryManager] Failed to find or install required binaries: ffmpeg'])
+/** Runs `start()` on a fresh runner and answers the log lines it wrote, as `[level, message]`. */
+async function startLogs(env: Record<string, string | undefined>) {
+  const lines: [string, unknown][] = []
+  const spies = (['info', 'error', 'fatal'] as const).map((level) => spyOn(logger, level).mockImplementation((...args: unknown[]) => void lines.push([level, args[0]])))
+  const subject = runnerWith(env)
+  try {
+    return { subject, lines, error: await subject.start().then(() => null, (e: Error) => e) }
   } finally {
-    infos.mockRestore()
-    errors.mockRestore()
+    for (const spy of spies) spy.mockRestore()
+  }
+}
+
+test('start logs where it found ffmpeg and ffprobe and keeps those paths', async () => {
+  const { subject, lines, error } = await startLogs({})
+  expect(error).toBeNull()
+  expect(lines).toEqual([
+    ['info', `[BinaryManager] Found valid executable ffmpeg at ${subject.ffmpegPath}`],
+    ...(process.env.FFMPEG_PATH ? [] : [['info', '[BinaryManager] Updating process.env.FFMPEG_PATH'] as [string, string]]),
+    ['info', `[BinaryManager] Found valid executable ffprobe at ${subject.ffprobePath}`],
+    ...(process.env.FFPROBE_PATH ? [] : [['info', '[BinaryManager] Updating process.env.FFPROBE_PATH'] as [string, string]])
+  ])
+})
+
+// Legacy `Binary.find`: an env path whose file does not exist falls through to PATH, and the env var is rewritten.
+test.skipIf(!ON_PATH.ffmpeg || !ON_PATH.ffprobe)('a set but missing FFMPEG_PATH / FFPROBE_PATH falls back to PATH', async () => {
+  const { subject, lines, error } = await startLogs({ FFMPEG_PATH: '/nonexistent/ffmpeg', FFPROBE_PATH: '/nonexistent/ffprobe' })
+  expect(error).toBeNull()
+  expect(lines).toEqual([
+    ['info', `[BinaryManager] Found valid executable ffmpeg at ${ON_PATH.ffmpeg}`],
+    ['info', '[BinaryManager] Updating process.env.FFMPEG_PATH'],
+    ['info', `[BinaryManager] Found valid executable ffprobe at ${ON_PATH.ffprobe}`],
+    ['info', '[BinaryManager] Updating process.env.FFPROBE_PATH']
+  ])
+  expect([subject.ffmpegPath, subject.ffprobePath]).toEqual([ON_PATH.ffmpeg!, ON_PATH.ffprobe!])
+})
+
+test('a binary found nowhere logs an error naming it and start still resolves', async () => {
+  // Bun.which reads the PATH the process started with: run start() in a child whose PATH is empty.
+  const src = (f: string) => JSON.stringify(join(import.meta.dir, '../../src', f))
+  const script = `import { FfmpegRunner } from ${src('media/ffmpeg.ts')}; import { loadConfig } from ${src('config.ts')}
+await new FfmpegRunner({ config: loadConfig({ FFMPEG_PATH: '/nonexistent/ffmpeg' }) }).start(); console.log('resolved')`
+  const proc = Bun.spawn([process.execPath, '-e', script], { env: { PATH: '' }, stdout: 'pipe', stderr: 'pipe' })
+  const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+  const lines = (stdout + stderr).split('\n').map((l) => l.replace(/^\[[^\]]+\] /, '')).filter(Boolean)
+  expect(lines.sort()).toEqual([
+    'ERROR: [BinaryManager] Failed to find or install required binaries: ffmpeg, ffprobe',
+    'INFO: [BinaryManager] ffmpeg not found or not a valid version',
+    'INFO: [BinaryManager] ffprobe not found or not a valid version',
+    'resolved'
+  ])
+})
+
+test('SKIP_BINARIES_CHECK=1 logs the skip line, looks nothing up and uses the env paths', async () => {
+  const { subject, lines, error } = await startLogs({ SKIP_BINARIES_CHECK: '1', FFMPEG_PATH: '/opt/ff/ffmpeg', FFPROBE_PATH: '/opt/ff/ffprobe' })
+  expect(error).toBeNull()
+  expect(lines).toEqual([['info', '[BinaryManager] Skipping check for binaries']])
+  expect([subject.ffmpegPath, subject.ffprobePath]).toEqual(['/opt/ff/ffmpeg', '/opt/ff/ffprobe'])
+})
+
+test('SKIP_BINARIES_CHECK=1 with an env path unset fails the start with legacy fatal line', async () => {
+  for (const [env, variable] of [
+    [{ FFMPEG_PATH: undefined, FFPROBE_PATH: undefined }, 'FFMPEG_PATH'],
+    [{ FFMPEG_PATH: '/opt/ff/ffmpeg', FFPROBE_PATH: undefined }, 'FFPROBE_PATH']
+  ] as const) {
+    const { lines, error } = await startLogs({ SKIP_BINARIES_CHECK: '1', ...env })
+    const message = `[BinaryManager] Environment variable ${variable} must be set`
+    expect(lines).toEqual([['fatal', message]])
+    expect(error?.message).toBe(message)
   }
 })
 
-test('paths come from config, else PATH', () => {
+test('before start, paths come from the env, else PATH', () => {
   expect(runnerWith({ FFMPEG_PATH: '/opt/ff/ffmpeg', FFPROBE_PATH: '/opt/ff/ffprobe' })).toMatchObject({ ffmpegPath: '/opt/ff/ffmpeg', ffprobePath: '/opt/ff/ffprobe' })
-  const fromPath = runnerWith({ FFMPEG_PATH: undefined, FFPROBE_PATH: undefined })
-  expect(fromPath.ffmpegPath).toBe(Bun.which('ffmpeg') ?? 'ffmpeg')
-  expect(fromPath.ffprobePath).toBe(Bun.which('ffprobe') ?? 'ffprobe')
+  if (ON_PATH.ffmpeg) expect(runnerWith({ FFMPEG_PATH: undefined }).ffmpegPath).toBe(ON_PATH.ffmpeg)
 })
