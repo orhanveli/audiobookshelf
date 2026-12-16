@@ -3,7 +3,7 @@ import { parseShard, runGroups, selectShard } from '../src/run'
 import type { ContractCase } from '../src/types'
 
 const kase = (over: Partial<ContractCase> = {}): ContractCase => ({ name: 't', method: 'GET', path: '/x', as: 'root', ...over })
-const names = (groups: { cases: ContractCase[] }[]) => groups.map((g) => g.cases.map((c) => c.name))
+const names = (groups: { cases: { name: string }[] }[]) => groups.map((g) => g.cases.map((c) => c.name))
 
 describe('pairGroup', () => {
   test('isolated cases with the same pairGroup share one group, in input order', () => {

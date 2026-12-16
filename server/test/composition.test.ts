@@ -73,7 +73,7 @@ test('buildDeps starts nothing: a socket connect to an app served from its deps 
   } finally {
     rmSync(startDir, { recursive: true, force: true })
   }
-})
+}, 20_000) // above the 10 s exit limit (Bun's default test timeout is 5 s)
 
 test("buildDeps fails at start-up when the binaries or sockets slot is not SH's own service", async () => {
   const createPorts = real.createPorts

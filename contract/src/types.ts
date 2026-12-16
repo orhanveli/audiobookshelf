@@ -15,12 +15,27 @@ export interface ContractRequest {
   body?: unknown
   /**
    * A `multipart/form-data` body instead of `body` (the runner lets `fetch` set the content type and its boundary). Field values
-   * get the same placeholders as `body`; an array value sends the field once per entry, in order. File contents are sent as given (UTF-8).
+   * get the same placeholders as `body`; an array value sends the field once per entry, in order. A file's `content` is sent as
+   * given (UTF-8); `contentBase64` instead sends those decoded bytes (binary uploads).
    */
-  multipart?: { fields?: Record<string, string | string[]>; files?: Array<{ field: string; filename: string; content: string }> }
+  multipart?: { fields?: Record<string, string | string[]>; files?: MultipartFile[] }
   /** Extra request headers, names are case-insensitive. An `Authorization` here wins over the runner's Bearer token for `as` (so a case can send a bad or malformed one). */
   headers?: Record<string, string>
 }
+
+export interface MultipartFile {
+  field: string
+  filename: string
+  content?: string
+  contentBase64?: string
+}
+
+/**
+ * Table name -> regex sources applied to that table's string column values on both sides before the `dbTables` comparison
+ * (each match becomes `<MASKED>`), for values that differ by construction (inodes and file times inside JSON columns). Add a
+ * reason comment next to each entry, like `bodyMasks`.
+ */
+export type DbMasks = Record<string, string[]>
 
 export interface ContractCase extends ContractRequest {
   name: string
@@ -31,6 +46,7 @@ export interface ContractCase extends ContractRequest {
   mutates?: boolean
   /** Tables compared (rows ordered by rowid) after a mutating case. */
   dbTables?: string[]
+  dbMasks?: DbMasks
   /**
    * Environment variables for both servers in this case (`ALLOW_CORS`, `ALLOW_IFRAME`, ...), on top of the harness's own.
    * The harness's variables (PORT, CONFIG_PATH, ...) cannot be set here. A case with `env` gets a fresh server pair.
@@ -74,8 +90,60 @@ export interface Captured {
 }
 
 export interface Diff {
-  kind: 'status' | 'header' | 'body' | 'db' | 'file'
+  kind: 'status' | 'header' | 'body' | 'db' | 'file' | 'socket'
   path?: string
   legacy: unknown
   next: unknown
 }
+
+/** `'root'` is `/socket.io/`, `'base'` is `<ROUTER_BASE_PATH>/socket.io/`. */
+export type SocketMount = 'root' | 'base'
+
+export interface SocketClientSpec {
+  /** `'anon'` connects without sending `auth`. */
+  as: Actor
+  /** Default `'base'`. */
+  mount?: SocketMount
+  /** Default: the client's default (polling, then upgrade). */
+  transport?: 'websocket' | 'polling'
+  /** Token sent with `auth` instead of the actor's access token (`{{refreshToken}}`, a literal bad token, `{{var:x}}`). */
+  authToken?: string
+}
+
+export type SocketStep =
+  /** Connect the named client and, unless `'anon'`, emit `auth` with its token. */
+  | { connect: string }
+  /** Placeholders as in HTTP bodies (`{{accessToken}}` is the emitting client's actor's). */
+  | { client: string; emit: string; args?: unknown[] }
+  /**
+   * Wait for the next not yet awaited `event` on that client (default 5000 ms). Not received on the new server: a diff of
+   * kind `socket`; on legacy: a harness error (the case is wrong).
+   */
+  | { client: string; waitFor: string; timeoutMs?: number }
+  /** Sent to the same server; the response is not compared. */
+  | { http: ContractRequest }
+  | { disconnect: string }
+  | { sleep: number }
+
+export interface SocketCase {
+  /** Starts with `'sockets: '`. */
+  name: string
+  clients: Record<string, SocketClientSpec>
+  steps: SocketStep[]
+  /** Events recorded per client (default: every event except the engine's own). */
+  record?: Record<string, string[]>
+  /** JSON pointers into the transcript `/<client>/<index>/args/...` allowed to differ; reason comment next to each, like `allow`. For `dbTables` diffs, `/<table>/<rowIndex>/<column>`. */
+  allow?: string[]
+  /** Wait after the last step before comparing (default 300 ms). */
+  settleMs?: number
+  mutates?: boolean
+  pairGroup?: string
+  env?: Record<string, string>
+  setup?: ContractRequest[]
+  dbTables?: string[]
+  dbMasks?: DbMasks
+}
+
+/** Any case the runner runs: an HTTP case or a socket case (it has `steps`). */
+export type AnyCase = ContractCase | SocketCase
+export const isSocketCase = (c: AnyCase): c is SocketCase => 'steps' in c
