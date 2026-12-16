@@ -125,7 +125,7 @@ export const socketCases: SocketCase[] = [
   {
     name: 'sockets: set_log_listener: invalid level ignored',
     clients: { c: { as: 'admin' } },
-    // A user's media update is refused with an error log line; with no listener registered no `log` event follows.
+    // A user's media update is refused with a warn log line; with no listener registered no `log` event follows.
     steps: [{ connect: 'c' }, { client: 'c', waitFor: 'init' }, { client: 'c', emit: 'set_log_listener', args: ['debug'] }, { http: { method: 'PATCH', path: `/api/items/${book1}/media`, as: 'user', body: { metadata: { title: 'X' } } } }, { sleep: 500 }],
     record: { c: ['log'] }
   },
