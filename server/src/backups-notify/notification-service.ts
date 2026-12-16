@@ -46,10 +46,13 @@ export class NotificationService implements NotificationPort, BackgroundService 
   /** Pending sends are dropped, as legacy drops them on exit. */
   stop(): Promise<void> {
     this.stopped = true
-    if (this.delayTimer) clearTimeout(this.delayTimer)
-    this.delayTimer = null
     this.notificationQueue = []
-    this.sendingNotification = false
+    // A send still running keeps `sendingNotification` until it ends (`notificationFinished`), so sends stay one at a time.
+    if (this.delayTimer) {
+      clearTimeout(this.delayTimer)
+      this.delayTimer = null
+      this.sendingNotification = false
+    }
     return Promise.resolve()
   }
 
@@ -120,12 +123,15 @@ export class NotificationService implements NotificationPort, BackgroundService 
     const fired = new Map<string, Partial<Notification>>()
     for (const notification of activeFor(settings, eventName)) {
       logger.debug(`[NotificationManager] triggerNotification: Sending ${eventName} notification ${notification.id}`)
-      const success = intentionallyFail ? false : await this.sendNotification(settings.appriseApiUrl, notification, eventData)
+      const success = intentionallyFail ? false : await this.sendNotification(notification, eventData)
+      // Legacy updates its live objects after the send: the notification as edited meanwhile, the current maxFailedAttempts.
+      const live = await this.ctx.settings.getNotificationSettings()
+      const base = live.notifications.find((n) => n.id === notification.id) ?? notification
       // `Notification.updateNotificationFired(success)`
-      const numConsecutiveFailedAttempts = success ? 0 : notification.numConsecutiveFailedAttempts + 1
-      const f: Partial<Notification> = { lastFiredAt: Date.now(), lastAttemptFailed: !success, numConsecutiveFailedAttempts, numTimesFired: notification.numTimesFired + 1 }
+      const numConsecutiveFailedAttempts = success ? 0 : base.numConsecutiveFailedAttempts + 1
+      const f: Partial<Notification> = { lastFiredAt: Date.now(), lastAttemptFailed: !success, numConsecutiveFailedAttempts, numTimesFired: base.numTimesFired + 1 }
       if (!success) {
-        if (numConsecutiveFailedAttempts >= settings.maxFailedAttempts) {
+        if (numConsecutiveFailedAttempts >= live.maxFailedAttempts) {
           logger.error(`[NotificationManager] triggerNotification: ${notification.eventName}/${notification.id} reached max failed attempts`)
           f.enabled = false
         } else {
@@ -151,8 +157,7 @@ export class NotificationService implements NotificationPort, BackgroundService 
       logger.error(`[NotificationManager] sendTestNotification: Event not found ${notification.eventName}`)
       return false
     }
-    const { appriseApiUrl } = await this.ctx.settings.getNotificationSettings()
-    return this.sendNotification(appriseApiUrl ?? '', notification, event.testData)
+    return this.sendNotification(notification, event.testData)
   }
 
   /** Legacy `isUseable` + `getHasActiveNotificationsForEvent` guard of every `on<Event>` handler. */
@@ -183,6 +188,7 @@ export class NotificationService implements NotificationPort, BackgroundService 
   private notificationFinished(delay: number): void {
     if (this.stopped) {
       this.sendingNotification = false
+      this.notificationQueue = []
       return
     }
     this.delayTimer = setTimeout(() => {
@@ -193,8 +199,9 @@ export class NotificationService implements NotificationPort, BackgroundService 
     }, delay)
   }
 
-  /** `Notification.getApprisePayload` posted to the Apprise API; any failure (network, timeout, non-2xx) is false. */
-  private async sendNotification(appriseApiUrl: string, notification: Notification, eventData: EventData = {}): Promise<boolean> {
+  /** `Notification.getApprisePayload` posted to the Apprise API read at send time, as legacy; any failure (network, timeout, non-2xx, no URL) is false. */
+  private async sendNotification(notification: Notification, eventData: EventData = {}): Promise<boolean> {
+    const { appriseApiUrl } = await this.ctx.settings.getNotificationSettings()
     const payload = {
       urls: notification.urls,
       title: replaceVariablesInTemplate(notification.titleTemplate, eventData),
@@ -202,7 +209,7 @@ export class NotificationService implements NotificationPort, BackgroundService 
     }
     try {
       // Deliberately unguarded, as legacy (Plan 2 owner decision 1, services/admin/notifications.ts:122). A private-address guard goes here.
-      const res = await fetch(appriseApiUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(this.sendTimeoutMs) })
+      const res = await fetch(appriseApiUrl ?? '', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(this.sendTimeoutMs) })
       // axios rejects any status outside 2xx with this message.
       if (!res.ok) throw new Error(`Request failed with status code ${res.status}`)
       logger.debug(`[NotificationManager] sendNotification: ${notification.eventName}/${notification.id} response=`, await res.text())

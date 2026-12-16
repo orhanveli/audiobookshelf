@@ -5,25 +5,25 @@ import type { PodcastEpisodeRow } from '../../src/db/schema'
 import type { LibraryItemExpanded } from '../../src/ports'
 import type { PortContext } from '../../src/ports/context'
 import { SERVER_VERSION } from '../../src/version'
-import { logPrefix, logs, makeApp, useTempDir } from '../auth/helpers'
+import { BASE, login, logPrefix, logs, makeApp, useTempDir } from '../auth/helpers'
 import { recordingPorts } from '../helpers/recording-ports'
 
 useTempDir()
 
 type Received = { body: unknown; contentType: string | null }
-let sink: ReturnType<typeof Bun.serve> | undefined
+const sinks: Array<ReturnType<typeof Bun.serve>> = []
 let service: NotificationService | undefined
 
 afterEach(async () => {
   await service?.stop()
-  await sink?.stop(true)
-  sink = service = undefined
+  service = undefined
+  while (sinks.length) await sinks.pop()!.stop(true)
 })
 
 /** The Apprise API: records each post; `answer` decides the response (default 200 `{}`). */
 function startSink(answer: (n: number) => Response | Promise<Response> = () => Response.json({})) {
   const received: Received[] = []
-  sink = Bun.serve({
+  const sink = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
     fetch: async (req) => {
@@ -31,6 +31,7 @@ function startSink(answer: (n: number) => Response | Promise<Response> = () => R
       return answer(received.length)
     }
   })
+  sinks.push(sink)
   return { url: `http://127.0.0.1:${sink.port}/notify`, received }
 }
 
@@ -265,4 +266,77 @@ test('a notification edited while a send runs keeps the edit; only the fired fie
   const after = await stored()
   expect(after.notifications).toHaveLength(1)
   expect(after.notifications[0]).toMatchObject({ id: 'n1', titleTemplate: 'edited', numTimesFired: 1 })
+})
+
+/** A sink whose first `n` answers wait until `release()`. */
+function gatedSink(status = 200) {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  let inFlight = 0
+  let maxInFlight = 0
+  const sink = startSink(async () => {
+    maxInFlight = Math.max(maxInFlight, ++inFlight)
+    await gate
+    inFlight--
+    return status === 200 ? Response.json({}) : new Response('no', { status })
+  })
+  return { ...sink, release, maxInFlight: () => maxInFlight }
+}
+
+test('maxFailedAttempts is read after each send, as legacy reads it live (lowered mid-send: disabled)', async () => {
+  const { url, received, release } = gatedSink(500)
+  const { service, deps, stored } = await setup({ appriseApiUrl: url, notifications: [notification({ numConsecutiveFailedAttempts: 2 })] })
+  const sending = service.fireTestEvent(false)
+  await until(() => received.length === 1)
+  await deps.settings.saveNotificationSettings({ ...(await stored()), maxFailedAttempts: 3 })
+  release()
+  await sending
+  expect((await stored()).notifications[0]).toMatchObject({ enabled: false, numConsecutiveFailedAttempts: 3 })
+  expect(errorLines().map(([m]) => m)).toContain('[NotificationManager] triggerNotification: onTest/n1 reached max failed attempts')
+})
+
+test('the Apprise URL is read at each send, as legacy (changed between two notifications of one event)', async () => {
+  const first = gatedSink()
+  const second = startSink()
+  const { service, deps, stored } = await setup({ appriseApiUrl: first.url, notifications: [notification(), notification({ id: 'n2' })] })
+  const sending = service.fireTestEvent(false)
+  await until(() => first.received.length === 1)
+  await deps.settings.saveNotificationSettings({ ...(await stored()), appriseApiUrl: second.url })
+  first.release()
+  await sending
+  expect([first.received.length, second.received.length]).toEqual([1, 1])
+})
+
+test('stop() during a send keeps one send at a time: a trigger meanwhile is not posted concurrently', async () => {
+  const { url, received, release, maxInFlight } = gatedSink()
+  const { service } = await setup({ appriseApiUrl: url, notificationDelay: 10, notifications: [notification()] })
+  const sending = service.fireTestEvent(false)
+  await until(() => received.length === 1)
+  await service.stop()
+  const meanwhile = service.fireTestEvent(false)
+  await Bun.sleep(50)
+  release()
+  await Promise.all([sending, meanwhile])
+  await Bun.sleep(50)
+  expect(maxInFlight()).toBe(1)
+  expect(received).toHaveLength(1)
+})
+
+test('GET /api/notifications/test answers only after the event was sent and saved (legacy awaits triggerNotification, NotificationController.js:68)', async () => {
+  const { url, received, release } = gatedSink()
+  const { app, deps } = await makeApp()
+  await deps.settings.saveNotificationSettings({ ...(await deps.settings.getNotificationSettings()), appriseApiUrl: url, notifications: [notification()] })
+  const { user } = (await (await login(app, 'admin')).json()) as { user: { accessToken: string } }
+  let answered = false
+  const res = Promise.resolve(app.request(`${BASE}/api/notifications/test`, { headers: { authorization: `Bearer ${user.accessToken}` } })).then((r) => {
+    answered = true
+    return r
+  })
+  await until(() => received.length === 1)
+  await Bun.sleep(50)
+  expect(answered).toBe(false)
+  release()
+  expect((await res).status).toBe(200)
+  expect((await deps.settings.getNotificationSettings()).notifications[0]).toMatchObject({ numTimesFired: 1, lastAttemptFailed: false })
+  await deps.background.notifications.stop()
 })
