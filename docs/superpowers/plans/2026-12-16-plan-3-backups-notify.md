@@ -1,0 +1,257 @@
+# Plan 3 · Area BN: Backups, notifications, email
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** `BackupPort`, `NotificationPort` and `EmailPort` become real services, so the Bun server creates, lists, uploads, downloads, applies and schedules backups, fires Apprise notifications and sends mail as legacy 2.38 does, with backups restorable across both servers.
+
+**Architecture:** Three classes in `server/src/backups-notify/`, built in `ports/real.ts` from the SH1 `PortContext` and reached by other areas only through `deps.ports`. Backups keep legacy's zip format (`details`, `absdatabase.sqlite`, `metadata-items/`, `metadata-authors/`) with legacy's own libraries (`archiver`, `node-stream-zip`); the DB snapshot is `VACUUM INTO` in a worker thread; a restore copies the backup's rows into the open connection (ruling BN-R1), so no service has to swap its DB handle. Notifications post to Apprise with `fetch`; email goes through `nodemailer`.
+
+**Tech Stack:** Bun 1.4.5, TypeScript strict, `bun:sqlite`, `bun test`, `contract/` harness. Pins this area adds (one `shared: deps` commit each, BN2 and BN3): `nodemailer` (legacy resolves `6.9.13`; see BN2 step 1 for the advisory check), `archiver` and `node-stream-zip` (legacy vendors both in `legacy/server/libs/archiver`, `libs/nodeStreamZip`; registry on 2026-12-16: `archiver@8.0.0`, `node-stream-zip@1.17.0`). The cron library comes from WC task 1.
+
+**Spec:** `docs/superpowers/specs/2026-12-07-stack-modernization-design.md` §5.1 (Backups bullet, version gate 2.35.0), §5.2 Background work, §5.6 Rollback check (b), §8.2, §8.8. Index: `docs/superpowers/plans/2026-12-16-plan-3-realtime-background.md` (Global Constraints and Review Focus apply here unchanged; BN row and "BN:" carry bullet). Shared Interfaces: `2026-12-16-plan-3-shared.md` (SH1 `PortContext`, `NotificationPort` additions, `BackupPort.updateCronSchedule`; SH4 `BackgroundServices.backups` / `.notifications`, `createPorts`).
+
+**Legacy owned:** `managers/BackupManager.js` (505 lines), `objects/Backup.js` (80), `managers/NotificationManager.js` (236), `managers/EmailManager.js` (72). Read-only helpers: `objects/Notification.js` (`replaceVariablesInTemplate`, `getApprisePayload`, `updateNotificationFired`), `objects/settings/NotificationSettings.js` (`isUseable`, `getActiveNotificationsForEvent`), `objects/settings/EmailSettings.js:114-138` (`getTransportObject`), `Database.js:176-205` (what `reconnect` redoes).
+
+**Branch:** `modernize/p3-backups-notify`, one worker, BN1–BN6 in order. Starts after SH merges. BN6 (schedule) waits for WC task 1 on `feat/modernize-stack`, then `git merge feat/modernize-stack` (never rebase).
+
+## Global Constraints
+
+The index's Global Constraints, plus:
+
+- Backup format unchanged: zip entries `absdatabase.sqlite`, `metadata-items/…`, `metadata-authors/…`, `details` (four lines: id, key `sqlite`, `createdAt` ms, server version `2.39.0`), file `<id>.audiobookshelf`, id `YYYY-MM-DD[T]HHmm` in server local time, zlib level 9.
+- A restore refuses a DB whose `migrationsMeta.version` is older than 2.35.0 or newer than 2.39.0, with `assertSchemaVersion`'s message (`server/src/db/schema-version.ts`); after a restore the DB is stamped with `stampVersion` like a start.
+- The Apprise URL is posted to without the SSRF guard (Plan 2 owner decision 1); the call site carries a one-line comment pointing at `services/admin/notifications.ts:122`.
+- No real mail, no real network in tests: a fake SMTP server (`server/test/helpers/fake-smtp.ts`) and the contract stub server (`contract/stubs/backups-notify.ts`, keys under `/backups-notify/`).
+
+## Review Focus
+
+The index lists the restore line (legacy 2.38 backup on new, new backup on legacy 2.38, pre-2.35 refused, traversal on upload). Area-specific additions, each pinned below:
+
+- **Backup scheduled at the same minute as a manual one** (same id). Expected: the zip is overwritten and the list holds one entry, as legacy (`splice`). Pinned in BN3 `create twice in one minute keeps one entry`.
+- **Notification storm** (many episodes downloaded at once). Expected: one send at a time, `notificationDelay` between, queue capped at `maxNotificationQueue` with legacy's warn line, overflow dropped. Pinned in BN1 `queue caps at maxNotificationQueue`.
+- **Apprise endpoint hangs.** Expected: the post gives up after 6000 ms and counts as a failure (`numConsecutiveFailedAttempts + 1`, disabled at `maxFailedAttempts`). Pinned in BN1 `send times out after 6 s` (fake timers or a 6 s budget with an injected timeout).
+- **Restore while users browse.** Expected: the copy runs in one synchronous `immediate` transaction, so no request sees a half-restored DB; afterwards `settings` are reloaded (log level, backup path, sorting prefixes from the backup) and the cover cache purged. Pinned in BN5 `apply reloads settings from the backup`.
+- **Backup folder holds a stray or malicious `.audiobookshelf` file** (truncated zip, no `details`, `details` over 1 MiB, an entry named `metadata-items/../../x`). Expected: skipped at load with legacy's error line, never listed, never extracted. Pinned in BN3 `load skips bad files` and BN4 `upload rejects a malicious entry`.
+
+## Rulings this area proposes (coordinator records them as P3-R<n>)
+
+- **BN-R1 (restore without reconnect):** legacy closes Sequelize, swaps `absdatabase.sqlite` and reconnects. Every new service holds the `db` handle from `buildDeps`, so BN copies instead: `ATTACH` the extracted DB, then in one immediate transaction delete every live table's rows and insert the backup's rows by column name (`libraryItems` cleared first and filled last, so the `bookAuthors` insert/delete triggers touch no row), then `stampVersion`, `ANALYZE`. Same data as legacy's swap; the live DDL is kept (identical for every DB ≥ 2.35.0, which the version gate guarantees). — Reason: no change to `composition.ts` or any service. — Cost if wrong: a reconnect seam in SH-owned files later; the cross-restore test catches any data difference.
+- **BN-R2 (DB snapshot):** legacy uses node-sqlite3's online backup API; `bun:sqlite` has none, so the snapshot is `VACUUM INTO '<config>/absdatabase.<id>.sqlite'` run in a `Worker` on a read-only connection (keeps HTTP responsive, as legacy's thread-pool backup did), with legacy's 2-minute limit and `'Backup timed out'`. — Cost if wrong: file is valid SQLite but not page-identical (no consumer compares pages).
+- **BN-R3 (multipart binary content):** the traversal case needs real zip bytes; contract multipart file `content` is UTF-8 only. A `shared:` commit adds `contentBase64?: string` to `ContractRequest.multipart.files[]` (`contract/src/types.ts`, the runner's multipart builder, one harness test). — Cost if wrong: none (additive).
+
+---
+
+### Task BN1: Notification service (`NotificationPort`)
+
+**Files:**
+- Create: `server/src/backups-notify/notification-service.ts`, `server/test/backups-notify/notification-service.test.ts`, `contract/stubs/backups-notify.ts`, `contract/cases/p3-backups-notify-notifications.ts`, `contract/sockets/backups-notify.ts`, `server/porting/backups-notify.md`
+- Modify: `server/src/ports/real.ts` (`notifications` port line, `notifications` slot line), `contract/cases/pending/plan3/admin.ts` (remove the three `notifications: …` cases)
+
+**Interfaces:**
+- Consumes: `PortContext` (SH1); `SettingsService.getNotificationSettings()` / `saveNotificationSettings(v)` (exist); `notificationData` (`services/admin/notifications.ts`); `ctx.ports().realtime.adminEmitter`; `deps().libraries` for the library name; `BackgroundService` (SH4).
+- Produces:
+  ```ts
+  export class NotificationService implements NotificationPort, BackgroundService {
+    constructor(ctx: PortContext, opts?: { sendTimeoutMs?: number }) // default 6000 (axios timeout)
+    // NotificationPort: fireTestEvent, sendTestNotification, onPodcastEpisodeDownloaded, onBackupCompleted, onBackupFailed, onRSSFeedFailed, onRSSFeedDisabled
+    /** Legacy `triggerNotification(eventName, eventData, intentionallyFail)` with the queue (`:151-210`). */
+    triggerNotification(eventName: string, eventData?: Record<string, unknown>, intentionallyFail?: boolean): Promise<void>
+    start(): Promise<void>   // resolves at once
+    stop(): Promise<void>    // clears the notificationDelay timer, drops the queue
+  }
+  /** `Notification.replaceVariablesInTemplate` (`objects/Notification.js:104-115`): only truthy values replace, first occurrence per match. */
+  export function replaceVariablesInTemplate(template: string, data: Record<string, unknown>): string
+  ```
+  PD calls `onPodcastEpisodeDownloaded`/`onRSSFeed*` and BN3 calls `onBackup*` through `ctx.ports().notifications`.
+
+- [ ] **Step 1: Write the failing tests** in `notification-service.test.ts`, a `Bun.serve` on port 0 as the Apprise sink, `recordingPorts()` for `realtime`, real `SettingsService` on a temp DB copy:
+  - `no Apprise URL: triggerNotification returns, nothing posted, nothing emitted`
+  - `posts { urls, title, body } as JSON with templates filled`: notification `{ eventName: 'onTest', titleTemplate: 'Hi {{version}}', bodyTemplate: '{{ missing }} x', urls: ['json://a'] }`, `fireTestEvent(false)` → sink got `{"urls":["json://a"],"title":"Hi v2.39.0","body":"{{ missing }} x"}`, `content-type: application/json`
+  - `success updates counters and emits notifications_updated`: stored row has `numTimesFired: 1`, `lastAttemptFailed: false`, `numConsecutiveFailedAttempts: 0`, `lastFiredAt` set; `calls` has `{ port: 'realtime', method: 'adminEmitter', args: ['notifications_updated', <settings JSON>] }`
+  - `fail=1 counts a failure without posting`; `disabled after maxFailedAttempts` (5 failures → `enabled: false`, legacy's `reached max failed attempts` error line)
+  - `queue caps at maxNotificationQueue`: with `maxNotificationQueue: 2`, four triggers while one sends → two queued, one warn `Notification queue is full - ignoring event onTest`, sends happen in order with `notificationDelay` between
+  - `send times out after 6 s`: sink never answers, `sendTimeoutMs: 50` → failure counted
+  - `sendTestNotification uses the event's testData`; `unknown event → false` with legacy's error line
+  - `onBackupCompleted event data`: `{ completionTime, backupPath, backupSize, backupCount: 3, removedOldest: 'false' }` for `removedOldest = false`; `onPodcastEpisodeDownloaded` data keys in legacy's order (`:32-45`), `libraryName: 'Unknown'` for a missing library
+  - `stop clears the pending delay timer` (no send after `stop()`)
+- [ ] **Step 2: Run** `cd server && bun test test/backups-notify/notification-service.test.ts` → FAIL (module not found).
+- [ ] **Step 3: Implement** `NotificationService`. The queue state (`sendingNotification`, `notificationQueue`) is per instance. Settings are read with `getNotificationSettings()` at the start of `triggerNotification`, the same object mutated and saved with `saveNotificationSettings`, then emitted, as legacy mutates `Database.notificationSettings`. The send is `fetch(appriseApiUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(sendTimeoutMs) })`, success = `res.ok`; log lines as legacy (`sendNotification: <event>/<id> response=` debug, `error=` error). Comment at the fetch: Apprise URL deliberately unguarded (Plan 2 owner decision 1). In `ports/real.ts` replace the `notifications` port line and the `notifications` slot with one `NotificationService`.
+- [ ] **Step 4: Run** the unit test → PASS.
+- [ ] **Step 5: Contract cases.** `contract/stubs/backups-notify.ts`: `POST /backups-notify/apprise` → 200 `{}`; `POST /backups-notify/apprise-fail` → 500. Move the three pending `notifications: …` cases into `p3-backups-notify-notifications.ts`, the Apprise setup URL becoming `{{stubOrigin}}/backups-notify/apprise`, `mutates: true` on every case whose setup PATCHes settings; add `notifications: test send, Apprise answers 500` (setup URL `…/apprise-fail`, legacy 500) and `notifications: fire test event with Apprise URL` (`dbTables: ['settings']`, `allow` on the `lastFiredAt` pointer with a reason comment). `contract/sockets/backups-notify.ts`: `sockets: notifications_updated after a test event` (admin client; `http` PATCH Apprise URL, `http` GET `/api/notifications/test`; `waitFor: 'notifications_updated'`; a `user` client records nothing).
+- [ ] **Step 6: Run** `bun contract/src/run.ts --case notifications:` and `--case 'sockets: notifications'` → all match. Start `server/porting/backups-notify.md` (header as the other area files) with a row "Apprise post uses `fetch` (axios in legacy): same JSON body, 6 s timeout, redirects followed".
+- [ ] **Step 7: Gates and commit.** `cd server && bun test`, `bunx tsc --noEmit -p server`, `-p contract` → clean. `git commit -m "feat(notifications): notification service on Apprise with legacy queue"`
+
+### Task BN2: Email service (`EmailPort`)
+
+**Files:**
+- Create: `server/src/backups-notify/email-service.ts`, `server/test/backups-notify/email-service.test.ts`, `server/test/helpers/fake-smtp.ts`, `contract/cases/p3-backups-notify-emails.ts`
+- Modify: `server/package.json`, root `bun.lock` (standalone `shared: deps` commit), `server/src/ports/real.ts` (`email` port line), `contract/cases/pending/plan3/admin.ts` (remove the two `emails: …` cases)
+
+**Interfaces:**
+- Consumes: `SettingsService.getEmailSettings()` (exists), `EreaderDevice` (`db/json-types.ts`).
+- Produces:
+  ```ts
+  export class EmailService implements EmailPort {
+    constructor(ctx: PortContext)
+    sendTest(): Promise<PortResult>
+    sendEBookToDevice(ebookPath: string, device: EreaderDevice): Promise<PortResult>
+  }
+  /** `EmailSettings.getTransportObject()` (`EmailSettings.js:114-138`), keys in that order. */
+  export function transportOptions(s: EmailSettings): { host: string | null; secure: boolean; port?: number; auth?: { user: string; pass: string | null }; tls?: { rejectUnauthorized: false } }
+  ```
+- Produces (`test/helpers/fake-smtp.ts`): `startFakeSmtp(opts?: { failData?: boolean }): Promise<{ port: number; messages: { from: string; to: string[]; data: string }[]; stop(): Promise<void> }>` — `Bun.listen` on 127.0.0.1:0, plain SMTP (220 greeting, `EHLO` → 250 without STARTTLS, `AUTH PLAIN`/`LOGIN` → 235, `MAIL`/`RCPT` → 250, `DATA` → 354 then 250 or 554 when `failData`, `QUIT` → 221).
+
+- [ ] **Step 1: Pin nodemailer.** `bun info nodemailer@6.9.13` and check the GitHub advisories for `nodemailer` (`bun audit` after adding it). If 6.9.13 has an open advisory, pin the lowest fixed version whose `createTransport`/`verify`/`sendMail` API is unchanged and record it as a Plan 3 ruling (security fix, not a swap); else pin `6.9.13`. Add `@types/nodemailer` (dev) at the matching major. Commit `shared: deps nodemailer` (package.json + bun.lock only).
+- [ ] **Step 2: Write the failing tests:**
+  - `transportOptions`: port 587 with `secure: true` → `secure: false`; port 465 keeps `secure: true`; `user` set and `pass: null` → `auth: { user, pass: null }`; `rejectUnauthorized: false` → `tls: { rejectUnauthorized: false }`; port 0/null → no `port` key
+  - `sendTest sends to testAddress, else fromAddress`: fake SMTP gets subject `Test email from Audiobookshelf`, body `Success!` → `{ ok: true }`
+  - `verify fails → 400 'Failed to verify SMTP connection configuration'` (port with nothing listening)
+  - `send fails → 400 with the error message` (`failData: true`)
+  - `sendEBookToDevice attaches the file by path`: `to` is `device.email`, subject `Here is your Ebook!`, html `<div dir="auto"></div>`, attachment filename = basename of the path, content = file bytes
+- [ ] **Step 3: Run** `cd server && bun test test/backups-notify/email-service.test.ts` → FAIL.
+- [ ] **Step 4: Implement** `EmailService`: a new transporter per call (legacy builds one per call from current settings), `verify()` then `sendMail()`, log lines as legacy (`[EmailManager] Sending test email`, `Sending ebook "<file>" to device "<name>"/"<email>"`, the success and failure lines). Replace the `email` port line in `ports/real.ts`.
+- [ ] **Step 5: Run** the unit test → PASS. If nodemailer fails under Bun (a test fails inside nodemailer, not in our code), stop and report: a swap is an owner-visible ruling.
+- [ ] **Step 6: Contract.** Move both `emails: …` cases into `p3-backups-notify-emails.ts` unchanged (no SMTP host → both servers answer the verify 400). `bun contract/src/run.ts --case emails:` → match. The success path stays unit-only (the stub server is HTTP only); row in `server/porting/backups-notify.md`: "email success path proven against a fake SMTP server, not in the contract suite".
+- [ ] **Step 7: Gates, commit** `feat(email): email service on nodemailer`
+
+### Task BN3: Backup model, load, list, create, remove, path change, start
+
+**Files:**
+- Create: `server/src/backups-notify/backup.ts`, `server/src/backups-notify/backup-service.ts`, `server/src/backups-notify/db-snapshot.ts`, `server/src/backups-notify/db-snapshot-worker.ts`, `server/test/backups-notify/backup.test.ts`, `server/test/backups-notify/backup-service.test.ts`, `server/test/helpers/backup-zip.ts`, `contract/cases/p3-backups-notify-backups.ts`
+- Modify: `server/package.json`, root `bun.lock` (`shared: deps archiver node-stream-zip`), `server/src/ports/real.ts` (`backups` port line, `backups` slot line), `contract/cases/pending/plan3/admin.ts` (remove `backups: create`, `download`, `delete`, `path change`)
+
+**Interfaces:**
+- Consumes: `PortContext`; `ctx.settings.serverSettings.backupPath | backupsToKeep | maxBackupSize | backupSchedule`; `ctx.config.backupPathOverride | configPath | metadataPath | dbPath`; `ctx.ports().notifications.onBackupCompleted | onBackupFailed` (BN1); `SERVER_VERSION` (`server/src/version.ts`).
+- Produces (`backup.ts`):
+  ```ts
+  /** Legacy `objects/Backup.js`; `toJSON` keys in legacy's order. */
+  export interface BackupJSON { id: string; key: string | null; backupDirPath: string; datePretty: string; fullPath: string; path: string; filename: string; fileSize: number | null; createdAt: number; serverVersion: string | null }
+  export function backupFromDetails(details: string[], fullPath: string): BackupJSON   // `construct`: key '1' → null, createdAt Number(), version || null
+  export function newBackup(backupDirPath: string, now?: Date): BackupJSON            // `setData`: id 'YYYY-MM-DDTHHmm', key 'sqlite', serverVersion SERVER_VERSION
+  export function detailsString(b: BackupJSON): string                                // id, key, createdAt, serverVersion joined by '\n'
+  ```
+  (`services/admin/backups.ts` keeps its narrower `BackupJSON`; it reads `list()` as before.)
+- Produces (`db-snapshot.ts`): `snapshotDb(dbPath: string, outPath: string, timeoutMs?: number /* 120_000 */): Promise<string>` — resolves `outPath`; rejects `'Backup timed out'` (worker terminated) or the SQLite error message.
+- Produces (`backup-service.ts`):
+  ```ts
+  /** Legacy `cron.schedule(expression, fn)`; BN6 defaults it to WC task 1's scheduler. */
+  export type Scheduler = (expression: string, fn: () => void) => { stop(): void }
+  export class BackupService implements BackupPort, BackgroundService {
+    /** `now` for the backup id and dates (tests pin the minute); `schedule` is BN6's injectable scheduler. */
+    constructor(ctx: PortContext, opts?: { now?: () => Date; schedule?: Scheduler })
+    // BackupPort: list, backupPath, backupPathEnvSet, create, remove, filePath, updatePath, updateCronSchedule; upload (BN4), apply (BN5)
+    /** Legacy `init()`: ensure the folder (failure throws `[BackupManager] Failed to ensure backup directory at "<path>"`), loadBackups, scheduleCron (BN6). */
+    start(): Promise<void>
+    stop(): Promise<void>     // stops the schedule (BN6); a running backup is left as legacy leaves it on exit
+    /** Legacy `runBackup()`: true on success. Scheduled runs (BN6) call it. */
+    runBackup(): Promise<boolean>
+  }
+  ```
+- Produces (`test/helpers/backup-zip.ts`): `writeBackupZip(path: string, entries: Record<string, string | Uint8Array>): Promise<void>` (stored entries, any names, used by BN3–BN5 tests to build good and bad backups).
+
+- [ ] **Step 1: Pin the zip libraries.** Legacy vendors `archiver` and `node-stream-zip`; add `archiver@8.0.0`, `node-stream-zip@1.17.0` (re-check with `bun info`; `@types/archiver` dev). Commit `shared: deps archiver node-stream-zip`. If either fails under Bun in step 5, the swap is a ruling with the failing test as evidence (candidate: the same API over `fflate`), never silent.
+- [ ] **Step 2: Write the failing tests.** `backup.test.ts`: `construct from details` (`['2026-01-02T0304', '1', '1767322000000', '2.38.0']` → `key: null`, `filename`, `path: 'backups/<file>'`, `backupDirPath`); `setData uses local time` (TZ pinned in the test: `process.env.TZ = 'UTC'` before import), `datePretty` `'Fri, Jan 2 2026 03:04'`; `detailsString` round-trips through `backupFromDetails`. `backup-service.test.ts` (temp config/metadata dirs, a copy of `server/test/fixtures` DB, recording ports):
+  - `start creates the folder and loads backups` (two valid zips, one without `details`, one with a 2 MiB `details`, one truncated file) → `list()` holds the two, legacy's three error lines logged; `Old unsupported backup` warn for a pre-sqlite one (key null)
+  - `start fails when the folder cannot be made` (backupPath under a file) → rejects with legacy's message
+  - `create writes a legacy-shaped zip`: `create()` → `{ ok: true, value }`, zip entries `absdatabase.sqlite`, `metadata-items/…`, `metadata-authors/…`, `details` (read back with `node-stream-zip`), the extracted DB opens and has the fixture's row counts, no `absdatabase.*.sqlite` left in the config dir, `onBackupCompleted` recorded with `(backup, 1, false)`
+  - `create twice in one minute keeps one entry` (`opts.now` fixed)
+  - `backupsToKeep removes the oldest` (`backupsToKeep: 1`, a pre-existing older backup) → file gone, `onBackupCompleted(…, 1, true)`
+  - `maxBackupSize aborts` (`maxBackupSize` tiny via settings, metadata with a 2 MB file) → `create()` → `{ ok: false, status: 500 }`, `onBackupFailed` recorded, partial file removed
+  - `snapshot failure → onBackupFailed(message)` (dbPath pointing at a non-DB file)
+  - `remove deletes file and entry`; `remove of an already deleted file still drops the entry` (fsExtra `remove` ignores ENOENT)
+  - `filePath answers fullPath or null`; `backupPathEnvSet` mirrors `BACKUP_PATH`
+  - `updatePath reloads from the new folder` (list then holds only that folder's backups)
+- [ ] **Step 3: Run** `cd server && bun test test/backups-notify/` → the new tests FAIL.
+- [ ] **Step 4: Implement.** `db-snapshot-worker.ts`: receives `{ dbPath, outPath }`, `new Database(dbPath, { readonly: true })`, `run('VACUUM INTO ?', [outPath])`, posts `{ ok: true }` or `{ ok: false, message }`. `snapshotDb` removes a leftover `outPath` first (`VACUUM INTO` refuses an existing file; legacy's backup API overwrites). `BackupService`: the folder and settings read at call time (`backupPath` getter = `ctx.settings.serverSettings.backupPath`), `runBackup` follows `BackupManager.js:333-391` step by step (ensure authors dir, snapshot to `<configPath>/absdatabase.<id>.sqlite`, `archiver('zip', { zlib: { level: 9 } })` to `fullPath` with the four entries in legacy's order, `progress` → `maxBackupSize * 1e9` abort + `removeBackup` after 500 ms, warnings/errors as legacy, temp DB removed, list update, keep count, `onBackupCompleted` not awaited). `create()` = `runBackup()` → `{ ok: true, value: list() }` or `{ ok: false, status: 500 }`. `upload`/`apply` reject `PortNotReadyError('backups', …)` until BN4/BN5. Replace the `backups` port line and slot in `ports/real.ts`.
+- [ ] **Step 5: Run** the tests → PASS.
+- [ ] **Step 6: Contract.** Move `backups: create as admin`, `download as admin`, `delete as admin`, `path change` into `p3-backups-notify-backups.ts`. Paths take the id from setup: `/api/backups/{{setup.0.backups.0.id}}/download` (P2-R43). `allow` (reason comment each): `id`, `datePretty`, `createdAt`, `fileSize`, `filename`, `fullPath`, `path` of every listed backup (the minute and size differ between runs); the download compares status and headers only (`content-disposition` filename masked: it carries the id). `bun contract/src/run.ts --case backups:` → the moved cases match.
+- [ ] **Step 7: Gates, commit** `feat(backups): backup service create, list, remove, path change`
+
+### Task BN4: Backup upload (security)
+
+**Files:**
+- Modify: `server/src/backups-notify/backup-service.ts`, `server/test/backups-notify/backup-service.test.ts`, `server/src/routes/api/admin.ts` (the `CARRY Plan 3` comment only, replaced by a pointer to `BackupService.upload`), `contract/cases/p3-backups-notify-backups.ts`, `contract/cases/pending/plan3/admin.ts` (remove the three `backups: upload …` cases), `contract/fixtures/backups/tiny.audiobookshelf` (new, binary, < 1 kB: `details` for `2020-01-01T0000`/`sqlite`/`1577836800000`/`2.38.0` and an empty `absdatabase.sqlite` entry)
+- Shared commit (BN-R3): `contract/src/types.ts`, the runner's multipart builder, its test — `shared: contract multipart contentBase64`
+
+**Interfaces:**
+- Consumes: `sanitizeFilename` (`lib/upload-path.ts`), `UploadedFile.mv` (`lib/http-types.ts`).
+- Produces: `BackupService.upload(file: UploadedFile): Promise<PortResult<BackupJSON[]>>` — legacy `uploadBackup` (`BackupManager.js:103-181`) answers: extension not `.audiobookshelf` → 500 `Invalid backup file`; move failure → 500 `Failed to move backup file into backups directory`; unreadable zip (including a malicious entry name, which `node-stream-zip` rejects) → 400 `Failed to read backup file - backup might not be a valid .zip file`; no `absdatabase.sqlite` → 500 `Invalid backup with no absdatabase.sqlite file - might be a backup created on an old Audiobookshelf server.`; no `details` → 400 `Invalid backup file - missing details entry`; `details` over 1 MiB → 400 `Invalid backup file - details entry too large`; no server version → 500 `Invalid backup. Might be a backup created before version 2.0.0.`; every rejection removes the moved file.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `upload name is sanitised into the backup folder`: name `../../x.audiobookshelf` → file at `<backupPath>/....x.audiobookshelf` (the exact name `sanitizeFilename` gives; assert equality with `join(backupPath, sanitizeFilename(name))` and that `dirname` is `backupPath`), nothing written two levels up
+  - one test per rejection above, each asserting status, text, and that the file is gone
+  - `upload rejects a malicious entry`: zip with `details`, `absdatabase.sqlite` and `metadata-items/../../escape.txt` → 400 text above, file removed, no `escape.txt` anywhere under the temp root
+  - `same id replaces the listed backup` (warn line `Backup already exists with id … - overwriting`)
+- [ ] **Step 2: Run** → FAIL.
+- [ ] **Step 3: Implement** `upload` per the Produces block; `node-stream-zip`'s `StreamZip.async`, `entries()`, `entryData('details')`, `close()` as legacy. The route's `CARRY Plan 3` comment becomes `// BackupService.upload sanitises the name (BackupManager.js:110).`
+- [ ] **Step 4: Run** → PASS.
+- [ ] **Step 5: Shared harness commit (BN-R3):** `contentBase64?: string` on multipart files (sent as bytes instead of `content`); one test in `contract/test/run.test.ts` sends bytes `0x00 0xff` and the stub echoes them back unchanged. Commit alone as `shared: contract multipart contentBase64`, named in the report.
+- [ ] **Step 6: Contract.** Move the three upload cases; the traversal case sends `contract/fixtures/backups/tiny.audiobookshelf` as `contentBase64` (read in the case file with `readFileSync(...).toString('base64')`), `allow` on `fileSize`/`datePretty` only (the id comes from `details`, so `fullPath` and `filename` are compared: they prove the sanitised location). `bun contract/src/run.ts --case 'backups: upload'` → match.
+- [ ] **Step 7: Gates, commit** `fix(backups): sanitise uploaded backup names and validate zips (security)`
+
+### Task BN5: Backup apply and cross-restore
+
+**Files:**
+- Create: `server/src/backups-notify/restore-db.ts`, `server/test/backups-notify/restore-db.test.ts`, `contract/test/p3-backups-cross-restore.test.ts`
+- Modify: `server/src/backups-notify/backup-service.ts`, `server/test/backups-notify/backup-service.test.ts`, `contract/cases/p3-backups-notify-backups.ts`, `contract/sockets/backups-notify.ts`, `contract/cases/pending/plan3/admin.ts` (remove `backups: apply as admin`; the file keeps only MT's `tools: …` cases)
+
+**Interfaces:**
+- Consumes: `assertSchemaVersion`, `stampVersion`, `SchemaVersionError` (`db/schema-version.ts`); `SERVER_VERSION`; `ctx.deps().sqlite`; `ctx.settings.load()`; `ctx.deps().areas.items.cache.purgeAll()`; `ctx.ports().realtime.emitter`.
+- Produces (`restore-db.ts`):
+  ```ts
+  /**
+   * BN-R1. Synchronous (no await between ATTACH and DETACH, so no request interleaves). Opens `backupDbPath` read-only first and
+   * runs `assertSchemaVersion` on it (throws SchemaVersionError). Then: foreign_keys OFF, ATTACH AS restore, one immediate
+   * transaction (clear `libraryItems`, clear the other tables, insert every table present in both by the live table's column
+   * names, `libraryItems` last; a live table missing from the backup stays empty), `stampVersion`, COMMIT, DETACH, foreign_keys ON
+   * (in `finally`), `ANALYZE`.
+   */
+  export function restoreDbFrom(sqlite: Database, backupDbPath: string, serverVersion: string): void
+  ```
+- Produces: `BackupService.apply(id: string): Promise<PortResult>` — legacy `requestApplyBackup` (`BackupManager.js:200-267`): no `absdatabase.sqlite` → 500 `Invalid backup file. Does not include absdatabase.sqlite. This might be from an older Audiobookshelf server.`; extract to `<configPath>/absdatabase-temp.sqlite`, missing after extract → 500 `Failed to extract sqlite db from backup`; schema gate → 500 with the `SchemaVersionError` message (new behaviour, spec §5.1; porting row); restore; temp file removed; `metadata-items/` and `metadata-authors/` extracted into `<metadataPath>/items` and `/authors` (dirs ensured first); `settings.load()`; `cache.purgeAll()`; `{ ok: true }`; then `realtime.emitter('backup_applied', undefined)` after the answer is decided (legacy emits after `sendStatus(200)`).
+
+- [ ] **Step 1: Write the failing tests.** `restore-db.test.ts` (two temp copies of the fixture DB, A live, B the backup with changes):
+  - `rows equal the backup's`: B has an extra user, a deleted library item and a changed setting → after restore every table of A equals B (`SELECT * ORDER BY rowid`), except `migrationsMeta` = stamped `2.39.0`
+  - `column order does not matter`: B's `users` rebuilt with its columns in another order → values land in the right columns
+  - `libraryItems author names come from the backup` (B's `libraryItems.authorNamesFirstLast` set to a sentinel → kept, proving the triggers did not rewrite it)
+  - `older than 2.35.0 refused, live DB untouched` (B's `migrationsMeta.version = '2.30.0'` → throws `SchemaVersionError` with the `older than the minimum supported 2.35.0` text; A unchanged); `newer than the server refused`
+  - `foreign_keys back ON after a failure` (B missing `migrationsMeta.maxVersion` → throws; `PRAGMA foreign_keys` = 1, no `restore` schema attached)
+  `backup-service.test.ts`: `apply restores, extracts metadata, reloads settings, purges cache, emits backup_applied` (create, change a setting and a cover file, apply → setting back, cover back, `calls` has the emit after the result), `apply reloads settings from the backup` (log level), `apply of a zip without absdatabase.sqlite → 500 text`, `apply of a pre-2.35 backup → 500 with the SchemaVersionError text, DB untouched, temp file removed`.
+- [ ] **Step 2: Run** → FAIL.
+- [ ] **Step 3: Implement** `restoreDbFrom` and `apply` per the Produces blocks. Table list from `sqlite_master` (`type = 'table' AND name NOT LIKE 'sqlite_%'`) of each schema, columns from `PRAGMA <schema>.table_info(<name>)`, identifiers quoted with `"` and doubled quotes.
+- [ ] **Step 4: Run** → PASS.
+- [ ] **Step 5: Contract.** Move `backups: apply as admin` (setup creates the backup; `dbTables` with every table the fixture has, `allow` for `migrationsMeta` if legacy and new stamp differently, with the reason); socket case `sockets: backup_applied reaches every client` (`mutates: true`; admin and user clients; case `setup` POST `/api/backups`; `http` step GET `/api/backups/{{setup.0.backups.0.id}}/apply`; both clients `waitFor: 'backup_applied'`). If SH5's runner does not fill `{{setup…}}` in socket `http` steps, adding it is a `shared:` harness commit (named in the report), not a case workaround. `bun contract/src/run.ts --case backups:` and `--case 'sockets: backup_applied'` → match.
+- [ ] **Step 6: Cross-restore test** `contract/test/p3-backups-cross-restore.test.ts`, `describe.skipIf(!legacyBuilt)` like `servers.test.ts`, one `startServers({ area: 'backups-cross' })`:
+  - `new backup restores on legacy 2.38`: `POST /api/backups` on next, download the file, upload it to legacy, apply on legacy → 200; then legacy's DB file equals next's DB file table by table (read both with `bun:sqlite`, every table, rows ordered by `rowid`), except `migrationsMeta` (legacy re-stamps on reconnect: assert legacy's `version` row is legacy's own value) and the `settings` row fields legacy rewrites on load (list them in the test with the reason); `GET /api/libraries` on legacy answers the fixture libraries
+  - `legacy 2.38 backup restores on new`: the reverse, same comparison
+  Check the CI log of the `test` job shows these two tests ran (not skipped). If that job does not build legacy, a `shared:` commit adds `bun test contract/test/p3-backups-cross-restore.test.ts` as a step of the contract matrix job, shard 1 only; name it in the report.
+- [ ] **Step 7: Porting rows** in `server/porting/backups-notify.md`: BN-R1, BN-R2, the 2.35.0 gate on apply (legacy migrates old backups up; new refuses, spec §8.2), "a backup whose zip has a malicious entry name is skipped at load and rejected at upload, as legacy (node-stream-zip `validateName`)".
+- [ ] **Step 8: Gates, commit** `feat(backups): apply backups by row copy, cross-restore with legacy`
+
+### Task BN6: Backup schedule and background wiring
+
+Starts after WC task 1 is on `feat/modernize-stack` (`git merge feat/modernize-stack` first).
+
+**Files:**
+- Modify: `server/src/backups-notify/backup-service.ts`, `server/test/backups-notify/backup-service.test.ts`, `server/test/background.test.ts` only if SH4's order test needs the real `BackupService` (it should not)
+
+**Interfaces:**
+- Consumes: WC task 1's scheduler (legacy `cron.schedule(expression, fn)` returning a task with `stop()`; use WC's exported name and file as its Interfaces block gives them). `CronPort.updateBackupCronSchedule` (WC) calls `ctx.ports().backups.updateCronSchedule()`.
+- Produces: `BackupService.updateCronSchedule(): void` and the private `scheduleCron()` with legacy's three branches and log lines (`Auto Backups are disabled`, `Disabling backup schedule`, `Starting backup schedule <s>`, `Restarting backup schedule <s>`, `Failed to schedule backup cron <s>`); `start()` ends with `scheduleCron()`; `stop()` stops the task.
+
+- [ ] **Step 1: Write the failing tests:** `schedule off when backupSchedule is false` (info line, no task); `start schedules runBackup` (scheduler fake records the expression `'30 1 * * *'` and calls the callback → one backup); `updateCronSchedule: off → on → changed → off` (log lines in that order, the previous task stopped each time); `invalid expression logs and does not throw`; `stop stops the task`; `reload (updatePath) reschedules`.
+- [ ] **Step 2: Run** → FAIL.
+- [ ] **Step 3: Implement** per legacy `BackupManager.js:75-101`, the scheduler taken from WC's module unless `opts.schedule` is given (WC's function must fit `Scheduler`; if it does not, adapt at the default value, not in the type).
+- [ ] **Step 4: Run** → PASS. Then `cd server && bun test test/background.test.ts` → PASS with `backups` and `notifications` slots real.
+- [ ] **Step 5: Full gates.** `cd server && bun test`; `bunx tsc --noEmit -p server`, `-p contract`; `bun contract/src/run.ts` → all match; `scripts/check-no-macos.sh` → clean; `grep -n "notifications\|backups\|email" server/src/ports/real.ts` → no `noop` on those lines; `grep -n "notifications:\|emails:\|backups:" contract/cases/pending/plan3/admin.ts` → nothing.
+- [ ] **Step 6: Commit** `feat(backups): backup cron schedule`, push `modernize/p3-backups-notify`, report: commits, rulings BN-R1..R3 (and the nodemailer pin decision), `shared:` commits to cherry-pick, whether the cross-restore test runs in CI.
+
+---
+
+## Self-review
+
+- **Carry coverage (index "BN:" bullet):** upload name sanitising → BN4; zip entries never outside the target → BN4 (upload rejects, load skips) and the restore extracts only after `node-stream-zip` validated names (BN5); restorable both ways → BN5 step 6; `backup_applied` → BN5; fake SMTP and HTTP sink → BN1, BN2; Apprise unguarded with comment → BN1 step 3; pending `notifications: …` (3) → BN1, `emails: …` (2) → BN2, `backups: …` (8) → BN3 (4), BN4 (3), BN5 (1). P3-R1 notification hooks → BN1; `updateCronSchedule` → BN6.
+- **Spec:** backup format unchanged (Global Constraints, BN3 zip test); 2.35.0 gate on restore (BN5); new backups restore on legacy (BN5 step 6, reused by Plan 5's rollback check).
+- **Types:** `BackupJSON` here is the full legacy shape; `services/admin/backups.ts` keeps its narrower one (structurally compatible). `PortResult`, `UploadedFile`, `EreaderDevice`, `NotificationSettings` are Plan 2's. Port method names match `server/src/ports.ts` and SH1.
+- **Open edges left to the worker on purpose, each with a stated rule:** the nodemailer pin (advisory check), the CI placement of the cross-restore test, `{{setup…}}` in socket `http` steps (shared commit if missing).
+- **Proportion:** six tasks for ~900 legacy lines; code appears only as signatures.
