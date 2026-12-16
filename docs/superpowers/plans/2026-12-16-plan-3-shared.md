@@ -90,13 +90,13 @@ The Interfaces blocks below are what the area planners and workers code against.
 - Produces (`recording-ports.ts`): every new member recorded in `calls` like the existing ones (`{ port, method, args }`).
 - Produces (`realtime/task-service.ts`): `export class TaskService implements TaskPort { constructor(ctx: PortContext) }`. Emits through `ctx.ports().realtime`. `tasksJSON()` answers listed tasks' `toJSON()` in insertion order.
 
-Steps follow below (detail section).
+Steps: "SH1 steps" in the Task detail section.
 
 ### Task SH2: Socket.IO service (`RealtimePort`) and cover search over sockets
 
 **Files:**
 - Create: `server/src/realtime/socket-service.ts`, `server/src/realtime/cover-search.ts`, `server/test/realtime/socket-service.test.ts`, `server/test/realtime/cover-search.test.ts`
-- Modify: `server/src/services/tokens.ts` (+ `server/test/auth/*` token test file), `server/src/services/users.ts` (+ its test), `server/package.json`, root `bun.lock` (`socket.io@4.8.4`, `@socket.io/bun-engine@0.1.2`, standalone `shared: deps` commit), `server/PORTING.md` (Conventions: one bullet "Socket events: emit only through `deps.ports.realtime`")
+- Modify: `server/src/services/tokens.ts` (+ `server/test/auth/*` token test file), `server/src/services/users.ts` (+ its test), `server/package.json`, root `bun.lock` (`socket.io@4.8.4`, `@socket.io/bun-engine@0.1.2`, dev `socket.io-client@4.8.4`; standalone `shared: deps` commit), `server/PORTING.md` (Conventions: one bullet "Socket events: emit only through `deps.ports.realtime`")
 
 **Interfaces:**
 - Consumes: `PortContext` (SH1); `logSinks` (`lib/log-sinks.ts`: `addListener(socketId, level, send)`, `removeListener(socketId)`); `checkCanAccessLibraryItem(user, item)` (`auth/item-access.ts`); `isAdminOrUp(user)`; `libraryItemToOldJSONExpanded(item)` (`serializers/library-item.ts`); `userToJSONForPublic(user, sessions)` (`services/playback/sessions.ts`) with `ctx.deps().areas.playback.playbackSessions.sessions`; `ctx.deps().areas.metadata.bookFinder` / `podcastFinder`; `ctx.ports().scan.setCancelLibraryScan`.
@@ -162,7 +162,7 @@ Steps follow below (detail section).
   }
   ```
   Every argument list is passed as an array; an input file is always preceded by `-i`, so a name starting with `-` is never an option.
-- Produces (`media/media-probe-data.ts`): `export class MediaProbeData` with legacy's fields in legacy's order (`scanner/MediaProbeData.js`: `embeddedCoverArt`, `format`, `duration`, `size`, `audioStream`, `videoStream`, `bitRate`, `codec`, `timeBase`, `language`, `channelLayout`, `channels`, `sampleRate`, `chapters`, `audioMetaTags`, `trackNumber`, `trackTotal`, `discNumber`, `discTotal`) and its methods (`setData`, `setDataFromTone` only if legacy still calls it — check with `grep -rn setDataFromTone legacy/server`).
+- Produces (`media/media-probe-data.ts`): `export class MediaProbeData` with legacy's fields in legacy's order (`scanner/MediaProbeData.js`: `embeddedCoverArt`, `format`, `duration`, `size`, `audioStream`, `videoStream`, `bitRate`, `codec`, `timeBase`, `language`, `channelLayout`, `channels`, `sampleRate`, `chapters`, `audioMetaTags`, `trackNumber`, `trackTotal`, `discNumber`, `discTotal`) and `setData` (legacy's other setter, `setDataFromTone`, has no caller in legacy: not ported).
 - Produces (`media/prober.ts`), legacy `utils/prober.js`:
   ```ts
   export function probe(runner: FfmpegRunner, file: string, verbose?: boolean): Promise<MediaProbeData | { error: unknown }>
@@ -253,4 +253,104 @@ Steps follow below (detail section).
 
 ## Task detail
 
-(Steps for SH1–SH5 follow.)
+Each task's tests use `recordingPorts()` for the ports it does not own, and `makeApp({ ports })` / `buildDeps(config, { ports })` for whole-app tests, as in Plan 2.
+
+### SH1 steps
+
+- [ ] **Step 1: Write the failing tests** in `server/test/realtime/task-service.test.ts` (a `TaskService` built with a `PortContext` whose `ports()` answers `recordingPorts().ports`):
+  - `createAndAddTask lists the task and emits task_started`: `createAndAddTask('library-scan', { text: 'Scanning "Books"', key: 'MessageTaskScanningLibrary', subs: ['Books'] }, null, true, { libraryId: 'L1' })` → `tasksJSON()` has one entry; `calls` has `realtime.emitter('task_started', json)`; `Object.keys(json)` equals the `TaskJSON` key list in order; `json.titleKey === 'MessageTaskScanningLibrary'`, `json.titleSubs` equals `['Books']`, `json.description === null`, `json.descriptionKey === null`, `json.isFinished === false`, `json.finishedAt === null`, `json.data` equals `{ libraryId: 'L1' }` and is a copy (mutating `task.data` later does not change an earlier JSON).
+  - `a title without key or subs gives null key and subs` (legacy `|| null`).
+  - `taskFinished removes a listed task and emits task_finished once`: second call → no second emit (legacy `some(...)` guard).
+  - `createTask neither lists nor emits; addTask then does both`.
+  - `createAndEmitFailedTask emits task_started with isFailed and isFinished true, error fields set, and never lists it`.
+  - `setFinished(desc) replaces the description; setFinished(null, true) clears it; setFailed sets error and finishes` (each checks `toJSON()`).
+  - `queuedEmbedMetadata answers [] until useQueuedEmbedMetadata registers a function, then its result`.
+  - In `server/test/ports/` (the file that checks the no-op ports): the no-op `TaskHandle` has a uuid `id` and `toJSON().action`; `noop.scan.scanFilesChanged(updates, task)` finishes the task; `noop.watcher.checkShouldIgnoreFilePath('/x')` is `false`; `noop.podcastDownloads.runEpisodeCheck(item)` resolves `false`; every P3-R1 member exists on `recordingPorts().ports` and records its call.
+- [ ] **Step 2: Run** `cd server && bun test test/realtime test/ports` → FAIL (`TaskService` missing, members missing).
+- [ ] **Step 3: Implement** the P3-R1 additions in `ports.ts` exactly as in the Interfaces block, the no-op and recording entries, `ports/context.ts`, and `TaskService`. Ids from `crypto.randomUUID()`. `tasksJSON()` returns the listed tasks' JSON; legacy `setFailed` also sets `failedAt`, which is not in `toJSON()`: do not add it.
+- [ ] **Step 4: Run** `cd server && bun test` → PASS; `bunx tsc --noEmit -p server` → clean (every Plan 2 caller of `TaskHandle` still compiles).
+- [ ] **Step 5: Commit** `feat(server): task service and the plan 3 port additions (P3-R1)`
+
+### SH2 steps
+
+- [ ] **Step 1: Dependencies.** `bun add --cwd server --exact socket.io@4.8.4 @socket.io/bun-engine@0.1.2` and `bun add --cwd server --dev --exact socket.io-client@4.8.4`; `bun install --frozen-lockfile` at the root → clean. Commit only `server/package.json` and `bun.lock`: `shared: deps socket.io 4.8.4, @socket.io/bun-engine 0.1.2, socket.io-client 4.8.4 (dev)`.
+- [ ] **Step 2: Write the failing token and user tests.** Token tests (next to the existing `TokenService` tests): `verifySocketToken` answers `{ message: 'Invalid token' }` for garbage, a non-string, a refresh token and a token for a missing user; `'Invalid API key'` for an inactive key and for a key whose user is gone; `'API key expired'` for an expired key, which is then `isActive = 0` in the DB; `'Token expired'` for an expired access token; `'Invalid user'` for an inactive user; `{ user }` for a valid access token, an old non-expiring token and an active API key. `touchLastSeen`: after the call the row's `lastSeen` and `updatedAt` are the given time as Sequelize strings, nothing else changed.
+- [ ] **Step 3: Write the failing socket tests** in `server/test/realtime/socket-service.test.ts`. Each test starts `Bun.serve({ port: 0, fetch: (r, s) => sockets.handleRequest(r, s) ?? new Response('no', { status: 404 }), ...sockets.serveOptions() })` with a `SocketService` on the test fixture DB, and connects `socket.io-client` (`forceNew: true`):
+  - `auth with a valid token emits init { userId, username } to a user and { userId, username, usersOnline } to an admin` (key order checked; `usersOnline` entries are `userToJSONForPublic` plus `connections`).
+  - `auth emits user_online to admins only, with userToJSONForPublic of the user`; `disconnect of an authed socket emits user_offline to admins`; `disconnect of an unauthed socket emits nothing`.
+  - `a bad token emits auth_failed { message: 'Invalid token' }` and the socket stays connected and unauthed (it receives no `emitter` events).
+  - `auth updates the user's lastSeen`.
+  - `both mount paths connect when routerBasePath is set; only /socket.io/ when it is empty` (`ROUTER_BASE_PATH=''`); `both transports work` (`transports: ['polling']` and `['websocket']`).
+  - `emitter skips unauthed sockets and applies the filter`; `clientEmitter reaches every socket of that user`; `adminEmitter reaches admin and root only`.
+  - `libraryItemEmitter sends libraryItemToOldJSONExpanded only to users who can access the item`: a `tagged`-style user (tag hidden) gets nothing; `libraryItemsEmitter sends each user only their accessible items and nothing when none are`.
+  - `getUsersOnline counts connections per user` (two sockets of one user → `connections: 2`).
+  - `ping is answered with pong`; `message_all_users from an admin emits admin_message with payload.message (or '') to every authed client; from a user nothing is emitted`.
+  - `cancel_scan from an admin calls ports.scan.setCancelLibraryScan(id); from a user it does not`.
+  - `set_log_listener(2) from an admin delivers later log lines at INFO and above as log events (LogEntry keys); set_log_listener('2'), (7) and from a user are ignored; remove_log_listener and disconnect stop delivery`.
+  - `stop closes both servers and disconnects clients` (client sees `disconnect`).
+- [ ] **Step 4: Write the failing cover search tests** in `server/test/realtime/cover-search.test.ts` with fake finders (`bookFinder.search`, `podcastFinder.findCovers`): `search_covers` from an unauthed socket → `cover_search_error { requestId, error: 'Unauthorized' }`; without `title` → `cover_search_error { requestId, error: 'Invalid request parameters' }`; a book search over two providers → one `cover_search_result { requestId, provider, covers, total }` per provider with covers, then `cover_search_complete { requestId }`; a provider that throws → `cover_search_provider_error { requestId, provider, error }`; a provider slower than 10 s (fake timers) times out as legacy (`TimeoutError`, reported as a provider error); `cancel_cover_search` of a running search → `cover_search_cancelled { requestId }` and no later result; of an unknown id → nothing; `podcast: true` uses `podcastFinder.findCovers(title)` only. Provider list, cover extraction (`extractCoversFromResults`) and de-duplication exactly as `CoverSearchManager.js:117-245`.
+- [ ] **Step 5: Run** `cd server && bun test test/realtime test/auth test/services` → FAIL.
+- [ ] **Step 6: Implement** `verifySocketToken` (share the API-key branch with `verifyAccessToken`, so deactivation stays one code path), `touchLastSeen`, `CoverSearch`, and `SocketService`: two `Server` + `Engine` pairs like the spike (`docs/superpowers/spikes/2026-12-07-bun-hono-drizzle/src/server.ts:111-134`), `handleRequest` dispatches on the URL path (`/socket.io/` or `${routerBasePath}/socket.io/`), one shared websocket handler. Port `SocketAuthority.js` handler by handler; log lines with legacy's text (`[SocketAuthority] …`). The user object kept per client is re-read on each `auth` only (as legacy), so `checkCanAccessLibraryItem` sees the permissions of that moment. Where legacy reads `socket.request`, there is nothing (it never does in 2.38); `socket.handshake` stays unused.
+- [ ] **Step 7: Run** `cd server && bun test` → PASS; `bunx tsc --noEmit -p server` → clean.
+- [ ] **Step 8: Commit** `feat(server): socket.io service and cover search over sockets (RealtimePort)`
+
+### SH3 steps
+
+- [ ] **Step 1: Fixtures.** Generate `tiny.mp3` and `tiny-chapters.m4b` with ffmpeg (`-f lavfi -i sine=d=2`, the tags and chapters named in Files; the m4b gets a 16×16 cover as an attached picture). Commit them with the exact generating commands in `server/test/fixtures/media/README.md`.
+- [ ] **Step 2: Write the failing tests** in `server/test/media/ffmpeg.test.ts` (real ffmpeg from `FFMPEG_PATH` or `PATH`, as CI has):
+  - `ffmpeg resolves code 0 and calls onStart with the command line` (`['-i', tiny.mp3, '-f', 'null', '-']`).
+  - `onProgress reports timemark and seconds from stderr time= lines` (decode `tiny-chapters.m4b` to null; last `seconds` ≥ 1.9).
+  - `onStderrLine gets every stderr line; stderrTail keeps the last 20`.
+  - `a non-zero exit resolves with that code` (missing input).
+  - `abort kills the child: result killed true, no process left` (a 60 s `sine` input, abort after 200 ms; `ps -p <pid>` → gone).
+  - `stop kills every running child`.
+  - `a file named -evil.mp3 is read as an input, never an option`; `a path with it's ü #1.mp3 works` (copies of `tiny.mp3` in a temp dir).
+  - `ffprobeJson returns format, streams and chapters for tiny-chapters.m4b` (2 chapters) and `rejects for a missing file`.
+  - `extractCoverArt writes the attached picture and resolves the output path; resolves false for tiny.mp3 (no picture)`.
+  - `the arguments of extractCoverArt equal legacy's`: build legacy's fluent-ffmpeg command for the same paths in a test helper (`require('../../../legacy/server/libs/fluentFfmpeg')`, `_getArguments()`), compare arrays.
+  - `start logs the resolved ffmpeg and ffprobe paths; a missing binary logs an error naming it and start still resolves` (`FFMPEG_PATH=/nonexistent`).
+- [ ] **Step 3: Write the failing prober tests** in `server/test/media/prober.test.ts`: for `tiny.mp3` and `tiny-chapters.m4b`, `probe(...)` deep-equals legacy `prober.probe(...)` run on the same file in the same test (require `legacy/server/utils/prober.js` with `FFPROBE_PATH` set; compare `JSON.parse(JSON.stringify(x))`), including `verbose = true`; `rawProbe` deep-equals legacy's; a text file → `{ error: 'Invalid media file: no audio or video streams found' }` or legacy's text, whichever legacy answers; a missing file → the same `{ error }` shape as legacy.
+- [ ] **Step 4: Run** `cd server && bun test test/media` → FAIL.
+- [ ] **Step 5: Implement** `FfmpegRunner` (one `Bun.spawn` per call, `stdout: 'ignore'` unless a caller needs it, stderr read line by line; children tracked in a `Set` for `stop()`), `MediaProbeData` and `prober.ts` (a line-for-line port of `utils/prober.js` parse functions).
+- [ ] **Step 6: Run** `cd server && bun test` → PASS; `bunx tsc --noEmit -p server` → clean; `scripts/check-no-macos.sh` → clean.
+- [ ] **Step 7: Commit** `feat(server): ffmpeg runner, binary lookup, prober`
+
+### SH4 steps
+
+- [ ] **Step 1: Write the failing tests.** `server/test/background.test.ts` with recording fake services (each logs `start:<slot>` / `stop:<slot>` into one array):
+  - `beforeListen starts streams, binaries, backups, cron, watcher in that order and not sockets`; `afterListen starts sockets only`.
+  - `a failing start rejects and later slots do not start`.
+  - `stopBackground stops watcher, sockets, downloads, mediaTools, cron, backups, notifications, binaries in that order`; `a failing stop is logged with logger.error and the next slots still stop`.
+  `server/test/ports/real.test.ts`: `createPorts` answers a `SocketService` as `realtime`, a `TaskService` as `tasks`, the no-op entries for the other nine ports, `idleService` for the slots no area has filled; `ctx.deps()` read before composition throws `deps read before buildDeps finished`.
+  `server/test/composition.test.ts`: `buildDeps(config)` (no `opts.ports`) starts nothing: a `socket.io-client` connect to `/socket.io/` of an app served from these deps without `startBackground(…, 'afterListen')` gets no `connect` within 500 ms, and the file test exits without a pending handle; `deps.media` is the `FfmpegRunner`.
+  `server/test/serve.test.ts`: with socket options, a `GET /socket.io/?EIO=4&transport=polling` on the started server answers the Engine.IO open packet (`0{"sid":…`), on both mount paths when `ROUTER_BASE_PATH` is set; a plain API request still reaches Hono.
+- [ ] **Step 2: Run** `cd server && bun test test/background.test.ts test/ports test/composition.test.ts test/serve.test.ts` → FAIL.
+- [ ] **Step 3: Implement** `background.ts`, `ports/real.ts` (one line per port and per slot, each line followed by its `// <port>: <area> replaces` comment), `deps.ts` (`background`, `media`), `composition.ts` (`createPorts` with a `PortContext` whose `deps()` throws until `buildDeps` has composed `deps`), `index.ts` (after `buildDeps`: `startBackground(deps.background, 'beforeListen')`; `startServer((req, s) => sockets.handleRequest(req, s) ?? app.fetch(req, { server: s }), config, sockets.serveOptions())`; after listen: `startBackground(deps.background, 'afterListen')`; shutdown `stop`: `stopBackground(deps.background)` before `server.stop()`, then the existing share/sqlite closes), `serve.ts` (spread the socket options into both `Bun.serve` calls).
+- [ ] **Step 4: Run** `cd server && bun test` → PASS; `bunx tsc --noEmit -p server` → clean; `bun contract/src/run.ts` → all cases match (`GET /api/users/online` now answers from the real socket service: still `[]` with no socket connected, as legacy).
+- [ ] **Step 5: Manual check** with a real client: start the server on the contract fixture copy, `bun -e` a `socket.io-client` that connects to both paths with the `root` token → `init` received; SIGTERM the server → exits 0 within 10 s. Record the output in the task report.
+- [ ] **Step 6: Commit** `feat(server): background start/stop seam, real ports, socket mount`
+
+### SH5 steps
+
+- [ ] **Step 1: Dependency.** `bun add --cwd contract --dev --exact socket.io-client@4.8.4` (skip if SH2's root lock already resolves it for `contract`); commit `shared: deps socket.io-client for the contract harness`.
+- [ ] **Step 2: Write the failing harness tests** in `contract/test/sockets.test.ts` (a tiny in-process `socket.io` server per test, no ABS server):
+  - `discovery loads sockets/*.ts sorted, excluding index.ts` (temp dir, like `discovery.test.ts`).
+  - `a transcript records events per client in arrival order with their args`; `record limits the events kept`.
+  - `waitFor that times out on the new server is a socket diff; on legacy it is a harness error`.
+  - `compareTranscripts: equal transcripts → no diff; a different payload value → a socket diff at /<client>/<i>/args/<n>/...; allow masks that pointer; an extra event → a diff`.
+  - `placeholders: {{accessToken}} in emit args and authToken become the actor's token on that server; <ORIGIN> normalised in payloads`.
+  - `every client is disconnected after the case`.
+  - `runGroups and --shard include socket cases; --case 'sockets: auth' selects by prefix`.
+- [ ] **Step 3: Run** `cd contract && bun test` → FAIL.
+- [ ] **Step 4: Implement** `contract/src/sockets.ts`, the types, and the `run.ts` integration (socket cases join `runGroups`; the shared read-only pair serves read-only socket cases; HTTP `setup`, `env`, `mutates`, `pairGroup`, `dbTables` mean what they mean for HTTP cases).
+- [ ] **Step 5: Write the shared socket cases** in `contract/sockets/shared.ts` (each `name` starts `sockets: `):
+  - `auth: root on base path, websocket` / `… polling` / `… root path, websocket` / `… polling` → `init`. Allowed: `/<client>/0/args/0/usersOnline/<i>/lastSeen` for each entry (reason: both servers write the wall clock on auth); nothing else.
+  - `auth: user gets init without usersOnline`; `auth: apikey actor`; `auth: refresh token → Invalid token`; `auth: garbage → Invalid token`; `auth: re-auth on the same socket gets init again`.
+  - `presence: admin sees user_online then user_offline for user` (admin connects first, `waitFor: 'init'`; user connects and auths; admin `waitFor: 'user_online'`; user disconnects; admin `waitFor: 'user_offline'`), `mutates: true` (`lastSeen` written), `dbTables: ['users']` with `lastSeen`/`updatedAt` allowed (reason: wall clock).
+  - `ping: pong`; `message_all_users: admin → admin_message to user`; `message_all_users: user → nothing` (`record` limited to `admin_message`, `sleep: 500` before the end).
+  - `cancel_scan: from a user is ignored` (nothing emitted); `set_log_listener: invalid level ignored` (no `log` within 500 ms after an HTTP request that logs).
+  - `items: item_updated reaches only clients that can see the item`: `admin` and `tagged` connected; `http: PATCH /api/items/<Book 1>/media` with a title change as admin; `admin` `waitFor: 'item_updated'`; `tagged` records nothing (`Book 1` is tagged `adult`). `mutates: true`. Allow `updatedAt` pointers with the reason.
+  - `tasks: match-all emits task_started and task_finished` only if `GET /api/libraries/<podcast library>/matchall` runs without a network call on the fixture (check legacy first; if it needs a provider, leave this case to the scanner's SC2 and note it in the task report).
+- [ ] **Step 6: Run** `bun contract/src/run.ts --case 'sockets: '` → all match; `bun contract/src/run.ts` → all HTTP and socket cases match; `cd contract && bun test` → PASS; `bunx tsc --noEmit -p contract` → clean.
+- [ ] **Step 7: README.** "Socket cases" section: case fields, steps, transcript pointers, how areas add `contract/sockets/<area>.ts`, and that a payload legacy fills from the wall clock is allowed with a reason.
+- [ ] **Step 8: Commit** `test(contract): socket contract harness and shared socket cases`; push the branch; `gh run list --branch modernize/p3-shared --limit 1` → `success`.
