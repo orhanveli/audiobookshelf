@@ -156,9 +156,11 @@ export class ScanService implements LibraryScanPort {   // + start()/stop() not 
 
 **Files:**
 - Create: `server/src/scanner/{scandir,file-utils,library-item-scan-data,scan-log,types}.ts`, `server/test/scanner/{scandir,file-utils,scan-data,scan-log}.test.ts`
-- Legacy: `utils/scandir.js`, `utils/fileUtils.js` (`filePathToPOSIX` (identity off Windows), `getFileTimestampsWithIno`, `getIno`, `readTextFile`, `shouldIgnoreFile`, `recurseFiles`, `getFilePathItemFromFileUpdate`), `libs/recursiveReaddirAsync`, `objects/files/LibraryFile.js` (`setDataFromPath`), `scanner/{LibraryItemScanData,LibraryScan,ScanLogger}.js`
+- Legacy: `utils/scandir.js`, `utils/fileUtils.js` (`filePathToPOSIX` (identity off Windows), `getFileTimestampsWithIno`, `getIno`, `readTextFile`, `recurseFiles`, `getFilePathItemFromFileUpdate`), `libs/recursiveReaddirAsync`, `objects/files/LibraryFile.js` (`setDataFromPath`), `scanner/{LibraryItemScanData,LibraryScan,ScanLogger}.js`
 
-**Interfaces:** the `scandir.ts`, `file-utils.ts`, `scan-log.ts`, `library-item-scan-data.ts` blocks above.
+**Interfaces:**
+- Consumes: `shouldIgnoreFile(path: string): string | null` from `server/src/lib/file-ignore.ts` (WC2 step 1's `shared:` commit; `recurseFiles` uses it). Not ported a second time: if the coordinator has cherry-picked WC2's commit, `git merge feat/modernize-stack` and use it; if SC1.3 starts first, create `lib/file-ignore.ts` exactly as WC2's Interfaces block (`shouldIgnoreFile`, `getFileMTimeMs`, test `server/test/lib/file-ignore.test.ts` as WC2 step 2) in a `shared: file-ignore` commit and tell the coordinator, so WC2 skips it.
+- Produces: the `scandir.ts`, `file-utils.ts`, `scan-log.ts`, `library-item-scan-data.ts` blocks above.
 
 - [ ] **Step 1: Write the failing tests.** Port `legacy/test/server/utils/{scandir,fileUtils}.test.js` unchanged. Oracle tests on a temp tree built in the test (`Book A/10.mp3`, `Book A/2.mp3`, `Book A/01.mp3` created in that order, `Book A/cover.jpg`, `Book A/metadata.opf`, `.hidden/x.mp3`, `@eaDir/y.mp3`, `Single.m4b`, a `.ignore` folder): `recurseFiles` equals legacy's (order included); `groupFileItemsIntoLibraryItemDirs` and `getDataFromMediaDir` equal legacy's for both media types; `buildLibraryFile` equals legacy `LibraryFile.setDataFromPath` output with inodes. `checkLibraryItemData` on a row from `contract/fixtures/data/config/absdatabase.sqlite` (`Book 1`) after renaming `02.mp3` and touching `01.mp3`: same `hasChanges`, `libraryFilesAdded/Removed/Modified` and updated row fields as legacy given the same old JSON. `LibraryScan.saveLog` writes `logs/scans/<YYYY-MM-DD>_<id>.txt` with one JSON line per log as legacy.
 - [ ] **Step 2: Run** `cd server && bun test test/scanner` → FAIL on the new files.
