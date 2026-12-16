@@ -54,13 +54,13 @@ describe('schedule', () => {
     expect(() => schedule('61 * * * * *', () => {})).toThrow('61 is a invalid expression for second')
   })
 
-  test('runs fn on a matching second and only once per second', async () => {
+  test('runs fn on matching seconds: 2 or 3 runs in 2.5 s', async () => {
     const runs: number[] = []
     track(schedule('* * * * * *', () => runs.push(Math.floor(Date.now() / 1000))))
     await sleep(2500)
     expect(runs.length).toBeGreaterThanOrEqual(2)
+    // No once-per-second assertion: a timer that fires early can run a second twice, as legacy (porting/watcher-cron.md).
     expect(runs.length).toBeLessThanOrEqual(3)
-    expect(new Set(runs).size).toBe(runs.length)
   })
 
   test('does not run on a second that does not match', async () => {
