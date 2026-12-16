@@ -33,9 +33,38 @@ export const socketCases: SocketCase[] = [
   failed('refresh token → Invalid token', '{{refreshToken}}'),
   failed('garbage → Invalid token', 'garbage'),
   {
-    name: 'sockets: auth: re-auth on the same socket gets init again',
+    // Review Focus: a reconnecting app sends `auth` again; legacy answers `init` again and tells admins once more (`user_online` per auth).
+    name: 'sockets: auth: re-auth on the same socket gets init again, admins get one user_online per auth',
+    clients: { admin: { as: 'admin' }, c: { as: 'user' } },
+    steps: [
+      { connect: 'admin' },
+      { client: 'admin', waitFor: 'init' },
+      { connect: 'c' },
+      { client: 'c', waitFor: 'init' },
+      { client: 'admin', waitFor: 'user_online' }, // the admin's own auth
+      { client: 'admin', waitFor: 'user_online' }, // c's first auth
+      { client: 'c', emit: 'auth', args: ['{{accessToken}}'] },
+      { client: 'c', waitFor: 'init' },
+      { client: 'admin', waitFor: 'user_online' } // c's re-auth
+    ],
+    record: { admin: ['user_online'] },
+    mutates: true,
+    dbTables: ['users'],
+    allow: [
+      // Wall clock: on re-auth legacy reads the user back with the lastSeen its first auth wrote.
+      '/admin/2/args/0/lastSeen',
+      // Wall clock: lastSeen and updatedAt written on auth (users rows: root, admin, user, ...).
+      '/users/1/lastSeen',
+      '/users/1/updatedAt',
+      '/users/2/lastSeen',
+      '/users/2/updatedAt'
+    ]
+  },
+  {
+    // Review Focus: the app reconnecting after a network drop opens a new socket and authenticates again.
+    name: 'sockets: auth: reconnect after a disconnect gets init again',
     clients: { c: { as: 'user' } },
-    steps: [{ connect: 'c' }, { client: 'c', waitFor: 'init' }, { client: 'c', emit: 'auth', args: ['{{accessToken}}'] }, { client: 'c', waitFor: 'init' }]
+    steps: [{ connect: 'c' }, { client: 'c', waitFor: 'init' }, { disconnect: 'c' }, { connect: 'c' }, { client: 'c', waitFor: 'init' }]
   },
 
   {
@@ -74,9 +103,24 @@ export const socketCases: SocketCase[] = [
     record: { user: ['admin_message'] }
   },
   {
-    name: 'sockets: cancel_scan: from a user is ignored',
+    // Pins only that a user's cancel_scan emits nothing. With no scan running an admin's emits nothing either, so the admin gate
+    // itself is pinned by the parked case in contract/cases/pending/plan3/shared-needs-scanner.ts (SC2 takes it live).
+    name: 'sockets: cancel_scan: from a user, nothing emitted',
     clients: { c: { as: 'user' } },
     steps: [{ connect: 'c' }, { client: 'c', waitFor: 'init' }, { client: 'c', emit: 'cancel_scan', args: ['00000000-0000-4000-8000-000000000000'] }, { sleep: 500 }]
+  },
+  {
+    // Positive control for the next case: the refused PATCH logs a warn line, and a listener at WARN (3) receives it.
+    name: 'sockets: set_log_listener: valid level gets the log line',
+    clients: { c: { as: 'admin' } },
+    steps: [{ connect: 'c' }, { client: 'c', waitFor: 'init' }, { client: 'c', emit: 'set_log_listener', args: [3] }, { http: { method: 'PATCH', path: `/api/items/${book1}/media`, as: 'user', body: { metadata: { title: 'X' } } } }, { client: 'c', waitFor: 'log' }],
+    record: { c: ['log'] },
+    allow: [
+      // Wall clock: the log line's own timestamp.
+      '/c/0/args/0/timestamp',
+      // The caller's file:line, by construction different code (`LibraryItemController.js:1105` vs `library-item.ts:46`).
+      '/c/0/args/0/source'
+    ]
   },
   {
     name: 'sockets: set_log_listener: invalid level ignored',

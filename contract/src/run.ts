@@ -6,9 +6,9 @@ import { FIXTURE_USERS } from '../fixtures/users'
 import { socketCases } from '../sockets/index'
 import { compareResponses, diffParsed, normalizeCaptured, replaceRoots } from './compare'
 import { rootPlaceholders, startServers, type ServerHandle } from './servers'
-import { compareTranscripts, runSocketCase } from './sockets'
+import { compareTranscripts, runSocketCase, type SocketTranscript } from './sockets'
 import { startStubServer, type StubServer } from '../stubs/index'
-import { isSocketCase, type Actor, type AnyCase, type Captured, type ContractCase, type ContractRequest, type Diff, type MultipartFile } from './types'
+import { isSocketCase, type Actor, type AnyCase, type Captured, type ContractCase, type ContractRequest, type Diff, type MultipartFile, type SocketCase } from './types'
 
 /** Per actor: its access token, under `refresh:<actor>` the refresh token login returned, under `var:<name>` a value a case's `capture` saved. */
 export type Tokens = Partial<Record<Actor | `refresh:${Actor}` | `var:${string}`, string>>
@@ -79,7 +79,10 @@ function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stub
     path: fill(c.path),
     headers: Object.fromEntries(Object.entries(c.headers ?? {}).map(([k, v]) => [k, fill(v)])),
     body: c.body === undefined ? undefined : fillJson(c.body),
-    multipart: c.multipart && { fields: Object.fromEntries(Object.entries(c.multipart.fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.map((f) => fill(f)) : fill(v)])), files: c.multipart.files ?? [] }
+    multipart: c.multipart && { fields: Object.fromEntries(Object.entries(c.multipart.fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.map((f) => fill(f)) : fill(v)])), files: (c.multipart.files ?? []).map((f) => {
+      if ((f.content === undefined) === (f.contentBase64 === undefined)) throw new Error(`case "${c.name}": multipart file "${f.filename}" needs exactly one of \`content\` / \`contentBase64\``)
+      return f
+    }) }
   }
 }
 
@@ -98,7 +101,7 @@ function setupValue(caseName: string | undefined, placeholder: string, setupBodi
 function formData(multipart: { fields: Record<string, string | string[]>; files: MultipartFile[] }): FormData {
   const form = new FormData()
   for (const [name, value] of Object.entries(multipart.fields)) for (const v of [value].flat()) form.append(name, v)
-  for (const file of multipart.files) form.append(file.field, new Blob([file.contentBase64 === undefined ? (file.content ?? '') : Buffer.from(file.contentBase64, 'base64')]), file.filename)
+  for (const file of multipart.files) form.append(file.field, new Blob([file.contentBase64 === undefined ? file.content! : Buffer.from(file.contentBase64, 'base64')]), file.filename)
   return form
 }
 
@@ -203,7 +206,14 @@ export function runGroups(selected: AnyCase[]): RunGroup[] {
   const isolated = (c: AnyCase) => c.mutates || !!c.setup?.length || !!c.env
   const shared = selected.filter((c) => !isolated(c))
   const groups: RunGroup[] = shared.length ? [{ cases: shared, actors: actorsOf(shared), area: 'ro' }] : []
-  for (const c of selected) if (!isSocketCase(c) && c.files?.length && !c.mutates) throw new Error(`case "${c.name}": \`files\` is compared only after a mutating case; add \`mutates: true\``)
+  for (const c of selected) {
+    if (!isSocketCase(c) && c.files?.length && !c.mutates) throw new Error(`case "${c.name}": \`files\` is compared only after a mutating case; add \`mutates: true\``)
+    // A mask that never applies would hide a broken case.
+    if (c.dbMasks && !(c.mutates && c.dbTables?.length)) throw new Error(`case "${c.name}": \`dbMasks\` applies only to the \`dbTables\` of a mutating case`)
+    for (const t of Object.keys(c.dbMasks ?? {})) if (!c.dbTables!.includes(t)) throw new Error(`case "${c.name}": dbMasks "${t}" is not in dbTables`)
+    // Transcript (`/<client>/…`) and DB (`/<table>/…`) pointers share one `allow` list: a shared first segment would mask both.
+    if (isSocketCase(c)) for (const name of Object.keys(c.clients)) if (c.dbTables?.includes(name)) throw new Error(`case "${c.name}": client "${name}" has the name of a dbTables table; rename the client`)
+  }
   const named = new Map<string, RunGroup>()
   for (const c of selected.filter(isolated)) {
     const group = c.pairGroup === undefined ? undefined : named.get(c.pairGroup)
@@ -248,10 +258,9 @@ function readTables(server: ServerHandle, tables: string[], masks: Record<string
   }
 }
 
-/** A mutating case's `dbTables` on both servers, after its `dbMasks`, with its `allow` pointers. */
+/** A mutating case's `dbTables` on both servers, after its `dbMasks`, with its `allow` pointers (`runGroups` validated the masks). */
 export function compareDb(legacy: ServerHandle, next: ServerHandle, c: AnyCase): Diff[] {
   if (!c.mutates || !c.dbTables?.length) return []
-  for (const t of Object.keys(c.dbMasks ?? {})) if (!c.dbTables.includes(t)) throw new Error(`case "${c.name}": dbMasks "${t}" is not in dbTables`)
   const d = diffParsed(readTables(legacy, c.dbTables, c.dbMasks), readTables(next, c.dbTables, c.dbMasks), c.allow ?? [])
   return d ? [{ kind: 'db', ...d }] : []
 }
@@ -291,6 +300,17 @@ async function runCase(legacy: ServerHandle, next: ServerHandle, lt: Tokens, nt:
   diffs.push(...compareDb(legacy, next, c))
   if (c.mutates) diffs.push(...compareFiles(legacy, next, c))
   return diffs
+}
+
+/**
+ * A socket case on both servers at once (each transcript is its own; the case runs its own `setup`). A harness error on one side
+ * is thrown only after the other side has finished and disconnected, so the servers are never stopped under a running case.
+ */
+export async function runSocketPair(legacy: ServerHandle, next: ServerHandle, lt: Tokens, nt: Tokens, c: SocketCase, stubOrigin?: string): Promise<[SocketTranscript, SocketTranscript]> {
+  const [a, b] = await Promise.allSettled([runSocketCase(legacy, lt, c, stubOrigin), runSocketCase(next, nt, c, stubOrigin)])
+  if (a.status === 'rejected') throw a.reason
+  if (b.status === 'rejected') throw b.reason
+  return [a.value, b.value]
 }
 
 /** `--case` matches anywhere in the name (so `'sockets: auth'` selects every socket auth case); HTTP cases first, then socket cases. */
@@ -347,7 +367,7 @@ export async function main(argv: string[]): Promise<number> {
         for (const c of group.cases) {
           if (isSocketCase(c)) {
             // Both servers at once: each transcript is its own; a socket case runs its own `setup`.
-            const [a, b] = await Promise.all([runSocketCase(s.legacy, lt, c, stub?.origin), runSocketCase(s.next, nt, c, stub?.origin)])
+            const [a, b] = await runSocketPair(s.legacy, s.next, lt, nt, c, stub?.origin)
             report(c, [...compareTranscripts(a, b, c), ...compareDb(s.legacy, s.next, c)])
             continue
           }

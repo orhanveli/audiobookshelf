@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Server as IOServer } from 'socket.io'
 import { loadCaseFiles } from '../cases/index'
-import { capture, compareDb, needsStub, runGroups, selectCases, selectShard, type Tokens } from '../src/run'
+import { capture, compareDb, needsStub, runGroups, runSocketPair, selectCases, selectShard, type Tokens } from '../src/run'
 import type { ServerHandle } from '../src/servers'
 import { compareTranscripts, runSocketCase, type SocketTranscript } from '../src/sockets'
 import type { AnyCase, ContractCase, SocketCase } from '../src/types'
@@ -146,6 +146,13 @@ describe('runSocketCase', () => {
     ])
   })
 
+  test('runSocketPair: a legacy harness error is thrown only after the other side finished and disconnected', async () => {
+    const c = sock({ steps: [{ connect: 'c' }, { client: 'c', waitFor: 'init' }, { client: 'c', waitFor: 'never', timeoutMs: 50 }, { sleep: 300 }] })
+    await expect(runSocketPair({ ...server, name: 'legacy' }, server, tokens, tokens, c)).rejects.toThrow('legacy: client c got no "never"')
+    expect(disconnects).toBe(2)
+    expect(io.engine.clientsCount).toBe(0)
+  })
+
   test('every client is disconnected after the case', async () => {
     await runSocketCase(server, tokens, sock({ clients: { c: { as: 'user' }, d: { as: 'admin' } }, steps: [{ connect: 'c' }, { connect: 'd' }, { client: 'd', waitFor: 'init' }] }))
     expect(disconnects).toBe(2)
@@ -204,7 +211,21 @@ describe('dbMasks', () => {
     expect(compareDb(l, n, unmasked)).toMatchObject([{ kind: 'db', path: '/libraryItems/0/libraryFiles' }])
     const [l2, n2] = dbPair('[{"ino":"111","x":1}]', '[{"ino":"222","x":2}]')
     expect(compareDb(l2, n2, masked)).toMatchObject([{ kind: 'db', path: '/libraryItems/0/libraryFiles', legacy: '[{<MASKED>,"x":1}]', next: '[{<MASKED>,"x":2}]' }])
-    expect(() => compareDb(l, n, { ...masked, dbMasks: { users: ['x'] } })).toThrow('dbMasks "users" is not in dbTables')
+  })
+})
+
+describe('dbMasks validation (before any server starts)', () => {
+  const http = (over: Partial<ContractCase>): ContractCase => ({ name: 'h', method: 'GET', path: '/x', as: 'root', ...over })
+  test('a mask on a table outside dbTables, or on a case that does not mutate or has no dbTables, fails the run', () => {
+    const masks = { libraryItems: ['x'] }
+    expect(() => runGroups([http({ mutates: true, dbTables: ['users'], dbMasks: masks })])).toThrow('dbMasks "libraryItems" is not in dbTables')
+    expect(() => runGroups([http({ dbTables: ['libraryItems'], dbMasks: masks })])).toThrow('`dbMasks` applies only to the `dbTables` of a mutating case')
+    expect(() => runGroups([sock({ mutates: true, dbMasks: masks })])).toThrow('`dbMasks` applies only to the `dbTables` of a mutating case')
+    expect(runGroups([http({ mutates: true, dbTables: ['libraryItems'], dbMasks: masks })])).toHaveLength(1)
+  })
+
+  test('a client named like a dbTables table fails the run (their allow pointers would clash)', () => {
+    expect(() => runGroups([sock({ clients: { users: { as: 'admin' } }, mutates: true, dbTables: ['users'] })])).toThrow('client "users" has the name of a dbTables table')
   })
 })
 
@@ -217,6 +238,15 @@ describe('contentBase64', () => {
       expect(new TextDecoder().decode(res.body)).toBe('00ff')
     } finally {
       stub.stop(true)
+    }
+  })
+
+  test('a multipart file with neither or both of content / contentBase64 is a harness error', async () => {
+    for (const file of [
+      { field: 'f', filename: 'none.bin' },
+      { field: 'f', filename: 'both.bin', content: 'a', contentBase64: 'YQ==' }
+    ]) {
+      await expect(capture(server, tokens, { method: 'POST', path: '/u', as: 'user', multipart: { files: [file] } })).rejects.toThrow(`multipart file "${file.filename}" needs exactly one of \`content\` / \`contentBase64\``)
     }
   })
 })
@@ -244,7 +274,7 @@ describe('runGroups and selection with socket cases', () => {
     expect(parts.flatMap((g) => g.cases.map((c) => c.name)).sort()).toEqual(all.map((c) => c.name).sort())
   })
 
-  test("--case 'sockets: auth' selects by prefix; the default lists every HTTP and socket case", () => {
+  test("--case 'sockets: auth' selects by substring (as for HTTP cases); the default lists every HTTP and socket case", () => {
     expect(selectCases('sockets: auth', all).map((c) => c.name)).toEqual(['sockets: auth one', 'sockets: auth two'])
     expect(selectCases(undefined, all)).toHaveLength(4)
     const real = selectCases(undefined)
