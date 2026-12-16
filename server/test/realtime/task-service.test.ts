@@ -93,6 +93,10 @@ test('setFinished(desc) replaces the description; setFinished(null, true) clears
   const c = service.createTask('c', scanTitle, desc, true)
   c.setFinished()
   expect(c.toJSON()).toMatchObject({ description: 'D', descriptionKey: 'K', descriptionSubs: ['s'], isFinished: true })
+  // Legacy `if (desc) … else if (clearDescription)`: a new description wins over clearing.
+  const e = service.createTask('e', scanTitle, desc, true)
+  e.setFinished({ text: 'New', key: 'KN' }, true)
+  expect(e.toJSON()).toMatchObject({ description: 'New', descriptionKey: 'KN', descriptionSubs: null, isFinished: true })
   const d = service.createTask('d', scanTitle, desc, true)
   d.setFailed({ text: 'Err', key: '' })
   expect(d.toJSON()).toMatchObject({ error: 'Err', errorKey: null, errorSubs: null, isFailed: true, isFinished: true, description: 'D' })
