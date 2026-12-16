@@ -75,6 +75,12 @@ export function getIno(path: string): Promise<string | null>
 export function readTextFile(path: string): Promise<string>
 export function getFilePathItemFromFileUpdate(update: PendingFileUpdate): FilePathItem
 
+// server/src/scanner/file-objects.ts — legacy objects/files/LibraryFile.js and AudioFile.js builders (SC1.3, SC1.4); PD3 uses both
+/** Legacy `new LibraryFile()` + `await setDataFromPath(path, relPath)` + `toJSON()`, keys in that order (`ino`, `metadata`, `isSupplementary`, `addedAt`, `updatedAt`, `fileType`); a failed stat keeps `FileMetadata`'s defaults, as legacy. SC1.3 */
+export function libraryFileFromPath(path: string, relPath: string): Promise<LibraryFileObject>
+/** Legacy `new AudioFile()` + `setDataFromProbe(libraryFile, probeData)` + `toJSON()`, keys in that order; `index`, `trackNumFrom*`, `discNumFrom*` keep `new AudioFile()`'s defaults, so callers set them afterwards (AudioFileScanner sets the four track/disc fields, PD3 sets `index = 1`, as `PodcastManager.probeAudioFile`). SC1.4 */
+export function audioFileFromProbe(libraryFile: LibraryFileObject, probeData: MediaProbeData): AudioFileObject
+
 // server/src/scanner/audio-file-scanner.ts — legacy AudioFileScanner.js (module singleton → one instance per ScanContext)
 export class AudioFileScanner {
   constructor(sc: ScanContext)
@@ -155,14 +161,14 @@ export class ScanService implements LibraryScanPort {   // + start()/stop() not 
 ### Task SC1.3: File discovery, scan data and scan logs
 
 **Files:**
-- Create: `server/src/scanner/{scandir,file-utils,library-item-scan-data,scan-log,types}.ts`, `server/test/scanner/{scandir,file-utils,scan-data,scan-log}.test.ts`
+- Create: `server/src/scanner/{scandir,file-utils,file-objects,library-item-scan-data,scan-log,types}.ts` (`file-objects.ts`: `libraryFileFromPath` here, `audioFileFromProbe` in SC1.4), `server/test/scanner/{scandir,file-utils,file-objects,scan-data,scan-log}.test.ts`
 - Legacy: `utils/scandir.js`, `utils/fileUtils.js` (`filePathToPOSIX` (identity off Windows), `getFileTimestampsWithIno`, `getIno`, `readTextFile`, `recurseFiles`, `getFilePathItemFromFileUpdate`), `libs/recursiveReaddirAsync`, `objects/files/LibraryFile.js` (`setDataFromPath`), `scanner/{LibraryItemScanData,LibraryScan,ScanLogger}.js`
 
 **Interfaces:**
 - Consumes: `shouldIgnoreFile(path: string): string | null` from `server/src/lib/file-ignore.ts` (WC2 step 1's `shared:` commit; `recurseFiles` uses it). Not ported a second time: if the coordinator has cherry-picked WC2's commit, `git merge feat/modernize-stack` and use it; if SC1.3 starts first, create `lib/file-ignore.ts` exactly as WC2's Interfaces block (`shouldIgnoreFile`, `getFileMTimeMs`, test `server/test/lib/file-ignore.test.ts` as WC2 step 2) in a `shared: file-ignore` commit and tell the coordinator, so WC2 skips it.
 - Produces: the `scandir.ts`, `file-utils.ts`, `scan-log.ts`, `library-item-scan-data.ts` blocks above.
 
-- [ ] **Step 1: Write the failing tests.** Port `legacy/test/server/utils/{scandir,fileUtils}.test.js` unchanged. Oracle tests on a temp tree built in the test (`Book A/10.mp3`, `Book A/2.mp3`, `Book A/01.mp3` created in that order, `Book A/cover.jpg`, `Book A/metadata.opf`, `.hidden/x.mp3`, `@eaDir/y.mp3`, `Single.m4b`, a `.ignore` folder): `recurseFiles` equals legacy's (order included); `groupFileItemsIntoLibraryItemDirs` and `getDataFromMediaDir` equal legacy's for both media types; `buildLibraryFile` equals legacy `LibraryFile.setDataFromPath` output with inodes. `checkLibraryItemData` on a row from `contract/fixtures/data/config/absdatabase.sqlite` (`Book 1`) after renaming `02.mp3` and touching `01.mp3`: same `hasChanges`, `libraryFilesAdded/Removed/Modified` and updated row fields as legacy given the same old JSON. `LibraryScan.saveLog` writes `logs/scans/<YYYY-MM-DD>_<id>.txt` with one JSON line per log as legacy.
+- [ ] **Step 1: Write the failing tests.** Port `legacy/test/server/utils/{scandir,fileUtils}.test.js` unchanged. Oracle tests on a temp tree built in the test (`Book A/10.mp3`, `Book A/2.mp3`, `Book A/01.mp3` created in that order, `Book A/cover.jpg`, `Book A/metadata.opf`, `.hidden/x.mp3`, `@eaDir/y.mp3`, `Single.m4b`, a `.ignore` folder): `recurseFiles` equals legacy's (order included); `groupFileItemsIntoLibraryItemDirs` and `getDataFromMediaDir` equal legacy's for both media types; `buildLibraryFile` and `libraryFileFromPath(path, relPath)` equal legacy `LibraryFile.setDataFromPath(...).toJSON()` with inodes (`JSON.stringify` equal, so key order is pinned), and for a missing path too. `checkLibraryItemData` on a row from `contract/fixtures/data/config/absdatabase.sqlite` (`Book 1`) after renaming `02.mp3` and touching `01.mp3`: same `hasChanges`, `libraryFilesAdded/Removed/Modified` and updated row fields as legacy given the same old JSON. `LibraryScan.saveLog` writes `logs/scans/<YYYY-MM-DD>_<id>.txt` with one JSON line per log as legacy.
 - [ ] **Step 2: Run** `cd server && bun test test/scanner` → FAIL on the new files.
 - [ ] **Step 3: Implement** the modules. `recurseFiles` sorts each directory listing with `Buffer.compare` (Global Constraints). `checkLibraryItemData` takes the Drizzle row (JSON columns already parsed by the schema) and mutates it in place as legacy does with the Sequelize instance; the caller saves it.
 - [ ] **Step 4: Run** → PASS.
@@ -172,6 +178,7 @@ export class ScanService implements LibraryScanPort {   // + start()/stop() not 
 
 **Files:**
 - Create: `server/src/scanner/{audio-file-scanner,context}.ts`, `server/test/scanner/audio-file-scanner.test.ts`
+- Modify: `server/src/scanner/file-objects.ts` (`audioFileFromProbe`), `server/test/scanner/file-objects.test.ts`
 - Modify: `server/src/scanner/types.ts` (`BookScanMetadata`, `PodcastScanMetadata`, `EpisodeScanFields`, `ScanResult`)
 - Legacy: `scanner/AudioFileScanner.js`, `objects/files/AudioFile.js` (as used)
 
@@ -179,7 +186,7 @@ export class ScanService implements LibraryScanPort {   // + start()/stop() not 
 - Consumes: SH3 `probe(runner, file)` / `rawProbe` and `MediaProbeData`; `ctx.deps().media`; SC1.1 parsers; `sanitize` (`lib/sanitize.ts`, description and subtitle tags, `AudioFileScanner.js:465`).
 - Produces: the `AudioFileScanner` and `ScanContext` blocks above. `createScanContext` wires `books` / `podcasts` lazily (SC1.6/SC1.7 fill them; until then accessing them throws `Error('not wired')`).
 
-- [ ] **Step 1: Write the failing tests.** Oracle: `runSmartTrackOrder`, `getTrackAndDiscNumberFromFilename`, `setBookMetadataFromAudioMetaTags`, `setPodcastMetadataFromAudioMetaTags`, `setPodcastEpisodeMetadataFromAudioMetaTags`, `getBookChaptersFromAudioFiles`, `parseGenresString` equal legacy's for: the probed SH3 fixtures (`tiny.mp3`, `tiny-chapters.m4b`) and the contract media (`Book 1/01.mp3`, `02.mp3`, `Book Solo/book.m4b`, `Fixture Podcast/ep1.mp3`); track sets `[10, 2, 1]`, `[1, 1, 2]` (dupes), disc-only numbers, no numbers; a `comment` tag `<p onclick="x">Hi<script>bad()</script></p>` → legacy's sanitized text; overdrive markers from `overdrive-tags.json`. `executeMediaFileScans` on `Book 1` → same `AudioFileObject[]` as legacy's (probe run twice, once per side).
+- [ ] **Step 1: Write the failing tests.** Oracle: `runSmartTrackOrder`, `getTrackAndDiscNumberFromFilename`, `setBookMetadataFromAudioMetaTags`, `setPodcastMetadataFromAudioMetaTags`, `setPodcastEpisodeMetadataFromAudioMetaTags`, `getBookChaptersFromAudioFiles`, `parseGenresString` equal legacy's for: the probed SH3 fixtures (`tiny.mp3`, `tiny-chapters.m4b`) and the contract media (`Book 1/01.mp3`, `02.mp3`, `Book Solo/book.m4b`, `Fixture Podcast/ep1.mp3`); track sets `[10, 2, 1]`, `[1, 1, 2]` (dupes), disc-only numbers, no numbers; a `comment` tag `<p onclick="x">Hi<script>bad()</script></p>` → legacy's sanitized text; overdrive markers from `overdrive-tags.json`. `executeMediaFileScans` on `Book 1` → same `AudioFileObject[]` as legacy's (probe run twice, once per side). `file-objects.test.ts`: `audioFileFromProbe(lf, await probe(runner, f))` is `JSON.stringify`-equal to legacy `new AudioFile(); setDataFromProbe(lf, await prober.probe(f)); toJSON()` for `tiny.mp3`, `tiny-chapters.m4b` and `Fixture Podcast/ep1.mp3`.
 - [ ] **Step 2: Run** `cd server && bun test test/scanner/audio-file-scanner.test.ts` → FAIL.
 - [ ] **Step 3: Implement**, probing through SH3 only (no other ffprobe path).
 - [ ] **Step 4: Run** → PASS.
