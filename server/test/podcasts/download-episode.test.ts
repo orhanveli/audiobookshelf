@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig } from '../../src/config'
 import { logger } from '../../src/lib/logger'
+import * as safeFetchModule from '../../src/lib/safe-fetch'
 import { FfmpegRunner, parseProgress, type FfmpegResult, type FfmpegRunOptions } from '../../src/media/ffmpeg'
 import { downloadFile, downloadPodcastEpisode, episodeDownloadArgs, type DownloadNet } from '../../src/podcasts/download-episode'
 import { PodcastEpisodeDownload } from '../../src/podcasts/episode-download'
@@ -97,7 +98,13 @@ describe('downloadPodcastEpisode', () => {
   test('the first User-Agent that connects wins', async () => {
     const { runner, runs } = fakeRunner()
     const dl = download('/itms-403.mp3')
-    expect(await downloadPodcastEpisode(dl, runner, OPEN)).toEqual({ success: true })
+    const fetchOk = spyOn(safeFetchModule, 'safeFetchOk')
+    try {
+      expect(await downloadPodcastEpisode(dl, runner, { ...OPEN, podcastDownloadTimeout: 12345 })).toEqual({ success: true })
+      expect(fetchOk.mock.calls.map((c) => c[1].timeoutMs)).toEqual([12345, 12345])
+    } finally {
+      fetchOk.mockRestore()
+    }
     expect(seen.map((s) => [s.ua, s.accept])).toEqual([[UA_ITMS, '*/*'], [UA_PLAIN, '*/*']])
     expect(runs).toHaveLength(1)
     expect(runs[0]!.stdin).toBe(`body for ${UA_PLAIN}`)
@@ -195,8 +202,12 @@ describe('downloadPodcastEpisode', () => {
 
       // before the fetch: no request leaves, ffmpeg never runs
       const { runner: never, runs } = fakeRunner()
+      error.mockClear()
+      warn.mockClear()
       expect(await downloadPodcastEpisode(download('/a.mp3'), never, OPEN, AbortSignal.abort())).toEqual({ success: false, isRequestError: true })
       expect(runs).toHaveLength(0)
+      expect(warn).toHaveBeenCalledTimes(1) // one User-Agent tried
+      expect(error).not.toHaveBeenCalled()
       expect(seen.filter((s) => s.path === '/a.mp3')).toHaveLength(0)
     } finally {
       warn.mockRestore()
@@ -206,9 +217,15 @@ describe('downloadPodcastEpisode', () => {
 })
 
 describe('downloadFile', () => {
-  test('writes the body to the path with the plain User-Agent', async () => {
+  test('writes the body to the path with the plain User-Agent and timeoutMs 30000', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'abs-dl-'))
-    await downloadFile(feedUrl('/a.mp3'), join(dir, 'a.mp3'), OPEN)
+    const fetchOk = spyOn(safeFetchModule, 'safeFetchOk')
+    try {
+      await downloadFile(feedUrl('/a.mp3'), join(dir, 'a.mp3'), { ...OPEN, podcastDownloadTimeout: 50 })
+      expect(fetchOk.mock.calls.map((c) => c[1].timeoutMs)).toEqual([30000])
+    } finally {
+      fetchOk.mockRestore()
+    }
     expect(await readFile(join(dir, 'a.mp3'), 'utf8')).toBe('episode bytes')
     expect(seen.map((s) => s.ua)).toEqual([UA_PLAIN])
   })
@@ -251,5 +268,5 @@ describe('real run', () => {
     expect(await downloadPodcastEpisode(dl, runner, OPEN)).toEqual({ success: true })
     const probe = (await runner.ffprobeJson(dl.targetPath)) as { format: { tags: Record<string, string> } }
     expect(probe.format.tags).toMatchObject({ album: 'Show', artist: 'Host', title: 'Episode 1', podcast: '1' })
-  }, 20000) // a binary's first run can be slow
+  }, 20000) // the first exec of a freshly copied ffmpeg binary on macOS (Gatekeeper scan) took over 5 s once; CI is Linux
 })

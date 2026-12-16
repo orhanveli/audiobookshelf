@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 import type { AppConfig } from '../config'
 import { logger } from '../lib/logger'
 import { safeFetchOk, type SafeFetchHooks } from '../lib/safe-fetch'
-import type { FfmpegResult, FfmpegRunner } from '../media/ffmpeg'
+import { fluentError, type FfmpegRunner } from '../media/ffmpeg'
 import type { PodcastExpanded } from '../services/library-items'
 import type { PodcastEpisodeDownload } from './episode-download'
 
@@ -57,11 +57,6 @@ export function episodeDownloadArgs(dl: PodcastEpisodeDownload): string[] {
   return ['-i', 'pipe:0', '-y', '-loglevel', 'debug', '-c:a', 'copy', '-map', '0:a', '-metadata', 'podcast=1', ...metadata, dl.targetPath]
 }
 
-// shortcut: copy of `media/ffmpeg.ts`'s private `fluentError` (SH-only file, areas may not export from it); drop when it is exported.
-const extractError = (lines: string[]) => lines.reduce<string[]>((messages, line) => (line.startsWith(' ') || line.startsWith('[') ? [] : [...messages, line]), []).join('\n')
-const fluentError = (result: FfmpegResult) =>
-  result.killed ? 'Error: ffmpeg was killed with signal SIGKILL' : `Error: ffmpeg exited with code ${result.code}: ${extractError(result.stderrTail)}`
-
 /**
  * Legacy `ffmpegHelpers.downloadPodcastEpisode` (`:107-232`): the two User-Agents in turn (a request error on both answers
  * `isRequestError`, never retried), then ffmpeg copies the body from stdin with the tags. Never rejects.
@@ -79,10 +74,8 @@ export async function downloadPodcastEpisode(dl: PodcastEpisodeDownload, runner:
       break
     } catch (error) {
       logger.warn(`[ffmpegHelpers] Failed to download podcast episode with User-Agent "${userAgent}" for url "${dl.url}"`, (error as Error).message)
-      if (userAgent === USER_AGENTS.at(-1) || signal?.aborted) {
-        logger.error(`[ffmpegHelpers] All User-Agent attempts failed for url "${dl.url}"`, error)
-        break
-      }
+      if (signal?.aborted) break // the server is stopping: no other User-Agent, not a failed download
+      if (userAgent === USER_AGENTS.at(-1)) logger.error(`[ffmpegHelpers] All User-Agent attempts failed for url "${dl.url}"`, error)
     }
   }
   if (!response) return { success: false, isRequestError: true }
