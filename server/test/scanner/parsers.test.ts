@@ -1,0 +1,572 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { parseAbMetadataJson } from '../../src/scanner/parsers/abmetadata'
+import { parseNfoMetadata } from '../../src/scanner/parsers/nfo'
+import { dedupeNames, nameToLastFirst, parse } from '../../src/scanner/parsers/name-string'
+import { parseOpfMetadataJson, parseOpfMetadataXML } from '../../src/scanner/parsers/opf'
+import { parseOverdriveMediaMarkersAsChapters } from '../../src/scanner/parsers/overdrive-markers'
+import { parseSeriesString } from '../../src/scanner/parsers/series-string'
+
+// Legacy modules are the oracle: run in-process on the same input (plan 3 scanner, parity method).
+// @ts-expect-error legacy CommonJS, no types
+const legacyName = (await import('../../../legacy/server/utils/parsers/parseNameString')).default as { parse(s: unknown): unknown; nameToLastFirst(s: string): string; dedupeNames(n: unknown): string[] }
+// @ts-expect-error legacy CommonJS, no types
+const legacySeries = (await import('../../../legacy/server/utils/parsers/parseSeriesString')).default as { parse(s: unknown): unknown }
+// @ts-expect-error legacy CommonJS, no types
+const legacyOpf = (await import('../../../legacy/server/utils/parsers/parseOpfMetadata')).default as { parseOpfMetadataXML(x: string): Promise<unknown>; parseOpfMetadataJson(j: unknown): unknown }
+// @ts-expect-error legacy CommonJS, no types
+const legacyNfo = (await import('../../../legacy/server/utils/parsers/parseNfoMetadata')).default as { parseNfoMetadata(t: string): unknown }
+// @ts-expect-error legacy CommonJS, no types
+const legacyOverdrive = (await import('../../../legacy/server/utils/parsers/parseOverdriveMediaMarkers')).default as { parseOverdriveMediaMarkersAsChapters(a: unknown[]): unknown }
+// @ts-expect-error legacy CommonJS, no types
+const legacyAbMetadata = (await import('../../../legacy/server/utils/generators/abmetadataGenerator')).default as { parseJson(t: string, m: string): unknown }
+
+const FIXTURES = join(import.meta.dir, '../fixtures/scanner')
+const fixture = (name: string) => readFileSync(join(FIXTURES, name), 'utf8')
+
+// Both loggers write to the console: silence it, and keep the calls so log text can be compared.
+let spies: Mock<(...args: unknown[]) => void>[] = []
+beforeEach(() => {
+  spies = (['debug', 'info', 'warn', 'error', 'trace'] as const).map((m) => spyOn(console, m).mockImplementation(() => {}))
+})
+afterEach(() => spies.forEach((s) => s.mockRestore()))
+
+/** WARN and ERROR lines written while `fn` ran, without the timestamp (legacy logs DEBUG under bun test, the port does not). */
+async function warningsOf<T>(fn: () => T | Promise<T>): Promise<{ result: T; lines: unknown[][] }> {
+  spies.forEach((s) => s.mockClear())
+  const result = await fn()
+  const lines = spies
+    .flatMap((s) => s.mock.calls)
+    .filter((args) => /^\[[^\]]+\] (WARN|ERROR):$/.test(String(args[0])))
+    .map(([prefix, ...rest]) => [String(prefix).replace(/^\[[^\]]+\] /, ''), ...rest.map((a) => (a instanceof Error ? `${a.name}: ${a.message}` : a))])
+  return { result, lines }
+}
+
+const NAME_CASES = ['Smith, John & Doe, Jane', 'John Smith, Jane Doe', 'Plato', 'Le Guin, Ursula K.; Tolkien', '']
+const SERIES_CASES = ['Series A #1', 'Series A #1.5', 'Series #', 'No Number', '#3']
+
+describe('oracle: same results as legacy', () => {
+  test.each(NAME_CASES)('parseNameString.parse(%p)', (s) => {
+    expect(parse(s)).toEqual(legacyName.parse(s) as ReturnType<typeof parse>)
+  })
+
+  test.each(NAME_CASES.filter(Boolean))('nameToLastFirst(%p)', (s) => {
+    expect(nameToLastFirst(s)).toBe(legacyName.nameToLastFirst(s))
+  })
+
+  test.each(SERIES_CASES)('parseSeriesString(%p)', (s) => {
+    expect(parseSeriesString(s)).toEqual(legacySeries.parse(s) as ReturnType<typeof parseSeriesString>)
+  })
+
+  test('parseSeriesString on non-strings', () => {
+    for (const s of [null, undefined, 3, {}]) expect(parseSeriesString(s)).toEqual(legacySeries.parse(s) as null)
+  })
+
+  test.each(['book.opf', 'book-no-title.opf'])('parseOpfMetadataXML(%s)', async (name) => {
+    const xml = fixture(name)
+    const port = await parseOpfMetadataXML(xml)
+    expect(port).not.toBeNull()
+    expect(port).toEqual((await legacyOpf.parseOpfMetadataXML(xml)) as typeof port)
+    // Same key order as legacy's object.
+    expect(Object.keys(port!)).toEqual(Object.keys((await legacyOpf.parseOpfMetadataXML(xml)) as object))
+  })
+
+  test('book.opf description is stripped of every tag (script, onerror, javascript: link)', async () => {
+    const opf = await parseOpfMetadataXML(fixture('book.opf'))
+    expect(opf!.description).not.toMatch(/<|onerror|javascript:/)
+  })
+
+  test('book-no-title.opf: no title, no throw', async () => {
+    const opf = await parseOpfMetadataXML(fixture('book-no-title.opf'))
+    expect(opf!.title).toBeNull()
+  })
+
+  test('parseOpfMetadataXML on XML that does not parse: null and the [xmlToJSON] Error line', async () => {
+    const xml = '<package><metadata></package'
+    const port = await warningsOf(() => parseOpfMetadataXML(xml))
+    const legacy = await warningsOf(() => legacyOpf.parseOpfMetadataXML(xml))
+    expect(port.result).toBeNull()
+    expect(legacy.result).toBeNull()
+    expect(port.lines).toEqual(legacy.lines)
+    expect(port.lines[0]!.slice(0, 2)).toEqual(['ERROR:', '[xmlToJSON] Error'])
+  })
+
+  test('parseOpfMetadataJson on objects with no package or no metadata', () => {
+    for (const json of [{}, { package: {} }, { package: { metadata: [] } }, { 'ns0:package': { 'ns0:metadata': [{}] } }]) {
+      expect(parseOpfMetadataJson(structuredClone(json))).toEqual(legacyOpf.parseOpfMetadataJson(structuredClone(json)) as null)
+    }
+  })
+
+  test.each(['book.nfo', 'book-html.nfo'])('parseNfoMetadata(%s)', (name) => {
+    const text = fixture(name)
+    const port = parseNfoMetadata(text)
+    expect(port).toEqual(legacyNfo.parseNfoMetadata(text) as typeof port)
+    expect(Object.keys(port!)).toEqual(Object.keys(legacyNfo.parseNfoMetadata(text) as object))
+  })
+
+  test('parseOverdriveMediaMarkersAsChapters(overdrive-tags.json)', () => {
+    const files = JSON.parse(fixture('overdrive-tags.json'))
+    const port = parseOverdriveMediaMarkersAsChapters(files)
+    expect(port).not.toBeNull()
+    expect(port).toEqual(legacyOverdrive.parseOverdriveMediaMarkersAsChapters(JSON.parse(fixture('overdrive-tags.json'))) as typeof port)
+  })
+
+  test('parseOverdriveMediaMarkersAsChapters: no markers, a marker that does not parse, fewer markers than files', () => {
+    const files = JSON.parse(fixture('overdrive-tags.json'))
+    const cases = [
+      [{ duration: 1, metaTags: {} }],
+      [files[0], { duration: 2, metaTags: { tagOverdriveMediaMarker: '<Markers><Marker>' } }],
+      [files[0], { duration: 2, metaTags: {} }]
+    ]
+    for (const c of cases) expect(parseOverdriveMediaMarkersAsChapters(structuredClone(c))).toEqual(legacyOverdrive.parseOverdriveMediaMarkersAsChapters(structuredClone(c)) as null)
+  })
+
+  test('parseOverdriveMediaMarkersAsChapters: malformed markers throw or parse as legacy', () => {
+    const attempt = (fn: () => unknown) => {
+      try {
+        return { result: fn() }
+      } catch (e) {
+        return { thrown: String(e) }
+      }
+    }
+    for (const xml of ['<Markers><Marker>x</Marker></Markers>', '<Markers><Marker><Name>A</Name></Marker></Markers>', '<Markers><Marker><Time>1:00</Time></Marker></Markers>']) {
+      const files = [{ duration: 5, metaTags: { tagOverdriveMediaMarker: xml } }]
+      expect(attempt(() => parseOverdriveMediaMarkersAsChapters(structuredClone(files)))).toEqual(attempt(() => legacyOverdrive.parseOverdriveMediaMarkersAsChapters(structuredClone(files))))
+    }
+  })
+
+  for (const mediaType of ['book', 'podcast', 'ebook']) {
+    test(`parseAbMetadataJson(metadata.json, ${mediaType}): same result and same warning lines`, async () => {
+      const text = fixture('metadata.json')
+      const port = await warningsOf(() => parseAbMetadataJson(text, mediaType))
+      const legacy = await warningsOf(() => legacyAbMetadata.parseJson(text, mediaType))
+      expect(port.result).toEqual(legacy.result as typeof port.result)
+      if (port.result) expect(Object.keys(port.result)).toEqual(Object.keys(legacy.result as object))
+      expect(port.lines).toEqual(legacy.lines)
+    })
+  }
+
+  test('parseAbMetadataJson: old nested "metadata" format and bad chapters', async () => {
+    const texts = [
+      JSON.stringify({ metadata: { title: 'Old', feedUrl: 'https://f', imageUrl: 'https://i', itunesPageUrl: 'https://p', type: 'serial', series: ['S #1'] }, tags: ['a'] }),
+      JSON.stringify({ title: 'T', chapters: null }),
+      JSON.stringify({ title: 'T', chapters: { a: 1 } }),
+      JSON.stringify({ title: 'T', chapters: [{ start: 0, end: null, title: 'x' }] }),
+      JSON.stringify({ chapters: [{ start: 'x', end: 1, title: 'x' }] }),
+      JSON.stringify({ title: 'T', chapters: [{ start: 0, end: 1, title: '' }] })
+    ]
+    for (const mediaType of ['book', 'podcast']) {
+      for (const text of texts) {
+        const port = await warningsOf(() => parseAbMetadataJson(text, mediaType))
+        const legacy = await warningsOf(() => legacyAbMetadata.parseJson(text, mediaType))
+        expect(port.result).toEqual(legacy.result as typeof port.result)
+        expect(port.lines).toEqual(legacy.lines)
+      }
+    }
+  })
+
+  test("metadata-bad.json: null and legacy's error line", async () => {
+    const text = fixture('metadata-bad.json')
+    const port = await warningsOf(() => parseAbMetadataJson(text, 'book'))
+    const legacy = await warningsOf(() => legacyAbMetadata.parseJson(text, 'book'))
+    expect(port.result).toBeNull()
+    expect(legacy.result).toBeNull()
+    expect(port.lines).toEqual(legacy.lines)
+    expect(port.lines[0]!.slice(0, 2)).toEqual(['ERROR:', '[abmetadataGenerator] Invalid metadata.json JSON'])
+  })
+})
+
+// Ported from legacy/test/server/utils/parsers/parseNameString.test.js, assertions unchanged.
+describe('parseNameString', () => {
+  describe('parse', () => {
+    test('returns null if nameString is empty', () => {
+      const result = parse('')
+      expect(result).toBeNull()
+    })
+
+    test('parses single name in First Last format', () => {
+      const result = parse('John Smith')
+      expect(result!.names).toEqual(['John Smith'])
+    })
+
+    test('parses single name in Last, First format', () => {
+      const result = parse('Smith, John')
+      expect(result!.names).toEqual(['John Smith'])
+    })
+
+    test('parses multiple names separated by &', () => {
+      const result = parse('John Smith & Jane Doe')
+      expect(result!.names).toEqual(['John Smith', 'Jane Doe'])
+    })
+
+    test('parses multiple names separated by "and"', () => {
+      const result = parse('John Smith and Jane Doe')
+      expect(result!.names).toEqual(['John Smith', 'Jane Doe'])
+    })
+
+    test('parses multiple names separated by comma and "and"', () => {
+      const result = parse('John Smith, Jane Doe and John Doe')
+      expect(result!.names).toEqual(['John Smith', 'Jane Doe', 'John Doe'])
+    })
+
+    test('parses multiple names separated by semicolon', () => {
+      const result = parse('John Smith; Jane Doe')
+      expect(result!.names).toEqual(['John Smith', 'Jane Doe'])
+    })
+
+    test('parses multiple names in Last, First format', () => {
+      const result = parse('Smith, John, Doe, Jane')
+      expect(result!.names).toEqual(['John Smith', 'Jane Doe'])
+    })
+
+    test('parses multiple names with single word name', () => {
+      const result = parse('John Smith, Jones, James Doe, Ludwig von Mises')
+      expect(result!.names).toEqual(['John Smith', 'Jones', 'James Doe', 'Ludwig von Mises'])
+    })
+
+    test('parses multiple names with single word name listed first (semicolon separator)', () => {
+      const result = parse('Jones; John Smith; James Doe; Ludwig von Mises')
+      expect(result!.names).toEqual(['Jones', 'John Smith', 'James Doe', 'Ludwig von Mises'])
+    })
+
+    test('handles names with suffixes', () => {
+      const result = parse('Smith, John Jr.')
+      expect(result!.names).toEqual(['John Jr. Smith'])
+    })
+
+    test('handles compound last names', () => {
+      const result = parse('von Mises, Ludwig')
+      expect(result!.names).toEqual(['Ludwig von Mises'])
+    })
+
+    test('handles Chinese/Japanese/Korean names', () => {
+      const result = parse('张三, 李四')
+      expect(result!.names).toEqual(['张三', '李四'])
+    })
+
+    test('removes duplicate names', () => {
+      const result = parse('John Smith & John Smith')
+      expect(result!.names).toEqual(['John Smith'])
+    })
+
+    test('filters out empty names', () => {
+      const result = parse('John Smith,')
+      expect(result!.names).toEqual(['John Smith'])
+    })
+  })
+
+  describe('dedupeNames', () => {
+    test('trims, drops blanks, and keeps the first spelling of an exact repeat', () => {
+      expect(dedupeNames(['  Stephen King ', 'Stephen King', '', '   ', 'stephen king'])).toEqual(['Stephen King', 'stephen king'])
+    })
+
+    test('preserves order and ignores non-strings', () => {
+      expect(dedupeNames(['Amy Yao', null, 'Amy Yao', 3, 'Raymond Chandler'])).toEqual(['Amy Yao', 'Raymond Chandler'])
+    })
+
+    test('returns an empty array for non-arrays', () => {
+      expect(dedupeNames(null)).toEqual([])
+    })
+  })
+
+  describe('nameToLastFirst', () => {
+    test('converts First Last to Last, First format', () => {
+      const result = nameToLastFirst('John Smith')
+      expect(result).toBe('Smith, John')
+    })
+
+    test('returns last name only when no first name', () => {
+      const result = nameToLastFirst('Smith')
+      expect(result).toBe('Smith')
+    })
+
+    test('handles names with middle names', () => {
+      const result = nameToLastFirst('John Middle Smith')
+      expect(result).toBe('Smith, John Middle')
+    })
+  })
+})
+
+// Ported from legacy/test/server/utils/parsers/parseNfoMetadata.test.js, assertions unchanged.
+describe('parseNfoMetadata', () => {
+  test('returns null if nfoText is empty', () => {
+    const result = parseNfoMetadata('')
+    expect(result).toBeNull()
+  })
+
+  test('parses title', () => {
+    const nfoText = 'Title: The Great Gatsby'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.title).toBe('The Great Gatsby')
+  })
+
+  test('parses title with subtitle', () => {
+    const nfoText = 'Title: The Great Gatsby: A Novel'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.title).toBe('The Great Gatsby')
+    expect(result!.subtitle).toBe('A Novel')
+  })
+
+  test('does not split title on bare colon without space', () => {
+    const nfoText = 'Title: 10:04'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.title).toBe('10:04')
+    expect(result!.subtitle).toBeUndefined()
+  })
+
+  test('does not split title on colon between words without space', () => {
+    const nfoText = 'Title: Making the Mission:Impossible Movies'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.title).toBe('Making the Mission:Impossible Movies')
+    expect(result!.subtitle).toBeUndefined()
+  })
+
+  test('parses authors', () => {
+    const nfoText = 'Author: F. Scott Fitzgerald'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.authors).toEqual(['F. Scott Fitzgerald'])
+  })
+
+  test('parses multiple authors', () => {
+    const nfoText = 'Author: John Steinbeck, Ernest Hemingway'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.authors).toEqual(['John Steinbeck', 'Ernest Hemingway'])
+  })
+
+  test('parses narrators', () => {
+    const nfoText = 'Read by: Jake Gyllenhaal'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.narrators).toEqual(['Jake Gyllenhaal'])
+  })
+
+  test('parses multiple narrators', () => {
+    const nfoText = 'Read by: Jake Gyllenhaal, Kate Winslet'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.narrators).toEqual(['Jake Gyllenhaal', 'Kate Winslet'])
+  })
+
+  test('parses series name', () => {
+    const nfoText = 'Series Name: Harry Potter'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.series).toBe('Harry Potter')
+  })
+
+  test('parses genre', () => {
+    const nfoText = 'Genre: Fiction'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.genres).toEqual(['Fiction'])
+  })
+
+  test('parses multiple genres', () => {
+    const nfoText = 'Genre: Fiction, Historical'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.genres).toEqual(['Fiction', 'Historical'])
+  })
+
+  test('parses tags', () => {
+    const nfoText = 'Tags: mystery, thriller'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.tags).toEqual(['mystery', 'thriller'])
+  })
+
+  test('parses year from various date fields', () => {
+    const nfoText = 'Release Date: 2021-05-01\nBook Copyright: 2021\nRecording Copyright: 2021'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.publishedYear).toBe('2021')
+  })
+
+  test('parses position in series', () => {
+    const nfoText = 'Position in Series: 2'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.sequence).toBe('2')
+  })
+
+  test('parses abridged flag', () => {
+    const nfoText = 'Abridged: No'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.abridged).toBe(false)
+
+    const nfoText2 = 'Unabridged: Yes'
+    const result2 = parseNfoMetadata(nfoText2)
+    expect(result2!.abridged).toBe(false)
+  })
+
+  test('parses publisher', () => {
+    const nfoText = 'Publisher: Penguin Random House'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.publisher).toBe('Penguin Random House')
+  })
+
+  test('parses ASIN', () => {
+    const nfoText = 'ASIN: B08X5JZJLH'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.asin).toBe('B08X5JZJLH')
+  })
+
+  test('parses language', () => {
+    const nfoText = 'Language: eng'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.language).toBe('eng')
+
+    const nfoText2 = 'lang: deu'
+    const result2 = parseNfoMetadata(nfoText2)
+    expect(result2!.language).toBe('deu')
+  })
+
+  test('parses description', () => {
+    const nfoText = "Book Description\n=========\nThis is a book.\n It's good"
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.description).toBe("This is a book.\n It's good")
+  })
+
+  test('no value', () => {
+    const nfoText = 'Title:'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.title).toBeUndefined()
+  })
+
+  test('no year value', () => {
+    const nfoText = 'Date:0'
+    const result = parseNfoMetadata(nfoText)
+    expect(result!.publishedYear).toBeUndefined()
+  })
+})
+
+// Ported from legacy/test/server/utils/parsers/parseOpfMetadata.test.js, assertions unchanged.
+describe('parseOpfMetadata - test series', () => {
+  test('test one series', async () => {
+    const opf = `
+            <?xml version='1.0' encoding='UTF-8'?>
+            <package xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf" xml:lang="en" version="3.0" unique-identifier="bookid">
+              <metadata>
+                  <meta name="calibre:series" content="Serie"/>
+                  <meta name="calibre:series_index" content="1"/>
+              </metadata>
+            </package>
+        `
+    const parsedOpf = await parseOpfMetadataXML(opf)
+    expect(parsedOpf!.series).toEqual([{ name: 'Serie', sequence: '1' }])
+  })
+
+  test('test more then 1 series - in correct order', async () => {
+    const opf = `
+            <?xml version='1.0' encoding='UTF-8'?>
+            <package xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf" xml:lang="en" version="3.0" unique-identifier="bookid">
+              <metadata>
+                  <meta name="calibre:series" content="Serie 1"/>
+                  <meta name="calibre:series_index" content="1"/>
+                  <meta name="calibre:series" content="Serie 2"/>
+                  <meta name="calibre:series_index" content="2"/>
+                  <meta name="calibre:series" content="Serie 3"/>
+                  <meta name="calibre:series_index" content="3"/>
+              </metadata>
+            </package>
+        `
+    const parsedOpf = await parseOpfMetadataXML(opf)
+    expect(parsedOpf!.series).toEqual([
+      { name: 'Serie 1', sequence: '1' },
+      { name: 'Serie 2', sequence: '2' },
+      { name: 'Serie 3', sequence: '3' }
+    ])
+  })
+
+  test('test messed order of series content and index', async () => {
+    const opf = `
+            <?xml version='1.0' encoding='UTF-8'?>
+            <package xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf" xml:lang="en" version="3.0" unique-identifier="bookid">
+              <metadata>
+                  <meta name="calibre:series" content="Serie 1"/>
+                  <meta name="calibre:series_index" content="1"/>
+                  <meta name="calibre:series_index" content="2"/>
+                  <meta name="calibre:series_index" content="3"/>
+                  <meta name="calibre:series" content="Serie 3"/>
+              </metadata>
+            </package>
+        `
+    const parsedOpf = await parseOpfMetadataXML(opf)
+    expect(parsedOpf!.series).toEqual([
+      { name: 'Serie 1', sequence: '1' },
+      { name: 'Serie 3', sequence: null }
+    ])
+  })
+
+  test('test different values of series content and index', async () => {
+    const opf = `
+            <?xml version='1.0' encoding='UTF-8'?>
+            <package xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf" xml:lang="en" version="3.0" unique-identifier="bookid">
+              <metadata>
+                  <meta name="calibre:series" content="Serie 1"/>
+                  <meta name="calibre:series_index"/>
+                  <meta name="calibre:series" content="Serie 2"/>
+                  <meta name="calibre:series_index" content="abc"/>
+                  <meta name="calibre:series" content="Serie 3"/>
+                  <meta name="calibre:series_index" content=""/>
+              </metadata>
+            </package>
+        `
+    const parsedOpf = await parseOpfMetadataXML(opf)
+    expect(parsedOpf!.series).toEqual([
+      { name: 'Serie 1', sequence: null },
+      { name: 'Serie 2', sequence: 'abc' },
+      { name: 'Serie 3', sequence: null }
+    ])
+  })
+
+  test('test empty series content', async () => {
+    const opf = `
+            <?xml version='1.0' encoding='UTF-8'?>
+            <package xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf" xml:lang="en" version="3.0" unique-identifier="bookid">
+              <metadata>
+                  <meta name="calibre:series" content=""/>
+                  <meta name="calibre:series_index" content=""/>
+              </metadata>
+            </package>
+        `
+    const parsedOpf = await parseOpfMetadataXML(opf)
+    expect(parsedOpf!.series).toEqual([])
+  })
+
+  test('test series and index using an xml namespace', async () => {
+    const opf = `
+            <?xml version='1.0' encoding='UTF-8'?>
+            <ns0:package xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf" xml:lang="en" version="3.0" unique-identifier="bookid">
+              <ns0:metadata>
+                  <ns0:meta name="calibre:series" content="Serie 1"/>
+                  <ns0:meta name="calibre:series_index" content=""/>
+              </ns0:metadata>
+            </ns0:package>
+        `
+    const parsedOpf = await parseOpfMetadataXML(opf)
+    expect(parsedOpf!.series).toEqual([{ name: 'Serie 1', sequence: null }])
+  })
+
+  test('test series and series index not directly underneath', async () => {
+    const opf = `
+            <?xml version='1.0' encoding='UTF-8'?>
+            <package xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf" xml:lang="en" version="3.0" unique-identifier="bookid">
+              <metadata>
+                  <meta name="calibre:series" content="Serie 1"/>
+                  <meta name="calibre:title_sort" content="Test Title"/>
+                  <meta name="calibre:series_index" content="1"/>
+              </metadata>
+            </package>
+        `
+    const parsedOpf = await parseOpfMetadataXML(opf)
+    expect(parsedOpf!.series).toEqual([{ name: 'Serie 1', sequence: '1' }])
+  })
+
+  test('test author is parsed from refines meta', async () => {
+    const opf = `
+        <package version="3.0" unique-identifier="uuid_id" prefix="rendition: http://www.idpf.org/vocab/rendition/#" xmlns="http://www.idpf.org/2007/opf">
+          <metadata>
+            <dc:creator id="create1">Nevil Shute</dc:creator>
+            <meta refines="#create1" property="role" scheme="marc:relators">aut</meta>
+            <meta refines="#create1" property="file-as">Shute, Nevil</meta>
+          </metadata>
+        </package>
+      `
+    const parsedOpf = await parseOpfMetadataXML(opf)
+    expect(parsedOpf!.authors).toEqual(['Nevil Shute'])
+  })
+})

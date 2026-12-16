@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:creator id="c1">Carol Creator</dc:creator>
+    <meta refines="#c1" property="role" scheme="marc:relators">aut</meta>
+    <meta refines="#c1" property="file-as">Creator, Carol</meta>
+    <dc:date>not-a-date</dc:date>
+    <meta name="calibre:user_metadata:#narrators" content="{&quot;#value#&quot;: [&quot;Ned Narrator&quot;, &quot; &quot;]}"/>
+  </metadata>
+</package>
