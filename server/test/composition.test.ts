@@ -4,9 +4,11 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as areas from '../src/areas'
+import { idleService } from '../src/background'
 import { buildDeps } from '../src/composition'
 import { loadConfig } from '../src/config'
 import { LongTimeout } from '../src/lib/long-timeout'
+import * as real from '../src/ports/real'
 import { FIXTURE_DB } from './auth/helpers'
 
 let dir: string
@@ -55,5 +57,43 @@ test('a startup failure after the share registry loaded clears its expiry timers
     cleared.mockRestore()
     for (const spy of spies) spy.mockRestore()
     rmSync(failDir, { recursive: true, force: true })
+  }
+})
+
+// A child process, so a handle `buildDeps` leaves open (timer, engine heartbeat, child) shows as a process that does not exit.
+test('buildDeps starts nothing: a socket connect to an app served from its deps gets no connect without afterListen, and the process exits by itself; deps.media is the FfmpegRunner', async () => {
+  const startDir = mkdtempSync(join(tmpdir(), 'abs-composition-start-'))
+  copyFileSync(FIXTURE_DB, join(startDir, 'absdatabase.sqlite'))
+  try {
+    const child = Bun.spawn(['bun', join(import.meta.dir, 'helpers/start-nothing.ts'), startDir], { stdout: 'pipe', stderr: 'pipe' })
+    const exited = await Promise.race([child.exited, Bun.sleep(10_000).then(() => 'timeout' as const)])
+    if (exited === 'timeout') child.kill('SIGKILL')
+    const stdout = await new Response(child.stdout).text()
+    expect([exited, stdout.split('\n').find((line) => line.startsWith('RESULT '))]).toEqual([0, 'RESULT {"connected":false,"media":true}'])
+  } finally {
+    rmSync(startDir, { recursive: true, force: true })
+  }
+}, 20_000) // above the 10 s exit limit (Bun's default test timeout is 5 s)
+
+test("buildDeps fails at start-up when the binaries or sockets slot is not SH's own service", async () => {
+  const createPorts = real.createPorts
+  for (const [slot, message] of [
+    ['binaries', 'background.binaries must be the FfmpegRunner'],
+    ['sockets', 'background.sockets must be the SocketService']
+  ] as const) {
+    const wrongDir = mkdtempSync(join(tmpdir(), 'abs-composition-wiring-'))
+    const spies = [spyOn(console, 'info').mockImplementation(() => {}), spyOn(console, 'error').mockImplementation(() => {})]
+    const wired = spyOn(real, 'createPorts').mockImplementation((ctx) => {
+      const created = createPorts(ctx)
+      return { ...created, background: { ...created.background, [slot]: idleService } }
+    })
+    try {
+      const config = loadConfig({ CONFIG_PATH: wrongDir, METADATA_PATH: join(wrongDir, 'metadata'), SQLITE_CUSTOM_LIB_PATH: process.env.SQLITE_CUSTOM_LIB_PATH })
+      await expect(buildDeps(config)).rejects.toThrow(message)
+    } finally {
+      wired.mockRestore()
+      for (const spy of spies) spy.mockRestore()
+      rmSync(wrongDir, { recursive: true, force: true })
+    }
   }
 })

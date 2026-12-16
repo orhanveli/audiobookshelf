@@ -3,10 +3,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { cases } from '../cases/index'
 import { FIXTURE_USERS } from '../fixtures/users'
+import { socketCases } from '../sockets/index'
 import { compareResponses, diffParsed, normalizeCaptured, replaceRoots } from './compare'
 import { rootPlaceholders, startServers, type ServerHandle } from './servers'
+import { compareTranscripts, runSocketCase, type SocketTranscript } from './sockets'
 import { startStubServer, type StubServer } from '../stubs/index'
-import type { Actor, Captured, ContractCase, ContractRequest, Diff } from './types'
+import { isSocketCase, type Actor, type AnyCase, type Captured, type ContractCase, type ContractRequest, type Diff, type MultipartFile, type SocketCase } from './types'
 
 /** Per actor: its access token, under `refresh:<actor>` the refresh token login returned, under `var:<name>` a value a case's `capture` saved. */
 export type Tokens = Partial<Record<Actor | `refresh:${Actor}` | `var:${string}`, string>>
@@ -40,39 +42,47 @@ export async function loginActors(server: ServerHandle, only?: Set<Actor>): Prom
  * `{{var:<name>}}` with the value an earlier case's `capture` saved on this server, and `{{setup.<n>.<key>…}}` with a value from
  * the JSON body this server answered to the case's setup request `n`.
  */
-function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stubOrigin?: string, mediaDir?: string, setupBodies: unknown[] = []) {
+export function placeholderFiller(tokens: Tokens, as: Actor, caseName: string | undefined, stubOrigin?: string, mediaDir?: string, setupBodies: unknown[] = []) {
   const value = (placeholder: string): string => {
     if (placeholder.startsWith('var:')) {
       const saved = tokens[placeholder as `var:${string}`]
-      if (saved === undefined) throw new Error(`case "${c.name}": no captured ${placeholder}`)
+      if (saved === undefined) throw new Error(`case "${caseName}": no captured ${placeholder}`)
       return saved
     }
     if (placeholder === 'media') {
-      if (!mediaDir) throw new Error(`case "${c.name}": {{media}} but no media root`)
+      if (!mediaDir) throw new Error(`case "${caseName}": {{media}} but no media root`)
       return mediaDir
     }
     if (placeholder === 'stubOrigin') {
-      if (!stubOrigin) throw new Error(`case "${c.name}": {{stubOrigin}} but no stub server is running`)
+      if (!stubOrigin) throw new Error(`case "${caseName}": {{stubOrigin}} but no stub server is running`)
       return stubOrigin
     }
-    if (placeholder.startsWith('setup.')) return setupValue(c.name, placeholder, setupBodies)
-    const token = placeholder === 'accessToken' ? tokens[c.as as Actor] : tokens[`refresh:${c.as as Actor}`]
-    if (!token) throw new Error(`case "${c.name}": no ${placeholder} for actor ${c.as}`)
+    if (placeholder.startsWith('setup.')) return setupValue(caseName, placeholder, setupBodies)
+    const token = placeholder === 'accessToken' ? tokens[as] : tokens[`refresh:${as}`]
+    if (!token) throw new Error(`case "${caseName}": no ${placeholder} for actor ${as}`)
     return token
   }
   const fill = (text: string, escape: (v: string) => string = (v) => v): string => {
     // `{{setup.0}}` or `{{setup.x.id}}` do not match PLACEHOLDER: a broken case, not a literal. Scanned on the template, so a substituted value cannot fail it.
     const broken = /\{\{setup[.}][^}]*\}?\}?/.exec(text.replace(PLACEHOLDER, ''))
-    if (broken) throw new Error(`case "${c.name}": ${broken[0]} is not {{setup.<n>.<key>…}}`)
+    if (broken) throw new Error(`case "${caseName}": ${broken[0]} is not {{setup.<n>.<key>…}}`)
     return text.replace(PLACEHOLDER, (_m, placeholder: string) => escape(value(placeholder)))
   }
-  // In the body the value lands inside a JSON string: escape it as one.
-  const inJson = (v: string) => JSON.stringify(v).slice(1, -1)
+  // A value inside JSON (a body, emit args) lands inside a JSON string: escape it as one.
+  const fillJson = (v: unknown): unknown => JSON.parse(fill(JSON.stringify(v), (t) => JSON.stringify(t).slice(1, -1)))
+  return { fill, fillJson }
+}
+
+function fillTokens(tokens: Tokens, c: ContractRequest & { name?: string }, stubOrigin?: string, mediaDir?: string, setupBodies: unknown[] = []) {
+  const { fill, fillJson } = placeholderFiller(tokens, c.as, c.name, stubOrigin, mediaDir, setupBodies)
   return {
     path: fill(c.path),
     headers: Object.fromEntries(Object.entries(c.headers ?? {}).map(([k, v]) => [k, fill(v)])),
-    body: c.body === undefined ? undefined : JSON.parse(fill(JSON.stringify(c.body), inJson)),
-    multipart: c.multipart && { fields: Object.fromEntries(Object.entries(c.multipart.fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.map((f) => fill(f)) : fill(v)])), files: c.multipart.files ?? [] }
+    body: c.body === undefined ? undefined : fillJson(c.body),
+    multipart: c.multipart && { fields: Object.fromEntries(Object.entries(c.multipart.fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.map((f) => fill(f)) : fill(v)])), files: (c.multipart.files ?? []).map((f) => {
+      if ((f.content === undefined) === (f.contentBase64 === undefined)) throw new Error(`case "${c.name}": multipart file "${f.filename}" needs exactly one of \`content\` / \`contentBase64\``)
+      return f
+    }) }
   }
 }
 
@@ -88,20 +98,21 @@ function setupValue(caseName: string | undefined, placeholder: string, setupBodi
   return String(node)
 }
 
-function formData(multipart: { fields: Record<string, string | string[]>; files: Array<{ field: string; filename: string; content: string }> }): FormData {
+function formData(multipart: { fields: Record<string, string | string[]>; files: MultipartFile[] }): FormData {
   const form = new FormData()
   for (const [name, value] of Object.entries(multipart.fields)) for (const v of [value].flat()) form.append(name, v)
-  for (const file of multipart.files) form.append(file.field, new Blob([file.content]), file.filename)
+  for (const file of multipart.files) form.append(file.field, new Blob([file.contentBase64 === undefined ? file.content! : Buffer.from(file.contentBase64, 'base64')]), file.filename)
   return form
 }
 
 /** True when any selected case (its request or its `setup`) uses `{{stubOrigin}}`: then the stub server runs for the whole run. */
-export function needsStub(selected: ContractCase[]): boolean {
+export function needsStub(selected: AnyCase[]): boolean {
   const uses = (r: ContractRequest) => JSON.stringify([r.path, r.headers, r.body, r.multipart?.fields]).includes('{{stubOrigin}}')
-  return selected.some((c) => uses(c) || (c.setup ?? []).some(uses))
+  // A socket case: its setup, http steps, emit args and auth tokens.
+  return selected.some((c) => (isSocketCase(c) ? JSON.stringify([c.clients, c.steps]).includes('{{stubOrigin}}') : uses(c)) || (c.setup ?? []).some(uses))
 }
 
-export async function startStubIfNeeded(selected: ContractCase[], dir?: string): Promise<StubServer | undefined> {
+export async function startStubIfNeeded(selected: AnyCase[], dir?: string): Promise<StubServer | undefined> {
   return needsStub(selected) ? startStubServer(dir) : undefined
 }
 
@@ -176,7 +187,7 @@ export async function runSetup(server: ServerHandle, tokens: Tokens, caseName: s
 }
 
 export interface RunGroup {
-  cases: ContractCase[]
+  cases: AnyCase[]
   env?: Record<string, string>
   /** Every actor the group's cases and setup requests use: only these log in. */
   actors: Set<Actor>
@@ -188,12 +199,21 @@ export interface RunGroup {
  * environment (`env`) or the settings (`setup`) gets a fresh pair of its own, unless it names a `pairGroup`: then every
  * isolated case with that name shares one fresh pair, in input order (placed where its first member is).
  */
-export function runGroups(selected: ContractCase[]): RunGroup[] {
-  const actorsOf = (cases: ContractCase[]) => new Set(cases.flatMap((c) => [c.as, ...(c.setup ?? []).map((r) => r.as)]))
-  const isolated = (c: ContractCase) => c.mutates || !!c.setup?.length || !!c.env
+export function runGroups(selected: AnyCase[]): RunGroup[] {
+  // A socket case's actors: its clients' and its http steps'.
+  const own = (c: AnyCase): Actor[] => (isSocketCase(c) ? [...Object.values(c.clients).map((s) => s.as), ...c.steps.flatMap((s) => ('http' in s ? [s.http.as] : []))] : [c.as])
+  const actorsOf = (cases: AnyCase[]) => new Set(cases.flatMap((c) => [...own(c), ...(c.setup ?? []).map((r) => r.as)]))
+  const isolated = (c: AnyCase) => c.mutates || !!c.setup?.length || !!c.env
   const shared = selected.filter((c) => !isolated(c))
   const groups: RunGroup[] = shared.length ? [{ cases: shared, actors: actorsOf(shared), area: 'ro' }] : []
-  for (const c of selected) if (c.files?.length && !c.mutates) throw new Error(`case "${c.name}": \`files\` is compared only after a mutating case; add \`mutates: true\``)
+  for (const c of selected) {
+    if (!isSocketCase(c) && c.files?.length && !c.mutates) throw new Error(`case "${c.name}": \`files\` is compared only after a mutating case; add \`mutates: true\``)
+    // A mask that never applies would hide a broken case.
+    if (c.dbMasks && !(c.mutates && c.dbTables?.length)) throw new Error(`case "${c.name}": \`dbMasks\` applies only to the \`dbTables\` of a mutating case`)
+    for (const t of Object.keys(c.dbMasks ?? {})) if (!c.dbTables!.includes(t)) throw new Error(`case "${c.name}": dbMasks "${t}" is not in dbTables`)
+    // Transcript (`/<client>/…`) and DB (`/<table>/…`) pointers share one `allow` list: a shared first segment would mask both.
+    if (isSocketCase(c)) for (const name of Object.keys(c.clients)) if (c.dbTables?.includes(name)) throw new Error(`case "${c.name}": client "${name}" has the name of a dbTables table; rename the client`)
+  }
   const named = new Map<string, RunGroup>()
   for (const c of selected.filter(isolated)) {
     const group = c.pairGroup === undefined ? undefined : named.get(c.pairGroup)
@@ -225,15 +245,24 @@ export function selectShard(groups: RunGroup[], { index, total }: { index: numbe
   return groups.filter((g) => hash(g.cases[0]!.name) % total === index - 1)
 }
 
-function readTables(server: ServerHandle, tables: string[]) {
+/** `dbTables`, roots replaced and each table's `dbMasks` applied to its string values. */
+function readTables(server: ServerHandle, tables: string[], masks: Record<string, string[]> = {}) {
   const db = new Database(path.join(server.configDir, 'absdatabase.sqlite'), { readonly: true })
   try {
     const roots = rootPlaceholders(server)
-    const norm = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'string' ? replaceRoots(v, roots) : v]))
-    return Object.fromEntries(tables.map((t) => [t, db.query<Record<string, unknown>, []>(`SELECT * FROM "${t}" ORDER BY rowid`).all().map(norm)]))
+    const norm = (t: string) => (row: Record<string, unknown>) =>
+      Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'string' ? (masks[t] ?? []).reduce((text, src) => text.replace(new RegExp(src, 'g'), '<MASKED>'), replaceRoots(v, roots)) : v]))
+    return Object.fromEntries(tables.map((t) => [t, db.query<Record<string, unknown>, []>(`SELECT * FROM "${t}" ORDER BY rowid`).all().map(norm(t))]))
   } finally {
     db.close()
   }
+}
+
+/** A mutating case's `dbTables` on both servers, after its `dbMasks`, with its `allow` pointers (`runGroups` validated the masks). */
+export function compareDb(legacy: ServerHandle, next: ServerHandle, c: AnyCase): Diff[] {
+  if (!c.mutates || !c.dbTables?.length) return []
+  const d = diffParsed(readTables(legacy, c.dbTables, c.dbMasks), readTables(next, c.dbTables, c.dbMasks), c.allow ?? [])
+  return d ? [{ kind: 'db', ...d }] : []
 }
 
 /** `files` after a mutating case: per path, does it exist on both servers, then are the bytes equal. */
@@ -268,12 +297,25 @@ async function runCase(legacy: ServerHandle, next: ServerHandle, lt: Tokens, nt:
   const diffs = compareResponses(a, b, c)
   saveCaptures(lt, c, a)
   saveCaptures(nt, c, b)
-  if (c.mutates && c.dbTables?.length) {
-    const d = diffParsed(readTables(legacy, c.dbTables), readTables(next, c.dbTables), c.allow ?? [])
-    if (d) diffs.push({ kind: 'db', ...d })
-  }
+  diffs.push(...compareDb(legacy, next, c))
   if (c.mutates) diffs.push(...compareFiles(legacy, next, c))
   return diffs
+}
+
+/**
+ * A socket case on both servers at once (each transcript is its own; the case runs its own `setup`). A harness error on one side
+ * is thrown only after the other side has finished and disconnected, so the servers are never stopped under a running case.
+ */
+export async function runSocketPair(legacy: ServerHandle, next: ServerHandle, lt: Tokens, nt: Tokens, c: SocketCase, stubOrigin?: string): Promise<[SocketTranscript, SocketTranscript]> {
+  const [a, b] = await Promise.allSettled([runSocketCase(legacy, lt, c, stubOrigin), runSocketCase(next, nt, c, stubOrigin)])
+  if (a.status === 'rejected') throw a.reason
+  if (b.status === 'rejected') throw b.reason
+  return [a.value, b.value]
+}
+
+/** `--case` matches anywhere in the name (so `'sockets: auth'` selects every socket auth case); HTTP cases first, then socket cases. */
+export function selectCases(filter: string | undefined, all: AnyCase[] = [...cases, ...socketCases]): AnyCase[] {
+  return all.filter((c) => !filter || c.name.includes(filter))
 }
 
 const show = (v: unknown) => {
@@ -294,7 +336,7 @@ export async function main(argv: string[]): Promise<number> {
     console.error('--shard needs i/n, e.g. 2/4 (1 <= i <= n)')
     return 2
   }
-  const selected = cases.filter((c) => !filter || c.name.includes(filter))
+  const selected = selectCases(filter)
   if (selected.length === 0) {
     console.log(filter ? `no case matches "${filter}"` : 'no cases registered')
     return filter ? 1 : 0
@@ -308,7 +350,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   let failed = 0
-  const report = (c: ContractCase, diffs: Diff[]) => {
+  const report = (c: AnyCase, diffs: Diff[]) => {
     if (!diffs.length) return console.log(`ok   ${c.name}`)
     failed++
     console.log(`FAIL ${c.name}`)
@@ -323,6 +365,12 @@ export async function main(argv: string[]): Promise<number> {
         // Only log in the actors this group uses, so anon-only cases run before the next server has /login.
         const [lt, nt] = [await loginActors(s.legacy, group.actors), await loginActors(s.next, group.actors)]
         for (const c of group.cases) {
+          if (isSocketCase(c)) {
+            // Both servers at once: each transcript is its own; a socket case runs its own `setup`.
+            const [a, b] = await runSocketPair(s.legacy, s.next, lt, nt, c, stub?.origin)
+            report(c, [...compareTranscripts(a, b, c), ...compareDb(s.legacy, s.next, c)])
+            continue
+          }
           const setupBodies: [unknown[], unknown[]] = c.setup?.length ? await Promise.all([runSetup(s.legacy, lt, c.name, c.setup, stub?.origin), runSetup(s.next, nt, c.name, c.setup, stub?.origin)]) : [[], []]
           report(c, await runCase(s.legacy, s.next, lt, nt, c, stub?.origin, setupBodies))
         }

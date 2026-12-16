@@ -1,23 +1,33 @@
 import { chmodSync } from 'node:fs'
 import { isIPv6 } from 'node:net'
 import type { AppConfig } from './config'
+import type { SocketService } from './realtime/socket-service'
 
 /**
  * Listen like legacy Server.js: on `HOST=unix/<path>` use that unix socket and make it world read/writable
  * (chmod 666, so a reverse proxy running as another user can connect), otherwise TCP on PORT/HOST.
- * The socket file is created by Bun and removed again by `server.stop()`.
+ * The socket file is created by Bun and removed again by `server.stop()`. `socket` is `SocketService.serveOptions()` (the
+ * Socket.IO WebSocket handler and Engine.IO's idle timeout).
  */
-export function startServer(handler: (request: Request, server: Bun.Server<undefined>) => Response | Promise<Response>, config: AppConfig): Bun.Server<undefined> {
+export function startServer(handler: (request: Request, server: Bun.Server<undefined>) => Response | Promise<Response>, config: AppConfig, socket?: { websocket: Bun.WebSocketHandler<unknown>; idleTimeout: number }): Bun.Server<undefined> {
   // Legacy has no body size limit for uploads (bounded by disk, streamed to temp files); Bun's default is 128 MB. Every other body
   // reader enforces its own cap while streaming (`parseBody`). The idle timeout stays on until an authorised upload or a file
   // response lifts it itself (`receiveUpload`, `disableIdleTimeout`), so an anonymous request can't hold a socket open.
   const maxRequestBodySize = Number.MAX_SAFE_INTEGER
+  // Bun's types reject an optional `websocket` and `idleTimeout` with `unix`, but Bun applies both there too (Engine.IO
+  // long-polls outlast the 10 s default idle timeout).
+  type Options = Bun.Serve.Options<unknown>
   if (config.unixSocketPath) {
-    const server = Bun.serve({ unix: config.unixSocketPath, fetch: handler, maxRequestBodySize })
+    const server = Bun.serve({ unix: config.unixSocketPath, fetch: handler, maxRequestBodySize, ...socket } as Options)
     chmodSync(config.unixSocketPath, 0o666)
     return server
   }
-  return Bun.serve({ port: config.port, hostname: config.host, fetch: handler, maxRequestBodySize })
+  return Bun.serve({ port: config.port, hostname: config.host, fetch: handler, maxRequestBodySize, ...socket } as Options)
+}
+
+/** The production `fetch`: Socket.IO requests (both mount paths) go to the socket engines, everything else to Hono. */
+export function socketAwareFetch(sockets: SocketService, app: { fetch: (request: Request, env: { server: Bun.Server<undefined> }) => Response | Promise<Response> }) {
+  return (request: Request, server: Bun.Server<undefined>) => sockets.handleRequest(request, server) ?? app.fetch(request, { server })
 }
 
 /** The three forms of legacy Server.js's listen log line (the contract harness waits for the `HOST=127.0.0.1` one). `port` is the bound port. */

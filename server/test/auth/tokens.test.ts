@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { SignJWT } from 'jose'
-import { useTempDir, makeApp, legacyTokens } from './helpers'
+import { useTempDir, makeApp, legacyTokens, logs, logPrefix } from './helpers'
 import { sessions, apiKeys, users } from '../../src/db/schema'
 import { eq } from 'drizzle-orm'
 
@@ -244,5 +244,65 @@ describe('sessions', () => {
     await tokens.invalidateUserSessions(user.id)
     expect(deps.sqlite.query('SELECT userId FROM sessions WHERE userId = ?').all(user.id)).toHaveLength(0)
     expect((deps.sqlite.query('SELECT count(*) AS n FROM sessions').get() as { n: number }).n).toBe(before - 2)
+  })
+})
+
+describe('verifySocketToken', () => {
+  const message = async (tokens: { verifySocketToken(t: unknown): Promise<unknown> }, token: unknown) => ((await tokens.verifySocketToken(token)) as { message?: string }).message
+
+  test('garbage, a non-string, a refresh token and a token for a missing user are an invalid token', async () => {
+    const { tokens, secret } = await setup()
+    expect(await tokens.verifySocketToken('garbage')).toEqual({ message: 'Invalid token' })
+    for (const token of [undefined, null, 42, { token: legacyTokens.accessToken }]) expect(await message(tokens, token)).toBe('Invalid token')
+    expect(await message(tokens, legacyTokens.refreshToken)).toBe('Invalid token')
+    expect(await message(tokens, await signed(secret, { userId: 'no-such-user', type: 'access' }, now() + 60))).toBe('Invalid token')
+    expect(await message(tokens, await signed(secret, { username: 'user' }, now() + 60))).toBe('Invalid token')
+  })
+
+  test('an inactive API key, or one whose user is gone, is an invalid API key', async () => {
+    const { tokens, deps } = await setup()
+    deps.sqlite.run('UPDATE apiKeys SET isActive = 0')
+    expect(await tokens.verifySocketToken(FIXTURE_API_KEY.token)).toEqual({ message: 'Invalid API key' })
+    deps.sqlite.run('UPDATE apiKeys SET isActive = 1')
+    deps.sqlite.run('PRAGMA foreign_keys = OFF')
+    deps.sqlite.run("UPDATE apiKeys SET userId = 'gone'")
+    expect(await tokens.verifySocketToken(FIXTURE_API_KEY.token)).toEqual({ message: 'Invalid API key' })
+  })
+
+  test('an expired API key is reported expired and deactivated in the DB', async () => {
+    const { tokens, deps, secret } = await setup()
+    const token = await signed(secret, { keyId: FIXTURE_API_KEY.id, name: 'contract-key', type: 'api' }, now() - 10)
+    expect(await tokens.verifySocketToken(token)).toEqual({ message: 'API key expired' })
+    expect(deps.sqlite.query('SELECT isActive FROM apiKeys WHERE id = ?').get(FIXTURE_API_KEY.id)).toEqual({ isActive: 0 })
+    expect(logs.info).toHaveBeenCalledWith(logPrefix('INFO'), `[SocketAuthority] API key ${FIXTURE_API_KEY.id} is expired - deactivated`)
+    expect(await tokens.verifySocketToken(FIXTURE_API_KEY.token)).toEqual({ message: 'Invalid API key' })
+  })
+
+  test('an expired access token is reported expired', async () => {
+    const { tokens, secret, user } = await setup()
+    expect(await tokens.verifySocketToken(await signed(secret, { userId: user.id, type: 'access' }, now() - 5))).toEqual({ message: 'Token expired' })
+  })
+
+  test('an inactive user is an invalid user, through a token or an API key', async () => {
+    const { tokens, deps } = await setup()
+    deps.sqlite.run("UPDATE users SET isActive = 0 WHERE username IN ('user', 'admin')")
+    expect(await tokens.verifySocketToken(legacyTokens.accessToken)).toEqual({ message: 'Invalid user' })
+    expect(await tokens.verifySocketToken(FIXTURE_API_KEY.token)).toEqual({ message: 'Invalid user' })
+  })
+
+  test('a valid access token, an old non-expiring token and an active API key give the user', async () => {
+    const { tokens, deps, user } = await setup()
+    const admin = (await deps.users.getByUsername('admin'))!
+    expect(await tokens.verifySocketToken(legacyTokens.accessToken)).toEqual({ user })
+    expect(await tokens.verifySocketToken(legacyTokens.oldNoExpToken)).toEqual({ user })
+    expect(await tokens.verifySocketToken(FIXTURE_API_KEY.token)).toEqual({ user: admin })
+  })
+})
+
+describe('verifyAccessToken logs the API key deactivation as legacy jwtAuthCheck', () => {
+  test('expired API key', async () => {
+    const { tokens, secret } = await setup()
+    await tokens.verifyAccessToken(await signed(secret, { keyId: FIXTURE_API_KEY.id, name: 'contract-key', type: 'api' }, now() - 10))
+    expect(logs.info).toHaveBeenCalledWith(logPrefix('INFO'), `[TokenManager] API key ${FIXTURE_API_KEY.id} is expired - deactivated`)
   })
 })

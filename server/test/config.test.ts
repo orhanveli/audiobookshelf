@@ -22,6 +22,7 @@ describe('loadConfig defaults', () => {
       allowIframe: false,
       allowCors: false,
       isDev: false,
+      skipBinariesCheck: false,
       ssrf: { disabled: false, whitelist: [], expProxySupport: false },
       podcastDownloadTimeout: 30000
     })
@@ -114,6 +115,15 @@ describe('other env', () => {
   })
   test('empty BACKUP_PATH is unset', () => expect(loadConfig({ BACKUP_PATH: '' }).backupPathOverride).toBeUndefined())
   test('version', () => expect(SERVER_VERSION).toBe('2.39.0'))
+})
+
+describe('SKIP_BINARIES_CHECK', () => {
+  test.each([
+    ['1', true],
+    ['0', false],
+    ['true', false], // legacy BinaryManager.init: process.env.SKIP_BINARIES_CHECK === '1'
+    ['', false]
+  ])('SKIP_BINARIES_CHECK=%j -> %j', (raw, expected) => expect(loadConfig({ SKIP_BINARIES_CHECK: raw }).skipBinariesCheck).toBe(expected))
 })
 
 describe('ALLOW_CORS and NODE_ENV', () => {

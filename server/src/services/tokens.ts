@@ -14,6 +14,7 @@ export interface Tokens {
 }
 export type RefreshResult = (Tokens & { user: UserRow }) | { error: string }
 export type AuthedUser = UserRow & { isOldToken?: true }
+export type SocketAuthFailure = 'Invalid token' | 'Invalid API key' | 'API key expired' | 'Token expired' | 'Invalid user'
 /** What a session records about the client; the route reads these from the request. */
 export interface ClientInfo {
   ip: string | null
@@ -94,32 +95,83 @@ export class TokenService {
     return this.sign({ userId: user.id, username: user.username, jti: crypto.randomUUID(), type: 'refresh' }, this.deps.config.refreshTokenExpiry)
   }
 
+  /**
+   * The api-key branch legacy `jwtAuthCheck` and `SocketAuthority.authenticateSocket` both run: the key's user (null when gone),
+   * or why the key fails. An expired key is switched off for good; `logPrefix` names the legacy caller in that log line.
+   */
+  private async apiKeyUser(payload: Payload, logPrefix: string): Promise<{ user: UserRow | null } | { message: 'Invalid API key' | 'API key expired' }> {
+    const { db, users } = this.deps
+    const apiKeyId = typeof payload.keyId === 'string' ? payload.keyId : null
+    const apiKey = apiKeyId ? (await db.select().from(apiKeys).where(eq(apiKeys.id, apiKeyId)).limit(1))[0] : undefined
+    if (!apiKey?.isActive) return { message: 'Invalid API key' }
+    if (payload.exp && payload.exp < Date.now() / 1000) {
+      db.transaction((tx) => tx.update(apiKeys).set({ isActive: false, updatedAt: new Date() }).where(eq(apiKeys.id, apiKey.id)).run(), { behavior: 'immediate' })
+      logger.info(`${logPrefix} API key ${apiKey.id} is expired - deactivated`)
+      return { message: 'API key expired' }
+    }
+    return { user: await users.getById(apiKey.userId) }
+  }
+
   /** Legacy `jwtAuthCheck`: the user a bearer/`?token=` credential stands for, or null. */
   async verifyAccessToken(token: string): Promise<AuthedUser | null> {
     const payload = await this.decode(token)
     if (!payload) return null
-    const { db, users } = this.deps
 
     if (payload.type === 'api') {
-      const apiKeyId = typeof payload.keyId === 'string' ? payload.keyId : null
-      const apiKey = apiKeyId ? (await db.select().from(apiKeys).where(eq(apiKeys.id, apiKeyId)).limit(1))[0] : undefined
-      if (!apiKey?.isActive) return null
-      // An expired key is switched off for good, as legacy does.
-      if (payload.exp && payload.exp < Date.now() / 1000) {
-        db.transaction((tx) => tx.update(apiKeys).set({ isActive: false, updatedAt: new Date() }).where(eq(apiKeys.id, apiKey.id)).run(), { behavior: 'immediate' })
-        return null
-      }
-      const user = await users.getById(apiKey.userId)
-      return user?.isActive ? user : null
+      const result = await this.apiKeyUser(payload, '[TokenManager]')
+      return 'user' in result && result.user?.isActive ? result.user : null
     }
 
     // Refresh tokens only work at /auth/refresh.
     if (!payload.userId || payload.type === 'refresh') return null
     if (payload.exp && payload.exp < Date.now() / 1000) return null
-    const user = await users.getByIdOrOldId(payload.userId)
+    const user = await this.deps.users.getByIdOrOldId(payload.userId)
     if (!user?.isActive) return null
     // Legacy flags tokens with no expiry so clients can tell their user to re-login.
     return payload.exp ? user : { ...user, isOldToken: true }
+  }
+
+  /** Legacy `SocketAuthority.authenticateSocket` checks (`SocketAuthority.js:273-331`), in that order, with its log lines; an expired API key is deactivated as `verifyAccessToken` does. */
+  async verifySocketToken(token: unknown): Promise<{ user: UserRow } | { message: SocketAuthFailure }> {
+    const payload = typeof token === 'string' ? await this.decode(token) : null
+    if (!payload) {
+      logger.error('Cannot validate socket - invalid token')
+      return { message: 'Invalid token' }
+    }
+
+    let user: UserRow | null
+    if (payload.type === 'api') {
+      const result = await this.apiKeyUser(payload, '[SocketAuthority]')
+      if ('message' in result) {
+        if (result.message === 'Invalid API key') logger.error('Cannot validate socket - API key not found or inactive')
+        return result
+      }
+      user = result.user
+      if (!user) {
+        logger.error('Cannot validate socket - user not found for API key')
+        return { message: 'Invalid API key' }
+      }
+    } else {
+      if (!payload.userId || payload.type === 'refresh') {
+        logger.error('Cannot validate socket - invalid token')
+        return { message: 'Invalid token' }
+      }
+      if (payload.exp && payload.exp < Date.now() / 1000) {
+        logger.error('Cannot validate socket - token expired')
+        return { message: 'Token expired' }
+      }
+      user = await this.deps.users.getByIdOrOldId(payload.userId)
+      if (!user) {
+        logger.error('Cannot validate socket - invalid token')
+        return { message: 'Invalid token' }
+      }
+    }
+
+    if (!user.isActive) {
+      logger.error('Cannot validate socket - user is not active')
+      return { message: 'Invalid user' }
+    }
+    return { user }
   }
 
   /**

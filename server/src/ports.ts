@@ -2,7 +2,7 @@
 // podcast downloads, transcoding, ffmpeg tools, backups, notifications and email only through these ports (`deps.ports`).
 // Each method is named after the legacy call it replaces. `ports/noop.ts` is the production implementation until Plan 3.
 import type { EreaderDevice, Notification } from './db/json-types'
-import type { LibraryFolderRow } from './db/schema'
+import type { LibraryFolderRow, PodcastEpisodeRow } from './db/schema'
 import type { UploadedFile } from './lib/http-types'
 import type { OpenPlaybackSession } from './serializers/playback-session'
 import type { LibraryItemExpanded } from './services/library-items'
@@ -31,13 +31,38 @@ export interface RealtimePort {
   getUsersOnline(): unknown[]
 }
 
-/** A task created through `TaskPort.createAndAddTask` (legacy `Task`). */
+/** Legacy `Task.toJSON()` (`objects/Task.js:39-59`), keys in this order. */
+export interface TaskJSON {
+  id: string
+  action: string
+  data: Record<string, unknown>
+  title: string
+  titleKey: string | null
+  titleSubs: string[] | null
+  description: string | null
+  descriptionKey: string | null
+  descriptionSubs: string[] | null
+  error: string | null
+  errorKey: string | null
+  errorSubs: string[] | null
+  showSuccess: boolean
+  isFailed: boolean
+  isFinished: boolean
+  startedAt: number
+  finishedAt: number | null
+}
+
+/** A task created through `TaskPort.createAndAddTask` or `createTask` (legacy `Task`). */
 export interface TaskHandle {
+  /** uuid v4, set at creation (legacy `setData`). */
+  readonly id: string
+  readonly action: string
   /** `task.data`: a copy of the `data` given at creation, which the caller may extend before finishing (`Scanner.js:557` sets `scanResults`). */
   data: Record<string, unknown>
   /** `task.setFinished(newDescriptionString = null, clearDescription = false)`. */
   setFinished(desc?: TaskString | null, clearDescription?: boolean): void
   setFailed(msg: TaskString): void
+  toJSON(): TaskJSON
 }
 
 /** Legacy `TaskManager` (and `AudioMetadataManager.getQueuedTaskData` for `queuedEmbedMetadata`). */
@@ -47,6 +72,23 @@ export interface TaskPort {
   /** `TaskManager.taskFinished(task)`: drops a task still listed and emits `task_finished` with its JSON. */
   taskFinished(task: TaskHandle): void
   queuedEmbedMetadata(): unknown
+  /** Legacy `new Task()` + `task.setData(...)`: not listed, no event (AbMerge/AudioMetadata queue it first). */
+  createTask(action: string, title: TaskString, description: TaskString | null, showSuccess: boolean, data?: Record<string, unknown>): TaskHandle
+  /** Legacy `TaskManager.addTask`: list it, emit `task_started` with `toJSON()` to every authed client. */
+  addTask(task: TaskHandle): void
+  /** Legacy `TaskManager.createAndEmitFailedTask`: never listed; emits `task_started` with the failed task's JSON. */
+  createAndEmitFailedTask(action: string, title: TaskString, description: TaskString | null, error: TaskString): TaskHandle
+  /** MT registers `AudioMetadataManager.getQueuedTaskData`; until then `queuedEmbedMetadata()` answers `[]`. */
+  useQueuedEmbedMetadata(fn: () => unknown): void
+}
+
+/** Legacy `Watcher.pendingFileUpdates` entry (`Watcher.js:310-316`), keys in this order. */
+export interface PendingFileUpdate {
+  path: string
+  relPath: string
+  folderId: string
+  libraryId: string
+  type: 'added' | 'deleted' | 'renamed'
 }
 
 /** Legacy `LibraryScanner` / `LibraryItemScanner`. */
@@ -61,6 +103,10 @@ export interface LibraryScanPort {
   isScanCanceled(libraryId: string): boolean
   /** `delete LibraryScanner.cancelLibraryScan[libraryId]`, then drop the library from `librariesScanning` (`Scanner.js:568-569`). */
   removeScanning(libraryId: string): void
+  /** Legacy `LibraryScanner.setCancelLibraryScan` (socket `cancel_scan`, `Server.js:163`). */
+  setCancelLibraryScan(libraryId: string): void
+  /** Legacy `LibraryScanner.scanFilesChanged(pendingFileUpdates, pendingTask)` (the watcher's batch, `Server.js:217`). Finishes the task. */
+  scanFilesChanged(updates: PendingFileUpdate[], task: TaskHandle): Promise<void>
 }
 
 /** Legacy `Watcher`. */
@@ -71,6 +117,13 @@ export interface WatcherPort {
   onFileAdded(libraryId: string, path: string): void
   onFileRemoved(libraryId: string, path: string): void
   onFileRename(libraryId: string, oldPath: string, newPath: string): void
+  /** Legacy `Watcher.js:356-420`. */
+  addIgnoreDir(path: string): void
+  removeIgnoreDir(path: string): void
+  /** `Watcher.ignoreFilePathsDownloading.add(path)` / `.delete(path)` (`PodcastManager.js:116,181`). */
+  ignoreDownloadingPath(path: string): void
+  unignoreDownloadingPath(path: string): void
+  checkShouldIgnoreFilePath(path: string): boolean
 }
 
 /** Legacy `CronManager` (`checkUpdatePodcastCron` takes the library item, `CronManager.js:231`). */
@@ -79,6 +132,8 @@ export interface CronPort {
   removeCronForLibrary(l: LibraryWithFolders): void
   checkUpdatePodcastCron(item: LibraryItemExpanded): void
   updateBackupCronSchedule(): void
+  /** Stops every library scan and podcast cron and schedules them again from the DB (legacy `init` minus the nightly cron and the start-up cleanup), so crons of libraries and podcasts that no longer exist are dropped and the ones that exist run. No legacy equivalent: legacy kept its crons until restart (P3-R20). */
+  reload(): Promise<void>
 }
 
 /** Legacy `PodcastEpisodeDownload.toJSONForClient()`, keys in that order. */
@@ -122,6 +177,8 @@ export interface PodcastDownloadPort {
   downloadEpisodes(item: LibraryItemExpanded, episodes: unknown[], isAutoDownload?: boolean): void
   clearDownloadQueue(libraryItemId?: string): void
   createPodcastsFromFeedUrls(urls: string[], folder: LibraryFolderRow, autoDownloadEpisodes: boolean): void
+  /** Legacy `PodcastManager.runEpisodeCheck(libraryItem)` (cron, `CronManager.js:204`): resolves whether to keep auto-downloading. */
+  runEpisodeCheck(item: LibraryItemExpanded): Promise<boolean>
 }
 
 /** A live HLS transcode (legacy `Stream`). */
@@ -170,6 +227,8 @@ export interface BackupPort {
   upload(file: UploadedFile): Promise<PortResult<unknown[]>>
   /** `reload()` after `PATCH /backups/path` saved the new path (the route validates and saves it, `BackupController.updatePath`). */
   updatePath(path: string): Promise<void>
+  /** Legacy `BackupManager.updateCronSchedule()`: reschedules from `serverSettings.backupSchedule` (WC's `CronPort.updateBackupCronSchedule` calls it). */
+  updateCronSchedule(): void
 }
 
 /** Legacy `NotificationManager`. */
@@ -177,6 +236,12 @@ export interface NotificationPort {
   /** `triggerNotification('onTest', { version: 'v<version>' }, fail)`; `fail` is `req.query.fail === '1'` (`NotificationController.js:68`). */
   fireTestEvent(fail: boolean): Promise<void>
   sendTestNotification(notification: Notification): Promise<boolean>
+  /** Legacy `NotificationManager.js:22-140`; all fire-and-forget like legacy. */
+  onPodcastEpisodeDownloaded(item: LibraryItemExpanded, episode: PodcastEpisodeRow): Promise<void>
+  onBackupCompleted(backup: { createdAt: number; fullPath: string; fileSize: number }, totalBackupCount: number, removedOldest: boolean): Promise<void>
+  onBackupFailed(errorMsg: string): Promise<void>
+  onRSSFeedFailed(feedUrl: string, numFailed: number, title: string): Promise<void>
+  onRSSFeedDisabled(feedUrl: string, numFailed: number, title: string): Promise<void>
 }
 
 /** Legacy `EmailManager`: both answer 200 (`sendStatus`) on success, 400 with legacy's text otherwise. */

@@ -1,7 +1,9 @@
 import type { Database } from 'bun:sqlite'
 import type { AreaServices } from './areas'
+import type { BackgroundServices } from './background'
 import type { AppConfig } from './config'
 import type { Db } from './db'
+import type { FfmpegRunner } from './media/ffmpeg'
 import type { Plan3Ports } from './ports'
 import type { FeedCore } from './services/feed-core'
 import type { FilterDataCache } from './services/filter-data-cache'
@@ -23,8 +25,12 @@ export interface AppDeps {
   /** Legacy `LibraryItem` model: expanded loads, cover path, `saveMetadataFile`. */
   libraryItems: LibraryItemService
   tokens: TokenService
-  /** The Plan 3 seam: no-op ports until Plan 3 replaces them. */
+  /** The Plan 3 seam (`ports/real.ts`): each area's real port, the no-op entry until its area lands. */
   ports: Plan3Ports
+  /** Long-running services, started and stopped by `index.ts` through `background.ts`. */
+  background: BackgroundServices
+  /** The only way to run ffmpeg and ffprobe (SH3). */
+  media: FfmpegRunner
   /** Legacy `RssFeedManager` lookups and closing. */
   feeds: FeedCore
   /** Legacy `ShareManager`: open media item shares and share playback sessions. */

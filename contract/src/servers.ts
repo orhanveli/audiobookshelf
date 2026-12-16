@@ -34,8 +34,11 @@ export interface StartOpts {
   env?: Record<string, string>
   /** Give each server its own media copy (isolated groups, so a case that changes media files can't affect the other server). Default: one shared copy. */
   ownMedia?: boolean
-  /** Test seam: called with `prepare:<name>` once a server's data is copied and rewritten, `spawn:<name>` just before it starts. */
-  onStep?: (step: string) => void
+  /**
+   * Called with `prepare:<name>` once a server's data is copied and rewritten (with that server's dirs, so a test can plant rows
+   * in its DB before it starts), `spawn:<name>` just before it starts.
+   */
+  onStep?: (step: string, dirs?: { configDir: string; metadataDir: string; mediaDir: string }) => void
 }
 
 /** The server's own temp roots and origin mapped to placeholders; see `normalizeCaptured` and contract/README.md. */
@@ -211,7 +214,7 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
         [FIXTURE_BUILD_ROOTS.config]: configDir,
         [FIXTURE_BUILD_ROOTS.metadata]: metadataDir
       })
-      opts.onStep?.(`prepare:${name}`)
+      opts.onStep?.(`prepare:${name}`, { configDir, metadataDir, mediaDir })
       return { name, dir, configDir, metadataDir, mediaDir }
     })
 

@@ -24,6 +24,8 @@ export interface AppConfig {
   sqliteCustomLibPath?: string
   ffmpegPath?: string
   ffprobePath?: string
+  /** SKIP_BINARIES_CHECK=1: no ffmpeg/ffprobe lookup at start, the env paths must be set (legacy `BinaryManager.init`). */
+  skipBinariesCheck: boolean
   jwtSecretKey?: string
   accessTokenExpiry: number
   refreshTokenExpiry: number
@@ -146,6 +148,7 @@ export function loadConfig(env: Env): AppConfig {
     allowIframe: env.ALLOW_IFRAME === '1',
     allowCors: env.ALLOW_CORS === '1',
     isDev: (env.NODE_ENV || 'production') !== 'production',
+    skipBinariesCheck: env.SKIP_BINARIES_CHECK === '1',
     xAccel: opt(env.USE_X_ACCEL),
     ssrf: parseSsrf(env),
     podcastDownloadTimeout: parseDownloadTimeout(env.PODCAST_DOWNLOAD_TIMEOUT),

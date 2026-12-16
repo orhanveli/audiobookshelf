@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { io } from 'socket.io-client'
+import { startBackground } from '../src/background'
+import { assertCoreServices } from '../src/composition'
 import { loadConfig } from '../src/config'
-import { listeningMessage, startServer } from '../src/serve'
+import { listeningMessage, socketAwareFetch, startServer } from '../src/serve'
+import { BASE, makeApp, useTempDir } from './auth/helpers'
 
 let dir: string
 beforeEach(() => {
@@ -71,6 +75,68 @@ describe('startServer', () => {
       await server.stop(true)
     }
     expect(existsSync(socket)).toBe(false) // removed on stop, so a restart can bind again
+  })
+})
+
+describe('startServer with the socket serve options', () => {
+  useTempDir()
+
+  test('the Engine.IO polling handshake answers the open packet on both mount paths, and API requests still reach Hono', async () => {
+    const { app, deps } = await makeApp({ env: { ROUTER_BASE_PATH: BASE, PORT: '0', HOST: '127.0.0.1' } })
+    assertCoreServices(deps.background)
+    const sockets = deps.background.sockets
+    await sockets.start()
+    const server = startServer(socketAwareFetch(sockets, app), deps.config, sockets.serveOptions())
+    try {
+      for (const path of ['/socket.io/', `${BASE}/socket.io/`]) {
+        const res = await fetch(`http://127.0.0.1:${server.port}${path}?EIO=4&transport=polling`)
+        expect([path, res.status]).toEqual([path, 200])
+        expect(await res.text()).toStartWith('0{"sid":')
+      }
+      const ping = await fetch(`http://127.0.0.1:${server.port}${BASE}/ping`)
+      expect([ping.status, await ping.json()]).toEqual([200, { success: true }])
+    } finally {
+      await server.stop(true)
+      await sockets.stop()
+    }
+  })
+
+  test('HOST=unix/<path> with the socket serve options answers the Engine.IO polling handshake too', async () => {
+    const socketPath = join(dir, 'abs.sock')
+    const { app, deps } = await makeApp({ env: { HOST: `unix/${socketPath}` } })
+    assertCoreServices(deps.background)
+    const sockets = deps.background.sockets
+    await sockets.start()
+    const server = startServer(socketAwareFetch(sockets, app), deps.config, sockets.serveOptions())
+    try {
+      const res = await fetch('http://localhost/socket.io/?EIO=4&transport=polling', { unix: socketPath })
+      expect(await res.text()).toStartWith('0{"sid":')
+    } finally {
+      await server.stop(true)
+      await sockets.stop()
+    }
+  })
+
+  // `index.ts` order: listen first, then `afterListen` without waiting. `SocketService.start()` must bind in that same tick, or the
+  // handshake is accepted and the Socket.IO connect is never answered.
+  test('in production order (listen, then afterListen not awaited) a socket.io-client connect right away is answered', async () => {
+    const { app, deps } = await makeApp({ env: { PORT: '0', HOST: '127.0.0.1' } })
+    assertCoreServices(deps.background)
+    const sockets = deps.background.sockets
+    const server = startServer(socketAwareFetch(sockets, app), deps.config, sockets.serveOptions())
+    void startBackground(deps.background, 'afterListen')
+    const client = io(`http://127.0.0.1:${server.port}`, { path: '/socket.io/', transports: ['polling'], forceNew: true, reconnection: false })
+    try {
+      const connected = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), 2000)
+        client.once('connect', () => (clearTimeout(timer), resolve(true)))
+      })
+      expect(connected).toBe(true)
+    } finally {
+      client.disconnect()
+      await server.stop(true)
+      await sockets.stop()
+    }
   })
 })
 
