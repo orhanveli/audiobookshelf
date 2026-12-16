@@ -58,6 +58,63 @@ test('recording ports record every call in order and answer like the no-op ports
   ])
 })
 
+test('plan 3 port additions (P3-R1, P3-R20): no-op tasks are real, the rest answer idle', async () => {
+  const ports = noopPorts({} as AppConfig, settings)
+  const task = ports.tasks.createAndAddTask('library-scan', { text: 't', key: 'k' }, null, true, { libraryId: 'L1' })
+  expect(task.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  expect(task.id).not.toBe(ports.tasks.createTask('a', { text: 't', key: 'k' }, null, true).id)
+  expect([task.action, task.toJSON().action, task.toJSON().data]).toEqual(['library-scan', 'library-scan', { libraryId: 'L1' }])
+  expect(ports.tasks.tasksJSON()).toEqual([])
+  expect(() => ports.tasks.addTask(task)).not.toThrow()
+  expect(ports.tasks.createAndEmitFailedTask('a', { text: 't', key: 'k' }, null, { text: 'e', key: 'k' }).toJSON()).toMatchObject({ isFailed: true, isFinished: true, error: 'e' })
+  ports.tasks.useQueuedEmbedMetadata(() => [{ id: 'q' }])
+  expect(ports.tasks.queuedEmbedMetadata()).toEqual([])
+  await expect(ports.scan.scanFilesChanged([{ path: '/l/a.mp3', relPath: 'a.mp3', folderId: 'F1', libraryId: 'L1', type: 'added' }], task)).resolves.toBeUndefined()
+  expect(task.toJSON().isFinished).toBe(true)
+  expect(() => ports.scan.setCancelLibraryScan('L1')).not.toThrow()
+  expect(ports.watcher.checkShouldIgnoreFilePath('/x')).toBe(false)
+  expect(() => (ports.watcher.addIgnoreDir('/x'), ports.watcher.removeIgnoreDir('/x'), ports.watcher.ignoreDownloadingPath('/x'), ports.watcher.unignoreDownloadingPath('/x'))).not.toThrow()
+  await expect(ports.podcastDownloads.runEpisodeCheck({} as never)).resolves.toBe(false)
+  expect(() => ports.backups.updateCronSchedule()).not.toThrow()
+  await expect(ports.cron.reload()).resolves.toBeUndefined()
+  const backup = { createdAt: 1, fullPath: '/b/x.audiobookshelf', fileSize: 1 }
+  for (const call of [ports.notifications.onPodcastEpisodeDownloaded({} as never, {} as never), ports.notifications.onBackupCompleted(backup, 1, false), ports.notifications.onBackupFailed('e'), ports.notifications.onRSSFeedFailed('u', 1, 't'), ports.notifications.onRSSFeedDisabled('u', 1, 't')]) {
+    await expect(call).resolves.toBeUndefined()
+  }
+})
+
+test('recording ports record every P3-R1 and P3-R20 member', async () => {
+  const { ports, calls } = recordingPorts()
+  const title = { text: 't', key: 'k' }
+  const task = ports.tasks.createTask('a', title, null, false)
+  calls.length = 0
+  const members: Array<[keyof typeof ports, string, unknown[]]> = [
+    ['tasks', 'createTask', ['a', title, null, false]],
+    ['tasks', 'addTask', [task]],
+    ['tasks', 'createAndEmitFailedTask', ['a', title, null, title]],
+    ['tasks', 'useQueuedEmbedMetadata', [() => []]],
+    ['scan', 'setCancelLibraryScan', ['L1']],
+    ['scan', 'scanFilesChanged', [[], task]],
+    ['watcher', 'addIgnoreDir', ['/d']],
+    ['watcher', 'removeIgnoreDir', ['/d']],
+    ['watcher', 'ignoreDownloadingPath', ['/p']],
+    ['watcher', 'unignoreDownloadingPath', ['/p']],
+    ['watcher', 'checkShouldIgnoreFilePath', ['/p']],
+    ['podcastDownloads', 'runEpisodeCheck', [{}]],
+    ['backups', 'updateCronSchedule', []],
+    ['cron', 'reload', []],
+    ['notifications', 'onPodcastEpisodeDownloaded', [{}, {}]],
+    ['notifications', 'onBackupCompleted', [{ createdAt: 1, fullPath: '/b', fileSize: 1 }, 1, true]],
+    ['notifications', 'onBackupFailed', ['e']],
+    ['notifications', 'onRSSFeedFailed', ['u', 1, 't']],
+    ['notifications', 'onRSSFeedDisabled', ['u', 1, 't']]
+  ]
+  for (const [port, method, args] of members) {
+    await (ports[port] as unknown as Record<string, (...a: unknown[]) => unknown>)[method]!(...args)
+  }
+  expect(calls).toEqual(members.map(([port, method, args]) => ({ port, method, args })))
+})
+
 test('buildDeps takes the ports to use, so a test app records the calls its routes and bags make', async () => {
   const { ports, calls } = recordingPorts()
   const seen: unknown[] = []

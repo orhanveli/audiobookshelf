@@ -1,8 +1,10 @@
 import type { AppConfig } from '../config'
-import { PortNotReadyError, type Plan3Ports, type TaskHandle } from '../ports'
+import { PortNotReadyError, type Plan3Ports } from '../ports'
+import { Task } from '../realtime/task-service'
 import type { SettingsService } from '../services/settings'
 
 const nothing = (): void => {}
+const resolved = (): Promise<void> => Promise.resolve()
 const notReady = (port: keyof Plan3Ports, method: string) => () => Promise.reject(new PortNotReadyError(port, method))
 
 /**
@@ -21,9 +23,18 @@ export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports
     },
     tasks: {
       tasksJSON: () => [],
-      createAndAddTask: (_action, _title, _description, _showSuccess, data = {}): TaskHandle => ({ data: { ...data }, setFinished: nothing, setFailed: nothing }),
+      // Tasks are real (id, toJSON) but never listed or emitted.
+      createAndAddTask: (action, title, description, showSuccess, data) => new Task(action, title, description, showSuccess, data),
       taskFinished: nothing,
-      queuedEmbedMetadata: () => []
+      queuedEmbedMetadata: () => [],
+      createTask: (action, title, description, showSuccess, data) => new Task(action, title, description, showSuccess, data),
+      addTask: nothing,
+      createAndEmitFailedTask: (action, title, description, error) => {
+        const task = new Task(action, title, description, false)
+        task.setFailed(error)
+        return task
+      },
+      useQueuedEmbedMetadata: nothing
     },
     scan: {
       // Nothing runs, so the scan is over at once.
@@ -32,7 +43,10 @@ export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports
       scanLibraryItem: notReady('scan', 'scanLibraryItem'),
       addScanning: nothing,
       isScanCanceled: () => false,
-      removeScanning: nothing
+      removeScanning: nothing,
+      setCancelLibraryScan: nothing,
+      // Nothing to scan, so the watcher's batch is over at once.
+      scanFilesChanged: (_updates, task) => (task.setFinished(), Promise.resolve())
     },
     watcher: {
       addLibrary: nothing,
@@ -40,13 +54,19 @@ export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports
       removeLibrary: nothing,
       onFileAdded: nothing,
       onFileRemoved: nothing,
-      onFileRename: nothing
+      onFileRename: nothing,
+      addIgnoreDir: nothing,
+      removeIgnoreDir: nothing,
+      ignoreDownloadingPath: nothing,
+      unignoreDownloadingPath: nothing,
+      checkShouldIgnoreFilePath: () => false
     },
     cron: {
       updateLibraryScanCron: nothing,
       removeCronForLibrary: nothing,
       checkUpdatePodcastCron: nothing,
-      updateBackupCronSchedule: nothing
+      updateBackupCronSchedule: nothing,
+      reload: resolved
     },
     podcastDownloads: {
       // Legacy `{ currentDownload: undefined, queue: [] }`: `currentDownload` is dropped by JSON.
@@ -55,7 +75,8 @@ export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports
       currentDownload: () => null,
       downloadEpisodes: nothing,
       clearDownloadQueue: nothing,
-      createPodcastsFromFeedUrls: nothing
+      createPodcastsFromFeedUrls: nothing,
+      runEpisodeCheck: () => Promise.resolve(false)
     },
     transcode: {
       openStream: notReady('transcode', 'openStream'),
@@ -82,11 +103,17 @@ export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports
       filePath: () => null,
       apply: notReady('backups', 'apply'),
       upload: notReady('backups', 'upload'),
-      updatePath: notReady('backups', 'updatePath')
+      updatePath: notReady('backups', 'updatePath'),
+      updateCronSchedule: nothing
     },
     notifications: {
       fireTestEvent: notReady('notifications', 'fireTestEvent'),
-      sendTestNotification: notReady('notifications', 'sendTestNotification')
+      sendTestNotification: notReady('notifications', 'sendTestNotification'),
+      onPodcastEpisodeDownloaded: resolved,
+      onBackupCompleted: resolved,
+      onBackupFailed: resolved,
+      onRSSFeedFailed: resolved,
+      onRSSFeedDisabled: resolved
     },
     email: {
       sendTest: notReady('email', 'sendTest'),
