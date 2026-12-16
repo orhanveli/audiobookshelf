@@ -1,10 +1,6 @@
 // Legacy utils/parsers/parseOpfMetadata.js.
-import { parseString } from 'xml2js'
-import { logger } from '../../lib/logger'
+import { xmlToJSON, type XmlNode } from '../../lib/podcast-feed'
 import { stripAllTags } from '../../lib/sanitize'
-
-// xml2js output: element names to arrays of strings or `{ _: text, $: attributes }` objects.
-type XmlNode = Record<string, any>
 
 export interface OpfMetadata {
   title: string | null
@@ -26,23 +22,6 @@ interface Creator {
   value: string
   role: string | null
   fileAs: string | null
-}
-
-/**
- * Legacy `utils/index.js` `xmlToJSON`: xml2js with its defaults; a parse error is logged and gives null.
- * shortcut: same as the private one in lib/podcast-feed.ts (lib/** is not an area file in Plan 3), share it when lib/ opens.
- */
-function xmlToJSON(xml: string): Promise<XmlNode | null> {
-  return new Promise((resolve) => {
-    parseString(xml, (err: Error | null, results: XmlNode) => {
-      if (err) {
-        logger.error(`[xmlToJSON] Error`, err)
-        resolve(null)
-      } else {
-        resolve(results)
-      }
-    })
-  })
 }
 
 /**

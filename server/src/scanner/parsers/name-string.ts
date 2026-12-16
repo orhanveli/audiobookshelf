@@ -25,6 +25,7 @@ function checkIsALastName(name: string): boolean {
 }
 
 /** Trim names, drop blanks, and drop exact repeats. The first spelling is kept. */
+// shortcut: services/items/update.ts has a private copy from Plan 2; Task C makes it import this one.
 export function dedupeNames(names: unknown): string[] {
   if (!Array.isArray(names)) return []
   const seen = new Set<string>()
@@ -59,7 +60,7 @@ export function parse(nameString: string | null | undefined): { names: string[] 
   if (splitNames.length) splitNames = splitNames.map((a) => a.trim())
 
   // If names are in Chinese, Japanese and Korean languages, return as is.
-  if (/[一-鿿぀-ヿㇰ-ㇿ]/.test(splitNames[0]!)) {
+  if (/[\u4e00-\u9fff\u3040-\u30ff\u31f0-\u31ff]/.test(splitNames[0]!)) {
     return { names: dedupeNames(splitNames) }
   }
 

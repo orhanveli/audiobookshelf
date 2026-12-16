@@ -109,7 +109,10 @@ describe('oracle: same results as legacy', () => {
     const files = JSON.parse(fixture('overdrive-tags.json'))
     const port = parseOverdriveMediaMarkersAsChapters(files)
     expect(port).not.toBeNull()
-    expect(port).toEqual(legacyOverdrive.parseOverdriveMediaMarkersAsChapters(JSON.parse(fixture('overdrive-tags.json'))) as typeof port)
+    const legacy = legacyOverdrive.parseOverdriveMediaMarkersAsChapters(JSON.parse(fixture('overdrive-tags.json'))) as NonNullable<typeof port>
+    expect(port).toEqual(legacy)
+    // Chapters are stored as JSON, so key order (id, start, title, end) is visible.
+    port!.forEach((chapter, i) => expect(Object.keys(chapter)).toEqual(Object.keys(legacy[i]!)))
   })
 
   test('parseOverdriveMediaMarkersAsChapters: no markers, a marker that does not parse, fewer markers than files', () => {
@@ -143,6 +146,8 @@ describe('oracle: same results as legacy', () => {
       const legacy = await warningsOf(() => legacyAbMetadata.parseJson(text, mediaType))
       expect(port.result).toEqual(legacy.result as typeof port.result)
       if (port.result) expect(Object.keys(port.result)).toEqual(Object.keys(legacy.result as object))
+      // The fixture always warns (book: genres, abridged; podcast: genres; ebook: invalid media type), so the capture is live.
+      expect(port.lines.length).toBeGreaterThan(0)
       expect(port.lines).toEqual(legacy.lines)
     })
   }
