@@ -135,8 +135,8 @@ Steps: "SH1 steps" in the Task detail section.
 - Consumes: `AppConfig.ffmpegPath`, `AppConfig.ffprobePath` (exist).
 - Produces (`media/ffmpeg.ts`):
   ```ts
-  /** fluent-ffmpeg's `progress` fields that legacy reads (`timemark`), plus seconds parsed from it. */
-  export interface FfmpegProgress { timemark: string; seconds: number }
+  /** fluent-ffmpeg's `progress` fields that legacy reads (`timemark`, `targetSize`), plus seconds parsed from `timemark` (P3-R8). */
+  export interface FfmpegProgress { timemark: string; seconds: number; targetSize: number /* fluent's parseInt of stderr `size=` in kB; NaN for `N/A` */ }
   export interface FfmpegRunOptions {
     signal?: AbortSignal                      // abort → SIGKILL the child, result `killed: true`
     onStderrLine?: (line: string) => void     // fluent's 'stderr' event, one line at a time
@@ -189,6 +189,7 @@ Steps: "SH1 steps" in the Task detail section.
     cron: BackgroundService      // 4 WC: CronManager.init(libraries)
     watcher: BackgroundService   // 5 WC: Watcher.initWatcher(libraries), or `[Server] Watcher is disabled`
     sockets: BackgroundService   // 6 SH2: after listen
+    scan: BackgroundService      // stop only: SC2 (cancels running scans between items, P3-R16)
     downloads: BackgroundService // stop only: PD (kills the running download)
     mediaTools: BackgroundService // stop only: MT (encodes, embeds, open streams)
     notifications: BackgroundService // stop only: BN (pending sends dropped as legacy does on exit)
@@ -196,7 +197,7 @@ Steps: "SH1 steps" in the Task detail section.
   export const idleService: BackgroundService   // start/stop resolve at once
   /** `beforeListen`: streams, binaries, backups, cron, watcher in that order; `afterListen`: sockets. A failing start rejects (the server does not start, as in legacy). */
   export function startBackground(s: BackgroundServices, phase: 'beforeListen' | 'afterListen'): Promise<void>
-  /** Legacy `Server.stop` order first (watcher, sockets), then downloads, mediaTools, cron, backups, notifications, binaries; each failure is logged with `logger.error` and the rest still stop. */
+  /** Legacy `Server.stop` order first (watcher, sockets), then scan, downloads, mediaTools, cron, backups, notifications, binaries; each failure is logged with `logger.error` and the rest still stop. */
   export function stopBackground(s: BackgroundServices): Promise<void>
   ```
 - Produces (`ports/real.ts`):
@@ -212,7 +213,7 @@ Steps: "SH1 steps" in the Task detail section.
 
 **Files:**
 - Create: `contract/src/sockets.ts`, `contract/sockets/shared.ts`, `contract/test/sockets.test.ts`
-- Modify: `contract/src/types.ts` (socket case types), `contract/src/run.ts` (discovers and runs socket cases with `--case` and `--shard`), `contract/package.json` + root `bun.lock` (`socket.io-client@4.8.4`, dev, standalone `shared: deps` commit), `contract/README.md` (a "Socket cases" section), `.github/workflows/modernize-ci.yml` only if the contract job needs a change (it should not)
+- Modify: `contract/src/types.ts` (socket case types, `dbMasks`, `contentBase64`), `contract/src/run.ts` (discovers and runs socket cases with `--case` and `--shard`; `dbMasks` in the DB comparison; `contentBase64` in the multipart builder; `{{setup…}}` in socket steps), `contract/src/compare.ts` (if the DB comparison lives there), `contract/package.json` + root `bun.lock` (`socket.io-client@4.8.4`, dev, standalone `shared: deps` commit), `contract/README.md` (a "Socket cases" section), `.github/workflows/modernize-ci.yml` only if the contract job needs a change (it should not)
 
 **Interfaces:**
 - Produces (`types.ts`):
@@ -243,8 +244,13 @@ Steps: "SH1 steps" in the Task detail section.
     /** Wait after the last step before comparing (default 300 ms). */
     settleMs?: number
     mutates?: boolean; pairGroup?: string; env?: Record<string, string>; setup?: ContractRequest[]; dbTables?: string[]
+    dbMasks?: Record<string, string[]>                     // as ContractCase.dbMasks below
   }
   ```
+  Also produced in `types.ts` (P3-R11, the areas' harness needs):
+  - `ContractCase.dbMasks?: Record<string, string[]>`: table name → regex sources applied to that table's string column values on both sides before the `dbTables` comparison (each match becomes `<MASKED>`), a reason comment per entry as for `bodyMasks`. Used for inodes and file times inside `libraryFiles` / `audioFiles` / `ebookFile` / `audioFile` JSON, which differ by construction between the two servers' media copies.
+  - `ContractRequest.multipart.files[]` gains `contentBase64?: string` (BN-R3): the file part is sent as those bytes instead of `content` (UTF-8 only).
+  - Placeholders (`{{accessToken}}`, `{{var:x}}`, `{{stubOrigin}}`, `{{media}}`, and `{{setup.<n>.<key>…}}` from the case's `setup` responses on that server) are filled in socket `http` steps and `emit` args exactly as in HTTP cases.
   `Diff['kind']` gains `'socket'`. The transcript per client is `{ event: string; args: unknown[] }[]` in arrival order, normalised with the same root placeholders (`<ORIGIN>`, `<CONFIG>`, `<METADATA>`, `<MEDIA>`) and compared with `diffParsed`.
 - Produces: `contract/sockets/<name>.ts` export `export const socketCases: SocketCase[]`, discovered like `cases/` (sorted, `index.ts` excluded); socket cases are run groups like HTTP cases (same isolation rules, same `--case` prefix match on `name`, same `--shard` split).
 - Produces (`contract/src/sockets.ts`): `runSocketCase(server: ServerHandle, tokens: Tokens, c: SocketCase, stubOrigin?: string): Promise<SocketTranscript>` and `compareTranscripts(legacy: SocketTranscript, next: SocketTranscript, c: SocketCase): Diff[]`, with `export type SocketTranscript = Record<string, { event: string; args: unknown[] }[]>`. Every client is disconnected at the end of its case, then the harness waits `settleMs`, so no socket leaks into the next case.
@@ -300,6 +306,7 @@ Each task's tests use `recordingPorts()` for the ports it does not own, and `mak
 - [ ] **Step 2: Write the failing tests** in `server/test/media/ffmpeg.test.ts` (real ffmpeg from `FFMPEG_PATH` or `PATH`, as CI has):
   - `ffmpeg resolves code 0 and calls onStart with the command line` (`['-i', tiny.mp3, '-f', 'null', '-']`).
   - `onProgress reports timemark and seconds from stderr time= lines` (decode `tiny-chapters.m4b` to null; last `seconds` ≥ 1.9).
+  - `onProgress reports targetSize in kB` (unit test of the progress-line parser: `size=     256kB time=00:00:01.00 bitrate=…` → `targetSize === 256`; `size=N/A time=…` → `NaN`; parsed as fluent's `parseProgress` does).
   - `onStderrLine gets every stderr line; stderrTail keeps the last 20`.
   - `a non-zero exit resolves with that code` (missing input).
   - `abort kills the child: result killed true, no process left` (a 60 s `sine` input, abort after 200 ms; `ps -p <pid>` → gone).
@@ -320,7 +327,7 @@ Each task's tests use `recordingPorts()` for the ports it does not own, and `mak
 - [ ] **Step 1: Write the failing tests.** `server/test/background.test.ts` with recording fake services (each logs `start:<slot>` / `stop:<slot>` into one array):
   - `beforeListen starts streams, binaries, backups, cron, watcher in that order and not sockets`; `afterListen starts sockets only`.
   - `a failing start rejects and later slots do not start`.
-  - `stopBackground stops watcher, sockets, downloads, mediaTools, cron, backups, notifications, binaries in that order`; `a failing stop is logged with logger.error and the next slots still stop`.
+  - `stopBackground stops watcher, sockets, scan, downloads, mediaTools, cron, backups, notifications, binaries in that order`; `a failing stop is logged with logger.error and the next slots still stop`.
   `server/test/ports/real.test.ts`: `createPorts` answers a `SocketService` as `realtime`, a `TaskService` as `tasks`, the no-op entries for the other nine ports, `idleService` for the slots no area has filled; `ctx.deps()` read before composition throws `deps read before buildDeps finished`.
   `server/test/composition.test.ts`: `buildDeps(config)` (no `opts.ports`) starts nothing: a `socket.io-client` connect to `/socket.io/` of an app served from these deps without `startBackground(…, 'afterListen')` gets no `connect` within 500 ms, and the file test exits without a pending handle; `deps.media` is the `FfmpegRunner`.
   `server/test/serve.test.ts`: with socket options, a `GET /socket.io/?EIO=4&transport=polling` on the started server answers the Engine.IO open packet (`0{"sid":…`), on both mount paths when `ROUTER_BASE_PATH` is set; a plain API request still reaches Hono.
@@ -338,7 +345,9 @@ Each task's tests use `recordingPorts()` for the ports it does not own, and `mak
   - `a transcript records events per client in arrival order with their args`; `record limits the events kept`.
   - `waitFor that times out on the new server is a socket diff; on legacy it is a harness error`.
   - `compareTranscripts: equal transcripts → no diff; a different payload value → a socket diff at /<client>/<i>/args/<n>/...; allow masks that pointer; an extra event → a diff`.
-  - `placeholders: {{accessToken}} in emit args and authToken become the actor's token on that server; <ORIGIN> normalised in payloads`.
+  - `placeholders: {{accessToken}} in emit args and authToken become the actor's token on that server; <ORIGIN> normalised in payloads`; `{{setup.0.id}} in a socket http step's path and in emit args becomes the setup response's id on that server`.
+  - `dbMasks: a masked "ino":"\d+" difference in a JSON text column is no diff; an unmasked one still is` (HTTP and socket cases).
+  - `contentBase64: a multipart file sent as base64 bytes 0x00 0xff arrives unchanged` (the stub server echoes the part's bytes).
   - `every client is disconnected after the case`.
   - `runGroups and --shard include socket cases; --case 'sockets: auth' selects by prefix`.
 - [ ] **Step 3: Run** `cd contract && bun test` → FAIL.
@@ -352,5 +361,5 @@ Each task's tests use `recordingPorts()` for the ports it does not own, and `mak
   - `items: item_updated reaches only clients that can see the item`: `admin` and `tagged` connected; `http: PATCH /api/items/<Book 1>/media` with a title change as admin; `admin` `waitFor: 'item_updated'`; `tagged` records nothing (`Book 1` is tagged `adult`). `mutates: true`. Allow `updatedAt` pointers with the reason.
   - `tasks: match-all emits task_started and task_finished` only if `GET /api/libraries/<podcast library>/matchall` runs without a network call on the fixture (check legacy first; if it needs a provider, leave this case to the scanner's SC2 and note it in the task report).
 - [ ] **Step 6: Run** `bun contract/src/run.ts --case 'sockets: '` → all match; `bun contract/src/run.ts` → all HTTP and socket cases match; `cd contract && bun test` → PASS; `bunx tsc --noEmit -p contract` → clean.
-- [ ] **Step 7: README.** "Socket cases" section: case fields, steps, transcript pointers, how areas add `contract/sockets/<area>.ts`, and that a payload legacy fills from the wall clock is allowed with a reason.
+- [ ] **Step 7: README.** "Socket cases" section: case fields, steps, transcript pointers, how areas add `contract/sockets/<area>.ts`, parked socket files (`pending/plan3/<area>-needs-<area>.ts`, P3-R6), and that a payload legacy fills from the wall clock is allowed with a reason. One bullet each under the case options for `dbMasks` and `contentBase64`.
 - [ ] **Step 8: Commit** `test(contract): socket contract harness and shared socket cases`; push the branch; `gh run list --branch modernize/p3-shared --limit 1` → `success`.

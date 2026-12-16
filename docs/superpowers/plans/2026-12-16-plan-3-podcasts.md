@@ -32,13 +32,13 @@
 - Create: `server/src/podcasts/episode-download.ts` (PD1), `server/src/podcasts/download-episode.ts` (PD1), `server/src/podcasts/download-service.ts` (PD2–PD4), `server/src/podcasts/opml-import.ts` (PD5)
 - Create tests: `server/test/podcasts/episode-download.test.ts`, `server/test/podcasts/download-episode.test.ts`, `server/test/podcasts/download-service.test.ts`, `server/test/podcasts/episode-check.test.ts`, `server/test/podcasts/opml-import.test.ts`, `server/test/podcasts/legacy-ffmpeg-args.ts` (test helper: legacy's fluent command → argument array)
 - Create contract: `contract/cases/p3-podcasts-downloads.ts`, `contract/sockets/podcasts.ts`
-- Modify (area): `server/src/services/podcasts/check-new.ts` (PD4), `server/src/services/podcasts/create.ts` (PD5 exports), `contract/stubs/podcasts.ts` (PD2 slow route), `server/porting/podcasts.md`
+- Modify (area, Plan 2 files at the named lines; index shared-file list): `server/src/services/podcasts/check-new.ts` (PD4), `server/src/services/podcasts/create.ts` (PD5: `podcastValues` exported, `addCoverFile` public), `contract/stubs/podcasts.ts` (PD2 slow route), `server/porting/podcasts.md`
 - Modify (shared, at the named lines only): `server/src/ports/real.ts` (`podcastDownloads` line), `server/src/background.ts` is not touched (SH4 already has the `downloads` slot; `ports/real.ts` fills it), `contract/cases/pending/plan3/podcasts.ts` (removed in PD5)
-- `shared:` commits (cherry-picked by the coordinator): `lib/safe-fetch.ts` + `services/items/covers.ts` (PD1, `safeFetchOk`), `media/ffmpeg.ts` (PD1, `FfmpegProgress.targetSize`), `config.ts` (PD4, `maxFailedEpisodeChecks`)
+- `shared:` commits (cherry-picked by the coordinator): `lib/safe-fetch.ts` + `services/items/covers.ts` (PD1, `safeFetchOk`), `config.ts` (PD4, `maxFailedEpisodeChecks`, P3-R18). `FfmpegProgress.targetSize` is SH3's (P3-R8).
 
 ## Order and dependencies
 
-PD1 → PD2 → PD3 → PD4 → PD5, one worker. PD3 consumes SC1's ports of `LibraryFile.setDataFromPath` and `AudioFile.setDataFromProbe`; if SC1 has not merged when PD2 is done, run PD4 and PD5 first, then `git merge feat/modernize-stack` and PD3 (never code PD3 against a fake of SC1's builders: the episode row's `audioFile` JSON is what the socket case compares).
+One worker, in this order: PD1 → PD2 → PD4, then, once SC1 has merged into `feat/modernize-stack` (`git merge feat/modernize-stack`), PD3 → PD5 (P3-R19). PD3 imports SC1's `libraryFileFromPath` and `audioFileFromProbe` (`server/src/scanner/file-objects.ts`) and PD5 its `getFileTimestampsWithIno` (`server/src/scanner/file-utils.ts`). Never code PD3 or PD5 against a fake of them: the episode row's `audioFile` JSON and the item's stats are what the cases compare. If PD4 is done before SC1 merges, report to the coordinator and wait.
 
 ---
 
@@ -46,11 +46,10 @@ PD1 → PD2 → PD3 → PD4 → PD5, one worker. PD3 consumes SC1's ports of `Li
 
 **Files:**
 - Create: `server/src/podcasts/episode-download.ts`, `server/src/podcasts/download-episode.ts`, `server/test/podcasts/episode-download.test.ts`, `server/test/podcasts/download-episode.test.ts`, `server/test/podcasts/legacy-ffmpeg-args.ts`
-- Modify (`shared:` commit 1): `server/src/lib/safe-fetch.ts`, `server/src/services/items/covers.ts` (+ its existing test still green)
-- Modify (`shared:` commit 2): `server/src/media/ffmpeg.ts`, `server/test/media/ffmpeg.test.ts`
+- Modify (`shared:` commit): `server/src/lib/safe-fetch.ts`, `server/src/services/items/covers.ts` (+ its existing test still green)
 
 **Interfaces:**
-- Consumes: `FfmpegRunner.ffmpeg(args, { signal, stdin, onStderrLine, onProgress, onStart })` and `FfmpegResult` (SH3); `safeFetch`, `ProtocolChangeError`, `SafeFetchHooks` (`lib/safe-fetch.ts`); `sanitizeFilename` (`lib/upload-path.ts`); `RssPodcastEpisode` (`lib/podcast-feed.ts`); `LibraryItemExpanded`, `PodcastExpanded` (`services/library-items.ts`); `EpisodeDownloadJSON` (`ports.ts`); `AppConfig['ssrf']`, `AppConfig['podcastDownloadTimeout']`.
+- Consumes: `FfmpegRunner.ffmpeg(args, { signal, stdin, onStderrLine, onProgress, onStart })`, `FfmpegResult` and `FfmpegProgress` with `targetSize` (SH3, P3-R8); `safeFetch`, `ProtocolChangeError`, `SafeFetchHooks` (`lib/safe-fetch.ts`); `sanitizeFilename` (`lib/upload-path.ts`); `RssPodcastEpisode` (`lib/podcast-feed.ts`); `LibraryItemExpanded`, `PodcastExpanded` (`services/library-items.ts`); `EpisodeDownloadJSON` (`ports.ts`); `AppConfig['ssrf']`, `AppConfig['podcastDownloadTimeout']`.
 - Produces (`lib/safe-fetch.ts`, shared):
   ```ts
   /** axios-like guarded GET: throws `Error('Request failed with status code <n>')` for a non-2xx answer (body cancelled), and maps a
@@ -58,7 +57,6 @@ PD1 → PD2 → PD3 → PD4 → PD5, one worker. PD3 consumes SC1's ports of `Li
   export function safeFetchOk(url: string, init: RequestInit & { timeoutMs?: number }, cfg: AppConfig['ssrf'], hooks?: SafeFetchHooks): Promise<Response>
   ```
   (always `stopOnProtocolChange: true`; the mapping is moved from `covers.ts:189-195`, not copied).
-- Produces (`media/ffmpeg.ts`, shared): `FfmpegProgress` gains `targetSize: number` — fluent's `parseInt` of stderr `size=` in kB, `NaN` when ffmpeg prints `N/A` (legacy's progress log reads it).
 - Produces (`podcasts/episode-download.ts`):
   ```ts
   /** Legacy `objects/PodcastEpisodeDownload`. */
@@ -87,9 +85,8 @@ PD1 → PD2 → PD3 → PD4 → PD5, one worker. PD3 consumes SC1's ports of `Li
   export function downloadFile(url: string, filepath: string, net: DownloadNet, signal?: AbortSignal): Promise<void>
   ```
 
-- [ ] **Step 1: `shared:` commit 1.** Write the failing test `safeFetchOk throws axios's status text and the protocol text` in the existing safe-fetch test file (stub server: 404 → `Request failed with status code 404`; http→https redirect in guarded mode → `Redirected request failed: Protocol "https:" not supported. Expected "http:"`; 200 → the `Response`). Run → FAIL. Implement; make `downloadImageFile` call it (its own content-type check stays). Run `cd server && bun test test/lib test/items` → PASS. Commit only those files: `shared: safeFetchOk, the axios-like guarded GET (P2-R40 mapping moved from covers)`.
-- [ ] **Step 2: `shared:` commit 2.** Failing test in `server/test/media/ffmpeg.test.ts`: `onProgress reports targetSize in kB` (a stderr line `size=     256kB time=00:00:01.00 bitrate=…` → `targetSize === 256`; `size=N/A` → `NaN`). Run → FAIL; implement in the runner's progress parser; run → PASS. Commit `shared: ffmpeg progress carries fluent's targetSize`.
-- [ ] **Step 3: Write the failing tests** in `server/test/podcasts/episode-download.test.ts` (item fixture: a `LibraryItemExpanded` podcast at `/podcasts/Show`):
+- [ ] **Step 1: `shared:` commit.** Write the failing test `safeFetchOk throws axios's status text and the protocol text` in the existing safe-fetch test file (stub server: 404 → `Request failed with status code 404`; http→https redirect in guarded mode → `Redirected request failed: Protocol "https:" not supported. Expected "http:"`; 200 → the `Response`). Run → FAIL. Implement; make `downloadImageFile` call it (its own content-type check stays). Run `cd server && bun test test/lib test/items` → PASS. Commit only those files: `shared: safeFetchOk, the axios-like guarded GET (P2-R40 mapping moved from covers)`.
+- [ ] **Step 2: Write the failing tests** in `server/test/podcasts/episode-download.test.ts` (item fixture: a `LibraryItemExpanded` podcast at `/podcasts/Show`):
   - `toJSONForClient keys and values match legacy`: `Object.keys` equals `EpisodeDownloadJSON`'s order; `episodeDisplayTitle` from the RSS title (`null` without), `podcastTitle`, `podcastExplicit` (`!!`), `episodeType` defaults to `'full'`, `season`/`episode`/`publishedAt`/`guid` `?? null`, `libraryId || null`, `startedAt: null`.
   - `url is encodeURI'd unless already encoded`: `https://a/b c.mp3` → `https://a/b%20c.mp3`; `https://a/b%20c.mp3` unchanged.
   - `an undecodable url or a missing enclosure url throws` (`https://a/100%.mp3` → `URIError`; `{ enclosure: {} }` → `TypeError`).
@@ -97,7 +94,7 @@ PD1 → PD2 → PD3 → PD4 → PD5, one worker. PD3 consumes SC1's ports of `Li
   - `targetFilename and targetPath`: title `  a/b: c  ` → `sanitizeFilename('a/b: c.mp3')`; `setAppendRandomId(true)` → `` `<title> (${id}).mp3` `` sanitized; `targetPath` is POSIX `item.path + '/' + filename`; empty title → `.mp3`.
   - `pubYear` is `new Date(publishedAt).getFullYear()` (local time, as legacy) or `null`.
   - `setFinished(false)` → `isFinished`, `failed`, `finishedAt` set.
-- [ ] **Step 4: Write the failing tests** in `server/test/podcasts/download-episode.test.ts`. A local `Bun.serve` stands in for the feed host (`ssrf.disabled: true` except where the SSRF case says otherwise); a fake runner records `ffmpeg(args, opts)` and answers a configurable `FfmpegResult`:
+- [ ] **Step 3: Write the failing tests** in `server/test/podcasts/download-episode.test.ts`. A local `Bun.serve` stands in for the feed host (`ssrf.disabled: true` except where the SSRF case says otherwise); a fake runner records `ffmpeg(args, opts)` and answers a configurable `FfmpegResult`:
   - `episodeDownloadArgs equals legacy's fluent arguments`: `legacy-ffmpeg-args.ts` exports `legacyEpisodeDownloadArgs(dl)`, which builds legacy's command exactly as `ffmpegHelpers.js:153-196` (`require` of `legacy/server/libs/fluentFfmpeg`, a `PassThrough` input, the same `addOption` / `outputOptions` / `-metadata` calls, `addOutput(targetPath)`) and returns `_getArguments()` with fluent's `pipe:0` input. Compared for: a full episode (every tag set, genres `['A','B']` → `genre=A;B`), an episode with no optional fields (only truthy tags appear, in legacy's key order), a description of 10 001 characters (trimmed to 10 000, `logger.warn` text checked), a title `it's ü #1 -x` and a target folder name starting with `-`.
   - `the first User-Agent that connects wins`: the stub answers 403 to `audiobookshelf (+https://audiobookshelf.org; like iTMS)` and 200 to `audiobookshelf (+https://audiobookshelf.org)` → one ffmpeg run whose `stdin` is the second response's body; headers `Accept: */*`.
   - `both User-Agents failing is a request error, ffmpeg never runs` → `{ success: false, isRequestError: true }`; same for an SSRF-blocked host (guarded mode, `127.0.0.1` not whitelisted) and for an http→https redirect (P2-R40: `safeFetchOk` used with `timeoutMs: podcastDownloadTimeout`).
@@ -105,10 +102,10 @@ PD1 → PD2 → PD3 → PD4 → PD5, one worker. PD3 consumes SC1's ports of `Li
   - `an aborted signal aborts the fetch and the ffmpeg run` (the runner receives the same signal).
   - `downloadFile writes the body to the path`, rejects on a non-2xx with `Request failed with status code 404` (logged `[fileUtils] Failed to download file "<path>"`), sends `User-Agent: audiobookshelf (+https://audiobookshelf.org)`, uses `timeoutMs: 30000`.
   - `real run`: with the real `FfmpegRunner` and the stub serving `server/test/fixtures/media/tiny.mp3`, the output file exists and `runner.ffprobeJson(out).format.tags` has `album`, `artist`, `title`, `podcast` = `1` (skipped only when `Bun.which('ffmpeg')` is null; CI has it).
-- [ ] **Step 5: Run** `cd server && bun test test/podcasts/episode-download.test.ts test/podcasts/download-episode.test.ts` → FAIL (modules missing).
-- [ ] **Step 6: Implement** `PodcastEpisodeDownload` (ids `crypto.randomUUID()`) and `download-episode.ts`. `downloadPodcastEpisode` streams the response body into ffmpeg through `opts.stdin`; logs `[ffmpegHelpers] Successfully connected with User-Agent: …` (debug), the per-agent `warn` with `error.message`, the all-failed `error`; `onStart` logs `[FfmpegHelpers] downloadPodcastEpisode: Cmd: <cmd>` (debug); `onProgress` logs legacy's estimate line from `targetSize` and `enclosure.length`; exit 0 logs `… Complete` (debug). `downloadFile` writes with `Bun.write(filepath, response)` and keeps legacy's 5 % debug progress log.
-- [ ] **Step 7: Run** the two files → PASS; then the task gates (see header).
-- [ ] **Step 8: Commit** `feat(server): podcast episode download object and ffmpeg download (PD1)`
+- [ ] **Step 4: Run** `cd server && bun test test/podcasts/episode-download.test.ts test/podcasts/download-episode.test.ts` → FAIL (modules missing).
+- [ ] **Step 5: Implement** `PodcastEpisodeDownload` (ids `crypto.randomUUID()`) and `download-episode.ts`. `downloadPodcastEpisode` streams the response body into ffmpeg through `opts.stdin`; logs `[ffmpegHelpers] Successfully connected with User-Agent: …` (debug), the per-agent `warn` with `error.message`, the all-failed `error`; `onStart` logs `[FfmpegHelpers] downloadPodcastEpisode: Cmd: <cmd>` (debug); `onProgress` logs legacy's estimate line from `targetSize` and `enclosure.length`; exit 0 logs `… Complete` (debug). `downloadFile` writes with `Bun.write(filepath, response)` and keeps legacy's 5 % debug progress log.
+- [ ] **Step 6: Run** the two files → PASS; then the task gates (see header).
+- [ ] **Step 7: Commit** `feat(server): podcast episode download object and ffmpeg download (PD1)`
 
 ### Task PD2: Download queue service, events, stop, wiring
 
@@ -162,8 +159,8 @@ PD1 → PD2 → PD3 → PD4 → PD5, one worker. PD3 consumes SC1's ports of `Li
 - Create: `contract/cases/p3-podcasts-downloads.ts` (the download case); modify `contract/cases/pending/plan3/podcasts.ts` (that case removed)
 
 **Interfaces:**
-- Consumes: `probe(runner, file)` (SH3); SC1's ports of `LibraryFile.setDataFromPath(path, relPath)` and `AudioFile.setDataFromProbe(libraryFile, probeData)` (module and names: SC1's Interfaces block, `-scanner.md`; this task calls the results `libraryFile: LibraryFileObject`, `audioFile: AudioFileObject`); `deps.libraryItems.getExpandedById`; `removeMediaItemsFromPlaylists(deps, ids)` (`services/playlist-core.ts`); `podcastEpisodeToOldJSONExpanded(ep, itemId)` (`serializers/podcast.ts`); `libraryItemToOldJSONExpanded` (`serializers/library-item.ts`); `ctx.ports().notifications.onPodcastEpisodeDownloaded(item, episode)` (P3-R1).
-- Produces: `addDownloadedEpisode` (PD2's declaration), private `removeOldestEpisode(item, justDownloadedId): Promise<PodcastEpisodeRow | null>`.
+- Consumes: `probe(runner, file)` (SH3); SC1's `libraryFileFromPath(path, relPath): Promise<LibraryFileObject>` and `audioFileFromProbe(libraryFile, probeData): AudioFileObject` (`server/src/scanner/file-objects.ts`, `-scanner.md` Interfaces; set `index = 1` on the result as `PodcastManager.probeAudioFile` does); `deps.libraryItems.getExpandedById`; `removeMediaItemsFromPlaylists(deps, ids)` (`services/playlist-core.ts`); `podcastEpisodeToOldJSONExpanded(ep, itemId)` (`serializers/podcast.ts`); `libraryItemToOldJSONExpanded` (`serializers/library-item.ts`); `ctx.ports().notifications.onPodcastEpisodeDownloaded(item, episode)` (P3-R1).
+- Produces: `addDownloadedEpisode` (PD2's declaration), private `removeOldestEpisode(item, justDownloadedId): Promise<PodcastEpisodeRow | null>`, and PD's port of legacy `fileUtils.removeFile(path): Promise<boolean>` (logs `[fileUtils] Failed remove file "<path>"` and answers false), used by PD2 and PD3 (P3-R17: PD is its only Plan 3 owner).
 
 - [ ] **Step 1: Write the failing tests** (fixture DB copy, the fixture podcast item, `tiny.mp3` copied into its folder as the "download"; the test drives `addDownloadedEpisode` directly):
   - `the episode row matches createFromRssPodcastEpisode`: `index: null`, season/episode/episodeType/title/subtitle/description/pubDate/publishedAt from the RSS episode, `enclosureURL`/`enclosureSize`/`enclosureType` `|| null`, `extraData` `{ guid }` only with a guid, `audioFile` the SC1 audio file JSON with `index: 1`, `chapters` from the audio file when it has any, else the RSS chapters, else `[]`.
@@ -204,10 +201,10 @@ PD1 → PD2 → PD3 → PD4 → PD5, one worker. PD3 consumes SC1's ports of `Li
 
 **Files:**
 - Create: `server/src/podcasts/opml-import.ts`, `server/test/podcasts/opml-import.test.ts`
-- Modify: `server/src/podcasts/download-service.ts` (delegates), `server/src/services/podcasts/create.ts` (export `podcastValues`, `getFileTimestampsWithIno`; `addCoverFile` becomes public with a `logPrefix` argument, `'[PodcastController]'` at its existing caller), `contract/cases/p3-podcasts-downloads.ts`, `contract/sockets/podcasts.ts`, `contract/cases/pending/plan3/podcasts.ts` (`git rm`: empty)
+- Modify: `server/src/podcasts/download-service.ts` (delegates), `server/src/services/podcasts/create.ts` (export `podcastValues`; `addCoverFile` becomes public with a `logPrefix` argument, `'[PodcastController]'` at its existing caller), `contract/cases/p3-podcasts-downloads.ts`, `contract/sockets/podcasts.ts`, `contract/cases/pending/plan3/podcasts.ts` (`git rm`: empty)
 
 **Interfaces:**
-- Consumes: `getPodcastFeed(url, ctx.config)`; `sanitizeFilename`; `podcastValues`, `getFileTimestampsWithIno`, `PodcastCreateService.addCoverFile(item, cover, '[PodcastManager]')` via `deps.areas.podcasts.create`; `deps.areas.items.uploadCoverFromUrl(item, url, true)`; `ctx.ports().tasks.createAndAddTask` / `createAndEmitFailedTask` / `taskFinished`; `ctx.ports().cron.checkUpdatePodcastCron(item)` (legacy passed `cronManager`).
+- Consumes: `getPodcastFeed(url, ctx.config)`; `sanitizeFilename`; `podcastValues`, `PodcastCreateService.addCoverFile(item, cover, '[PodcastManager]')` via `deps.areas.podcasts.create`; `getFileTimestampsWithIno` (`scanner/file-utils.ts`, SC1.3, P3-R19; legacy-shaped `false` on a failed stat); `deps.areas.items.uploadCoverFromUrl(item, url, true)`; `ctx.ports().tasks.createAndAddTask` / `createAndEmitFailedTask` / `taskFinished`; `ctx.ports().cron.checkUpdatePodcastCron(item)` (legacy passed `cronManager`).
 - Produces: `export function importPodcastsFromFeedUrls(ctx: PortContext, urls: string[], folder: LibraryFolderRow, autoDownloadEpisodes: boolean): Promise<void>`; `createPodcastsFromFeedUrls` calls it with `void` and a `.catch` that logs.
 
 - [ ] **Step 1: Write the failing tests** (fixture DB copy, a temp library folder, feeds from a local stub with `ssrf.disabled`):

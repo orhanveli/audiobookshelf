@@ -4,15 +4,15 @@
 
 **Goal:** `BackupPort`, `NotificationPort` and `EmailPort` become real services, so the Bun server creates, lists, uploads, downloads, applies and schedules backups, fires Apprise notifications and sends mail as legacy 2.38 does, with backups restorable across both servers.
 
-**Architecture:** Three classes in `server/src/backups-notify/`, built in `ports/real.ts` from the SH1 `PortContext` and reached by other areas only through `deps.ports`. Backups keep legacy's zip format (`details`, `absdatabase.sqlite`, `metadata-items/`, `metadata-authors/`) with legacy's own libraries (`archiver`, `node-stream-zip`); the DB snapshot is `VACUUM INTO` in a worker thread; a restore copies the backup's rows into the open connection (ruling BN-R1), so no service has to swap its DB handle. Notifications post to Apprise with `fetch`; email goes through `nodemailer`.
+**Architecture:** Three classes in `server/src/backups-notify/`, built in `ports/real.ts` from the SH1 `PortContext` and reached by other areas only through `deps.ports`. Backups keep legacy's zip format (`details`, `absdatabase.sqlite`, `metadata-items/`, `metadata-authors/`) with legacy's own libraries (`archiver` for writing; for reading, the scanner's vendored `node-stream-zip`, `server/src/lib/node-stream-zip.cjs`, P3-R17); the DB snapshot is `VACUUM INTO` in a worker thread (P3-R10); a restore copies the backup's rows into the open connection and resets every in-memory holder of DB-derived state (P3-R9), so no service has to swap its DB handle. Notifications post to Apprise with `fetch`; email goes through `nodemailer`.
 
-**Tech Stack:** Bun 1.4.5, TypeScript strict, `bun:sqlite`, `bun test`, `contract/` harness. Pins this area adds (one `shared: deps` commit each, BN2 and BN3): `nodemailer` (legacy resolves `6.9.13`; see BN2 step 1 for the advisory check), `archiver` and `node-stream-zip` (legacy vendors both in `legacy/server/libs/archiver`, `libs/nodeStreamZip`; registry on 2026-12-16: `archiver@8.0.0`, `node-stream-zip@1.17.0`). The cron library comes from WC task 1.
+**Tech Stack:** Bun 1.4.5, TypeScript strict, `bun:sqlite`, `bun test`, `contract/` harness. Pins this area adds (one `shared: deps` commit each, BN2 and BN3): `nodemailer` (legacy resolves `6.9.13`; P3-R13, BN2 step 1), `archiver` (legacy vendors it in `legacy/server/libs/archiver`; registry on 2026-12-16: `archiver@8.0.0`). No `node-stream-zip` pin: SC1.2's vendored copy is the zip reader (P3-R17). The cron scheduler and the start-up cleanup come from WC1 (`lib/cron.ts`, `db/startup-cleanup.ts`).
 
 **Spec:** `docs/superpowers/specs/2026-12-07-stack-modernization-design.md` §5.1 (Backups bullet, version gate 2.35.0), §5.2 Background work, §5.6 Rollback check (b), §8.2, §8.8. Index: `docs/superpowers/plans/2026-12-16-plan-3-realtime-background.md` (Global Constraints and Review Focus apply here unchanged; BN row and "BN:" carry bullet). Shared Interfaces: `2026-12-16-plan-3-shared.md` (SH1 `PortContext`, `NotificationPort` additions, `BackupPort.updateCronSchedule`; SH4 `BackgroundServices.backups` / `.notifications`, `createPorts`).
 
 **Legacy owned:** `managers/BackupManager.js` (505 lines), `objects/Backup.js` (80), `managers/NotificationManager.js` (236), `managers/EmailManager.js` (72). Read-only helpers: `objects/Notification.js` (`replaceVariablesInTemplate`, `getApprisePayload`, `updateNotificationFired`), `objects/settings/NotificationSettings.js` (`isUseable`, `getActiveNotificationsForEvent`), `objects/settings/EmailSettings.js:114-138` (`getTransportObject`), `Database.js:176-205` (what `reconnect` redoes).
 
-**Branch:** `modernize/p3-backups-notify`, one worker, BN1–BN6 in order. Starts after SH merges. BN6 (schedule) waits for WC task 1 on `feat/modernize-stack`, then `git merge feat/modernize-stack` (never rebase).
+**Branch:** `modernize/p3-backups-notify`, one worker, BN1–BN6 in order. Starts after SH merges. Three waits, each ended by `git merge feat/modernize-stack` once the coordinator has cherry-picked the commit (never rebase): BN3 needs SC1.2's `shared: vendor node-stream-zip`; BN5 needs WC1's `shared: start-up DB cleanup`; BN6 needs WC1's `shared: cron scheduler`. If BN reaches one before it lands, report and wait.
 
 ## Global Constraints
 
@@ -30,14 +30,14 @@ The index lists the restore line (legacy 2.38 backup on new, new backup on legac
 - **Backup scheduled at the same minute as a manual one** (same id). Expected: the zip is overwritten and the list holds one entry, as legacy (`splice`). Pinned in BN3 `create twice in one minute keeps one entry`.
 - **Notification storm** (many episodes downloaded at once). Expected: one send at a time, `notificationDelay` between, queue capped at `maxNotificationQueue` with legacy's warn line, overflow dropped. Pinned in BN1 `queue caps at maxNotificationQueue`.
 - **Apprise endpoint hangs.** Expected: the post gives up after 6000 ms and counts as a failure (`numConsecutiveFailedAttempts + 1`, disabled at `maxFailedAttempts`). Pinned in BN1 `send times out after 6 s` (fake timers or a 6 s budget with an injected timeout).
-- **Restore while users browse.** Expected: the copy runs in one synchronous `immediate` transaction, so no request sees a half-restored DB; afterwards `settings` are reloaded (log level, backup path, sorting prefixes from the backup) and the cover cache purged. Pinned in BN5 `apply reloads settings from the backup`.
+- **Restore while users browse.** Expected: the copy runs in one synchronous `immediate` transaction, so no request sees a half-restored DB; afterwards every in-memory holder of DB-derived state is reset (BN5 Step 4 table: settings, start-up cleanup, token secret, OIDC config, item cache, backup schedule, watcher, and rows 9–11 once ruled). Pinned in BN5's per-row apply tests.
 - **Backup folder holds a stray or malicious `.audiobookshelf` file** (truncated zip, no `details`, `details` over 1 MiB, an entry named `metadata-items/../../x`). Expected: skipped at load with legacy's error line, never listed, never extracted. Pinned in BN3 `load skips bad files` and BN4 `upload rejects a malicious entry`.
 
-## Rulings this area proposes (coordinator records them as P3-R<n>)
+## Rulings (proposed here, recorded in the index: BN-R1 = P3-R9 with three conditions, BN-R2 = P3-R10, BN-R3 = P3-R11, moved into SH5)
 
-- **BN-R1 (restore without reconnect):** legacy closes Sequelize, swaps `absdatabase.sqlite` and reconnects. Every new service holds the `db` handle from `buildDeps`, so BN copies instead: `ATTACH` the extracted DB, then in one immediate transaction delete every live table's rows and insert the backup's rows by column name (`libraryItems` cleared first and filled last, so the `bookAuthors` insert/delete triggers touch no row), then `stampVersion`, `ANALYZE`. Same data as legacy's swap; the live DDL is kept (identical for every DB ≥ 2.35.0, which the version gate guarantees). — Reason: no change to `composition.ts` or any service. — Cost if wrong: a reconnect seam in SH-owned files later; the cross-restore test catches any data difference.
+- **BN-R1 (restore without reconnect):** legacy closes Sequelize, swaps `absdatabase.sqlite` and reconnects. Every new service holds the `db` handle from `buildDeps`, so BN copies instead: `ATTACH` the extracted DB, then in one immediate transaction delete every live table's rows and insert the backup's rows by column name (`libraryItems` cleared first and filled last, so the `bookAuthors` insert/delete triggers touch no row), then `stampVersion`, `ANALYZE`. Same data as legacy's swap; the live DDL is kept (identical for every DB ≥ 2.35.0, which the version gate guarantees). — Reason: no change to `composition.ts` or any service. — Cost if wrong: a reconnect seam in SH-owned files later; the cross-restore test catches any data difference. Accepted as P3-R9 with three conditions (every table incl. `sqlite_sequence` and `migrationsMeta`, integrity and foreign-key checks before COMMIT; every in-memory holder reset; full-dump comparison): BN5's Produces block and Step 4 table state them.
 - **BN-R2 (DB snapshot):** legacy uses node-sqlite3's online backup API; `bun:sqlite` has none, so the snapshot is `VACUUM INTO '<config>/absdatabase.<id>.sqlite'` run in a `Worker` on a read-only connection (keeps HTTP responsive, as legacy's thread-pool backup did), with legacy's 2-minute limit and `'Backup timed out'`. — Cost if wrong: file is valid SQLite but not page-identical (no consumer compares pages).
-- **BN-R3 (multipart binary content):** the traversal case needs real zip bytes; contract multipart file `content` is UTF-8 only. A `shared:` commit adds `contentBase64?: string` to `ContractRequest.multipart.files[]` (`contract/src/types.ts`, the runner's multipart builder, one harness test). — Cost if wrong: none (additive).
+- **BN-R3 (multipart binary content):** the traversal case needs real zip bytes; contract multipart file `content` is UTF-8 only. SH5 adds `contentBase64?: string` to `ContractRequest.multipart.files[]` (P3-R11); BN4 only uses it. — Cost if wrong: none (additive).
 
 ---
 
@@ -118,10 +118,10 @@ The index lists the restore line (legacy 2.38 backup on new, new backup on legac
 
 **Files:**
 - Create: `server/src/backups-notify/backup.ts`, `server/src/backups-notify/backup-service.ts`, `server/src/backups-notify/db-snapshot.ts`, `server/src/backups-notify/db-snapshot-worker.ts`, `server/test/backups-notify/backup.test.ts`, `server/test/backups-notify/backup-service.test.ts`, `server/test/helpers/backup-zip.ts`, `contract/cases/p3-backups-notify-backups.ts`
-- Modify: `server/package.json`, root `bun.lock` (`shared: deps archiver node-stream-zip`), `server/src/ports/real.ts` (`backups` port line, `backups` slot line), `contract/cases/pending/plan3/admin.ts` (remove `backups: create`, `download`, `delete`, `path change`)
+- Modify: `server/package.json`, root `bun.lock` (`shared: deps archiver`), `server/src/ports/real.ts` (`backups` port line, `backups` slot line), `contract/cases/pending/plan3/admin.ts` (remove `backups: create`, `download`, `delete`, `path change`)
 
 **Interfaces:**
-- Consumes: `PortContext`; `ctx.settings.serverSettings.backupPath | backupsToKeep | maxBackupSize | backupSchedule`; `ctx.config.backupPathOverride | configPath | metadataPath | dbPath`; `ctx.ports().notifications.onBackupCompleted | onBackupFailed` (BN1); `SERVER_VERSION` (`server/src/version.ts`).
+- Consumes: `PortContext`; `StreamZip` from `server/src/lib/node-stream-zip.cjs` (SC1.2: `StreamZip.async({ file })`, `entries()`, `entryData(name)`, `extract(entry, outPath)`, `close()`); `ctx.settings.serverSettings.backupPath | backupsToKeep | maxBackupSize | backupSchedule`; `ctx.config.backupPathOverride | configPath | metadataPath | dbPath`; `ctx.ports().notifications.onBackupCompleted | onBackupFailed` (BN1); `SERVER_VERSION` (`server/src/version.ts`).
 - Produces (`backup.ts`):
   ```ts
   /** Legacy `objects/Backup.js`; `toJSON` keys in legacy's order. */
@@ -134,11 +134,9 @@ The index lists the restore line (legacy 2.38 backup on new, new backup on legac
 - Produces (`db-snapshot.ts`): `snapshotDb(dbPath: string, outPath: string, timeoutMs?: number /* 120_000 */): Promise<string>` — resolves `outPath`; rejects `'Backup timed out'` (worker terminated) or the SQLite error message.
 - Produces (`backup-service.ts`):
   ```ts
-  /** Legacy `cron.schedule(expression, fn)`; BN6 defaults it to WC task 1's scheduler. */
-  export type Scheduler = (expression: string, fn: () => void) => { stop(): void }
   export class BackupService implements BackupPort, BackgroundService {
-    /** `now` for the backup id and dates (tests pin the minute); `schedule` is BN6's injectable scheduler. */
-    constructor(ctx: PortContext, opts?: { now?: () => Date; schedule?: Scheduler })
+    /** `now` for the backup id and dates (tests pin the minute). BN6 adds `schedule?: typeof schedule` (WC1's `lib/cron.ts`, P3-R14). */
+    constructor(ctx: PortContext, opts?: { now?: () => Date })
     // BackupPort: list, backupPath, backupPathEnvSet, create, remove, filePath, updatePath, updateCronSchedule; upload (BN4), apply (BN5)
     /** Legacy `init()`: ensure the folder (failure throws `[BackupManager] Failed to ensure backup directory at "<path>"`), loadBackups, scheduleCron (BN6). */
     start(): Promise<void>
@@ -149,11 +147,11 @@ The index lists the restore line (legacy 2.38 backup on new, new backup on legac
   ```
 - Produces (`test/helpers/backup-zip.ts`): `writeBackupZip(path: string, entries: Record<string, string | Uint8Array>): Promise<void>` (stored entries, any names, used by BN3–BN5 tests to build good and bad backups).
 
-- [ ] **Step 1: Pin the zip libraries.** Legacy vendors `archiver` and `node-stream-zip`; add `archiver@8.0.0`, `node-stream-zip@1.17.0` (re-check with `bun info`; `@types/archiver` dev). Commit `shared: deps archiver node-stream-zip`. If either fails under Bun in step 5, the swap is a ruling with the failing test as evidence (candidate: the same API over `fflate`), never silent.
+- [ ] **Step 1: Pin the zip writer.** Legacy vendors `archiver`; add `archiver@8.0.0` (re-check with `bun info`; `@types/archiver` dev). Commit `shared: deps archiver`. If it fails under Bun in step 5, the swap is a ruling with the failing test as evidence (candidate: the same API over `fflate`), never silent. Reading uses the vendored `lib/node-stream-zip.cjs` (merge `feat/modernize-stack` once SC1.2's commit is there).
 - [ ] **Step 2: Write the failing tests.** `backup.test.ts`: `construct from details` (`['2026-01-02T0304', '1', '1767322000000', '2.38.0']` → `key: null`, `filename`, `path: 'backups/<file>'`, `backupDirPath`); `setData uses local time` (TZ pinned in the test: `process.env.TZ = 'UTC'` before import), `datePretty` `'Fri, Jan 2 2026 03:04'`; `detailsString` round-trips through `backupFromDetails`. `backup-service.test.ts` (temp config/metadata dirs, a copy of `server/test/fixtures` DB, recording ports):
   - `start creates the folder and loads backups` (two valid zips, one without `details`, one with a 2 MiB `details`, one truncated file) → `list()` holds the two, legacy's three error lines logged; `Old unsupported backup` warn for a pre-sqlite one (key null)
   - `start fails when the folder cannot be made` (backupPath under a file) → rejects with legacy's message
-  - `create writes a legacy-shaped zip`: `create()` → `{ ok: true, value }`, zip entries `absdatabase.sqlite`, `metadata-items/…`, `metadata-authors/…`, `details` (read back with `node-stream-zip`), the extracted DB opens and has the fixture's row counts, no `absdatabase.*.sqlite` left in the config dir, `onBackupCompleted` recorded with `(backup, 1, false)`
+  - `create writes a legacy-shaped zip`: `create()` → `{ ok: true, value }`, zip entries `absdatabase.sqlite`, `metadata-items/…`, `metadata-authors/…`, `details` (read back with the vendored `node-stream-zip`), the extracted DB's full dump (every table, `SELECT * ORDER BY rowid`) equals the fixture DB's, no `absdatabase.*.sqlite` left in the config dir, `onBackupCompleted` recorded with `(backup, 1, false)`
   - `create twice in one minute keeps one entry` (`opts.now` fixed)
   - `backupsToKeep removes the oldest` (`backupsToKeep: 1`, a pre-existing older backup) → file gone, `onBackupCompleted(…, 1, true)`
   - `maxBackupSize aborts` (`maxBackupSize` tiny via settings, metadata with a 2 MB file) → `create()` → `{ ok: false, status: 500 }`, `onBackupFailed` recorded, partial file removed
@@ -171,10 +169,9 @@ The index lists the restore line (legacy 2.38 backup on new, new backup on legac
 
 **Files:**
 - Modify: `server/src/backups-notify/backup-service.ts`, `server/test/backups-notify/backup-service.test.ts`, `server/src/routes/api/admin.ts` (the `CARRY Plan 3` comment only, replaced by a pointer to `BackupService.upload`), `contract/cases/p3-backups-notify-backups.ts`, `contract/cases/pending/plan3/admin.ts` (remove the three `backups: upload …` cases), `contract/fixtures/backups/tiny.audiobookshelf` (new, binary, < 1 kB: `details` for `2020-01-01T0000`/`sqlite`/`1577836800000`/`2.38.0` and an empty `absdatabase.sqlite` entry)
-- Shared commit (BN-R3): `contract/src/types.ts`, the runner's multipart builder, its test — `shared: contract multipart contentBase64`
 
 **Interfaces:**
-- Consumes: `sanitizeFilename` (`lib/upload-path.ts`), `UploadedFile.mv` (`lib/http-types.ts`).
+- Consumes: `sanitizeFilename` (`lib/upload-path.ts`), `UploadedFile.mv` (`lib/http-types.ts`), the vendored `StreamZip` (SC1.2), contract multipart `contentBase64` (SH5, P3-R11).
 - Produces: `BackupService.upload(file: UploadedFile): Promise<PortResult<BackupJSON[]>>` — legacy `uploadBackup` (`BackupManager.js:103-181`) answers: extension not `.audiobookshelf` → 500 `Invalid backup file`; move failure → 500 `Failed to move backup file into backups directory`; unreadable zip (including a malicious entry name, which `node-stream-zip` rejects) → 400 `Failed to read backup file - backup might not be a valid .zip file`; no `absdatabase.sqlite` → 500 `Invalid backup with no absdatabase.sqlite file - might be a backup created on an old Audiobookshelf server.`; no `details` → 400 `Invalid backup file - missing details entry`; `details` over 1 MiB → 400 `Invalid backup file - details entry too large`; no server version → 500 `Invalid backup. Might be a backup created before version 2.0.0.`; every rejection removes the moved file.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -185,63 +182,90 @@ The index lists the restore line (legacy 2.38 backup on new, new backup on legac
 - [ ] **Step 2: Run** → FAIL.
 - [ ] **Step 3: Implement** `upload` per the Produces block; `node-stream-zip`'s `StreamZip.async`, `entries()`, `entryData('details')`, `close()` as legacy. The route's `CARRY Plan 3` comment becomes `// BackupService.upload sanitises the name (BackupManager.js:110).`
 - [ ] **Step 4: Run** → PASS.
-- [ ] **Step 5: Shared harness commit (BN-R3):** `contentBase64?: string` on multipart files (sent as bytes instead of `content`); one test in `contract/test/run.test.ts` sends bytes `0x00 0xff` and the stub echoes them back unchanged. Commit alone as `shared: contract multipart contentBase64`, named in the report.
-- [ ] **Step 6: Contract.** Move the three upload cases; the traversal case sends `contract/fixtures/backups/tiny.audiobookshelf` as `contentBase64` (read in the case file with `readFileSync(...).toString('base64')`), `allow` on `fileSize`/`datePretty` only (the id comes from `details`, so `fullPath` and `filename` are compared: they prove the sanitised location). `bun contract/src/run.ts --case 'backups: upload'` → match.
-- [ ] **Step 7: Gates, commit** `fix(backups): sanitise uploaded backup names and validate zips (security)`
+- [ ] **Step 5: Contract.** Move the three upload cases; the traversal case sends `contract/fixtures/backups/tiny.audiobookshelf` as `contentBase64` (read in the case file with `readFileSync(...).toString('base64')`), `allow` on `fileSize`/`datePretty` only (the id comes from `details`, so `fullPath` and `filename` are compared: they prove the sanitised location). `bun contract/src/run.ts --case 'backups: upload'` → match.
+- [ ] **Step 6: Gates, commit** `fix(backups): sanitise uploaded backup names and validate zips (security)`
 
-### Task BN5: Backup apply and cross-restore
+### Task BN5: Backup apply (P3-R9) and cross-restore
+
+Starts after WC1's `shared: start-up DB cleanup` is on `feat/modernize-stack` (`git merge feat/modernize-stack` first).
 
 **Files:**
 - Create: `server/src/backups-notify/restore-db.ts`, `server/test/backups-notify/restore-db.test.ts`, `contract/test/p3-backups-cross-restore.test.ts`
-- Modify: `server/src/backups-notify/backup-service.ts`, `server/test/backups-notify/backup-service.test.ts`, `contract/cases/p3-backups-notify-backups.ts`, `contract/sockets/backups-notify.ts`, `contract/cases/pending/plan3/admin.ts` (remove `backups: apply as admin`; the file keeps only MT's `tools: …` cases)
+- Modify: `server/src/backups-notify/backup-service.ts`, `server/test/backups-notify/backup-service.test.ts`, `contract/cases/p3-backups-notify-backups.ts`, `contract/sockets/backups-notify.ts`, `contract/cases/pending/plan3/admin.ts` (remove `backups: apply as admin`; the file keeps only MT's `tools: …` cases), `server/porting/backups-notify.md`
 
 **Interfaces:**
-- Consumes: `assertSchemaVersion`, `stampVersion`, `SchemaVersionError` (`db/schema-version.ts`); `SERVER_VERSION`; `ctx.deps().sqlite`; `ctx.settings.load()`; `ctx.deps().areas.items.cache.purgeAll()`; `ctx.ports().realtime.emitter`.
+- Consumes: `assertSchemaVersion`, `stampVersion`, `SchemaVersionError` (`db/schema-version.ts`); `SERVER_VERSION`; `ctx.deps().sqlite`; `runStartupCleanup(db)` (`db/startup-cleanup.ts`, WC1, P3-R5); the reset calls in the table of Step 4; `ctx.ports().realtime.emitter`; the vendored `StreamZip` (`extract`); SH5's `{{setup.<n>.<key>}}` in socket `http` steps (P3-R11).
 - Produces (`restore-db.ts`):
   ```ts
   /**
-   * BN-R1. Synchronous (no await between ATTACH and DETACH, so no request interleaves). Opens `backupDbPath` read-only first and
-   * runs `assertSchemaVersion` on it (throws SchemaVersionError). Then: foreign_keys OFF, ATTACH AS restore, one immediate
-   * transaction (clear `libraryItems`, clear the other tables, insert every table present in both by the live table's column
-   * names, `libraryItems` last; a live table missing from the backup stays empty), `stampVersion`, COMMIT, DETACH, foreign_keys ON
-   * (in `finally`), `ANALYZE`.
+   * P3-R9 (a). Synchronous (no await between ATTACH and DETACH, so no request interleaves). Opens `backupDbPath` read-only first and
+   * runs `assertSchemaVersion` on it (throws SchemaVersionError). Then, outside any transaction (SQLite ignores both inside one):
+   * `PRAGMA foreign_keys = OFF`, `ATTACH ? AS restore`. Records `PRAGMA restore.foreign_key_check` (the backup's own violations).
+   * One `BEGIN IMMEDIATE` transaction over every table of live `main` (from `main.sqlite_master`, `type = 'table'`, every name
+   * except `sqlite_stat%`, which `ANALYZE` rebuilds; `sqlite_sequence` and `migrationsMeta` included): delete its rows, insert the
+   * backup's rows by the live table's column names (columns the backup lacks take their defaults; a table the backup lacks stays
+   * empty); `libraryItems` cleared first and filled last (the `bookAuthors` triggers then touch no row); `sqlite_sequence` filled
+   * after every other table, so the backup's counters win. Before COMMIT: `PRAGMA integrity_check` must answer `ok`, and
+   * `PRAGMA main.foreign_key_check` must list exactly the backup's recorded violations (the copy adds none; a backup's own
+   * violations are kept, as legacy's file swap keeps them); otherwise ROLLBACK and throw `Error('Restore check failed: <detail>')`.
+   * Then `stampVersion`, COMMIT, DETACH; `foreign_keys = ON` in `finally`; then `ANALYZE`.
    */
   export function restoreDbFrom(sqlite: Database, backupDbPath: string, serverVersion: string): void
   ```
-- Produces: `BackupService.apply(id: string): Promise<PortResult>` — legacy `requestApplyBackup` (`BackupManager.js:200-267`): no `absdatabase.sqlite` → 500 `Invalid backup file. Does not include absdatabase.sqlite. This might be from an older Audiobookshelf server.`; extract to `<configPath>/absdatabase-temp.sqlite`, missing after extract → 500 `Failed to extract sqlite db from backup`; schema gate → 500 with the `SchemaVersionError` message (new behaviour, spec §5.1; porting row); restore; temp file removed; `metadata-items/` and `metadata-authors/` extracted into `<metadataPath>/items` and `/authors` (dirs ensured first); `settings.load()`; `cache.purgeAll()`; `{ ok: true }`; then `realtime.emitter('backup_applied', undefined)` after the answer is decided (legacy emits after `sendStatus(200)`).
+- Produces: `BackupService.apply(id: string): Promise<PortResult>` — legacy `requestApplyBackup` (`BackupManager.js:200-267`): no `absdatabase.sqlite` → 500 `Invalid backup file. Does not include absdatabase.sqlite. This might be from an older Audiobookshelf server.`; extract to `<configPath>/absdatabase-temp.sqlite`, missing after extract → 500 `Failed to extract sqlite db from backup`; schema gate → 500 with the `SchemaVersionError` message (new behaviour, spec §5.1; porting row); a failed restore check → 500 with its message, live DB untouched (rolled back); restore; temp file removed; `metadata-items/` and `metadata-authors/` extracted into `<metadataPath>/items` and `/authors` (dirs ensured first); then every reset of Step 4's table, in its order; `{ ok: true }`; then `realtime.emitter('backup_applied', undefined)` after the answer is decided (legacy emits after `sendStatus(200)`).
 
-- [ ] **Step 1: Write the failing tests.** `restore-db.test.ts` (two temp copies of the fixture DB, A live, B the backup with changes):
-  - `rows equal the backup's`: B has an extra user, a deleted library item and a changed setting → after restore every table of A equals B (`SELECT * ORDER BY rowid`), except `migrationsMeta` = stamped `2.39.0`
-  - `column order does not matter`: B's `users` rebuilt with its columns in another order → values land in the right columns
-  - `libraryItems author names come from the backup` (B's `libraryItems.authorNamesFirstLast` set to a sentinel → kept, proving the triggers did not rewrite it)
-  - `older than 2.35.0 refused, live DB untouched` (B's `migrationsMeta.version = '2.30.0'` → throws `SchemaVersionError` with the `older than the minimum supported 2.35.0` text; A unchanged); `newer than the server refused`
-  - `foreign_keys back ON after a failure` (B missing `migrationsMeta.maxVersion` → throws; `PRAGMA foreign_keys` = 1, no `restore` schema attached)
-  `backup-service.test.ts`: `apply restores, extracts metadata, reloads settings, purges cache, emits backup_applied` (create, change a setting and a cover file, apply → setting back, cover back, `calls` has the emit after the result), `apply reloads settings from the backup` (log level), `apply of a zip without absdatabase.sqlite → 500 text`, `apply of a pre-2.35 backup → 500 with the SchemaVersionError text, DB untouched, temp file removed`.
-- [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement** `restoreDbFrom` and `apply` per the Produces blocks. Table list from `sqlite_master` (`type = 'table' AND name NOT LIKE 'sqlite_%'`) of each schema, columns from `PRAGMA <schema>.table_info(<name>)`, identifiers quoted with `"` and doubled quotes.
-- [ ] **Step 4: Run** → PASS.
-- [ ] **Step 5: Contract.** Move `backups: apply as admin` (setup creates the backup; `dbTables` with every table the fixture has, `allow` for `migrationsMeta` if legacy and new stamp differently, with the reason); socket case `sockets: backup_applied reaches every client` (`mutates: true`; admin and user clients; case `setup` POST `/api/backups`; `http` step GET `/api/backups/{{setup.0.backups.0.id}}/apply`; both clients `waitFor: 'backup_applied'`). If SH5's runner does not fill `{{setup…}}` in socket `http` steps, adding it is a `shared:` harness commit (named in the report), not a case workaround. `bun contract/src/run.ts --case backups:` and `--case 'sockets: backup_applied'` → match.
-- [ ] **Step 6: Cross-restore test** `contract/test/p3-backups-cross-restore.test.ts`, `describe.skipIf(!legacyBuilt)` like `servers.test.ts`, one `startServers({ area: 'backups-cross' })`:
-  - `new backup restores on legacy 2.38`: `POST /api/backups` on next, download the file, upload it to legacy, apply on legacy → 200; then legacy's DB file equals next's DB file table by table (read both with `bun:sqlite`, every table, rows ordered by `rowid`), except `migrationsMeta` (legacy re-stamps on reconnect: assert legacy's `version` row is legacy's own value) and the `settings` row fields legacy rewrites on load (list them in the test with the reason); `GET /api/libraries` on legacy answers the fixture libraries
-  - `legacy 2.38 backup restores on new`: the reverse, same comparison
-  Check the CI log of the `test` job shows these two tests ran (not skipped). If that job does not build legacy, a `shared:` commit adds `bun test contract/test/p3-backups-cross-restore.test.ts` as a step of the contract matrix job, shard 1 only; name it in the report.
-- [ ] **Step 7: Porting rows** in `server/porting/backups-notify.md`: BN-R1, BN-R2, the 2.35.0 gate on apply (legacy migrates old backups up; new refuses, spec §8.2), "a backup whose zip has a malicious entry name is skipped at load and rejected at upload, as legacy (node-stream-zip `validateName`)".
-- [ ] **Step 8: Gates, commit** `feat(backups): apply backups by row copy, cross-restore with legacy`
+- [ ] **Step 1: Write the failing restore tests** in `restore-db.test.ts` (two temp copies of the fixture DB, A live, B the backup with changes). Every equality here is a full dump: for every table, `SELECT * FROM "<t>" ORDER BY rowid` as JSON (P3-R9 (c)), never a row count.
+  - `every table equals the backup's`: B has an extra user, a deleted library item, a changed setting, an extra `mediaProgresses` row → after restore every table of A dumps equal to B's, except `migrationsMeta` (= B's rows with the version stamped `2.39.0`).
+  - `sqlite_sequence and migrationsMeta are copied`: a test-only `CREATE TABLE seqtest (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)` in both A and B with different counters → A's `sqlite_sequence` equals B's after restore; B's extra `migrationsMeta` row is present.
+  - `column order does not matter`: B's `users` rebuilt with its columns in another order → values land in the right columns.
+  - `libraryItems author names come from the backup` (B's `libraryItems.authorNamesFirstLast` set to a sentinel → kept, proving the triggers did not rewrite it).
+  - `the backup's own foreign key violations are kept; the checks pass` (B with one `bookAuthors` row whose `authorId` has no author → restored as is, no throw).
+  - `a failing copy rolls back` (B lacks a column that is `NOT NULL` without default in A, so an insert fails → throws, A's dump unchanged, `PRAGMA foreign_keys` = 1, no `restore` schema attached).
+  - `older than 2.35.0 refused, live DB untouched` (B's `migrationsMeta.version = '2.30.0'` → throws `SchemaVersionError` with the `older than the minimum supported 2.35.0` text; A's dump unchanged); `newer than the server refused`.
+- [ ] **Step 2: Write the failing apply tests** in `backup-service.test.ts`: `apply restores, extracts metadata and emits backup_applied` (create, change a setting and a cover file, apply → setting back, cover back, `calls` has the emit after the result); `apply of a zip without absdatabase.sqlite → 500 text`; `apply of a pre-2.35 backup → 500 with the SchemaVersionError text, DB dump untouched, temp file removed`; and one test per row of Step 4's table that has a reset call (named after the row), each showing the holder answers from the restored DB afterwards: log level from the backup; a token signed with the backup's `tokenSecret` verifies; the OIDC service re-reads its settings (spy on `reset`); `purgeAll` ran (cache dir emptied); an expired `sessions` row and a 2-second `playbackSessions` row inside the backup are gone; the backup schedule was re-read (until BN6: the call is recorded); the recording watcher port saw `removeLibrary` for each library before the restore and `addLibrary` for each library after it.
+- [ ] **Step 3: Run** → FAIL.
+- [ ] **Step 4: Implement** `restoreDbFrom` and `apply` per the Produces blocks. Table list from `main.sqlite_master`, columns from `PRAGMA main.table_info("<name>")` and `PRAGMA restore.table_info("<name>")`, identifiers quoted with `"` and doubled quotes. After the restore, `apply` resets the in-memory holders of DB-derived state (P3-R9 (b)), in this order; legacy's own reload is shown for each (`Database.reconnect` → `init` → `loadData` / `cleanDatabase`; `requestApplyBackup`'s `apiCacheManager.reset()` and `CacheManager.purgeAll()`):
+
+  | # | Holder in `server/src` | Legacy on apply | Reset call here |
+  |---|---|---|---|
+  | 1 | `SettingsService` (server, email, notification settings; logger level and sorting prefixes read from it on every call) | `loadData` re-reads settings | `await ctx.settings.load()` |
+  | 2 | DB start-up cleanup | `cleanDatabase` runs again | `await runStartupCleanup(ctx.db)` (WC1) and `await ctx.deps().areas.playback.playbackSessions.removeShortSessions()` |
+  | 3 | `TokenService` JWT secret | kept (`TokenManager.TokenSecret` is set once at start) | `await ctx.tokens.init()` (re-reads `tokenSecret`; porting row: tokens signed with the old secret stop verifying at once, legacy after its next restart) |
+  | 4 | `OidcService` client configuration (`deps().areas.usersAuth.oidc`) | kept (passport strategy built at start) | `ctx.deps().areas.usersAuth.oidc.reset()` |
+  | 5 | Item cache files | `CacheManager.purgeAll()` | `await ctx.deps().areas.items.cache.purgeAll()` |
+  | 6 | API response cache | `apiCacheManager.reset()` | none: the new server has no API cache (Plan 2 deviation, `routes/api/libraries.ts:36`) |
+  | 7 | Backup schedule (this service) | kept | `this.updateCronSchedule()` (BN6; a no-op until then) |
+  | 8 | Watcher (`ctx.ports().watcher`) | kept on the old folders | `ctx.libraries.getAllWithFolders()` read before the restore; after it, `watcher.removeLibrary(l)` for each of those, then `watcher.addLibrary(l)` for each restored library (existing port members; a disabled watcher ignores both) |
+  | 9 | `FilterDataCache` (`ctx.filterData`) | kept (`Database.libraryFilterData` is never cleared) | **no reset call exists**: needs `FilterDataCache.clear()` (Plan 2 shared service) — coordinator ruling pending |
+  | 10 | `ShareRegistry` open shares and expiry timers (`deps().shares`) | kept | **no reset call exists**: `init()` alone would add every permanent share twice; needs a `reload()` (close timers, empty the lists, `init()`) on the Plan 2 shared service — coordinator ruling pending |
+  | 11 | Library scan and podcast crons (`ctx.ports().cron`) | kept on the old libraries and podcasts | **no port member reaches it**: `updateLibraryScanCron` cannot drop crons of libraries or podcasts the restore removed; needs a `CronPort` addition (e.g. `reload()` = stop every task and re-run `init` without the start-up cleanup, WC4) — coordinator ruling pending |
+  | 12 | Open playback sessions (`deps().areas.playback.playbackSessions.sessions`), open HLS streams, the podcast download queue, the notification queue | kept (in-memory, ended by their clients or their own completion) | kept as legacy, unless the coordinator rules otherwise |
+  | 13 | `UserService`, `LibraryService`, `LibraryItemService`, `FeedCore`, `TaskService`, log sinks | no DB-derived cache | nothing |
+
+  Until the coordinator rules on rows 9–11, implement rows 1–8 and stop before the commit with a report (the rows' tests are written when the calls exist).
+- [ ] **Step 5: Run** → PASS.
+- [ ] **Step 6: Contract.** Move `backups: apply as admin` (setup creates the backup; `dbTables` with every table the fixture has, `allow` for `migrationsMeta` if legacy and new stamp differently, with the reason); socket case `sockets: backup_applied reaches every client` (`mutates: true`; admin and user clients; case `setup` POST `/api/backups`; `http` step GET `/api/backups/{{setup.0.backups.0.id}}/apply` (SH5 fills `{{setup…}}` in socket steps); both clients `waitFor: 'backup_applied'`). `bun contract/src/run.ts --case backups:` and `--case 'sockets: backup_applied'` → match.
+- [ ] **Step 7: Cross-restore test** `contract/test/p3-backups-cross-restore.test.ts`, `describe.skipIf(!legacyBuilt)` like `servers.test.ts`, one `startServers({ area: 'backups-cross' })`. Comparison = full table dumps (P3-R9 (c)): both DB files read with `bun:sqlite`, every table, every row (`SELECT * ORDER BY rowid`), compared as JSON; never counts.
+  - `new backup restores on legacy 2.38`: `POST /api/backups` on next, download the file, upload it to legacy, apply on legacy → 200; then legacy's DB dump equals next's DB dump, except `migrationsMeta` (legacy re-stamps on reconnect: assert legacy's `version` row is legacy's own value) and the `settings` row fields legacy rewrites on load (listed in the test with the reason); `GET /api/libraries` on legacy answers the fixture libraries.
+  - `legacy 2.38 backup restores on new`: the reverse, same comparison.
+  It runs in CI's `test` job ("Contract harness tests", `cd contract && bun test`; `setup-contract` builds legacy, P3-R12). Check that job's log shows both tests ran (not skipped); only if they were skipped, edit `.github/workflows/modernize-ci.yml` in this task and name it in the report.
+- [ ] **Step 8: Porting rows** in `server/porting/backups-notify.md`: P3-R9 (row copy, checks, resets; rows 3 and 4 of the table differ from legacy), P3-R10, the 2.35.0 gate on apply (legacy migrates old backups up; new refuses, spec §8.2), "a backup whose zip has a malicious entry name is skipped at load and rejected at upload, as legacy (node-stream-zip `validateName`)".
+- [ ] **Step 9: Gates, commit** `feat(backups): apply backups by row copy, cross-restore with legacy`
 
 ### Task BN6: Backup schedule and background wiring
 
-Starts after WC task 1 is on `feat/modernize-stack` (`git merge feat/modernize-stack` first).
+Starts after WC1's `shared: cron scheduler` is on `feat/modernize-stack` (`git merge feat/modernize-stack` first).
 
 **Files:**
 - Modify: `server/src/backups-notify/backup-service.ts`, `server/test/backups-notify/backup-service.test.ts`, `server/test/background.test.ts` only if SH4's order test needs the real `BackupService` (it should not)
 
 **Interfaces:**
-- Consumes: WC task 1's scheduler (legacy `cron.schedule(expression, fn)` returning a task with `stop()`; use WC's exported name and file as its Interfaces block gives them). `CronPort.updateBackupCronSchedule` (WC) calls `ctx.ports().backups.updateCronSchedule()`.
-- Produces: `BackupService.updateCronSchedule(): void` and the private `scheduleCron()` with legacy's three branches and log lines (`Auto Backups are disabled`, `Disabling backup schedule`, `Starting backup schedule <s>`, `Restarting backup schedule <s>`, `Failed to schedule backup cron <s>`); `start()` ends with `scheduleCron()`; `stop()` stops the task.
+- Consumes: `schedule(expression: string, fn: () => unknown): CronTask` and `CronTask { start(): void; stop(): void }` from `server/src/lib/cron.ts` (WC1, P3-R14): it throws legacy's validation message for an invalid expression, which `scheduleCron` catches and logs as legacy's try/catch does. `CronPort.updateBackupCronSchedule` (WC4) calls `ctx.ports().backups.updateCronSchedule()`.
+- Produces: `BackupService` constructor `opts` gains `schedule?: typeof schedule` (default: `lib/cron.ts`'s `schedule`; tests pass a fake with the same type); `BackupService.updateCronSchedule(): void` and the private `scheduleCron()` with legacy's three branches and log lines (`Auto Backups are disabled`, `Disabling backup schedule`, `Starting backup schedule <s>`, `Restarting backup schedule <s>`, `Failed to schedule backup cron <s>`); `start()` ends with `scheduleCron()`; `stop()` stops the task.
 
 - [ ] **Step 1: Write the failing tests:** `schedule off when backupSchedule is false` (info line, no task); `start schedules runBackup` (scheduler fake records the expression `'30 1 * * *'` and calls the callback → one backup); `updateCronSchedule: off → on → changed → off` (log lines in that order, the previous task stopped each time); `invalid expression logs and does not throw`; `stop stops the task`; `reload (updatePath) reschedules`.
 - [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement** per legacy `BackupManager.js:75-101`, the scheduler taken from WC's module unless `opts.schedule` is given (WC's function must fit `Scheduler`; if it does not, adapt at the default value, not in the type).
+- [ ] **Step 3: Implement** per legacy `BackupManager.js:75-101`, with `opts.schedule ?? schedule` and the `CronTask` it returns kept for `stop()`.
 - [ ] **Step 4: Run** → PASS. Then `cd server && bun test test/background.test.ts` → PASS with `backups` and `notifications` slots real.
 - [ ] **Step 5: Full gates.** `cd server && bun test`; `bunx tsc --noEmit -p server`, `-p contract`; `bun contract/src/run.ts` → all match; `scripts/check-no-macos.sh` → clean; `grep -n "notifications\|backups\|email" server/src/ports/real.ts` → no `noop` on those lines; `grep -n "notifications:\|emails:\|backups:" contract/cases/pending/plan3/admin.ts` → nothing.
 - [ ] **Step 6: Commit** `feat(backups): backup cron schedule`, push `modernize/p3-backups-notify`, report: commits, rulings BN-R1..R3 (and the nodemailer pin decision), `shared:` commits to cherry-pick, whether the cross-restore test runs in CI.
@@ -250,8 +274,8 @@ Starts after WC task 1 is on `feat/modernize-stack` (`git merge feat/modernize-s
 
 ## Self-review
 
-- **Carry coverage (index "BN:" bullet):** upload name sanitising → BN4; zip entries never outside the target → BN4 (upload rejects, load skips) and the restore extracts only after `node-stream-zip` validated names (BN5); restorable both ways → BN5 step 6; `backup_applied` → BN5; fake SMTP and HTTP sink → BN1, BN2; Apprise unguarded with comment → BN1 step 3; pending `notifications: …` (3) → BN1, `emails: …` (2) → BN2, `backups: …` (8) → BN3 (4), BN4 (3), BN5 (1). P3-R1 notification hooks → BN1; `updateCronSchedule` → BN6.
+- **Carry coverage (index "BN:" bullet):** upload name sanitising → BN4; zip entries never outside the target → BN4 (upload rejects, load skips) and the restore extracts only after `node-stream-zip` validated names (BN5); restorable both ways → BN5 step 7 (full dumps, P3-R9 (c)); P3-R9 (a) and (b) → BN5 Produces and Step 4; `backup_applied` → BN5; fake SMTP and HTTP sink → BN1, BN2; Apprise unguarded with comment → BN1 step 3; pending `notifications: …` (3) → BN1, `emails: …` (2) → BN2, `backups: …` (8) → BN3 (4), BN4 (3), BN5 (1). P3-R1 notification hooks → BN1; `updateCronSchedule` → BN6.
 - **Spec:** backup format unchanged (Global Constraints, BN3 zip test); 2.35.0 gate on restore (BN5); new backups restore on legacy (BN5 step 6, reused by Plan 5's rollback check).
 - **Types:** `BackupJSON` here is the full legacy shape; `services/admin/backups.ts` keeps its narrower one (structurally compatible). `PortResult`, `UploadedFile`, `EreaderDevice`, `NotificationSettings` are Plan 2's. Port method names match `server/src/ports.ts` and SH1.
-- **Open edges left to the worker on purpose, each with a stated rule:** the nodemailer pin (advisory check), the CI placement of the cross-restore test, `{{setup…}}` in socket `http` steps (shared commit if missing).
+- **Open edges, each with a stated rule:** the nodemailer pin (P3-R13); the CI check of the cross-restore test (P3-R12); rows 9–11 of BN5's reset table wait for a coordinator ruling (P3-R9 (b)).
 - **Proportion:** six tasks for ~900 legacy lines; code appears only as signatures.

@@ -4,13 +4,13 @@
 
 > Part of Plan 3. Read the index first: `docs/superpowers/plans/2026-12-16-plan-3-realtime-background.md` (Global Constraints, Review Focus, rulings, area table, merges, shared files), then the Interfaces blocks of `2026-12-16-plan-3-shared.md` (SH1 `PortContext`, `TaskPort`, `WatcherPort` additions, `PendingFileUpdate`; SH4 `BackgroundService`, `createPorts`). One worker runs WC1–WC4 in order on `modernize/p3-watcher-cron`, branched from `feat/modernize-stack` after SH merged. Each task ends with `cd server && bun test` → pass, `bunx tsc --noEmit -p server` and `-p contract` → clean, `scripts/check-no-macos.sh` → clean, `bun contract/src/run.ts` → all cases match, then its commit.
 
-**Goal:** `WatcherPort` and `CronPort` become real services: library folders are watched and changed files reach the scanner in legacy's batches, and the session sweep, library scan and podcast episode check crons run on legacy's schedules.
+**Goal:** `WatcherPort` and `CronPort` become real services: library folders are watched and changed files reach the scanner in legacy's batches, the nightly cleanup, library scan and podcast episode check crons run on legacy's schedules, and legacy's start-up DB cleanup runs once at start (P3-R4, P3-R5).
 
-**Architecture:** Two library pieces first, both used as legacy uses them: a TypeScript port of legacy's vendored node-cron scheduler (`lib/cron.ts`, also used by BN for the backup schedule) and legacy's vendored `watcher` 2.3.1 copied unchanged apart from its platform constants (`lib/watcher/`). Then two service classes in `server/src/watcher-cron/`, built in `ports/real.ts` with a `PortContext`, which reach the scanner, tasks, podcasts, backups, playback sessions and shares only through `ctx.ports()` / `ctx.deps()` at call time. Long-running work starts in `start()` (SH4 slots `cron` 4 and `watcher` 5) and every timer and watcher ends in `stop()`.
+**Architecture:** Shared pieces first (WC1, three `shared:` commits other areas wait for): a TypeScript port of legacy's vendored node-cron scheduler (`lib/cron.ts`, also used by BN for the backup schedule), `lib/file-ignore.ts` (also used by the scanner) and `db/startup-cleanup.ts` (also used by BN's restore). Then legacy's vendored `watcher` 2.3.1 copied unchanged apart from its platform constants (`lib/watcher/`). Then two service classes in `server/src/watcher-cron/`, built in `ports/real.ts` with a `PortContext`, which reach the scanner, tasks, podcasts, backups, playback sessions and shares only through `ctx.ports()` / `ctx.deps()` at call time. Long-running work starts in `start()` (SH4 slots `cron` 4 and `watcher` 5) and every timer and watcher ends in `stop()`.
 
 **Tech Stack:** Bun 1.4.5, TypeScript (strict), Drizzle on `bun:sqlite`, `bun test`, the `contract/` harness with SH5 socket cases. No new npm dependency (both libraries are legacy's vendored code).
 
-**Spec:** `docs/superpowers/specs/2026-12-07-stack-modernization-design.md` §5.2 (Realtime and Background work). Legacy owned here: `legacy/server/Watcher.js`, `legacy/server/managers/CronManager.js`, `legacy/server/libs/watcher/`, `legacy/server/libs/nodeCron/`, plus the two `Database` sweeps the cleanup cron calls (`Database.js:819-842`, `models/Session.js:41`, `models/ApiKey.js:141`) and `fileUtils.shouldIgnoreFile` / `getFileMTimeMs` (`utils/fileUtils.js:94,151`).
+**Spec:** `docs/superpowers/specs/2026-12-07-stack-modernization-design.md` §5.2 (Realtime and Background work). Legacy owned here: `legacy/server/Watcher.js`, `legacy/server/managers/CronManager.js`, `legacy/server/libs/watcher/`, `legacy/server/libs/nodeCron/`, plus the three `Database` cleanups the start-up and the nightly cron run (`Database.js:789-842`: duplicate `mediaProgresses`, `cleanupExpiredSessions`, `deactivateExpiredApiKeys`; `models/Session.js:41`, `models/ApiKey.js:141`) and `fileUtils.shouldIgnoreFile` / `getFileMTimeMs` (`utils/fileUtils.js:94,151`).
 
 ## Global Constraints
 
@@ -22,7 +22,7 @@ The index's Global Constraints hold. Restated where this area meets them:
 - Legacy bugs are kept and get a row in `server/porting/watcher-cron.md` (created by WC1): see each task's "Rows".
 - Linux only: legacy's `filePathToPOSIX` changes nothing off Windows and is not ported (say so in a one-line comment where legacy calls it, as `services/podcasts/create.ts:111` does). The vendored watcher keeps no macOS branch (`scripts/check-no-macos.sh` greps `darwin`).
 - Cron times use the process's local time zone (container `TZ`), as legacy (no `timezone` option is passed anywhere).
-- Shared files this area touches, at these lines only: `server/src/ports/real.ts` (the `watcher` and `cron` port lines and the `cron` / `watcher` slot lines), `server/src/lib/cron-validate.ts` (exports only, WC1). WC1 and WC2's file helper are `shared:` commits (BN and the scanner use them).
+- Shared files this area touches, at these lines only: `server/src/ports/real.ts` (the `watcher` and `cron` port lines and the `cron` / `watcher` slot lines), `server/src/lib/cron.ts`, `server/src/lib/cron-validate.ts` (exports only), `server/src/lib/file-ignore.ts`, `server/src/db/startup-cleanup.ts` (all four in WC1's `shared:` commits: BN and the scanner use them).
 
 ## Review Focus
 
@@ -34,10 +34,12 @@ The index's Global Constraints hold. Restated where this area meets them:
 
 ---
 
-### Task WC1: Cron scheduler (`lib/cron.ts`)
+### Task WC1: Shared pieces: cron scheduler, file-ignore helpers, start-up cleanup
+
+Three standalone `shared:` commits, pushed one by one so the coordinator can cherry-pick each at once: the scheduler (BN6 waits), `file-ignore` (SC1.3 waits), `startup-cleanup` (BN5 waits).
 
 **Files:**
-- Create: `server/src/lib/cron.ts`, `server/test/lib/cron.test.ts`, `server/porting/watcher-cron.md` (header and table only)
+- Create: `server/src/lib/cron.ts`, `server/test/lib/cron.test.ts`, `server/src/lib/file-ignore.ts`, `server/test/lib/file-ignore.test.ts`, `server/src/db/startup-cleanup.ts`, `server/test/db/startup-cleanup.test.ts`, `server/porting/watcher-cron.md` (header and table only)
 - Modify: `server/src/lib/cron-validate.ts` (export `convertExpression`; add and export `validatePattern`, the throwing form `cronValidate` already wraps; no behaviour change), `server/PORTING.md` (Conventions: one bullet "Cron schedules only through `lib/cron.ts` (`schedule`), stopped in the owning service's `stop()`")
 
 **Interfaces:**
@@ -52,6 +54,24 @@ The index's Global Constraints hold. Restated where this area meets them:
   ```
   `stop()` clears the pending timer; `start()` after `stop()` resumes (legacy `ScheduledTask.start`). No global task registry (legacy `storage` / `getTasks` has no caller).
 - Produces (`lib/cron-validate.ts`): `export function convertExpression(expression: string): string`, `export function validatePattern(expression: string): void` (throws legacy `pattern-validation.js` messages, e.g. `61 is a invalid expression for second`).
+- Produces (`lib/file-ignore.ts`), used by WC3 and by the scanner (legacy `recurseFiles`), P3-R17:
+  ```ts
+  /** Legacy `fileUtils.shouldIgnoreFile` (`:151-177`): 'dotfile' | 'dotpath' | '@eaDir directory' | '<ext> file', or null. */
+  export function shouldIgnoreFile(path: string): string | null
+  /** Legacy `fileUtils.getFileMTimeMs` (`:94-101`): `stat` mtimeMs or 0; on error logs `[fileUtils] Failed to getFileMtimeMs` with the error and answers 0. */
+  export function getFileMTimeMs(path: string): Promise<number>
+  ```
+- Produces (`db/startup-cleanup.ts`), legacy `Database.cleanDatabase` (last three steps) and its two expiry helpers, with their logs (P3-R5); each in the house transaction idiom, `expiresAt` / `updatedAt` compared and written as Sequelize date strings like `services/users-auth/me.ts:28`:
+  ```ts
+  /** `Database.js:789-810`: the duplicate query verbatim (same user and media item; keep the newest `updatedAt`, ties keep the lowest id); per row warn `Found duplicate mediaProgress for mediaItem "<mediaItemId>" - removing it`, then delete that id. Answers the count. */
+  export function removeDuplicateMediaProgress(db: Db): Promise<number>
+  /** `DELETE FROM sessions WHERE expiresAt < now`; logs info `[Database] Cleaned up <n> expired sessions` when n > 0; on error logs `[Database] Error cleaning up expired sessions: <message>` and resolves 0. */
+  export function cleanupExpiredSessions(db: Db, now?: Date): Promise<number>
+  /** `UPDATE apiKeys SET isActive = 0, updatedAt = now WHERE isActive = 1 AND expiresAt < now` (Sequelize bulk update bumps `updatedAt`); logs `[Database] Deactivated <n> expired api keys` when n > 0, errors as `[Database] Error deactivating expired api keys: <message>` and resolves 0. */
+  export function deactivateExpiredApiKeys(db: Db, now?: Date): Promise<number>
+  /** The three above in legacy's order (duplicates, sessions, API keys). Run by `CronService.start()` (WC4) and after a backup restore (BN5). */
+  export function runStartupCleanup(db: Db, now?: Date): Promise<void>
+  ```
 
 - [ ] **Step 1: Write the failing tests** in `server/test/lib/cron.test.ts`:
   - `cronMatches equals legacy TimeMatcher.match`: for the expressions `'30 0 * * *'`, `'0 * * * *'`, `'*/15 * * * *'`, `'0 0 1 1 *'`, `'0 12 * * mon-fri'`, `'5,10 */2 * * sun'` and every minute of one day plus 1 Jan, 29 Feb 2028 and a Sunday (with seconds 0 and 30), the result equals `new (require('../../../legacy/server/libs/nodeCron/time-matcher'))(expr).match(date)`.
@@ -61,16 +81,18 @@ The index's Global Constraints hold. Restated where this area meets them:
   - `stop prevents further runs; start resumes`.
   - `a throwing fn and a rejecting fn are swallowed and the next second still runs` (no `unhandledRejection`: register a listener that fails the test).
   - `a stopped task leaves no timer`: spawn `bun -e` that schedules `'* * * * * *'`, stops it after 1.2 s, and must exit by itself within 3 s.
-- [ ] **Step 2: Run** `cd server && bun test test/lib/cron.test.ts` → FAIL (`lib/cron` missing).
-- [ ] **Step 3: Implement** `lib/cron.ts` (a line-for-line port of `scheduled-task.js`, `scheduler.js`, `task.js`, `time-matcher.js` without the time-zone branch; `process.hrtime` may become `performance.now()`) and the two exports in `cron-validate.ts`. Header comment names the legacy source and its ISC licence, like `cron-validate.ts`.
-- [ ] **Step 4: Run** `cd server && bun test test/lib` → PASS (the existing `cronValidate` tests stay green).
+  `server/test/lib/file-ignore.test.ts`: `shouldIgnoreFile` equals legacy `require('../../../legacy/server/utils/fileUtils').shouldIgnoreFile` for `'/a/.hidden.mp3'`, `'/a/.dir/b.mp3'`, `'/a/@eaDir/b.jpg'`, `'/a/b.PART'`, `'/a/b.tempfile~'`, `'/a/b.mp3'`, `'/Author/Book/01.m4b'`; `getFileMTimeMs` answers a temp file's `statSync().mtimeMs` and `0` for a missing path (error line logged).
+  `server/test/db/startup-cleanup.test.ts` (fixture DB via `makeApp({ fixture: true })`): two `mediaProgresses` rows for one user and item with different `updatedAt` → the older is deleted, the warn line names the `mediaItemId`; equal `updatedAt` → the higher id is deleted; the same item for two users → both kept. One expired and one live `sessions` row → `cleanupExpiredSessions` answers 1, deletes only the expired one, logs the info line; nothing expired → 0 and no log. One active expired API key, one inactive expired, one active live → `deactivateExpiredApiKeys` answers 1, only the first gets `isActive = 0` and a new `updatedAt` (Sequelize date string). A closed DB → each function logs its error line and resolves. `runStartupCleanup` runs the three in legacy's order (log order checked).
+- [ ] **Step 2: Run** `cd server && bun test test/lib/cron.test.ts test/lib/file-ignore.test.ts test/db/startup-cleanup.test.ts` → FAIL (modules missing).
+- [ ] **Step 3: Implement** `lib/cron.ts` (a line-for-line port of `scheduled-task.js`, `scheduler.js`, `task.js`, `time-matcher.js` without the time-zone branch; `process.hrtime` may become `performance.now()`) and the two exports in `cron-validate.ts`. Header comment names the legacy source and its ISC licence, like `cron-validate.ts`. Then `lib/file-ignore.ts` and `db/startup-cleanup.ts`.
+- [ ] **Step 4: Run** `cd server && bun test test/lib test/db` → PASS (the existing `cronValidate` tests stay green).
 - [ ] **Step 5: Porting file.** Create `server/porting/watcher-cron.md` with the house header and table (copy the shape of `server/porting/libraries.md`), no rows yet.
-- [ ] **Step 6: Commit** (standalone, cherry-picked onto `feat/modernize-stack` at once so BN can schedule backups) `shared: cron scheduler ported from legacy node-cron`
+- [ ] **Step 6: Commit and push three standalone commits**, each cherry-picked onto `feat/modernize-stack` at once: `shared: cron scheduler ported from legacy node-cron` (`lib/cron.ts`, `cron-validate.ts`, the test, the PORTING bullet, `server/porting/watcher-cron.md`), `shared: shouldIgnoreFile and getFileMTimeMs from legacy fileUtils` (`lib/file-ignore.ts` and its test), `shared: start-up DB cleanup from legacy cleanDatabase (P3-R5)` (`db/startup-cleanup.ts` and its test). Tell the coordinator each hash (SC1.3, BN5, BN6 wait for them).
 
-### Task WC2: Watcher library and file helpers
+### Task WC2: Watcher library
 
 **Files:**
-- Create: `server/src/lib/watcher/**` (copy of `legacy/server/libs/watcher/**`), `server/src/lib/watcher/index.d.ts`, `server/src/lib/file-ignore.ts`, `server/test/lib/watcher.test.ts`, `server/test/lib/file-ignore.test.ts`
+- Create: `server/src/lib/watcher/**` (copy of `legacy/server/libs/watcher/**`), `server/src/lib/watcher/index.d.ts`, `server/test/lib/watcher.test.ts`
 - Modify: `server/porting/watcher-cron.md` (rows below), `server/tsconfig.json` only if the copied `.js` must be excluded from type checking
 
 **Interfaces:**
@@ -86,23 +108,15 @@ The index's Global Constraints hold. Restated where this area meets them:
     close(): void
   }
   ```
-- Produces (`lib/file-ignore.ts`), used by WC3 and by the scanner (legacy `recurseFiles`):
-  ```ts
-  /** Legacy `fileUtils.shouldIgnoreFile` (`:151-177`): 'dotfile' | 'dotpath' | '@eaDir directory' | '<ext> file', or null. */
-  export function shouldIgnoreFile(path: string): string | null
-  /** Legacy `fileUtils.getFileMTimeMs` (`:94-101`): `stat` mtimeMs or 0; on error logs `[fileUtils] Failed to getFileMtimeMs` with the error and answers 0. */
-  export function getFileMTimeMs(path: string): Promise<number>
-  ```
 
-- [ ] **Step 1: Check** `git log feat/modernize-stack --oneline -- server/src/lib/file-ignore.ts` and `grep -rn "shouldIgnoreFile" server/src`: if the scanner (SC1) already ported it, reuse that export and skip `file-ignore.ts` here (note it in the report).
-- [ ] **Step 2: Write the failing tests.** `server/test/lib/file-ignore.test.ts`: `shouldIgnoreFile` equals legacy `require('../../../legacy/server/utils/fileUtils').shouldIgnoreFile` for `'/a/.hidden.mp3'`, `'/a/.dir/b.mp3'`, `'/a/@eaDir/b.jpg'`, `'/a/b.PART'`, `'/a/b.tempfile~'`, `'/a/b.mp3'`, `'/Author/Book/01.m4b'`; `getFileMTimeMs` answers a temp file's `statSync().mtimeMs` and `0` for a missing path. `server/test/lib/watcher.test.ts` (real FS, temp dir with a subfolder, legacy's options from `Watcher.js:64-71`):
+- [ ] **Step 1: Write the failing tests.** `server/test/lib/watcher.test.ts` (real FS, temp dir with a subfolder, legacy's options from `Watcher.js:64-71`):
   - `add fires for a new file in a subfolder` (path absolute); `unlink fires for a removed file`; `rename fires (from, to) for a renamed file within 2 s`; `a dotfile fires nothing`; `ignoreInitial: an existing file fires nothing`; `a folder created after start is watched` (file added inside it fires `add`).
   - `close stops events and leaves no handle`: a child `bun -e` that starts a watcher, closes it, and must exit within 3 s.
-- [ ] **Step 3: Run** `cd server && bun test test/lib/watcher.test.ts test/lib/file-ignore.test.ts` → FAIL.
-- [ ] **Step 4: Copy** `cp -R legacy/server/libs/watcher server/src/lib/watcher` (no edits but `constants.js`), write `index.d.ts`, implement `file-ignore.ts`.
-- [ ] **Step 5: Run** the two test files → PASS; `scripts/check-no-macos.sh` → clean. If a watcher test fails under Bun and the cause is in the library (not the test), stop: try `watcher@2.3.1` from npm under Bun with the same test; still failing → record a Plan 3 ruling proposal (`P3-R<n>: watcher swapped to <lib> — failing test <name>`) in the report and wait for the coordinator.
-- [ ] **Step 6: Rows** in `server/porting/watcher-cron.md`: "Vendored watcher: platform constants fixed to Linux (`HAS_NATIVE_RECURSION = false`); legacy took the same branch on Linux, so behaviour on the deploy target is unchanged."
-- [ ] **Step 7: Commit** in two commits: `shared: shouldIgnoreFile and getFileMTimeMs from legacy fileUtils` (only `lib/file-ignore.ts` and its test; cherry-picked at once for SC1), then `feat(server): vendor legacy watcher library for Bun`.
+- [ ] **Step 2: Run** `cd server && bun test test/lib/watcher.test.ts` → FAIL.
+- [ ] **Step 3: Copy** `cp -R legacy/server/libs/watcher server/src/lib/watcher` (no edits but `constants.js`), write `index.d.ts`.
+- [ ] **Step 4: Run** the test file → PASS; `scripts/check-no-macos.sh` → clean. If a watcher test fails under Bun and the cause is in the library (not the test), stop: try `watcher@2.3.1` from npm under Bun with the same test; still failing → record a Plan 3 ruling proposal (`P3-R<n>: watcher swapped to <lib> — failing test <name>`) in the report and wait for the coordinator.
+- [ ] **Step 5: Rows** in `server/porting/watcher-cron.md`: "Vendored watcher: platform constants fixed to Linux (`HAS_NATIVE_RECURSION = false`); legacy took the same branch on Linux, so behaviour on the deploy target is unchanged."
+- [ ] **Step 6: Commit** `feat(server): vendor legacy watcher library for Bun`.
 
 ### Task WC3: Watcher service (`WatcherPort`)
 
@@ -111,7 +125,7 @@ The index's Global Constraints hold. Restated where this area meets them:
 - Modify: `server/src/ports/real.ts` (the `watcher` port line and the `watcher` slot line), `server/porting/watcher-cron.md`
 
 **Interfaces:**
-- Consumes: `PortContext` (SH1); `ctx.libraries.getAllWithFolders()`; `ctx.settings.serverSettings.scannerDisableWatcher`; `ctx.ports().tasks.createAndAddTask` / `taskFinished` (SH1); `ctx.ports().scan.scanFilesChanged(updates, task)` (SH1, SC2 implements); `PendingFileUpdate`, `TaskHandle` (`ports.ts`); `Watcher` (`lib/watcher`), `shouldIgnoreFile`, `getFileMTimeMs` (WC2); `isSameOrSubPath` (`lib/upload-path.ts`); `LibraryWithFolders` (`services/libraries.ts`, folders are `folders`, legacy `libraryFolders`).
+- Consumes: `PortContext` (SH1); `ctx.libraries.getAllWithFolders()`; `ctx.settings.serverSettings.scannerDisableWatcher`; `ctx.ports().tasks.createAndAddTask` / `taskFinished` (SH1); `ctx.ports().scan.scanFilesChanged(updates, task)` (SH1, SC2 implements); `PendingFileUpdate`, `TaskHandle` (`ports.ts`); `Watcher` (`lib/watcher`, WC2), `shouldIgnoreFile`, `getFileMTimeMs` (`lib/file-ignore.ts`, WC1); `isSameOrSubPath` (`lib/upload-path.ts`); `LibraryWithFolders` (`services/libraries.ts`, folders are `folders`, legacy `libraryFolders`).
 - Produces:
   ```ts
   type CreateWatcher = (paths: string[], options: WatcherOptions) => Watcher
@@ -153,44 +167,37 @@ The index's Global Constraints hold. Restated where this area meets them:
 - [ ] **Step 8: Rows** in `server/porting/watcher-cron.md`: "`scannerDisableWatcher` is read once at start (legacy `Server.init`); changing it needs a restart" (legacy behaviour, recorded so nobody "fixes" it); "`stop()` clears the batch, file-add and ignore-removal timers (legacy left them to process exit); no visible difference".
 - [ ] **Step 9: Commit** `feat(server): watcher service on the watcher port`
 
-### Task WC4: Cron service (`CronPort`) and the session sweeps
+### Task WC4: Cron service (`CronPort`), nightly cleanup, start-up cleanup
 
 **Files:**
-- Create: `server/src/watcher-cron/cron-service.ts`, `server/src/watcher-cron/session-cleanup.ts`, `server/test/watcher-cron/cron-service.test.ts`, `server/test/watcher-cron/session-cleanup.test.ts`
+- Create: `server/src/watcher-cron/cron-service.ts`, `server/test/watcher-cron/cron-service.test.ts`
 - Modify: `server/src/ports/real.ts` (the `cron` port line and the `cron` slot line), `server/porting/watcher-cron.md`
 
 **Interfaces:**
-- Consumes: `schedule`, `CronTask` (WC1); `cronValidate` (`lib/cron-validate.ts`); `PortContext` (SH1); `ctx.libraries.getAllWithFolders()` / `findByIdWithFolders(id)`; `ctx.libraryItems.getExpandedById(id)`; `ctx.ports().scan.scan(library, false)`; `ctx.ports().podcastDownloads.runEpisodeCheck(item)` (SH1, PD implements; keeps A6.3 ruling (a) inside PD); `ctx.ports().backups.updateCronSchedule()` (SH1, BN implements); `ctx.deps().shares.closeStaleOpenShareSessions()` (sync); `ctx.deps().areas.playback.playbackSessions.closeStaleOpenSessions()`; schema `podcasts`, `libraryItems`, `sessions`, `apiKeys`.
-- Produces (`session-cleanup.ts`), legacy `Database.cleanupExpiredSessions` / `deactivateExpiredApiKeys` with their logs:
-  ```ts
-  /** `DELETE FROM sessions WHERE expiresAt < now`; logs info `[Database] Cleaned up <n> expired sessions` when n > 0; on error logs `[Database] Error cleaning up expired sessions: <message>` and resolves. */
-  export function cleanupExpiredSessions(db: Db, now?: Date): Promise<number>
-  /** `UPDATE apiKeys SET isActive = 0, updatedAt = now WHERE isActive = 1 AND expiresAt < now` (Sequelize bulk update bumps `updatedAt`); logs `[Database] Deactivated <n> expired api keys` when n > 0, errors as `[Database] Error deactivating expired api keys: <message>`. */
-  export function deactivateExpiredApiKeys(db: Db, now?: Date): Promise<number>
-  ```
-  Both in the house transaction idiom; `expiresAt` compared as Sequelize date strings like `services/users-auth/me.ts:28`.
+- Consumes: `schedule`, `CronTask` (WC1); `runStartupCleanup`, `cleanupExpiredSessions`, `deactivateExpiredApiKeys` (`db/startup-cleanup.ts`, WC1); `cronValidate` (`lib/cron-validate.ts`); `PortContext` (SH1); `ctx.libraries.getAllWithFolders()` / `findByIdWithFolders(id)`; `ctx.libraryItems.getExpandedById(id)`; `ctx.ports().scan.scan(library, false)`; `ctx.ports().podcastDownloads.runEpisodeCheck(item)` (SH1, PD implements; keeps A6.3 ruling (a) inside PD); `ctx.ports().backups.updateCronSchedule()` (SH1, BN implements); `ctx.deps().shares.closeStaleOpenShareSessions()` (sync); `ctx.deps().areas.playback.playbackSessions.closeStaleOpenSessions()`; schema `podcasts`, `libraryItems`, `sessions`, `apiKeys`.
 - Produces (`cron-service.ts`):
   ```ts
   type Scheduler = { schedule(expression: string, fn: () => unknown): CronTask; validate(expression: string): boolean }
   export class CronService implements CronPort, BackgroundService {
     constructor(ctx: PortContext, scheduler?: Scheduler)   // default { schedule, validate: cronValidate }
-    /** Legacy `init(libraries)`: open-session cleanup cron, library scan crons, then podcast crons. */
+    /** `runStartupCleanup(ctx.db)` once (P3-R5: legacy runs it in `Database.init`, before `CronManager.init`), then legacy `init(libraries)`: the nightly cron, library scan crons, then podcast crons. */
     start(): Promise<void>
     /** Stops every cron task this service scheduled (legacy never stopped them; process exit did). */
     stop(): Promise<void>
-    /** The `30 0 * * *` callback (`CronManager.js:43-49`): debug log, shares sweep, then awaited playback sweep, session cleanup, API key deactivation. */
+    /** The `30 0 * * *` callback (`CronManager.js:43-49`, P3-R4): debug log, shares sweep, then awaited playback sweep, `cleanupExpiredSessions`, `deactivateExpiredApiKeys` (no duplicate-progress removal: legacy runs that only at start). */
     runOpenSessionCleanup(): Promise<void>
     // CronPort: updateLibraryScanCron, removeCronForLibrary, checkUpdatePodcastCron (legacy semantics and logs, CronManager.js:56-254)
     /** Plan 2 routes call this where legacy calls `backupManager.updateCronSchedule()` (`MiscController.js:212`): delegates to `ctx.ports().backups.updateCronSchedule()`. */
     updateBackupCronSchedule(): void
   }
   ```
-  Podcast crons query: podcasts with `autoDownloadEpisodes = 1` and `autoDownloadSchedule IS NOT NULL`, joined to `libraryItems` on `mediaId` for the item id, grouped by expression in first-seen order (legacy `findAll` order, by podcast rowid).
+  Podcast crons query: podcasts with `autoDownloadEpisodes = 1` and `autoDownloadSchedule IS NOT NULL`, inner-joined to `libraryItems` on `mediaId` for the item id (a podcast with no library item is skipped, P3-R7), grouped by expression in first-seen order (legacy `findAll` order, by podcast rowid).
 
-- [ ] **Step 1: Write the failing tests.** `server/test/watcher-cron/session-cleanup.test.ts` (fixture DB via `makeApp({ fixture: true })`): insert one expired and one live `sessions` row → `cleanupExpiredSessions` answers 1, deletes only the expired one, logs the info line; nothing expired → 0 and no log; one active expired API key, one inactive expired, one active live → `deactivateExpiredApiKeys` answers 1, only the first gets `isActive = 0` and a new `updatedAt` (Sequelize date string); a closed DB → the error line and the promise resolves.
-  `server/test/watcher-cron/cron-service.test.ts`, with a fake scheduler (records `{ expression, fn, stopped }`, `validate` = `cronValidate`), `recordingPorts()` and stubbed `deps().shares` / `deps().areas.playback.playbackSessions`:
+- [ ] **Step 1: Write the failing tests** in `server/test/watcher-cron/cron-service.test.ts`, with a fake scheduler (records `{ expression, fn, stopped }`, `validate` = `cronValidate`), `recordingPorts()` and stubbed `deps().shares` / `deps().areas.playback.playbackSessions`:
+  - `start runs the start-up cleanup once before scheduling anything`: fixture DB copy with one duplicate `mediaProgresses` pair, one expired `sessions` row and one active expired API key → after `start()` the three are cleaned (legacy's three log lines, in legacy's order) and the cleanup's last log line comes before the first scheduler call; a second `start()` after `stop()` runs it again (one call per start).
   - `start schedules '30 0 * * *' first, then one cron per library with autoScanCronExpression, then the podcast crons`.
-  - `runOpenSessionCleanup calls closeStaleOpenShareSessions, then awaits closeStaleOpenSessions, cleanupExpiredSessions, deactivateExpiredApiKeys, in that order`.
+  - `a podcast row with no library item is skipped at start` (P3-R7): insert a `podcasts` row with `autoDownloadEpisodes: 1, autoDownloadSchedule: '0 * * * *'` and no `libraryItems` row → `start()` resolves, no cron for it, nothing logged for it.
+  - `runOpenSessionCleanup calls closeStaleOpenShareSessions, then awaits closeStaleOpenSessions, then deletes the expired sessions rows and deactivates the expired API keys, in that order` (P3-R4: stubs record the first two; DB rows and log lines show the last two).
   - `a library cron firing re-reads the library and calls scan.scan(library, false) without awaiting it`; `a library deleted since logs [CronManager] Library not found for scan cron <id>` and calls nothing.
   - `updateLibraryScanCron`: no expression + existing → stopped and removed; new expression + none → started; changed expression → old stopped, new started; same expression → nothing.
   - `removeCronForLibrary drops the entry without stopping its task` (legacy bug; row).
@@ -203,17 +210,17 @@ The index's Global Constraints hold. Restated where this area meets them:
   - `updateBackupCronSchedule calls backups.updateCronSchedule`.
   - `stop stops every scheduled task`, and with the real `schedule`: a child `bun` script that starts the service on the fixture DB copy and stops it must exit by itself within 3 s.
 - [ ] **Step 2: Run** `cd server && bun test test/watcher-cron` → FAIL.
-- [ ] **Step 3: Implement** `session-cleanup.ts`, then `CronService` as a line-for-line port of `CronManager.js` (same field names `libraryScanCrons`, `podcastCrons`, `podcastCronExpressionsExecuting`; `executePodcastCron` keeps its early return before clearing the executing list).
+- [ ] **Step 3: Implement** `CronService` as a line-for-line port of `CronManager.js` (with `runStartupCleanup` first in `start()`) (same field names `libraryScanCrons`, `podcastCrons`, `podcastCronExpressionsExecuting`; `executePodcastCron` keeps its early return before clearing the executing list).
 - [ ] **Step 4: Wire** in `server/src/ports/real.ts`: the `cron` port line and the `cron` slot become the `CronService` instance; keep the comment lines.
 - [ ] **Step 5: Run** `cd server && bun test` → PASS; `bun contract/src/run.ts` → all cases match (`misc: validate cron …` and the library/podcast update cases still match: they now reach the real `CronService`).
-- [ ] **Step 6: Rows** in `server/porting/watcher-cron.md`: `removeCronForLibrary` does not stop the task (only `updateLibraryScanCron` stops it first); an emptied podcast cron leaves its expression marked executing, so a later cron on the same expression never runs; an invalid library cron expression in the DB stops start-up (legacy too); cron tasks are stopped in `stop()` (no visible difference).
-- [ ] **Step 7: Commit** `feat(server): cron service on the cron port with the session sweeps`
+- [ ] **Step 6: Rows** in `server/porting/watcher-cron.md`: `removeCronForLibrary` does not stop the task (only `updateLibraryScanCron` stops it first); an emptied podcast cron leaves its expression marked executing, so a later cron on the same expression never runs; an invalid library cron expression in the DB stops start-up (legacy too); cron tasks are stopped in `stop()` (no visible difference); an orphan podcast row (no library item) is skipped at start (P3-R7; legacy's `podcast.libraryItem.id` throws and `Server.init` fails; legacy's `cleanDatabase` normally removes such rows first, which the new server does not port); the start-up cleanup runs in `CronService.start()` (P3-R5; legacy runs it in `Database.init`, before the cron is built; nothing observable in between).
+- [ ] **Step 7: Commit** `feat(server): cron service on the cron port with the nightly and start-up cleanups`
 
 ---
 
 ## Self-review notes
 
-- Index carries for WC, each in one task: the two stale-session sweeps on `30 0 * * *` (WC4 `runOpenSessionCleanup`); podcast cron through `ports.podcastDownloads.runEpisodeCheck` (WC4; A6.3 (a) stays PD's); `removeCronForLibrary` uncalled on delete (WC4 test and Review Focus, row already in `porting/libraries.md`); `scannerDisableWatcher` at start (WC3 `start`). Also ported because legacy's cron runs them: `cleanupExpiredSessions` and `deactivateExpiredApiKeys` (WC4), which the new server did not have.
-- WC1 is the "cron library" BN waits on (index: BN after WC task 1); it is a `shared:` commit so BN merges it without waiting for WC3–WC4.
+- Index carries for WC, each in one task: the nightly `30 0 * * *` cron with its four jobs (P3-R4, WC4 `runOpenSessionCleanup`; the two DB functions from WC1); the start-up cleanup (P3-R5: functions WC1, run in WC4 `start()`); the orphan podcast skip (P3-R7, WC4); podcast cron through `ports.podcastDownloads.runEpisodeCheck` (WC4; A6.3 (a) stays PD's); `removeCronForLibrary` uncalled on delete (WC4 test and Review Focus, row already in `porting/libraries.md`); `scannerDisableWatcher` at start (WC3 `start`).
+- WC1 is three `shared:` commits other areas wait on (cron: BN6; file-ignore: SC1.3; start-up cleanup: BN5), so they merge it without waiting for WC2–WC4 (P3-R17 makes WC1 the only owner of `shouldIgnoreFile`).
 - No npm pin: both libraries are legacy's vendored code (Global Constraint: try legacy's choice first). A swap only after WC2 step 5 fails, as a ruling.
 - Port signatures unchanged; all P3-R1 `WatcherPort` members are implemented in WC3.
