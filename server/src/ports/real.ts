@@ -1,5 +1,6 @@
 import { type BackgroundServices, idleService } from '../background'
 import { FfmpegRunner } from '../media/ffmpeg'
+import { MediaToolsService } from '../media-tools/media-tools-service'
 import type { Plan3Ports } from '../ports'
 import { SocketService } from '../realtime/socket-service'
 import { TaskService } from '../realtime/task-service'
@@ -26,7 +27,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // podcastDownloads: PD replaces
     transcode: noop.transcode,
     // transcode: MT replaces
-    mediaTools: noop.mediaTools,
+    mediaTools: new MediaToolsService(ctx),
     // mediaTools: MT replaces
     backups: noop.backups,
     // backups: BN replaces
