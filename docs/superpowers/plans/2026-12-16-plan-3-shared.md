@@ -8,7 +8,7 @@ The Interfaces blocks below are what the area planners and workers code against.
 
 **Files:**
 - Create: `server/src/ports/context.ts`, `server/src/realtime/task-service.ts`, `server/test/realtime/task-service.test.ts`
-- Modify: `server/src/ports.ts` (P3-R1 additions only), `server/src/ports/noop.ts`, `server/test/helpers/recording-ports.ts`, `server/test/ports/*.test.ts` (whatever asserts the port shapes)
+- Modify: `server/src/ports.ts` (P3-R1 and P3-R20 additions only), `server/src/ports/noop.ts`, `server/test/helpers/recording-ports.ts`, `server/test/ports/*.test.ts` (whatever asserts the port shapes)
 
 **Interfaces:**
 - Produces (`ports/context.ts`), what every Plan 3 service constructor takes first:
@@ -22,7 +22,7 @@ The Interfaces blocks below are what the area planners and workers code against.
     deps(): AppDeps
   }
   ```
-- Produces (`ports.ts`, P3-R1; existing members unchanged):
+- Produces (`ports.ts`, P3-R1 and P3-R20; existing members unchanged):
   ```ts
   /** Legacy `Task.toJSON()` (`objects/Task.js:39-59`), keys in this order. */
   export interface TaskJSON {
@@ -78,6 +78,10 @@ The Interfaces blocks below are what the area planners and workers code against.
     /** Legacy `BackupManager.updateCronSchedule()`: reschedules from `serverSettings.backupSchedule` (WC's `CronPort.updateBackupCronSchedule` calls it). */
     updateCronSchedule(): void
   }
+  export interface CronPort {              // gains (P3-R20; WC4 implements, BN5 calls it after a restore):
+    /** Stops every library scan and podcast cron and schedules them again from the DB (legacy `init` minus the nightly cron and the start-up cleanup), so crons of libraries and podcasts that no longer exist are dropped and the ones that exist run. No legacy equivalent: legacy kept its crons until restart. */
+    reload(): Promise<void>
+  }
   export interface NotificationPort {      // gains (legacy `NotificationManager.js:22-140`), all fire-and-forget like legacy:
     onPodcastEpisodeDownloaded(item: LibraryItemExpanded, episode: PodcastEpisodeRow): Promise<void>
     onBackupCompleted(backup: { createdAt: number; fullPath: string; fileSize: number }, totalBackupCount: number, removedOldest: boolean): Promise<void>
@@ -86,7 +90,7 @@ The Interfaces blocks below are what the area planners and workers code against.
     onRSSFeedDisabled(feedUrl: string, numFailed: number, title: string): Promise<void>
   }
   ```
-- Produces (`ports/noop.ts`): every new member does nothing / answers idle (`checkShouldIgnoreFilePath` → `false`, `runEpisodeCheck` → `Promise.resolve(false)`, `scanFilesChanged` → `task.setFinished()` then resolve, notification hooks → `Promise.resolve()`); the no-op `TaskHandle` gets a real `id` (`crypto.randomUUID()`), `action` and `toJSON()`.
+- Produces (`ports/noop.ts`): every new member does nothing / answers idle (`checkShouldIgnoreFilePath` → `false`, `runEpisodeCheck` → `Promise.resolve(false)`, `cron.reload` → `Promise.resolve()`, `scanFilesChanged` → `task.setFinished()` then resolve, notification hooks → `Promise.resolve()`); the no-op `TaskHandle` gets a real `id` (`crypto.randomUUID()`), `action` and `toJSON()`.
 - Produces (`recording-ports.ts`): every new member recorded in `calls` like the existing ones (`{ port, method, args }`).
 - Produces (`realtime/task-service.ts`): `export class TaskService implements TaskPort { constructor(ctx: PortContext) }`. Emits through `ctx.ports().realtime`. `tasksJSON()` answers listed tasks' `toJSON()` in insertion order.
 
@@ -213,7 +217,7 @@ Steps: "SH1 steps" in the Task detail section.
 
 **Files:**
 - Create: `contract/src/sockets.ts`, `contract/sockets/shared.ts`, `contract/test/sockets.test.ts`
-- Modify: `contract/src/types.ts` (socket case types, `dbMasks`, `contentBase64`), `contract/src/run.ts` (discovers and runs socket cases with `--case` and `--shard`; `dbMasks` in the DB comparison; `contentBase64` in the multipart builder; `{{setup…}}` in socket steps), `contract/src/compare.ts` (if the DB comparison lives there), `contract/package.json` + root `bun.lock` (`socket.io-client@4.8.4`, dev, standalone `shared: deps` commit), `contract/README.md` (a "Socket cases" section), `.github/workflows/modernize-ci.yml` only if the contract job needs a change (it should not)
+- Modify: `contract/src/types.ts` (socket case types, `dbMasks`, `contentBase64`), `contract/src/servers.ts` and `contract/test/servers.test.ts` (`onStep` dirs, P3-R21), `contract/src/run.ts` (discovers and runs socket cases with `--case` and `--shard`; `dbMasks` in the DB comparison; `contentBase64` in the multipart builder; `{{setup…}}` in socket steps), `contract/src/compare.ts` (if the DB comparison lives there), `contract/package.json` + root `bun.lock` (`socket.io-client@4.8.4`, dev, standalone `shared: deps` commit), `contract/README.md` (a "Socket cases" section), `.github/workflows/modernize-ci.yml` only if the contract job needs a change (it should not)
 
 **Interfaces:**
 - Produces (`types.ts`):
@@ -250,6 +254,7 @@ Steps: "SH1 steps" in the Task detail section.
   Also produced in `types.ts` (P3-R11, the areas' harness needs):
   - `ContractCase.dbMasks?: Record<string, string[]>`: table name → regex sources applied to that table's string column values on both sides before the `dbTables` comparison (each match becomes `<MASKED>`), a reason comment per entry as for `bodyMasks`. Used for inodes and file times inside `libraryFiles` / `audioFiles` / `ebookFile` / `audioFile` JSON, which differ by construction between the two servers' media copies.
   - `ContractRequest.multipart.files[]` gains `contentBase64?: string` (BN-R3): the file part is sent as those bytes instead of `content` (UTF-8 only).
+  - `contract/src/servers.ts`: `StartOpts.onStep` becomes `(step: string, dirs?: { configDir: string; metadataDir: string; mediaDir: string }) => void`, the dirs passed with `prepare:<name>` only (P3-R21: WC1's legacy comparison plants rows in that server's DB before it starts). Existing callers unchanged.
   - Placeholders (`{{accessToken}}`, `{{var:x}}`, `{{stubOrigin}}`, `{{media}}`, and `{{setup.<n>.<key>…}}` from the case's `setup` responses on that server) are filled in socket `http` steps and `emit` args exactly as in HTTP cases.
   `Diff['kind']` gains `'socket'`. The transcript per client is `{ event: string; args: unknown[] }[]` in arrival order, normalised with the same root placeholders (`<ORIGIN>`, `<CONFIG>`, `<METADATA>`, `<MEDIA>`) and compared with `diffParsed`.
 - Produces: `contract/sockets/<name>.ts` export `export const socketCases: SocketCase[]`, discovered like `cases/` (sorted, `index.ts` excluded); socket cases are run groups like HTTP cases (same isolation rules, same `--case` prefix match on `name`, same `--shard` split).
@@ -271,11 +276,11 @@ Each task's tests use `recordingPorts()` for the ports it does not own, and `mak
   - `createAndEmitFailedTask emits task_started with isFailed and isFinished true, error fields set, and never lists it`.
   - `setFinished(desc) replaces the description; setFinished(null, true) clears it; setFailed sets error and finishes` (each checks `toJSON()`).
   - `queuedEmbedMetadata answers [] until useQueuedEmbedMetadata registers a function, then its result`.
-  - In `server/test/ports/` (the file that checks the no-op ports): the no-op `TaskHandle` has a uuid `id` and `toJSON().action`; `noop.scan.scanFilesChanged(updates, task)` finishes the task; `noop.watcher.checkShouldIgnoreFilePath('/x')` is `false`; `noop.podcastDownloads.runEpisodeCheck(item)` resolves `false`; every P3-R1 member exists on `recordingPorts().ports` and records its call.
+  - In `server/test/ports/` (the file that checks the no-op ports): the no-op `TaskHandle` has a uuid `id` and `toJSON().action`; `noop.scan.scanFilesChanged(updates, task)` finishes the task; `noop.watcher.checkShouldIgnoreFilePath('/x')` is `false`; `noop.podcastDownloads.runEpisodeCheck(item)` resolves `false`; `noop.cron.reload()` resolves; every P3-R1 and P3-R20 member exists on `recordingPorts().ports` and records its call.
 - [ ] **Step 2: Run** `cd server && bun test test/realtime test/ports` → FAIL (`TaskService` missing, members missing).
-- [ ] **Step 3: Implement** the P3-R1 additions in `ports.ts` exactly as in the Interfaces block, the no-op and recording entries, `ports/context.ts`, and `TaskService`. Ids from `crypto.randomUUID()`. `tasksJSON()` returns the listed tasks' JSON; legacy `setFailed` also sets `failedAt`, which is not in `toJSON()`: do not add it.
+- [ ] **Step 3: Implement** the P3-R1 and P3-R20 additions in `ports.ts` exactly as in the Interfaces block, the no-op and recording entries, `ports/context.ts`, and `TaskService`. Ids from `crypto.randomUUID()`. `tasksJSON()` returns the listed tasks' JSON; legacy `setFailed` also sets `failedAt`, which is not in `toJSON()`: do not add it.
 - [ ] **Step 4: Run** `cd server && bun test` → PASS; `bunx tsc --noEmit -p server` → clean (every Plan 2 caller of `TaskHandle` still compiles).
-- [ ] **Step 5: Commit** `feat(server): task service and the plan 3 port additions (P3-R1)`
+- [ ] **Step 5: Commit** `feat(server): task service and the plan 3 port additions (P3-R1, P3-R20)`
 
 ### SH2 steps
 
@@ -348,6 +353,7 @@ Each task's tests use `recordingPorts()` for the ports it does not own, and `mak
   - `placeholders: {{accessToken}} in emit args and authToken become the actor's token on that server; <ORIGIN> normalised in payloads`; `{{setup.0.id}} in a socket http step's path and in emit args becomes the setup response's id on that server`.
   - `dbMasks: a masked "ino":"\d+" difference in a JSON text column is no diff; an unmasked one still is` (HTTP and socket cases).
   - `contentBase64: a multipart file sent as base64 bytes 0x00 0xff arrives unchanged` (the stub server echoes the part's bytes).
+  - In `contract/test/servers.test.ts`: `onStep gets prepare:<name> with that server's dirs, before spawn:<name>` (the `configDir` holds `absdatabase.sqlite` at that moment).
   - `every client is disconnected after the case`.
   - `runGroups and --shard include socket cases; --case 'sockets: auth' selects by prefix`.
 - [ ] **Step 3: Run** `cd contract && bun test` → FAIL.
