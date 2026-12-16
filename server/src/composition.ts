@@ -9,8 +9,10 @@ import { openSqlite } from './db/sqlite'
 import { sweepUploadTempFiles } from './http/upload'
 import { logger } from './lib/logger'
 import { useSortingPrefixes } from './lib/sorting'
+import type { FfmpegRunner } from './media/ffmpeg'
 import type { Plan3Ports } from './ports'
-import { noopPorts } from './ports/noop'
+import type { PortContext } from './ports/context'
+import { createPorts } from './ports/real'
 import { FeedCore } from './services/feed-core'
 import { FilterDataCache } from './services/filter-data-cache'
 import { LibraryItemService } from './services/library-items'
@@ -23,7 +25,8 @@ import { SERVER_VERSION } from './version'
 
 /**
  * Open the DB, gate on its schema version (or create it), stamp the version, create services and area bags, run the bags' `init()`.
- * `opts.ports` replaces the no-op Plan 3 ports (tests pass `recordingPorts().ports`).
+ * `opts.ports` replaces the real Plan 3 ports (tests pass `recordingPorts().ports`). Nothing long-running starts here: `index.ts`
+ * starts `deps.background`.
  */
 export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } = {}): Promise<AppDeps> {
   mkdirSync(config.metadataPath, { recursive: true })
@@ -51,14 +54,35 @@ export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } 
     const libraryItems = new LibraryItemService({ db, config, settings })
     const tokens = new TokenService({ config, db, settings, users })
     await tokens.init()
-    const ports = opts.ports ?? noopPorts(config, settings)
+    const filterData = new FilterDataCache({ db })
+    let composed: AppDeps | undefined
+    const ctx: PortContext = {
+      config,
+      db,
+      settings,
+      users,
+      libraries,
+      libraryItems,
+      tokens,
+      filterData,
+      ports: () => ports,
+      deps: () => {
+        if (!composed) throw new Error('deps read before buildDeps finished')
+        return composed
+      }
+    }
+    const real = createPorts(ctx)
+    const ports = opts.ports ?? real.ports
     const feeds = new FeedCore({ db, ports })
     shares = new ShareRegistry({ db, ports })
     // Legacy `Server.js:204`: drop expired shares and schedule the rest before serving.
     await shares.init()
-    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, libraryItems, tokens, ports, feeds, shares, filterData: new FilterDataCache({ db }) }
+    // `binaries` is always SH3's `FfmpegRunner` (no area replaces it).
+    const media = real.background.binaries as FfmpegRunner
+    const base: BaseDeps = { config, db, sqlite, settings, users, libraries, libraryItems, tokens, ports, background: real.background, media, feeds, shares, filterData }
     // Same object as `base`, so a bag that keeps `base` reads `areas` at request time (never while the bags are built).
     const deps: AppDeps = Object.assign(base, { areas: createAreas(base) })
+    composed = deps
     await initAreas(deps.areas)
     return deps
   } catch (error) {

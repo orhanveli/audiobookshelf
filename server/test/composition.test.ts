@@ -3,10 +3,15 @@ import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { io } from 'socket.io-client'
+import { createApp } from '../src/app'
 import * as areas from '../src/areas'
 import { buildDeps } from '../src/composition'
 import { loadConfig } from '../src/config'
 import { LongTimeout } from '../src/lib/long-timeout'
+import { FfmpegRunner } from '../src/media/ffmpeg'
+import type { SocketService } from '../src/realtime/socket-service'
+import { startServer } from '../src/serve'
 import { FIXTURE_DB } from './auth/helpers'
 
 let dir: string
@@ -55,5 +60,33 @@ test('a startup failure after the share registry loaded clears its expiry timers
     cleared.mockRestore()
     for (const spy of spies) spy.mockRestore()
     rmSync(failDir, { recursive: true, force: true })
+  }
+})
+
+test('buildDeps starts nothing: a socket connect to an app served from its deps gets no connect before afterListen; deps.media is the FfmpegRunner', async () => {
+  const startDir = mkdtempSync(join(tmpdir(), 'abs-composition-start-'))
+  copyFileSync(FIXTURE_DB, join(startDir, 'absdatabase.sqlite'))
+  const spies = [spyOn(console, 'info').mockImplementation(() => {}), spyOn(console, 'error').mockImplementation(() => {})]
+  const config = loadConfig({ CONFIG_PATH: startDir, METADATA_PATH: join(startDir, 'metadata'), SQLITE_CUSTOM_LIB_PATH: process.env.SQLITE_CUSTOM_LIB_PATH, PORT: '0', HOST: '127.0.0.1' })
+  const deps = await buildDeps(config)
+  const app = createApp(deps)
+  const sockets = deps.background.sockets as SocketService
+  const server = startServer((request, s) => sockets.handleRequest(request, s) ?? app.fetch(request, { server: s }), config, sockets.serveOptions())
+  const client = io(`http://127.0.0.1:${server.port}`, { path: '/socket.io/', transports: ['websocket'], forceNew: true, reconnection: false })
+  try {
+    expect(deps.media).toBeInstanceOf(FfmpegRunner)
+    const connected = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), 500)
+      client.once('connect', () => (clearTimeout(timer), resolve(true)))
+    })
+    expect(connected).toBe(false)
+  } finally {
+    client.disconnect()
+    await server.stop(true)
+    await sockets.stop()
+    deps.shares.close()
+    deps.sqlite.close()
+    for (const spy of spies) spy.mockRestore()
+    rmSync(startDir, { recursive: true, force: true })
   }
 })
