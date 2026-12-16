@@ -1,4 +1,5 @@
-// TypeScript port of `validate` from legacy/server/libs/nodeCron (node-cron 3.x): the expression is normalised (names to
+// TypeScript port of `validate`, `pattern-validation.js` and `convert-expression` from legacy/server/libs/nodeCron (node-cron
+// 3.x, ISC licence; `lib/cron.ts` builds `schedule` on them): the expression is normalised (names to
 // numbers, ranges and steps expanded) and each of the six fields checked against its bounds. Quirks are kept on purpose:
 // an expression with too few fields throws inside and is false, fields past the sixth are not checked.
 
@@ -52,7 +53,8 @@ function convertStep(expression: string): string {
   return stepValues.join(',')
 }
 
-function convertExpression(expression: string): string {
+/** node-cron `convert-expression`: names to numbers, `*` to ranges, ranges and steps expanded, six fields. */
+export function convertExpression(expression: string): string {
   let fields = expression.replace(/\s{2,}/g, ' ').trim().split(' ')
   if (fields.length === 5) fields = ['0', ...fields]
   fields[4] = replaceNames(replaceNames(fields[4]!, MONTHS, 1), SHORT_MONTHS, 1)
@@ -75,12 +77,24 @@ function isValidExpression(expression: string, min: number, max: number): boolea
   return true
 }
 
+const FIELD_NAMES = ['second', 'minute', 'hour', 'day of month', 'month', 'week day']
+
+/** node-cron `pattern-validation.js`: throws legacy's message (`61 is a invalid expression for second`) for an invalid expression. */
+export function validatePattern(expression: string): void {
+  if (typeof expression !== 'string') throw new TypeError('pattern must be a string!')
+  const patterns = expression.split(' ')
+  const executablePatterns = convertExpression(expression).split(' ')
+  if (patterns.length === 5) patterns.unshift('0')
+  BOUNDS.forEach(([min, max], i) => {
+    if (!isValidExpression(executablePatterns[i]!, min, max)) throw new Error(`${patterns[i]} is a invalid expression for ${FIELD_NAMES[i]}`)
+  })
+}
+
 /** node-cron `validate`: is this a cron expression legacy accepts (5 or 6 fields)? */
 export function cronValidate(expression: string): boolean {
   try {
-    if (typeof expression !== 'string') return false
-    const fields = convertExpression(expression).split(' ')
-    return BOUNDS.every(([min, max], i) => isValidExpression(fields[i]!, min, max))
+    validatePattern(expression)
+    return true
   } catch {
     return false
   }
