@@ -1,0 +1,309 @@
+import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, extname, join } from 'node:path'
+import { loadConfig } from '../../src/config'
+import type { AudioFileObject, AudioMetaTagsJson, ChapterObject, LibraryFileObject } from '../../src/db/json-types'
+import { FfmpegRunner } from '../../src/media/ffmpeg'
+import type { PortContext } from '../../src/ports/context'
+import { getTrackAndDiscNumberFromFilename, parseGenresString } from '../../src/scanner/audio-file-scanner'
+import { createScanContext } from '../../src/scanner/context'
+import { LibraryItemScanData } from '../../src/scanner/library-item-scan-data'
+import type { ScanLog } from '../../src/scanner/scan-log'
+import { buildLibraryFile, type FilenameMetadata } from '../../src/scanner/scandir'
+import type { BookScanMetadata, EpisodeScanFields, PodcastScanMetadata } from '../../src/scanner/types'
+import { silenceConsole, warningsOf } from './log-lines'
+
+setDefaultTimeout(30_000) // the first run of a cold ffprobe binary can take longer than Bun's 5 s
+
+interface LegacyScanner {
+  runSmartTrackOrder(relPath: string, files: AudioFileObject[]): AudioFileObject[]
+  getTrackAndDiscNumberFromFilename(metadata: FilenameMetadata, file: LibraryFileObject): { trackNumber: number | null; discNumber: number | null }
+  executeMediaFileScans(mediaType: string, data: LibraryItemScanData, files: LibraryFileObject[]): Promise<Array<{ toJSON(): AudioFileObject }>>
+  probeAudioFile(path: string): Promise<unknown>
+  setBookMetadataFromAudioMetaTags(title: string, files: AudioFileObject[], metadata: BookScanMetadata, log: ScanLog): void
+  setPodcastMetadataFromAudioMetaTags(file: AudioFileObject, metadata: PodcastScanMetadata, log: ScanLog): void
+  setPodcastEpisodeMetadataFromAudioMetaTags(episode: EpisodeScanFields, log: ScanLog): void
+  getBookChaptersFromAudioFiles(title: string, files: AudioFileObject[], log: ScanLog): ChapterObject[]
+  parseGenresString(genres: string): string[]
+}
+// Legacy's module is the oracle: run in-process on the same input (it reads FFPROBE_PATH, else `ffprobe` on PATH, like the runner).
+// @ts-expect-error legacy CommonJS, no types
+const legacy = (await import('../../../legacy/server/scanner/AudioFileScanner')).default as LegacyScanner
+
+silenceConsole()
+
+const MEDIA = join(import.meta.dir, '../fixtures/media')
+const CONTRACT_MEDIA = join(import.meta.dir, '../../../contract/fixtures/media')
+const BOOK_1 = join(CONTRACT_MEDIA, 'books/Author One/Series A/Book 1')
+const BOOK_SOLO = join(CONTRACT_MEDIA, 'books/Author Two/Book Solo')
+const PODCAST = join(CONTRACT_MEDIA, 'podcasts/Fixture Podcast')
+
+const contextWith = (media: Pick<FfmpegRunner, 'ffprobeJson'>) => createScanContext({ deps: () => ({ media }) } as unknown as PortContext)
+const scanner = contextWith(new FfmpegRunner({ config: loadConfig({ FFMPEG_PATH: process.env.FFMPEG_PATH, FFPROBE_PATH: process.env.FFPROBE_PATH }) })).audioFiles
+
+const scanData = (libraryFiles: LibraryFileObject[], mediaMetadata: FilenameMetadata, mediaType: 'book' | 'podcast' = 'book') =>
+  new LibraryItemScanData({ libraryFolderId: 'f', libraryId: 'l', mediaType, ino: '1', mtimeMs: 1, ctimeMs: 1, birthtimeMs: 1, path: '/lib/x', relPath: 'x', isFile: false, mediaMetadata, libraryFiles })
+
+/** An audio file as the scanner makes it, with only what a test sets. */
+function audioFile(name: string, fields: Partial<AudioFileObject> = {}): AudioFileObject {
+  const metadata = { filename: name, ext: extname(name), path: `/lib/x/${name}`, relPath: name, size: 1, mtimeMs: 1, ctimeMs: 1, birthtimeMs: 1 }
+  return { index: 0, ino: name, metadata, trackNumFromMeta: null, discNumFromMeta: null, trackNumFromFilename: null, discNumFromFilename: null, duration: 10, chapters: [], metaTags: {}, ...fields } as AudioFileObject
+}
+
+/** Runs one side on its own copy of the input, and keeps its scan log lines. */
+function logged<T>(run: (log: ScanLog) => T): { result: T; lines: unknown[][] } {
+  const lines: unknown[][] = []
+  const result = run({ addLog: (...line: unknown[]) => lines.push(line) } as unknown as ScanLog)
+  return { result, lines }
+}
+
+/** Same result, same key order, same scan log lines. */
+function expectSame<T>(run: (side: typeof scanner | LegacyScanner, log: ScanLog) => T): { result: T; lines: unknown[][] } {
+  const port = logged((log) => run(scanner, log))
+  const old = logged((log) => run(legacy, log))
+  expect(port).toEqual(old)
+  expect(JSON.stringify(port)).toBe(JSON.stringify(old))
+  return port
+}
+
+const bookMetadata = (): BookScanMetadata => ({
+  title: 'Folder Title',
+  titleIgnorePrefix: undefined,
+  subtitle: undefined,
+  publishedYear: undefined,
+  publisher: undefined,
+  description: undefined,
+  isbn: undefined,
+  asin: undefined,
+  language: undefined,
+  narrators: [],
+  genres: [],
+  tags: [],
+  authors: [],
+  series: [],
+  chapters: [],
+  explicit: undefined,
+  abridged: undefined,
+  coverPath: undefined
+})
+const podcastMetadata = (): PodcastScanMetadata => ({
+  title: 'Folder Title',
+  titleIgnorePrefix: undefined,
+  author: undefined,
+  releaseDate: undefined,
+  feedURL: undefined,
+  imageURL: undefined,
+  description: undefined,
+  itunesPageURL: undefined,
+  itunesId: undefined,
+  itunesArtistId: undefined,
+  language: undefined,
+  podcastType: undefined,
+  explicit: undefined,
+  tags: [],
+  genres: []
+})
+const episodeFields = (file: AudioFileObject): EpisodeScanFields => ({ title: 'File name', subtitle: null, season: null, episode: null, episodeType: null, pubDate: null, publishedAt: null, description: null, audioFile: file, chapters: [] })
+
+const bookFromTags = (files: AudioFileObject[], title = 'Folder Title') =>
+  expectSame((side, log) => {
+    const metadata = bookMetadata()
+    side.setBookMetadataFromAudioMetaTags(title, structuredClone(files), metadata, log)
+    return metadata
+  })
+const podcastFromTags = (file: AudioFileObject) =>
+  expectSame((side, log) => {
+    const metadata = podcastMetadata()
+    side.setPodcastMetadataFromAudioMetaTags(structuredClone(file), metadata, log)
+    return metadata
+  })
+const episodeFromTags = (file: AudioFileObject) =>
+  expectSame((side, log) => {
+    const episode = episodeFields(structuredClone(file))
+    side.setPodcastEpisodeMetadataFromAudioMetaTags(episode, log)
+    return episode
+  })
+const chaptersOf = (files: AudioFileObject[], title = 'Folder Title') => expectSame((side, log) => side.getBookChaptersFromAudioFiles(title, structuredClone(files), log))
+
+/** The two sides probe a moment apart. */
+const withoutTimes = (files: AudioFileObject[]) => JSON.stringify(files.map((af) => ({ ...af, addedAt: 0, updatedAt: 0 })))
+
+describe('oracle: files probed with ffprobe', () => {
+  const sets: Array<[name: string, dir: string, files: string[], mediaType: 'book' | 'podcast', metadata: FilenameMetadata]> = [
+    ['Book 1', BOOK_1, ['01.mp3', '02.mp3'], 'book', { title: 'Book 1' }],
+    ['Book Solo', BOOK_SOLO, ['book.m4b'], 'book', { title: 'Book Solo' }],
+    ['Fixture Podcast', PODCAST, ['ep1.mp3'], 'podcast', { title: 'Fixture Podcast' }],
+    ['tiny.mp3', MEDIA, ['tiny.mp3'], 'book', { title: 'tiny' }],
+    ['tiny-chapters.m4b', MEDIA, ['tiny-chapters.m4b'], 'book', { title: 'tiny' }]
+  ]
+  test.each(sets)('%s: scanned, ordered and read as legacy', async (_name, dir, names, mediaType, metadata) => {
+    const files = await buildLibraryFile(dir, names)
+    const data = scanData(files, metadata, mediaType)
+    const port = await scanner.executeMediaFileScans(mediaType, data, files)
+    const old = (await legacy.executeMediaFileScans(mediaType, data, files)).map((af) => af.toJSON())
+    expect(port).toHaveLength(names.length)
+    expect(withoutTimes(port)).toBe(withoutTimes(old))
+
+    expectSame((side) => side.runSmartTrackOrder('x', structuredClone(port)))
+    bookFromTags(port)
+    podcastFromTags(port[0]!)
+    episodeFromTags(port[0]!)
+    chaptersOf(port)
+  })
+
+  test('a file that is not media and a missing one are logged and left out', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'abs-audio-scan-'))
+    try {
+      writeFileSync(join(dir, 'broken.mp3'), 'not media\n')
+      const files = [...(await buildLibraryFile(dir, ['broken.mp3', 'missing.mp3'])), ...(await buildLibraryFile(BOOK_1, ['01.mp3']))]
+      const data = scanData(files, { title: 'x' })
+      const port = await warningsOf(() => scanner.executeMediaFileScans('book', data, files))
+      const old = await warningsOf(() => legacy.executeMediaFileScans('book', data, files))
+      expect(port.result.map((af) => af.metadata.filename)).toEqual(['01.mp3'])
+      // The files are probed at the same time, so the lines come in any order.
+      expect(port.lines.map(String).sort()).toEqual(old.lines.map(String).sort())
+      expect(port.lines).toHaveLength(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('probeAudioFile answers the raw ffprobe output', async () => {
+    const file = join(MEDIA, 'tiny.mp3')
+    expect(await scanner.probeAudioFile(file)).toEqual((await legacy.probeAudioFile(file)) as Record<string, unknown>)
+  })
+})
+
+test('probes at most 32 files at a time and keeps their order', async () => {
+  let running = 0
+  let most = 0
+  const { audioFiles } = contextWith({
+    ffprobeJson: async (file) => {
+      most = Math.max(most, ++running)
+      await Bun.sleep(file.endsWith('/0.mp3') ? 5 : 1)
+      running--
+      return { format: { duration: '1', tags: {} }, streams: [{ index: 0, codec_type: 'audio', codec_name: 'mp3' }] }
+    }
+  })
+  const files = Array.from({ length: 40 }, (_, i) => audioFile(`${i}.mp3`) as unknown as LibraryFileObject)
+  const scanned = await audioFiles.executeMediaFileScans('book', scanData(files, { title: 'x' }), files)
+  expect(scanned.map((af) => af.trackNumFromFilename)).toEqual(files.map((_, i) => i))
+  expect(most).toBe(32)
+})
+
+describe('oracle: runSmartTrackOrder', () => {
+  type Numbers = [trackMeta: number | null, trackFile: number | null, discMeta: number | null, discFile: number | null]
+  const same = (track: number | null): Numbers => [track, track, null, null]
+  const cases: Array<[string, Numbers[], string[]]> = [
+    ['10, 2, 1', [same(10), same(2), same(1)], ['c', 'b', 'a']],
+    ['1, 1, 2 (dupes)', [same(1), same(1), same(2)], ['a', 'b', 'c']],
+    ['disc numbers only', [[null, null, 2, null], [null, null, 1, null], [null, null, 3, null]], ['b', 'a', 'c']],
+    ['disc numbers from folders', [[null, 1, null, 2], [null, 2, null, 1], [null, 1, null, 1]], ['c', 'b', 'a']],
+    ['disc numbers with a gap', [[1, null, 4, null], [2, null, 1, null], [3, null, 2, null]], ['a', 'b', 'c']],
+    ['a disc number missing', [[3, null, 1, null], [2, null, null, null], [1, null, 1, null]], ['c', 'b', 'a']],
+    ['no numbers', [same(null), same(null), same(null)], ['a', 'b', 'c']],
+    ['more distinct numbers in file names than in tags', [[1, 3, null, null], [1, 2, null, null], [1, 1, null, null]], ['c', 'b', 'a']]
+  ]
+  test.each(cases)('%s', (_name, numbers, expected) => {
+    const files = numbers.map(([trackNumFromMeta, trackNumFromFilename, discNumFromMeta, discNumFromFilename], i) => audioFile('abc'[i]!, { trackNumFromMeta, trackNumFromFilename, discNumFromMeta, discNumFromFilename }))
+    const { result } = expectSame((side) => side.runSmartTrackOrder('x', structuredClone(files)))
+    expect(result.map((af) => af.ino)).toEqual(expected)
+    expect(result.map((af) => af.index)).toEqual([1, 2, 3])
+  })
+
+  test('no files', () => {
+    expect(expectSame((side) => side.runSmartTrackOrder('x', [])).result).toEqual([])
+  })
+})
+
+describe('oracle: getTrackAndDiscNumberFromFilename', () => {
+  const paths = ['01.mp3', 'Book 12 - 03.mp3', 'Disc 2 Track 07.mp3', 'cd3 04.mp3', 'CD1/05.mp3', 'disk 012/06.mp3', 'Disc 4/cd 2 - 08.mp3', '1999 - 09.mp3', '1999.mp3', 'My Book 7.mp3', '12345.mp3', 'no number.mp3', 'discount 5.mp3', '1999CD2.mp3', 'Author 9 - 4.mp3']
+  test.each(paths)('%p', (path) => {
+    const file = { metadata: { filename: basename(path), path: `/lib/My Book 7/${path}` } } as LibraryFileObject
+    for (const metadata of [{ title: 'My Book 7' }, { title: 'Book 12', publishedYear: '1999' }, { title: '' }]) {
+      expect(getTrackAndDiscNumberFromFilename(metadata, file)).toEqual(legacy.getTrackAndDiscNumberFromFilename(metadata, file))
+    }
+  })
+})
+
+test.each(['Fantasy;Sci-Fi; History;', 'Fantasy / Sci-Fi', 'A//B', 'A/B;C', 'Fantasy', ';', ''])('oracle: parseGenresString(%p)', (genres) => {
+  expect(parseGenresString(genres)).toEqual(legacy.parseGenresString(genres))
+})
+
+const HTML = '<p onclick="x">Hi<script>bad()</script></p>'
+
+describe('oracle: metadata from tags', () => {
+  const all: AudioMetaTagsJson = {
+    tagAlbum: ' Album ', tagTitle: 'Title', tagArtist: 'Doe, Jane & Smith, John', tagAlbumArtist: 'Album Artist', tagComposer: 'Reader One, Reader Two', tagDescription: 'Description', tagComment: HTML,
+    tagPublisher: 'Publisher', tagDate: '2020-02-03', tagSubtitle: '<b>Sub</b><img src=x onerror=y>', tagGenre: 'Fantasy; Sci-Fi', tagSeries: 'Series', tagSeriesPart: '1.5', tagGrouping: 'Other #2',
+    tagIsbn: '978', tagLanguage: 'en', tagASIN: 'B0', tagItunesId: '42', tagPodcastType: 'serial', tagEpisodeType: 'bonus', tagDisc: '2', tagTrack: '7'
+  }
+  const cases: Array<[string, AudioMetaTagsJson]> = [
+    ['every tag', all],
+    ['no tags', {}],
+    ['fallback tags', { tagComment: HTML, tagTitle: 'Title', tagAlbumArtist: 'Album Artist', tagSeriesPart: '3' }],
+    ['the other fallback tags', { tagSeries: 'Series', tagArtist: 'Artist', tagDescription: HTML }],
+    ['blank tags', { tagAlbum: ' ', tagArtist: ' ', tagComposer: ' ', tagGenre: ' ', tagSeries: ' ', tagComment: ' ', tagDate: ' ', tagEpisodeType: ' ' }],
+    ['series in the grouping tag', { tagGrouping: 'Test Series; Series Name #1; Other Series #2' }],
+    ['an empty grouping list', { tagGrouping: ';' }],
+    ['several series with parts', { tagSeries: 'One; Two', tagSeriesPart: '1; 2' }],
+    ['several series, parts do not match', { tagSeries: 'One; Two', tagSeriesPart: '1; 2; 3' }],
+    ['several series, one part', { tagSeries: 'One; Two', tagSeriesPart: '1' }],
+    ['a date that is not one, an unknown episode type', { tagDate: 'someday', tagEpisodeType: 'extra' }],
+    ['names every object inherits', { tagArtist: 'constructor', tagGenre: '__proto__;toString', tagSeries: '__proto__' }]
+  ]
+  test.each(cases)('%s', (_name, metaTags) => {
+    const file = audioFile('a.mp3', { metaTags })
+    bookFromTags([file])
+    podcastFromTags(file)
+    episodeFromTags(file)
+  })
+
+  test('an episode description is sanitized', () => {
+    expect(episodeFromTags(audioFile('a.mp3', { metaTags: { tagComment: HTML } })).result.description).toBe('<p>Hi</p>')
+  })
+})
+
+describe('oracle: getBookChaptersFromAudioFiles', () => {
+  const chapters = (...titles: string[]): ChapterObject[] => titles.map((title, id) => ({ id, start: id * 5, end: id * 5 + 5, title }))
+  const titled = (name: string, tagTitle?: string, duration = 10) => audioFile(name, { duration, metaTags: tagTitle ? { tagTitle } : {} })
+  const cases: Array<[string, AudioFileObject[], count: number]> = [
+    ['one file without chapters', [audioFile('a.mp3')], 0],
+    ['one file with chapters', [audioFile('a.mp3', { chapters: chapters('A', 'B') })], 2],
+    ['the same chapters in every file', [audioFile('a.mp3', { chapters: chapters('A', 'B') }), audioFile('b.mp3', { chapters: chapters('A', 'B') })], 2],
+    ['the same chapters in the first two files only', [audioFile('a.mp3', { chapters: chapters('A') }), audioFile('b.mp3', { chapters: chapters('A') }), audioFile('c.mp3', { chapters: chapters('C') })], 1],
+    ['different chapters', [audioFile('a.mp3', { chapters: chapters('A', 'B') }), audioFile('b.mp3', { chapters: chapters('C', 'D') }), audioFile('c.mp3')], 4],
+    ['a chapter with no duration is skipped', [audioFile('a.mp3', { chapters: chapters('A', 'B') }), audioFile('b.mp3', { chapters: [{ id: 0, start: 0, end: 0.05, title: 'B' }, { id: 1, start: 0.05, end: 9, title: 'C' }] })], 3],
+    ['a file with no duration', [audioFile('a.mp3', { chapters: chapters('A') }), audioFile('b.mp3', { chapters: chapters('B'), duration: 0 }), audioFile('c.mp3', { chapters: chapters('C') })], 2],
+    ['file names as titles', [titled('01 One.mp3'), titled('02 Two.mp3', 'Two')], 2],
+    ['unique title tags', [titled('01.mp3', 'One'), titled('02.mp3', 'Two', 0), titled('03.mp3', 'Three', 2.5)], 2],
+    ['a title tag that is the book title', [titled('01.mp3', 'Folder Title'), titled('02.mp3', 'Two')], 2],
+    ['title tags that repeat', [titled('01.mp3', 'One'), titled('02.mp3', 'One')], 2],
+    ['a file without a name', [titled(''), titled('02.mp3')], 2]
+  ]
+  test.each(cases)('%s', (_name, files, count) => {
+    expect(chaptersOf(files).result).toHaveLength(count)
+    bookFromTags(files)
+  })
+
+  test('OverDrive markers win over embedded chapters', () => {
+    const tagged = JSON.parse(readFileSync(join(import.meta.dir, '../fixtures/scanner/overdrive-tags.json'), 'utf8')) as Array<Partial<AudioFileObject>>
+    const files = tagged.map((fields, i) => audioFile(`${i}.mp3`, { chapters: chapters('Embedded'), ...fields }))
+    const { result, lines } = chaptersOf(files)
+    expect(result.map((c) => c.title)).not.toContain('Embedded')
+    expect(result.length).toBeGreaterThan(0)
+    expect(lines).toHaveLength(1)
+    bookFromTags(files)
+  })
+})
+
+test('createScanContext reads nothing from the ports or deps, and the scanners not written yet throw', () => {
+  const unread = () => {
+    throw new Error('read too early')
+  }
+  const sc = createScanContext({ ports: unread, deps: unread } as unknown as PortContext)
+  expect(sc.audioFiles).toBeDefined()
+  expect(() => sc.books).toThrow('not wired')
+  expect(() => sc.podcasts).toThrow('not wired')
+})
