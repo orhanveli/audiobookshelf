@@ -88,5 +88,10 @@ export const routes = {
   // A failed feed request: axios rejects any non-2xx status.
   'GET /podcasts/error.xml': () => new Response('boom', { status: 500 }),
   'GET /podcasts/cover.jpg': () => new Response(coverJpg, { headers: { 'content-type': 'image/jpeg' } }),
-  'GET /podcasts/episode.mp3': () => new Response(episodeMp3, { headers: { 'content-type': 'audio/mpeg' } })
+  'GET /podcasts/episode.mp3': () => new Response(episodeMp3, { headers: { 'content-type': 'audio/mpeg' } }),
+  // Keeps a download running long enough to queue another one and clear the queue (contract/sockets/podcasts.ts).
+  'GET /podcasts/slow-episode.mp3': async () => {
+    await Bun.sleep(1500)
+    return new Response(episodeMp3, { headers: { 'content-type': 'audio/mpeg' } })
+  }
 }

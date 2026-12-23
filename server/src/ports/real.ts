@@ -1,5 +1,6 @@
 import { type BackgroundServices, idleService } from '../background'
 import { FfmpegRunner } from '../media/ffmpeg'
+import { PodcastDownloadService } from '../podcasts/download-service'
 import type { Plan3Ports } from '../ports'
 import { SocketService } from '../realtime/socket-service'
 import { TaskService } from '../realtime/task-service'
@@ -11,6 +12,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
   const noop = noopPorts(ctx.config, ctx.settings)
   const sockets = new SocketService(ctx)
   const binaries = new FfmpegRunner(ctx)
+  const downloads = new PodcastDownloadService(ctx)
   const ports: Plan3Ports = {
     realtime: sockets,
     // realtime: SH2
@@ -22,8 +24,8 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // watcher: WC replaces
     cron: noop.cron,
     // cron: WC replaces
-    podcastDownloads: noop.podcastDownloads,
-    // podcastDownloads: PD replaces
+    podcastDownloads: downloads,
+    // podcastDownloads: PD
     transcode: noop.transcode,
     // transcode: MT replaces
     mediaTools: noop.mediaTools,
@@ -50,8 +52,8 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // sockets: SH2
     scan: idleService,
     // scan: SC replaces
-    downloads: idleService,
-    // downloads: PD replaces
+    downloads,
+    // downloads: PD
     mediaTools: idleService,
     // mediaTools: MT replaces
     notifications: idleService

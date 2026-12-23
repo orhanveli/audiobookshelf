@@ -1,0 +1,357 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test'
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { logger } from '../../src/lib/logger'
+import type { FfmpegResult, FfmpegRunOptions } from '../../src/media/ffmpeg'
+import type { PortContext } from '../../src/ports/context'
+import { PodcastDownloadService } from '../../src/podcasts/download-service'
+import type { PodcastEpisodeDownload } from '../../src/podcasts/episode-download'
+import type { LibraryItemExpanded } from '../../src/services/library-items'
+import { recordingPorts } from '../helpers/recording-ports'
+import { podcastItem, rssEpisode } from './download-fixtures'
+
+const requests: string[] = []
+let feed: ReturnType<typeof Bun.serve>
+beforeAll(() => {
+  feed = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(req) {
+      const { pathname } = new URL(req.url)
+      requests.push(pathname)
+      if (pathname === '/404.mp3') return new Response('gone', { status: 404 })
+      const again = requests.filter((r) => r === pathname).length > 1
+      if (pathname === '/endless.mp3' || (pathname === '/then-endless.mp3' && again)) return new Response(new ReadableStream({ start: (c) => c.enqueue(new Uint8Array(10)) }))
+      return new Response('episode bytes')
+    }
+  })
+})
+afterAll(() => feed.stop(true))
+
+const log = {} as Record<'debug' | 'info' | 'warn' | 'error', Mock<(...args: unknown[]) => void>>
+const services: PodcastDownloadService[] = []
+beforeEach(() => {
+  requests.length = 0
+  for (const level of ['debug', 'info', 'warn', 'error'] as const) log[level] = spyOn(logger, level).mockImplementation(() => {}) as never
+})
+afterEach(async () => {
+  for (const service of services.splice(0)) await service.stop()
+  for (const spy of Object.values(log)) spy.mockRestore()
+})
+const lines = (level: keyof typeof log) => log[level].mock.calls.map((c) => c[0])
+
+const url = (path: string) => `http://127.0.0.1:${feed.port}${path}`
+const episode = (path: string, title = path) => rssEpisode({ title, enclosure: { url: url(path), type: 'audio/mpeg', length: '13' } })
+const tempItem = async (overrides: Partial<LibraryItemExpanded> = {}) => ({ ...podcastItem({}, await mkdtemp(join(tmpdir(), 'abs-pd2-'))), ...overrides })
+
+async function until(condition: () => boolean): Promise<void> {
+  const deadline = Date.now() + 3000
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error('condition not met within 3 s')
+    await Bun.sleep(5)
+  }
+}
+
+/** What a run of the fake ffmpeg does: exit with a code (writing the target), or run until it is aborted. */
+type Run = number | 'hang'
+
+/**
+ * The service on recording ports, a fake runner scripted by `runs` (default: exit 0) and scripted `addDownloadedEpisode` answers
+ * (default: true). Requests are guarded, with `fetchHooks` letting the loopback stub through.
+ */
+function setup(script: { runs?: Run[]; added?: (boolean | Error | Promise<boolean>)[] } = {}) {
+  const { ports, calls } = recordingPorts()
+  const runs: { target: string; callsBefore: number; aborted: boolean }[] = []
+  const adds: { target: string; content: string }[] = []
+  const media = {
+    async ffmpeg(args: string[], opts: FfmpegRunOptions = {}): Promise<FfmpegResult> {
+      const run = { target: args.at(-1)!, callsBefore: calls.length, aborted: false }
+      const outcome = script.runs?.[runs.length] ?? 0
+      runs.push(run)
+      if (outcome === 'hang') {
+        await new Promise<void>((resolve) => opts.signal!.addEventListener('abort', () => resolve(), { once: true }))
+        run.aborted = true
+        return { code: null, killed: true, stderrTail: [] }
+      }
+      await new Response(opts.stdin).text()
+      await writeFile(run.target, 'tagged')
+      return { code: outcome, killed: false, stderrTail: [] }
+    }
+  }
+  class TestService extends PodcastDownloadService {
+    protected override async addDownloadedEpisode(dl: PodcastEpisodeDownload): Promise<boolean> {
+      const answer = script.added?.[adds.length] ?? true
+      adds.push({ target: dl.targetPath, content: await readFile(dl.targetPath, 'utf8') })
+      if (answer instanceof Error) throw answer
+      return answer
+    }
+  }
+  const ctx = {
+    config: { ssrf: { disabled: false, whitelist: [], expProxySupport: false }, podcastDownloadTimeout: 5000 },
+    ports: () => ports,
+    deps: () => ({ media })
+  } as unknown as PortContext
+  const service = new TestService(ctx, { fetchHooks: { isBlocked: () => false } })
+  services.push(service)
+  const emits = () => calls.filter((c) => c.port === 'realtime').map((c) => c.args as [string, Record<string, unknown>])
+  return {
+    service,
+    calls,
+    runs,
+    adds,
+    emits,
+    emitted: (event: string) => emits().filter(([e]) => e === event).map(([, data]) => data),
+    finishedTasks: () => calls.filter((c) => c.port === 'tasks' && c.method === 'taskFinished').map((c) => (c.args[0] as { toJSON(): Record<string, unknown> }).toJSON()),
+    idle: () => until(() => service.currentDownload() === null)
+  }
+}
+
+describe('queue', () => {
+  test('downloadEpisodes starts the first and queues the rest', async () => {
+    const t = setup({ runs: ['hang'] })
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One'), episode('/2.mp3', 'Two')])
+
+    expect(t.calls.slice(0, 3).map((c) => [c.port, c.method, ...c.args.slice(0, 1)])).toEqual([
+      ['tasks', 'createAndAddTask', 'download-podcast-episode'],
+      ['realtime', 'emitter', 'episode_download_started'],
+      ['realtime', 'emitter', 'episode_download_queued']
+    ])
+    expect(t.calls[0]!.args).toEqual([
+      'download-podcast-episode',
+      { text: 'Downloading episode', key: 'MessageDownloadingEpisode' },
+      { text: 'Downloading episode "One".', key: 'MessageTaskDownloadingEpisodeDescription', subs: ['One'] },
+      false,
+      { libraryId: 'lib-1', libraryItemId: 'item-1' }
+    ])
+    const [started] = t.emitted('episode_download_started')
+    const [queued] = t.emitted('episode_download_queued')
+    expect(started).toMatchObject({ episodeDisplayTitle: 'One', url: url('/1.mp3'), libraryItemId: 'item-1', libraryId: 'lib-1', isFinished: false })
+    expect(queued).toMatchObject({ episodeDisplayTitle: 'Two', url: url('/2.mp3') })
+    expect<unknown>(t.service.currentDownload()).toEqual(started)
+    expect<unknown>(t.service.getEpisodeDownloadsInQueue('item-1')).toEqual([queued])
+    expect(t.service.getEpisodeDownloadsInQueue('item-2')).toEqual([])
+    expect<unknown>(t.service.getDownloadQueueDetails()).toEqual({ currentDownload: started, queue: [queued] })
+  })
+
+  test("getDownloadQueueDetails(libraryId) keeps only that library's downloads", async () => {
+    const t = setup({ runs: ['hang'] })
+    t.service.downloadEpisodes(await tempItem(), [episode('/1.mp3')])
+    t.service.downloadEpisodes(await tempItem({ id: 'item-2', libraryId: 'lib-2' }), [episode('/2.mp3')])
+    const own = t.service.getDownloadQueueDetails('lib-1')
+    expect(own.currentDownload?.url).toBe(url('/1.mp3'))
+    expect(own.queue).toEqual([])
+    const other = t.service.getDownloadQueueDetails('lib-2')
+    expect(other.currentDownload).toBeUndefined()
+    expect(other.queue.map((d) => d.url)).toEqual([url('/2.mp3')])
+  })
+
+  test('the same url for the same item is not queued twice, for another item it is', async () => {
+    const t = setup({ runs: ['hang'] })
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One'), episode('/2.mp3', 'Two'), episode('/2.mp3', 'Two again'), episode('/1.mp3', 'One again')])
+    // legacy names the running download in the first warning
+    expect(lines('warn')).toEqual(['[PodcastManager] Episode already in queue: "One"', '[PodcastManager] Episode download already in progress for "One again"'])
+    expect(t.service.getDownloadQueueDetails().queue).toHaveLength(1)
+    t.service.downloadEpisodes(await tempItem({ id: 'item-2' }), [episode('/1.mp3'), episode('/2.mp3')])
+    expect(t.service.getEpisodeDownloadsInQueue('item-2')).toHaveLength(2)
+  })
+
+  test("clearDownloadQueue(itemId) drops only that item's downloads and emits, without an id it drops all and emits nothing", async () => {
+    const t = setup({ runs: ['hang'] })
+    const cleared = () => t.emitted('episode_download_queue_cleared')
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3')])
+    // the queue is empty (one is running): nothing at all, with or without an id
+    t.service.clearDownloadQueue('item-1')
+    t.service.clearDownloadQueue()
+    expect(cleared()).toEqual([])
+    expect(lines('info')).toEqual([])
+
+    t.service.downloadEpisodes(item, [episode('/2.mp3'), episode('/3.mp3')])
+    t.service.downloadEpisodes(await tempItem({ id: 'item-2' }), [episode('/4.mp3')])
+    t.service.clearDownloadQueue('item-1')
+    expect(t.service.getDownloadQueueDetails().queue.map((d) => d.url)).toEqual([url('/4.mp3')])
+    // legacy checks the whole queue: an item with nothing queued still gets the event
+    t.service.clearDownloadQueue('item-3')
+    expect<unknown>(cleared()).toEqual(['item-1', 'item-3'])
+    t.service.clearDownloadQueue()
+    expect(t.service.getDownloadQueueDetails().queue).toEqual([])
+    expect(cleared()).toHaveLength(2)
+    expect(lines('info')).toEqual([
+      '[PodcastManager] Clearing downloads in queue for item "item-1" (2)',
+      '[PodcastManager] Clearing downloads in queue for item "item-3" (0)',
+      '[PodcastManager] Clearing all downloads in queue (1)'
+    ])
+    expect(t.service.currentDownload()?.url).toBe(url('/1.mp3'))
+  })
+
+  test.each([
+    ['an undecodable url', { title: 'Bad', enclosure: { url: 'https://a/100%.mp3' } }, URIError],
+    ['no enclosure', { title: 'Bad' }, TypeError]
+  ])('an episode legacy cannot set up stops the batch there: %s', async (_name, bad, errorType) => {
+    const t = setup({ runs: ['hang'] })
+    t.service.downloadEpisodes(await tempItem(), [episode('/1.mp3'), bad, episode('/2.mp3')])
+    expect(t.service.currentDownload()?.url).toBe(url('/1.mp3'))
+    expect(t.service.getDownloadQueueDetails().queue).toEqual([])
+    expect(log.error.mock.calls).toEqual([['[PodcastManager] Failed to queue podcast episode downloads', expect.any(errorType)]])
+  })
+})
+
+describe('download', () => {
+  test('success: the task and the download finish, then the next one starts', async () => {
+    const t = setup({ runs: [0, 'hang'] })
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One'), episode('/2.mp3', 'Two')])
+    await until(() => t.runs.length === 2)
+
+    expect(t.adds).toEqual([{ target: join(item.path!, 'One.mp3'), content: 'tagged' }])
+    expect(t.finishedTasks()).toMatchObject([{ isFinished: true, isFailed: false, error: null }])
+    expect(t.emitted('episode_download_finished')).toMatchObject([{ episodeDisplayTitle: 'One', isFinished: true, failed: false }])
+    expect(t.emits().map(([event, data]) => [event, data.episodeDisplayTitle])).toEqual([
+      ['episode_download_started', 'One'],
+      ['episode_download_queued', 'Two'],
+      ['episode_download_finished', 'One'],
+      ['episode_download_started', 'Two']
+    ])
+    expect(lines('info')).toEqual(['[PodcastManager] Successfully downloaded podcast episode "One"'])
+    expect(t.service.getDownloadQueueDetails()).toMatchObject({ currentDownload: { episodeDisplayTitle: 'Two' }, queue: [] })
+  })
+
+  test('the watcher ignores the item folder and the target path while downloading', async () => {
+    const t = setup()
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One')])
+    await t.idle()
+    const target = join(item.path!, 'One.mp3')
+    const sequence = t.calls.map((c) => (c.port === 'watcher' ? [c.method, c.args[0]] : [c.method, c.port === 'realtime' ? c.args[0] : '']))
+    expect(sequence).toEqual([
+      ['createAndAddTask', ''],
+      ['emitter', 'episode_download_started'],
+      ['addIgnoreDir', item.path],
+      ['ignoreDownloadingPath', target],
+      ['taskFinished', ''],
+      ['emitter', 'episode_download_finished'],
+      ['removeIgnoreDir', item.path],
+      ['unignoreDownloadingPath', target]
+    ])
+    expect(t.runs[0]!.callsBefore).toBe(4) // both set before ffmpeg runs
+  })
+
+  test('a target file that exists gets appendRandomId (two episodes with one title)', async () => {
+    const t = setup()
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'News'), episode('/2.mp3', 'News')])
+    await t.idle()
+    const [first, second] = t.emitted('episode_download_finished')
+    expect(first).toMatchObject({ appendRandomId: false, failed: false })
+    expect(second).toMatchObject({ appendRandomId: true, failed: false })
+    expect(t.adds.map((a) => a.target)).toEqual([join(item.path!, 'News.mp3'), join(item.path!, `News (${second!.id}).mp3`)])
+    expect((await readdir(item.path!)).sort()).toEqual([`News (${second!.id}).mp3`, 'News.mp3'])
+  })
+
+  test('a missing item folder is created', async () => {
+    const t = setup()
+    const path = join((await tempItem()).path!, 'Gone')
+    t.service.downloadEpisodes(podcastItem({}, path), [episode('/1.mp3', 'One')])
+    await t.idle()
+    expect(lines('warn')).toEqual([`[PodcastManager] Podcast episode download: Podcast folder no longer exists at "${path}" - Creating it`])
+    expect(await readdir(path)).toEqual(['One.mp3'])
+  })
+
+  test('ffmpeg failure retries untagged to the same path', async () => {
+    const t = setup({ runs: [1] })
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One')])
+    await t.idle()
+    expect(requests).toEqual(['/1.mp3', '/1.mp3'])
+    expect(t.adds).toEqual([{ target: join(item.path!, 'One.mp3'), content: 'episode bytes' }])
+    expect(lines('info')).toContain('[PodcastManager] Retrying episode download without tagging')
+    expect(t.emitted('episode_download_finished')).toMatchObject([{ failed: false }])
+  })
+
+  test('a file that cannot be added is removed, retried untagged once, removed again, and the task fails', async () => {
+    const t = setup({ added: [false, false] })
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One')])
+    await t.idle()
+    expect(t.adds.map((a) => a.content)).toEqual(['tagged', 'episode bytes'])
+    expect(lines('error')).toEqual(Array(2).fill('[PodcastManager] Failed to scan and add podcast episode audio file - removing file'))
+    expect(await readdir(item.path!)).toEqual([])
+    expect(t.finishedTasks()).toMatchObject([{ isFailed: true, error: 'Failed', errorKey: 'MessageTaskFailed' }])
+    expect(t.emitted('episode_download_finished')).toMatchObject([{ isFinished: true, failed: true }])
+  })
+
+  test('a request error is not retried and fails the task, then the next one starts', async () => {
+    const t = setup()
+    t.service.downloadEpisodes(await tempItem(), [episode('/404.mp3', 'One'), episode('/2.mp3', 'Two')])
+    await t.idle()
+    expect(requests).toEqual(['/404.mp3', '/404.mp3', '/2.mp3']) // the two User-Agents, no untagged retry
+    expect(t.finishedTasks()).toMatchObject([{ isFailed: true, errorKey: 'MessageTaskFailed' }, { isFailed: false }])
+    expect(t.emitted('episode_download_finished')).toMatchObject([{ failed: true }, { failed: false }])
+  })
+
+  test('an unexpected throw is logged, fails that download and does not block the queue', async () => {
+    const boom = new Error('boom')
+    const t = setup({ added: [boom] })
+    t.service.downloadEpisodes(await tempItem(), [episode('/1.mp3', 'One'), episode('/2.mp3', 'Two')])
+    await t.idle()
+    expect(log.error.mock.calls).toEqual([['[PodcastManager] Podcast Episode download failed', boom]])
+    expect(t.emitted('episode_download_finished')).toMatchObject([{ failed: true }, { failed: false }])
+  })
+})
+
+describe('stop', () => {
+  /** Stops within 1 s and shows that nothing was emitted, finished, started or requested afterwards. */
+  async function expectQuietStop(t: ReturnType<typeof setup>) {
+    const [callsBefore, requestsBefore] = [t.calls.length, requests.length]
+    const start = Date.now()
+    await t.service.stop()
+    expect(Date.now() - start).toBeLessThan(1000)
+    await Bun.sleep(50)
+    expect(t.calls.slice(callsBefore)).toEqual([])
+    expect(requests.slice(requestsBefore)).toEqual([])
+    expect(t.service.getDownloadQueueDetails()).toEqual({ currentDownload: undefined, queue: [] })
+  }
+
+  test('aborts the running ffmpeg: no retry, no event, nothing dequeued; later downloads are refused', async () => {
+    const t = setup({ runs: ['hang'] })
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/endless.mp3'), episode('/2.mp3')])
+    await until(() => t.runs.length === 1)
+    await expectQuietStop(t)
+    expect(t.runs).toMatchObject([{ aborted: true }])
+
+    const calls = t.calls.length
+    t.service.downloadEpisodes(item, [episode('/3.mp3')])
+    expect(t.calls).toHaveLength(calls)
+    expect(t.service.currentDownload()).toBeNull()
+  })
+
+  test('aborts the untagged retry, the partial file stays', async () => {
+    const t = setup({ runs: [1] })
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/then-endless.mp3', 'One'), episode('/2.mp3')])
+    await until(() => requests.length === 2)
+    await Bun.sleep(50) // into the body
+    await expectQuietStop(t)
+    expect(t.adds).toEqual([])
+    expect(await readdir(item.path!)).toEqual(['One.mp3'])
+  })
+
+  test('waits for an episode being added, then emits nothing', async () => {
+    const adding = Promise.withResolvers<boolean>()
+    const t = setup({ added: [adding.promise] })
+    t.service.downloadEpisodes(await tempItem(), [episode('/1.mp3'), episode('/2.mp3')])
+    await until(() => t.adds.length === 1)
+    setTimeout(() => adding.resolve(true), 100)
+    await expectQuietStop(t)
+  })
+
+  test('an idle service starts and stops at once', async () => {
+    const t = setup()
+    await t.service.start()
+    await expectQuietStop(t)
+  })
+})
