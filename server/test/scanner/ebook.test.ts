@@ -175,6 +175,19 @@ describe('comics', () => {
     expect(existsSync(join(metadataPath, 'tmp', 'pages', '10.jpg'))).toBe(!copied)
   })
 
+  test('cbr cover when rename and copyFile both fail with EPERM: streamed into place, as legacy', async () => {
+    const target = join(root, 'streamed.jpg')
+    const spies = (['rename', 'copyFile'] as const).map((name) => spyOn(fsPromises, name).mockRejectedValue(Object.assign(new Error('EPERM'), { code: 'EPERM' })))
+    try {
+      expect(await extractCoverImage({ path: join(books, 'comic.cbr'), ebookFormat: 'cbr', metadata: null, ebookCoverPath: 'pages/10.jpg' }, target, metadataPath)).toBe(true)
+      for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+    expect(readFileSync(target, 'utf8')).toBe('cbr page 10')
+    expect(existsSync(join(metadataPath, 'tmp', 'pages', '10.jpg'))).toBe(false)
+  })
+
   test('cbz with an entry named ../evil.jpg is refused', async () => {
     const { result } = await parseBoth(ebookFile('evil.cbz'))
     expect(result).toBeNull()

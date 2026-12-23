@@ -1,8 +1,8 @@
 // Legacy utils/comicBookExtractors.js. The libarchive cbz extractor is not ported: legacy never creates it.
-import { copyFile, lstat, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises'
 import { dirname, extname, isAbsolute, join, normalize, sep } from 'node:path'
 import { createExtractorFromFile, type Extractor } from 'node-unrar-js'
-import { isWritable } from '../lib/file-ops'
+import { copyFileOver, isWritable } from '../lib/file-ops'
 import { logger } from '../lib/logger'
 import StreamZip from '../lib/node-stream-zip.cjs'
 import { sanitizePath } from '../lib/sanitize-path'
@@ -39,7 +39,7 @@ async function moveFile(src: string, dest: string): Promise<void> {
   } catch (error) {
     // Another mount than the temp dir (EPERM: some filesystems answer that instead).
     if (!['EXDEV', 'EPERM'].includes((error as NodeJS.ErrnoException).code!)) throw error
-    await copyFile(src, dest)
+    await copyFileOver(src, dest)
     await rm(src)
   }
 }
