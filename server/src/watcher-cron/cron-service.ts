@@ -22,8 +22,6 @@ interface PodcastCron {
   libraryItemIds: string[]
   expression: string
   task: CronTask
-  /** Set by `stop()` and `reload()`: a check still running for this cron ends before its next item and changes nothing. */
-  dropped: boolean
 }
 
 /** Legacy `CronManager.js`: the nightly cleanup, the library scan crons and the podcast episode check crons. */
@@ -40,13 +38,17 @@ export class CronService implements CronPort, BackgroundService {
   /** Podcast checks and nightly cleanups in progress, for `stop()`. */
   private readonly running = new Set<Promise<void>>()
   private stopped = false
+  /** Goes up when `stop()` or `reload()` drops the crons: a podcast check started before ends before its next item and changes nothing, also when its cron has left the list since. */
+  private generation = 0
+  /** Goes up with every cron update from outside, so `reload()` knows that what it read may be old. */
+  private updates = 0
 
   constructor(
     private readonly ctx: PortContext,
     private readonly scheduler: Scheduler = { schedule, validate: cronValidate }
   ) {}
 
-  /** The start-up cleanup (P3-R5: legacy runs it in `Database.init`, before the crons), then legacy `init`. Rejects on an invalid library expression, as legacy. */
+  /** The start-up cleanup (P3-R5: legacy runs it in `Database.init`, before the crons), then legacy `init`. */
   async start(): Promise<void> {
     this.stopped = false
     await runStartupCleanup(this.ctx.db)
@@ -69,15 +71,28 @@ export class CronService implements CronPort, BackgroundService {
     clearTimeout(timer)
   }
 
-  /** Both reads come first and the swap is synchronous: overlapping reloads or a cron update in between never leave two crons for one library. */
+  /** The reads come first and the swap is synchronous, so overlapping reloads never leave two crons for one library. A cron update during the reads makes them run again: its value is newer. */
   async reload(): Promise<void> {
-    const libraries = await this.ctx.libraries.getAllWithFolders()
-    const itemIdsByExpression = await this.podcastItemIdsByExpression()
-    if (this.stopped) return
+    let libraries: LibraryWithFolders[]
+    let itemIdsByExpression: Map<string, string[]>
+    let updates: number
+    do {
+      updates = this.updates
+      libraries = await this.ctx.libraries.getAllWithFolders()
+      itemIdsByExpression = await this.podcastItemIdsByExpression()
+      if (this.stopped) return
+    } while (updates !== this.updates)
 
     this.dropCrons()
     for (const library of libraries) {
-      if (library.settings?.autoScanCronExpression) this.startCronForLibrary(library, library.settings.autoScanCronExpression)
+      const expression = library.settings?.autoScanCronExpression
+      if (!expression) continue
+      if (this.scheduler.validate(expression)) {
+        this.startCronForLibrary(library, expression)
+      } else {
+        // Legacy does not start at all (porting/watcher-cron.md).
+        logger.error(`[CronManager] Invalid auto scan cron expression "${expression}" for library ${library.id} - not starting library scan cron`)
+      }
     }
     if (!itemIdsByExpression.size) return
     logger.debug(`[CronManager] Found ${itemIdsByExpression.size} podcast episode schedules to start`)
@@ -87,7 +102,7 @@ export class CronService implements CronPort, BackgroundService {
   private dropCrons(): void {
     for (const task of this.tasks) task.stop()
     this.tasks.clear()
-    for (const podcastCron of this.podcastCrons) podcastCron.dropped = true
+    this.generation++
     this.libraryScanCrons = []
     this.podcastCrons = []
     this.podcastCronExpressionsExecuting = []
@@ -162,8 +177,10 @@ export class CronService implements CronPort, BackgroundService {
     this.libraryScanCrons = this.libraryScanCrons.filter((lsc) => lsc.libraryId !== library.id)
   }
 
+  /** Throws on an invalid expression, after the old cron is gone, as legacy. */
   updateLibraryScanCron(library: LibraryWithFolders): void {
     if (this.stopped) return
+    this.updates++
     const expression = library.settings?.autoScanCronExpression
     const existingCron = this.libraryScanCrons.find((lsc) => lsc.libraryId === library.id)
     if (existingCron && existingCron.expression === expression) return
@@ -209,7 +226,7 @@ export class CronService implements CronPort, BackgroundService {
         }
         return this.track(this.executePodcastCron(expression))
       })
-      this.podcastCrons.push({ libraryItemIds, expression, task, dropped: false })
+      this.podcastCrons.push({ libraryItemIds, expression, task })
     } catch (error) {
       logger.error(`[PodcastManager] Failed to schedule podcast cron ${expression}`, error)
     }
@@ -223,6 +240,8 @@ export class CronService implements CronPort, BackgroundService {
       return
     }
     this.podcastCronExpressionsExecuting.push(expression)
+    const { generation } = this
+    const dropped = () => generation !== this.generation
     const dropItem = (id: string) => (podcastCron.libraryItemIds = podcastCron.libraryItemIds.filter((lid) => lid !== id))
     const failed = (error: unknown) => logger.error('[CronManager] Podcast episode check failed', error)
 
@@ -233,7 +252,7 @@ export class CronService implements CronPort, BackgroundService {
     for (const libraryItemId of libraryItemIds) {
       try {
         const libraryItem = await this.ctx.libraryItems.getExpandedById(libraryItemId)
-        if (podcastCron.dropped) return
+        if (dropped()) return
         if (libraryItem) {
           items.push(libraryItem)
         } else {
@@ -246,7 +265,7 @@ export class CronService implements CronPort, BackgroundService {
     }
 
     for (const libraryItem of items) {
-      if (podcastCron.dropped) return
+      if (dropped()) return
       try {
         const keepAutoDownloading = await this.ctx.ports().podcastDownloads.runEpisodeCheck(libraryItem)
         if (!keepAutoDownloading) dropItem(libraryItem.id)
@@ -254,7 +273,7 @@ export class CronService implements CronPort, BackgroundService {
         failed(error)
       }
     }
-    if (podcastCron.dropped) return
+    if (dropped()) return
 
     if (!podcastCron.libraryItemIds.length) {
       // The expression stays marked as executing: legacy bug, kept (porting/watcher-cron.md).
@@ -274,6 +293,7 @@ export class CronService implements CronPort, BackgroundService {
 
   checkUpdatePodcastCron(libraryItem: LibraryItemExpanded): void {
     if (this.stopped) return
+    this.updates++
     // Remove from old cron by library item id
     const existingCron = this.podcastCrons.find((pc) => pc.libraryItemIds.includes(libraryItem.id))
     if (existingCron) {

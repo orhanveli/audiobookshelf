@@ -21,7 +21,8 @@ const HOURLY = '0 * * * *'
 
 const LEVELS = ['debug', 'info', 'warn', 'error'] as const
 type Level = (typeof LEVELS)[number]
-let logged: Record<Level, Mock<(...args: unknown[]) => void>>
+/** Set by `setup()`. */
+let logged = {} as Record<Level, Mock<(...args: unknown[]) => void>>
 /** Log lines, scheduler calls and stub calls, in the order they happened. */
 let events: string[]
 let services: CronService[]
@@ -35,7 +36,8 @@ afterEach(async () => {
     service.stopTimeoutMs = 10
     await service.stop()
   }
-  for (const level of LEVELS) logged[level].mockRestore()
+  for (const spy of Object.values(logged)) spy.mockRestore()
+  logged = {} as typeof logged
 })
 
 const lines = (level: Level) => logged[level].mock.calls.map((args) => String(args[0]))
@@ -204,10 +206,28 @@ test('an invalid podcast schedule is logged and schedules nothing; the other sch
   expect(s.running()).toEqual([NIGHTLY, HOURLY])
 })
 
-test("an invalid library expression makes start reject with validatePattern's message", async () => {
+test('an invalid library expression is logged and skips only that library, in start and in reload', async () => {
   const s = await setup()
   s.setLibraryCron(s.ids.books, '61 * * * *')
-  await expect(s.service.start()).rejects.toThrow('61 is a invalid expression for minute')
+  s.setLibraryCron(s.ids.podcasts, '0 2 * * *')
+  s.setPodcastCron(HOURLY)
+  const line = `[CronManager] Invalid auto scan cron expression "61 * * * *" for library ${s.ids.books} - not starting library scan cron`
+  await s.service.start()
+  expect(lines('error')).toEqual([line])
+  expect(s.running()).toEqual([NIGHTLY, '0 2 * * *', HOURLY])
+  await s.service.reload()
+  expect(lines('error')).toEqual([line, line])
+  expect(s.running()).toEqual([NIGHTLY, '0 2 * * *', HOURLY])
+})
+
+test("updateLibraryScanCron with an invalid expression throws validatePattern's message; the old cron is gone", async () => {
+  const s = await setup()
+  s.setLibraryCron(s.ids.books, '0 2 * * *')
+  await s.service.start()
+  s.setLibraryCron(s.ids.books, '61 * * * *')
+  const library = await s.library(s.ids.books)
+  expect(() => s.service.updateLibraryScanCron(library)).toThrow('61 is a invalid expression for minute')
+  expect(s.running()).toEqual([NIGHTLY])
 })
 
 // --- nightly cleanup
@@ -494,6 +514,65 @@ test('a last check that answers false after a reload does not remove the new cro
   expect(lines('info')).toEqual([])
 })
 
+test('a cron update between the reads and the swap of a reload wins over the values read before it', async () => {
+  const s = await setup()
+  s.setLibraryCron(s.ids.books, '0 2 * * *')
+  s.setPodcastCron(HOURLY)
+  await s.service.start()
+
+  const readLibraries = s.ctx.libraries.getAllWithFolders.bind(s.ctx.libraries)
+  spyOn(s.ctx.libraries, 'getAllWithFolders').mockImplementationOnce(async () => {
+    const stale = await readLibraries()
+    s.setLibraryCron(s.ids.books, '0 3 * * *')
+    s.service.updateLibraryScanCron(await s.library(s.ids.books))
+    return stale
+  })
+  await s.service.reload()
+  expect(s.running()).toEqual([NIGHTLY, '0 3 * * *', HOURLY])
+
+  const internals = s.service as unknown as { podcastItemIdsByExpression(): Promise<Map<string, string[]>> }
+  const readPodcasts = internals.podcastItemIdsByExpression.bind(s.service)
+  spyOn(internals, 'podcastItemIdsByExpression').mockImplementationOnce(async () => {
+    const stale = await readPodcasts()
+    s.setPodcastCron('5 * * * *')
+    s.service.checkUpdatePodcastCron(await s.podcastItem())
+    return stale
+  })
+  await s.service.reload()
+  expect(s.running()).toEqual([NIGHTLY, '0 3 * * *', '5 * * * *'])
+})
+
+/** Two podcasts on one schedule, the first check held, then auto-download turned off for both: the cron is gone, its run is not. */
+async function emptiedDuringCheck() {
+  const s = await setup()
+  s.setPodcastCron(HOURLY)
+  const second = s.addPodcast('second', HOURLY)
+  await s.service.start()
+  const checks = heldChecks(s)
+  const run = s.task(HOURLY).fn()
+  await until(() => checks.length === 1)
+  s.sqlite.run('UPDATE podcasts SET autoDownloadEpisodes = 0')
+  for (const id of [s.ids.item, second]) s.service.checkUpdatePodcastCron((await s.ctx.libraryItems.getExpandedById(id))!)
+  expect(s.running()).toEqual([NIGHTLY])
+  return { s, checks, run }
+}
+
+test('a run whose cron was emptied during the check ends on a reload and leaves the new cron listed', async () => {
+  const { s, checks, run } = await emptiedDuringCheck()
+  s.sqlite.run('UPDATE podcasts SET autoDownloadEpisodes = 1')
+  await s.service.reload()
+  checks[0]!.resolve(false)
+  await run
+  expect(checks).toHaveLength(1)
+  const next = s.task(HOURLY).fn()
+  await until(() => checks.length === 2) // the new cron still finds its entry
+  checks[1]!.resolve(true)
+  await until(() => checks.length === 3)
+  checks[2]!.resolve(true)
+  await next
+  expect(lines('error')).toEqual([])
+})
+
 // --- stop
 
 test('stop stops every task, and nothing is scheduled afterwards', async () => {
@@ -553,6 +632,30 @@ test('stop waits for the running check and does not start the next one', async (
   checks[0]!.resolve(true)
   await stopping
   expect(checks).toHaveLength(1)
+})
+
+test('stop ends a run whose cron was emptied during the check', async () => {
+  const { s, checks, run } = await emptiedDuringCheck()
+  const stopping = s.service.stop()
+  checks[0]!.resolve(false)
+  await stopping
+  await run
+  expect(checks).toHaveLength(1)
+})
+
+test('stop waits for a running nightly cleanup', async () => {
+  const s = await setup()
+  await s.service.start()
+  let settle!: () => void
+  const sweep = spyOn(s.playbackSessions, 'closeStaleOpenSessions').mockImplementation(() => new Promise<void>((resolve) => (settle = resolve)))
+  void s.task(NIGHTLY).fn()
+  await until(() => sweep.mock.calls.length === 1)
+  let stopped = false
+  const stopping = s.service.stop().then(() => (stopped = true))
+  await Bun.sleep(20)
+  expect(stopped).toBe(false)
+  settle()
+  await stopping
 })
 
 test('stop gives up on a check that never settles', async () => {
