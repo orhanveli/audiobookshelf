@@ -204,6 +204,19 @@ describe('receiveUpload', () => {
       expect(await failedUpload('ignored', bodyOf([filePart('__proto__', 'x.bin', 'text/plain'), megabyte], (c) => c.close()))).toEqual({ message: 'Unexpected end of form', left: [], open: 0, created: 0 })
     })
 
+    test.each([['EACCES', 1], ['ENOENT', 0]])('a temp file that cannot be removed (%s): the upload error is still the one thrown, %i warning(s)', async (code, warnings) => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      const unlink = spyOn(fsPromises, 'unlink').mockImplementation(async () => Promise.reject(Object.assign(new Error(`${code}: no unlink`), { code })))
+      try {
+        const { message, left } = await failedUpload(`unlink-${code}`, bodyOf(open, (c) => c.close()))
+        expect([message, left.length]).toEqual(['Unexpected end of form', 1])
+        expect(warn.mock.calls.map((call) => call[1])).toEqual(warnings ? [`[FileUpload] Failed to remove upload temp file "${join(dir, `unlink-${code}`, left[0]!)}": ${code}: no unlink`] : [])
+      } finally {
+        unlink.mockRestore()
+        warn.mockRestore()
+      }
+    })
+
     test('a real connection dropped mid-upload', async () => {
       const tmpDir = join(dir, 'dropped')
       const { promise, resolve } = Promise.withResolvers<string[]>()
