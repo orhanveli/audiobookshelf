@@ -845,6 +845,53 @@ describe('a cover replaced under its name (not as legacy)', () => {
   })
 })
 
+// Upstream #4874.
+describe('an ebook the user made supplementary (not as legacy)', () => {
+  const ebooks = async (s: Awaited<ReturnType<typeof setup>>) => [(await s.book('Book')).ebookFile?.metadata.filename ?? null, (await s.rowAt('Book')).libraryFiles!.filter((lf) => lf.isSupplementary !== null).map((lf) => [lf.metadata.filename, lf.isSupplementary])]
+  /** As `PATCH /items/:id/ebook/:ino/status` leaves it. */
+  const supplementary = async (...files: string[]) => {
+    const s = await setup()
+    for (const file of files) file.endsWith('.mp3') ? s.putMedia(file) : s.put(file, 'x')
+    await s.add('Book')
+    const { mediaId, id, libraryFiles } = await s.rowAt('Book')
+    await s.deps.db.update(books).set({ ebookFile: null }).where(eq(books.id, mediaId!))
+    await s.deps.db.update(libraryItems).set({ libraryFiles: libraryFiles!.map((lf) => (lf.isSupplementary === false ? { ...lf, isSupplementary: true } : lf)) }).where(eq(libraryItems.id, id))
+    return s
+  }
+
+  test('stays supplementary when the audio file is replaced', async () => {
+    const s = await supplementary('Book/01.mp3', 'Book/book.pdf')
+    s.putMedia('Book/01.mp3', 'tiny-chapters.m4b')
+    await s.rescan('Book')
+    expect(await ebooks(s)).toEqual([null, [['book.pdf', true]]])
+  })
+
+  test('an ebook added later becomes the main ebook', async () => {
+    const s = await supplementary('Book/01.mp3', 'Book/a.epub')
+    s.put('Book/b.pdf', 'x')
+    await s.rescan('Book')
+    expect(await ebooks(s)).toEqual(['b.pdf', [['a.epub', true], ['b.pdf', false]]])
+  })
+
+  test('the main ebook is deleted: a supplementary one takes its place (as legacy)', async () => {
+    const s = await setup()
+    s.putMedia('Book/01.mp3')
+    s.put('Book/a.epub', 'x')
+    s.put('Book/b.pdf', 'x')
+    await s.add('Book')
+    rmSync(join(s.dir, 'Book/a.epub'))
+    await s.rescan('Book')
+    expect(await ebooks(s)).toEqual(['b.pdf', [['b.pdf', false]]])
+  })
+
+  test('a book without audio takes it (as legacy), and is not missing', async () => {
+    const s = await supplementary('Book/a.epub')
+    await s.rescan('Book')
+    expect(await ebooks(s)).toEqual(['a.epub', [['a.epub', false]]])
+    expect((await s.rowAt('Book')).isMissing).toBe(false)
+  })
+})
+
 describe('updateAudioFileFromScan (legacy AudioFile.updateFromScan)', async () => {
   // @ts-expect-error legacy CommonJS, no types
   const LegacyAudioFile = (await import('../../../legacy/server/objects/files/AudioFile')).default as new (file: unknown) => { updateFromScan(file: unknown): boolean; toJSON(): AudioFileObject }

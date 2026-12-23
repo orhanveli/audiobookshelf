@@ -72,7 +72,7 @@ export class BookScanner {
       set('duration', totalDuration(audioFiles))
     }
     const coverChanged = await updateCoverFromImages(this.sc, existing.id, 'book', book, data, (path) => set('coverPath', path), log)
-    this.updateEbookFile(book, data, librarySettings, set, log)
+    this.updateEbookFile(existing, book, data, librarySettings, set, log)
 
     const ebookScanData = await parseEbookMetadata(book.ebookFile, ctx.config.metadataPath)
     const bookMetadata = await getBookMetadataFromScanData(this.sc, book.audioFiles ?? [], ebookScanData, data, log, librarySettings, existing.id)
@@ -176,7 +176,7 @@ export class BookScanner {
   async scanNewBookLibraryItem(data: LibraryItemScanData, librarySettings: LibrarySettings, log: ScanLog): Promise<LibraryItemExpanded | null> {
     const { ctx } = this.sc
     const audioFiles = this.sc.audioFiles.runSmartTrackOrder(data.relPath, await this.sc.audioFiles.executeMediaFileScans(data.mediaType, data, data.audioLibraryFiles))
-    const ebookFile = librarySettings.audiobooksOnly ? null : this.pickEbookFile(data)
+    const ebookFile = librarySettings.audiobooksOnly ? null : this.pickEbookFile(data.ebookLibraryFiles)
     if (!ebookFile && !audioFiles.length) {
       log.addLog(LogLevel.WARN, `Library item at path "${data.relPath}" has no audio files and no ebook file - ignoring`)
       return null
@@ -314,7 +314,10 @@ export class BookScanner {
     return this.sc.audioFiles.runSmartTrackOrder(existing.relPath!, audioFiles)
   }
 
-  private updateEbookFile(book: BookExpanded, data: LibraryItemScanData, { audiobooksOnly }: LibrarySettings, set: (key: 'ebookFile', value: EBookFileObject | null) => void, log: ScanLog): void {
+  private updateEbookFile(existing: LibraryItemRow, book: BookExpanded, data: LibraryItemScanData, { audiobooksOnly }: LibrarySettings, set: (key: 'ebookFile', value: EBookFileObject | null) => void, log: ScanLog): void {
+    // A book with audio and no ebook: the user may have made its ebooks supplementary, so only the others are looked at.
+    const keepsSupplementary = !book.ebookFile && !!book.audioFiles?.length
+    const isStoredSupplementary = (file: LibraryFileObject) => !data.ebookLibraryFilesAdded.includes(file) && existing.libraryFiles!.some((lf) => lf.metadata.path === file.metadata.path && lf.isSupplementary)
     if (book.ebookFile && (audiobooksOnly || data.checkEbookFileRemoved(book.ebookFile))) set('ebookFile', null)
 
     const oldPath = book.ebookFile?.metadata.path
@@ -325,14 +328,14 @@ export class BookScanner {
       set('ebookFile', ebookFileToJSON({ ...modified, ebookFormat: '' })) // the format is taken from the extension
     }
 
-    const found = !book.ebookFile && !audiobooksOnly && this.pickEbookFile(data)
+    const files = data.ebookLibraryFiles.filter((file) => !keepsSupplementary || !isStoredSupplementary(file))
+    const found = !book.ebookFile && !audiobooksOnly && this.pickEbookFile(files)
     if (found) set('ebookFile', found)
   }
 
   /** The first epub, else the first ebook. As legacy, a library file plus its format. */
-  private pickEbookFile(data: LibraryItemScanData): EBookFileObject | null {
+  private pickEbookFile(files: LibraryFileObject[]): EBookFileObject | null {
     const formatOf = (ext: string) => ext.slice(1).toLowerCase()
-    const files = data.ebookLibraryFiles
     const file = files.find(({ metadata }) => formatOf(metadata.ext) === 'epub') ?? files[0]
     return file ? { ...file, ebookFormat: formatOf(file.metadata.ext) } : null
   }
