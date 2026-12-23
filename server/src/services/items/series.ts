@@ -9,7 +9,7 @@ import type { FilteredLibraryItem } from '../queries/library-items-book-filters'
 
 export interface SeriesDeps {
   db: Db
-  feeds: Pick<FeedCore, 'findFeedForEntityId'>
+  feeds: Pick<FeedCore, 'findFeedForUser'>
   ports: Pick<Plan3Ports, 'realtime'>
 }
 
@@ -42,7 +42,7 @@ export class SeriesService {
       }
     }
     if (include.includes('rssfeed')) {
-      const feed = await this.deps.feeds.findFeedForEntityId(series.id)
+      const feed = await this.deps.feeds.findFeedForUser(series.id, user)
       seriesJson.rssFeed = feed ? feedToOldJSONMinified(feed) : null
     }
     return seriesJson

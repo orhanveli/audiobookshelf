@@ -291,10 +291,11 @@ export class FeedService {
     }
   }
 
-  private opened(feed: FeedWithEpisodes | null, libraryId: string | null): FeedWithEpisodes | null {
+  /** Tells the users who may access the entity's library and every item in the feed (as `feedAccess`; legacy: the library only). */
+  private opened(feed: FeedWithEpisodes | null, libraryId: string | null, items: LibraryItemExpanded[]): FeedWithEpisodes | null {
     if (feed) {
       logger.info(`[RssFeedManager] Opened RSS feed "${feed.feedURL}"`)
-      this.realtime.emitter('rss_feed_open', feedToOldJSONMinified(feed), (user) => canAccessLibrary(user, libraryId!))
+      this.realtime.emitter('rss_feed_open', feedToOldJSONMinified(feed), (user) => canAccessLibrary(user, libraryId!) && items.every((item) => checkCanAccessLibraryItem(user, item)))
     }
     return feed
   }
@@ -302,21 +303,21 @@ export class FeedService {
   /** Legacy `RssFeedManager.openFeedForItem`. */
   openFeedForItem(userId: string, item: LibraryItemExpanded, options: FeedOptions): FeedWithEpisodes | null {
     logger.info(`[RssFeedManager] Creating RSS feed for item ${item.id} "${item.media.title}"`)
-    return this.opened(this.createFeed(this.feedObjForLibraryItem(userId, item, options.slug, options.serverAddress), { item }, options), item.libraryId)
+    return this.opened(this.createFeed(this.feedObjForLibraryItem(userId, item, options.slug, options.serverAddress), { item }, options), item.libraryId, [item])
   }
 
   /** Legacy `RssFeedManager.openFeedForCollection`. */
   openFeedForCollection(userId: string, entity: { collection: { id: string; name: string | null; description: string | null; updatedAt: Date; libraryId: string | null }; items: BookItem[] }, options: FeedOptions): FeedWithEpisodes | null {
     logger.info(`[RssFeedManager] Creating RSS feed for collection "${entity.collection.name}"`)
     const { feedObj, booksWithTracks } = this.feedObjForCollection(userId, entity.collection, entity.items, options.slug, options.serverAddress)
-    return this.opened(this.createFeed(feedObj, { books: booksWithTracks }, options), entity.collection.libraryId)
+    return this.opened(this.createFeed(feedObj, { books: booksWithTracks }, options), entity.collection.libraryId, booksWithTracks)
   }
 
   /** Legacy `RssFeedManager.openFeedForSeries`. */
   openFeedForSeries(userId: string, entity: { series: SeriesRow; items: BookItem[] }, options: FeedOptions): FeedWithEpisodes | null {
     logger.info(`[RssFeedManager] Creating RSS feed for series "${entity.series.name}"`)
     const { feedObj, booksWithTracks } = this.feedObjForSeries(userId, entity.series, entity.items, options.slug, options.serverAddress)
-    return this.opened(this.createFeed(feedObj, { books: booksWithTracks }, options), entity.series.libraryId)
+    return this.opened(this.createFeed(feedObj, { books: booksWithTracks }, options), entity.series.libraryId, booksWithTracks)
   }
 
   private async feedOwner(feed: FeedRow) {

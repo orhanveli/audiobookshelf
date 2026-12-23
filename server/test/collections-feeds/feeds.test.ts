@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { eq, sql } from 'drizzle-orm'
 import { FIXTURE_USERS } from '../../../contract/fixtures/users'
-import { books, collections, feedEpisodes, feeds, libraries, libraryItems, series, users } from '../../src/db/schema'
+import { books, bookSeries, collections, feedEpisodes, feeds, libraries, libraryItems, podcasts, series, users } from '../../src/db/schema'
 import { logger } from '../../src/lib/logger'
 import { feedToOldJSONMinified } from '../../src/serializers/feed'
 import { BASE, makeApp, post, useTempDir } from '../auth/helpers'
@@ -41,7 +41,8 @@ async function setup() {
   /** `admin`, limited to the podcasts library. */
   const restrictedAdmin = async () => asAdmin({ accessAllLibraries: false, librariesAccessible: [(await deps.db.select().from(libraries).where(eq(libraries.mediaType, 'podcast')))[0]!.id] })
   const feedCount = async () => (await deps.db.select().from(feeds)).length
-  return { deps, calls, request, userRow, limitAdmin, asAdmin, restrictedAdmin, feedCount, ids: fixtureItemIds() }
+  const sendAs = async (username: keyof typeof FIXTURE_USERS, method: string, urlPath: string) => send(await tokenOf(username), method, urlPath)
+  return { deps, calls, request, sendAs, userRow, limitAdmin, asAdmin, restrictedAdmin, feedCount, ids: fixtureItemIds() }
 }
 
 const isErrorPage = async (res: Response) => {
@@ -73,6 +74,78 @@ describe('feed socket events (legacy SocketAuthority.emitter, to users who may a
     t.calls.length = 0
     expect((await t.request('POST', `/api/feeds/${opened.id}/close`)).status).toBe(200)
     expect(t.calls.filter((c) => c.port === 'realtime').map((c) => [c.args[0], c.args[1]])).toEqual([['rss_feed_closed', feedToOldJSONMinified(opened)]])
+  })
+})
+
+describe('who learns of a feed: only users who may open every item in it (legacy: everyone with the library)', () => {
+  const tagLimit = { accessAllTags: false, selectedTagsNotAccessible: true, itemTagsSelected: ['adult'] } // hides Book 1
+  const explicitOff = { accessExplicitContent: false } // hides Book Solo
+  /** Opens a feed as `send`, closes it as root, and returns who the two events reach. */
+  async function audience(t: Awaited<ReturnType<typeof setup>>, route: string, send: Awaited<ReturnType<typeof setup>>['request'] = t.request) {
+    t.calls.length = 0
+    expect((await send('POST', `/api/feeds/${route}/open`, body('audience'))).status).toBe(200)
+    const feed = (await t.deps.db.select().from(feeds).where(eq(feeds.slug, 'audience')))[0]!
+    expect((await t.request('POST', `/api/feeds/${feed.id}/close`)).status).toBe(200)
+    const events = t.calls.filter((c) => c.port === 'realtime')
+    expect(events.map((c) => c.args[0])).toEqual(['rss_feed_open', 'rss_feed_closed'])
+    const user = await t.userRow('user')
+    return (permissions: Record<string, unknown>) => events.map((c) => (c.args[2] as (user: unknown) => boolean)({ ...user, permissions: { ...user.permissions!, ...permissions } }))
+  }
+
+  test('an item feed: a book hidden by tag, a podcast hidden as explicit', async () => {
+    const t = await setup()
+    const book = await audience(t, `item/${t.ids.book1}`)
+    expect([book({}), book(explicitOff), book(tagLimit)]).toEqual([[true, true], [true, true], [false, false]])
+    await t.deps.db.update(podcasts).set({ explicit: true })
+    const podcast = await audience(t, `item/${t.ids.podcast}`)
+    expect([podcast({}), podcast(explicitOff)]).toEqual([[true, true], [false, false]])
+  })
+
+  test('a collection feed: one hidden book is enough to be left out', async () => {
+    const t = await setup()
+    const reaches = await audience(t, `collection/${(await idOf(t)).collection}`)
+    expect([reaches({}), reaches(tagLimit), reaches(explicitOff), reaches({ accessAllLibraries: false, librariesAccessible: [] })]).toEqual([[true, true], [false, false], [false, false], [false, false]])
+  })
+
+  test('a book the feed does not hold does not count: hidden from its owner, or without audio', async () => {
+    const t = await setup()
+    const { collection } = await idOf(t)
+    const reaches = await audience(t, `collection/${collection}`, await t.asAdmin(explicitOff)) // Book 1 only
+    expect([reaches(explicitOff), reaches(tagLimit)]).toEqual([[true, true], [false, false]])
+    await t.limitAdmin({ accessExplicitContent: true })
+    await t.deps.db.update(books).set({ audioFiles: [] }).where(eq(books.explicit, true))
+    expect((await audience(t, `collection/${collection}`))(explicitOff)).toEqual([true, true])
+  })
+
+  test('include=rssfeed on every collection and series route; the answer is that of an entity without a feed', async () => {
+    const t = await setup()
+    const { collection, series: seriesA } = await idOf(t)
+    const items = await t.deps.db.select().from(libraryItems)
+    const solo = items.find((item) => item.id === t.ids.solo)!
+    const now = new Date()
+    await t.deps.db.insert(bookSeries).values({ id: crypto.randomUUID(), seriesId: seriesA, bookId: solo.mediaId!, sequence: '9', createdAt: now })
+    await t.deps.db.update(series).set({ createdAt: now }).where(eq(series.id, seriesA)) // recent, for the shelf
+    for (const [i, route] of [`collection/${collection}`, `series/${seriesA}`].entries()) expect((await t.request('POST', `/api/feeds/${route}/open`, body(`feed-${i}`))).status).toBe(200)
+
+    const library = `/api/libraries/${solo.libraryId}`
+    type Json = any
+    const routes: Array<[string, (json: Json) => Json]> = [
+      [`/api/collections/${collection}`, (json) => json],
+      [`${library}/collections`, (json) => json.results.find((c: Json) => c.id === collection)],
+      [`/api/series/${seriesA}`, (json) => json],
+      [`${library}/series/${seriesA}`, (json) => json],
+      [`${library}/series`, (json) => json.results.find((s: Json) => s.id === seriesA)],
+      [`${library}/personalized`, (json) => json.find((shelf: Json) => shelf.id === 'recent-series').entities.find((s: Json) => s.id === seriesA)]
+    ]
+    const user = await t.userRow('user')
+    const setPermissions = (permissions: Record<string, unknown>) => t.deps.db.update(users).set({ permissions: { ...user.permissions!, ...permissions } }).where(eq(users.id, user.id))
+    const read = async () => Promise.all(routes.map(async ([url, pick]) => pick(await (await t.sendAs('user', 'GET', `${url}?limit=10&include=rssfeed`)).json())))
+
+    for (const entity of await read()) expect(entity.rssFeed.entityId).toBe(entity.id)
+    await setPermissions(explicitOff)
+    const restricted = await read()
+    for (const [i, entity] of restricted.entries()) expect([routes[i]![0], [collection, seriesA].includes(entity.id), entity.rssFeed ?? null]).toEqual([routes[i]![0], true, null])
+    expect(JSON.stringify(restricted)).not.toContain('feed-')
   })
 })
 
