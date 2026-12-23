@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { constants as zlibConstants, createBrotliCompress, createDeflate, createGzip, gzipSync } from 'node:zlib'
 import type { AppConfig } from '../../src/config'
-import { isBlockedAddress, ProtocolChangeError, safeFetch, SsrfBlockedError, type SafeFetchHooks } from '../../src/lib/safe-fetch'
+import { isBlockedAddress, ProtocolChangeError, safeFetch, safeFetchOk, SsrfBlockedError, type SafeFetchHooks } from '../../src/lib/safe-fetch'
 
 // @ts-expect-error legacy CommonJS, no types
 const ipaddr = (await import('../../../legacy/node_modules/ipaddr.js')).default as { isValid(ip: string): boolean; parse(ip: string): { range(): string } }
@@ -367,5 +367,18 @@ describe('safeFetch with the filter off', () => {
     expect(await (await safeFetch(`http://127.0.0.1:${port}/302`, {}, cfg)).text()).toBe('reached')
     const res = await safeFetch(`http://127.0.0.1:${port}/307`, {}, cfg)
     expect([res.status, res.headers.get('location')]).toEqual([307, '/ok'])
+  })
+})
+
+describe('safeFetchOk', () => {
+  test('safeFetchOk throws axios\'s status text and the protocol text', async () => {
+    const lookup = resolver({ 'pub.test': ['8.8.8.8'] })
+    const seen: Seen[] = []
+    const notFound = await safeFetchOk('http://pub.test/a', {}, GUARDED, { lookup, request: fakeHttp([{ status: 404, body: 'nope' }], seen) }).catch((e) => e)
+    expect(notFound.message).toBe('Request failed with status code 404')
+    const redirect = await safeFetchOk('http://pub.test/a', {}, GUARDED, { lookup, request: fakeHttp([{ status: 302, headers: { location: 'https://pub.test/b' } }], seen) }).catch((e) => e)
+    expect(redirect.message).toBe('Redirected request failed: Protocol "https:" not supported. Expected "http:"')
+    const ok = await safeFetchOk('http://pub.test/a', {}, GUARDED, { lookup, request: fakeHttp([{ status: 200, body: 'fine' }], seen) })
+    expect([ok.status, await ok.text()]).toEqual([200, 'fine'])
   })
 })
