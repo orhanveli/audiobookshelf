@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { useLibraryItemCount, usePersonalizedShelves, type SearchResultsBySection } from '@/api/bookshelf'
+import { bookshelfKeys, useLibraryItemCount, usePersonalizedShelves, type SearchResultsBySection } from '@/api/bookshelf'
 import { useCurrentLibrary } from '@/api/libraries'
+import { queryClient } from '@/api/query-client'
 import type { PersonalizedShelf, ShelfLibraryItem, ShelfSeries } from '@/api/types/bookshelf'
 import type { LibraryItem } from '@/api/types/library-item'
 import type { Author, MediaItemShare } from '@/api/types/misc'
@@ -208,6 +209,7 @@ export function BookShelfCategorized({ search = false, results }: BookShelfCateg
   useSocketEvent('item_removed', (libraryItem) => {
     mapShelves(['book', 'podcast'], (entities) => entities.filter((ent) => ent.id !== libraryItem.id))
     mapShelves(['series'], (entities) => entities.map((ent) => ({ ...ent, books: ent.books.filter((book) => book.id !== libraryItem.id) })))
+    void queryClient.invalidateQueries({ queryKey: bookshelfKeys.itemCount(currentLibraryId) })
   })
   useSocketEvent('items_updated', (items) => items.forEach(libraryItemUpdated))
   useSocketEvent('items_added', (libraryItems) => {

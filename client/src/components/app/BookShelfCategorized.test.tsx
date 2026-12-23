@@ -4,11 +4,15 @@ import { http, HttpResponse } from 'msw/http'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Constants } from '@/lib/constants'
 import { Page as SearchPage } from '@/pages/library/$library/search'
+import { SocketProvider } from '@/lib/socket'
 import { useSession } from '@/stores/session'
 import { LIBRARY_ID, makeBook, setupLibrary } from '@/test/bookshelf'
+import { sockets } from '@/test/fake-socket'
 import { apiPath, server } from '@/test/msw'
 import { renderWithProviders } from '@/test/render'
 import { BookShelfCategorized } from './BookShelfCategorized'
+
+vi.mock('socket.io-client', async () => (await import('@/test/fake-socket')).fakeSocketModule())
 
 const shelves = [
   { id: 'continue-listening', label: 'Continue Listening', labelStringKey: 'LabelContinueListening', type: 'book', entities: [makeBook()] },
@@ -101,6 +105,21 @@ describe('BookShelfCategorized', () => {
     expect(await screen.findByText('Nothing new here. Browse everything in your library.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute('href', `/library/${LIBRARY_ID}/bookshelf`)
     expect(screen.queryByText('Scan Library')).toBeNull()
+  })
+
+  test('removing the last item while no shelf shows turns the home into the empty library', async () => {
+    setupLibrary()
+    let total = 1
+    serveNoShelves(() => HttpResponse.json({ results: [], total }))
+    renderWithProviders(
+      <SocketProvider>
+        <BookShelfCategorized />
+      </SocketProvider>
+    )
+    expect(await screen.findByText('Nothing new here. Browse everything in your library.')).toBeInTheDocument()
+    total = 0
+    sockets.at(-1)!.trigger('item_removed', { id: '1', libraryId: LIBRARY_ID })
+    expect(await screen.findByText('Scan Library')).toBeInTheDocument()
   })
 
   test('the search page builds its shelves from /search?q=', async () => {
