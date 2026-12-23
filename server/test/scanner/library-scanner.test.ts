@@ -481,7 +481,6 @@ describe('changes while the folders are listed', () => {
 })
 
 describe('folders that cannot be read (#5843)', () => {
-
   test('a library folder that is gone: the scan fails with a clear error, nothing changes, lastScan stays', async () => {
     const s = await scanSetup()
     const second = await s.addFolder()
