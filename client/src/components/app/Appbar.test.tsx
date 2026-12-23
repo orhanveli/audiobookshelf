@@ -111,8 +111,25 @@ describe('batch bar', () => {
     expect(useUiStore.getState().modals.batchQuickMatch).toEqual({ kind: 'batchQuickMatch' })
   })
 
-  test('a user without update or delete permission and below admin sees no edit, delete or context menu', async () => {
-    signIn(makeUser('user', { permissions: { download: true, update: false, delete: false, upload: false, accessAllLibraries: true, accessAllTags: true, accessExplicitContent: true } }))
+  test('a user below admin with the download permission gets Download as the only menu entry', async () => {
+    signIn(makeUser('user'))
+    select('li1', 'li2')
+    const { user } = renderWithProviders(<Appbar />)
+    await user.click(await screen.findByRole('button', { name: 'More' }))
+    expect((await screen.findAllByRole('menuitem')).map((el) => el.textContent)).toEqual(['Download'])
+  })
+
+  test('an admin without the download permission gets no Download entry (the server refuses it)', async () => {
+    signIn(makeUser('admin', { permissions: { ...makeUser('admin').permissions, download: false } }))
+    select('li1')
+    const { user } = renderWithProviders(<Appbar />)
+    await user.click(await screen.findByRole('button', { name: 'More' }))
+    expect(await screen.findByText('Quick Match')).toBeInTheDocument()
+    expect(screen.queryByText('Download')).toBeNull()
+  })
+
+  test('a user without update, delete or download permission and below admin sees no edit, delete or context menu', async () => {
+    signIn(makeUser('user', { permissions: { download: false, update: false, delete: false, upload: false, accessAllLibraries: true, accessAllTags: true, accessExplicitContent: true } }))
     select('li1', 'li2')
     renderWithProviders(<Appbar />)
     expect(await screen.findByText('2 items selected')).toBeInTheDocument()

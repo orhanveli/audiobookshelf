@@ -55,9 +55,9 @@ export function Appbar() {
     contextMenuItems.push({ text: strings.ButtonQuickMatch, action: 'quick-match' })
     if (!isPodcastLibrary && selectedMediaItemsArePlayable) contextMenuItems.push({ text: strings.ButtonQuickEmbedMetadata, action: 'quick-embed' })
     contextMenuItems.push({ text: strings.ButtonReScan, action: 'rescan' })
-    // The limit keeps the download URL (36-char ids) under 2000 characters.
-    if (selectedMediaItems.length <= 40) contextMenuItems.push({ text: strings.LabelDownload, action: 'download' })
   }
+  // The limit keeps the download URL (36-char ids) under 2000 characters.
+  if (userCan(user, 'download') && selectedMediaItems.length <= 40) contextMenuItems.push({ text: strings.LabelDownload, action: 'download' })
 
   const cancelSelectionMode = () => {
     if (useUiStore.getState().processingBatch) return

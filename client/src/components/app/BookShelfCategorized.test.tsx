@@ -4,11 +4,15 @@ import { http, HttpResponse } from 'msw/http'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Constants } from '@/lib/constants'
 import { Page as SearchPage } from '@/pages/library/$library/search'
+import { SocketProvider } from '@/lib/socket'
 import { useSession } from '@/stores/session'
 import { LIBRARY_ID, makeBook, setupLibrary } from '@/test/bookshelf'
+import { sockets } from '@/test/fake-socket'
 import { apiPath, server } from '@/test/msw'
 import { renderWithProviders } from '@/test/render'
 import { BookShelfCategorized } from './BookShelfCategorized'
+
+vi.mock('socket.io-client', async () => (await import('@/test/fake-socket')).fakeSocketModule())
 
 const shelves = [
   { id: 'continue-listening', label: 'Continue Listening', labelStringKey: 'LabelContinueListening', type: 'book', entities: [makeBook()] },
@@ -30,6 +34,13 @@ afterEach(() => vi.unstubAllGlobals())
 
 function setHomeView(homeBookshelfView: number) {
   useSession.setState({ serverSettings: { ...useSession.getState().serverSettings, homeBookshelfView } as never })
+}
+
+function serveNoShelves(items: () => Response) {
+  server.use(
+    http.get(apiPath(`/api/libraries/${LIBRARY_ID}/personalized`), () => HttpResponse.json([])),
+    http.get(apiPath(`/api/libraries/${LIBRARY_ID}/items`), items)
+  )
 }
 
 describe('BookShelfCategorized', () => {
@@ -68,7 +79,7 @@ describe('BookShelfCategorized', () => {
 
   test('an empty library offers the scanner to admins', async () => {
     setupLibrary()
-    server.use(http.get(apiPath(`/api/libraries/${LIBRARY_ID}/personalized`), () => HttpResponse.json([])))
+    serveNoShelves(() => HttpResponse.json({ results: [], total: 0 }))
     const tasksRequested = vi.fn()
     server.use(
       http.get(apiPath('/api/tasks'), () => {
@@ -81,6 +92,34 @@ describe('BookShelfCategorized', () => {
     // Reads the cached tasks (legacy tasks store) without requesting them
     await new Promise((r) => setTimeout(r, 100))
     expect(tasksRequested).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['has items', () => HttpResponse.json({ results: [], total: 33 })],
+    ['cannot be counted', () => new HttpResponse(null, { status: 500 })]
+  ])('no shelves while the library %s: links to the library instead of calling it empty', async (_, items) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    setupLibrary()
+    serveNoShelves(items)
+    renderWithProviders(<BookShelfCategorized />)
+    expect(await screen.findByText('Nothing new here. Browse everything in your library.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute('href', `/library/${LIBRARY_ID}/bookshelf`)
+    expect(screen.queryByText('Scan Library')).toBeNull()
+  })
+
+  test('removing the last item while no shelf shows turns the home into the empty library', async () => {
+    setupLibrary()
+    let total = 1
+    serveNoShelves(() => HttpResponse.json({ results: [], total }))
+    renderWithProviders(
+      <SocketProvider>
+        <BookShelfCategorized />
+      </SocketProvider>
+    )
+    expect(await screen.findByText('Nothing new here. Browse everything in your library.')).toBeInTheDocument()
+    total = 0
+    sockets.at(-1)!.trigger('item_removed', { id: '1', libraryId: LIBRARY_ID })
+    expect(await screen.findByText('Scan Library')).toBeInTheDocument()
   })
 
   test('the search page builds its shelves from /search?q=', async () => {
