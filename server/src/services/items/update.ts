@@ -10,7 +10,7 @@ import { sanitize } from '../../lib/sanitize'
 import { getTitleIgnorePrefix, sortingPrefixes } from '../../lib/sorting'
 import type { Plan3Ports } from '../../ports'
 import { authorToOldJSON, authorToOldJSONExpanded } from '../../serializers/author'
-import { bookHasAudioTracks, bookHasMediaFiles } from '../../serializers/book'
+import { bookHasAudioTracks, bookHasMediaFiles, bookIncludedDuration } from '../../serializers/book'
 import { fileMetadataToJSON, getLibraryFileType } from '../../serializers/files'
 import { libraryItemToOldJSON } from '../../serializers/library-item'
 import type { FilterDataCache } from '../filter-data-cache'
@@ -183,7 +183,8 @@ export class ItemUpdateService {
     })
     updatedAudioFiles.sort((a, b) => a.index - b.index)
     media.audioFiles = updatedAudioFiles
-    await this.saveBook(media, { audioFiles: updatedAudioFiles })
+    media.duration = bookIncludedDuration(media)
+    await this.saveBook(media, { audioFiles: updatedAudioFiles, duration: media.duration })
     this.deps.ports.realtime.libraryItemEmitter('item_updated', item)
     return { kind: 'json', body: libraryItemToOldJSON(item) }
   }

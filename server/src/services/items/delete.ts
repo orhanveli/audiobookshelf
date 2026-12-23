@@ -9,7 +9,7 @@ import type { LibraryFileObject } from '../../db/json-types'
 import { authors, books, libraryItems, mediaProgresses, podcastEpisodes, podcasts, series, type UserRow } from '../../db/schema'
 import { logger } from '../../lib/logger'
 import type { Plan3Ports } from '../../ports'
-import { bookHasMediaFiles } from '../../serializers/book'
+import { bookHasMediaFiles, bookIncludedDuration } from '../../serializers/book'
 import type { CacheManager } from '../cache-manager'
 import type { FeedCore } from '../feed-core'
 import type { FilterDataCache } from '../filter-data-cache'
@@ -197,7 +197,8 @@ export class ItemDeleteService {
       let mediaChanges: Partial<typeof books.$inferInsert> | null = null
       if ((media.audioFiles ?? []).some((af) => af.ino === fileId)) {
         media.audioFiles = media.audioFiles!.filter((af) => af.ino !== fileId)
-        mediaChanges = { audioFiles: media.audioFiles }
+        media.duration = bookIncludedDuration(media)
+        mediaChanges = { audioFiles: media.audioFiles, duration: media.duration }
       } else if (media.ebookFile?.ino === fileId) {
         media.ebookFile = null
         mediaChanges = { ebookFile: null }
