@@ -16,6 +16,7 @@ import { libraryItemToOldJSONExpanded } from '../serializers/library-item'
 import { podcastEpisodeToOldJSONExpanded } from '../serializers/podcast'
 import type { LibraryItemExpanded } from '../services/library-items'
 import { removeMediaItemsFromPlaylists } from '../services/playlist-core'
+import type { AuthedUser } from '../services/tokens'
 import type { PodcastItem } from '../services/podcasts/check-new'
 import { downloadFile, downloadPodcastEpisode, type DownloadNet } from './download-episode'
 import { PodcastEpisodeDownload } from './episode-download'
@@ -124,11 +125,11 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     this.ctx.ports().realtime.emitter(event, data, (user) => checkCanAccessLibraryItem(user, item))
   }
 
-  getDownloadQueueDetails(libraryId?: string): DownloadQueueDetails {
-    const current = libraryId && this.current?.libraryId !== libraryId ? null : this.current
+  getDownloadQueueDetails(libraryId: string, user: AuthedUser): DownloadQueueDetails {
+    const isShown = (d: PodcastEpisodeDownload) => d.libraryId === libraryId && checkCanAccessLibraryItem(user, d.libraryItem)
     return {
-      currentDownload: current?.toJSONForClient(),
-      queue: this.queue.filter((d) => !libraryId || d.libraryId === libraryId).map((d) => d.toJSONForClient())
+      currentDownload: this.current && isShown(this.current) ? this.current.toJSONForClient() : undefined,
+      queue: this.queue.filter(isShown).map((d) => d.toJSONForClient())
     }
   }
 

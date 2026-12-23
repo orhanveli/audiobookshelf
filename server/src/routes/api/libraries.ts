@@ -158,7 +158,7 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
       const done = await writes.removeLibraryItemsWithIssues(c.get('user')!, c.get('library')!, cleanup())
       return sendStatus(c, done ? 200 : 403)
     })
-    .get('/libraries/:id/episode-downloads', requireLibraryAccess, (c) => json(c, deps.ports.podcastDownloads.getDownloadQueueDetails(c.get('library')!.id)))
+    .get('/libraries/:id/episode-downloads', requireLibraryAccess, (c) => json(c, deps.ports.podcastDownloads.getDownloadQueueDetails(c.get('library')!.id, c.get('user')!)))
     .patch('/libraries/:id/narrators/:narratorId', requireLibraryAccess, async (c) => answer(c, await writes.updateNarrator(c.get('user')!, c.get('library')!, c.req.param('narratorId'), c.get('body'))))
     .delete('/libraries/:id/narrators/:narratorId', requireLibraryAccess, async (c) => answer(c, await writes.removeNarrator(c.get('user')!, c.get('library')!, c.req.param('narratorId'))))
     .post('/libraries/:id/scan', requireLibraryAccess, (c) => {

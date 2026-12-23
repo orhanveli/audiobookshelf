@@ -63,6 +63,9 @@ async function until(condition: () => boolean): Promise<void> {
   }
 }
 
+/** A user who may open every library; the test podcast is explicit. */
+const user = (accessExplicitContent: boolean) => ({ type: 'user', isActive: true, permissions: { accessAllLibraries: true, accessAllTags: true, accessExplicitContent } }) as unknown as AuthedUser
+
 /** What a run of the fake ffmpeg does: exit with a code (writing the target), or run until it is aborted. */
 type Run = number | 'hang'
 
@@ -115,6 +118,7 @@ function setup(script: { runs?: Run[]; added?: (boolean | Error | Promise<boolea
     runs,
     adds,
     emits,
+    queueDetails: () => service.getDownloadQueueDetails('lib-1', user(true)),
     emitted: (event: string) => emits().filter(([e]) => e === event).map(([, data]) => data),
     finishedTasks: () => calls.filter((c) => c.port === 'tasks' && c.method === 'taskFinished').map((c) => (c.args[0] as { toJSON(): Record<string, unknown> }).toJSON()),
     idle: () => until(() => service.currentDownload() === null)
@@ -146,17 +150,17 @@ describe('queue', () => {
     expect<unknown>(t.service.currentDownload()).toEqual(started)
     expect<unknown>(t.service.getEpisodeDownloadsInQueue('item-1')).toEqual([queued])
     expect(t.service.getEpisodeDownloadsInQueue('item-2')).toEqual([])
-    expect<unknown>(t.service.getDownloadQueueDetails()).toEqual({ currentDownload: started, queue: [queued] })
+    expect<unknown>(t.queueDetails()).toEqual({ currentDownload: started, queue: [queued] })
   })
 
   test("getDownloadQueueDetails(libraryId) keeps only that library's downloads", async () => {
     const t = setup({ runs: ['hang'] })
     t.service.downloadEpisodes(await tempItem(), [episode('/1.mp3')])
     t.service.downloadEpisodes(await tempItem({ id: 'item-2', libraryId: 'lib-2' }), [episode('/2.mp3')])
-    const own = t.service.getDownloadQueueDetails('lib-1')
+    const own = t.service.getDownloadQueueDetails('lib-1', user(true))
     expect(own.currentDownload?.url).toBe(url('/1.mp3'))
     expect(own.queue).toEqual([])
-    const other = t.service.getDownloadQueueDetails('lib-2')
+    const other = t.service.getDownloadQueueDetails('lib-2', user(true))
     expect(other.currentDownload).toBeUndefined()
     expect(other.queue.map((d) => d.url)).toEqual([url('/2.mp3')])
   })
@@ -167,7 +171,7 @@ describe('queue', () => {
     t.service.downloadEpisodes(item, [episode('/1.mp3', 'One'), episode('/2.mp3', 'Two'), episode('/2.mp3', 'Two again'), episode('/1.mp3', 'One again')])
     // legacy names the running download in the first warning
     expect(lines('warn')).toEqual(['[PodcastManager] Episode already in queue: "One"', '[PodcastManager] Episode download already in progress for "One again"'])
-    expect(t.service.getDownloadQueueDetails().queue).toHaveLength(1)
+    expect(t.queueDetails().queue).toHaveLength(1)
     t.service.downloadEpisodes(await tempItem({ id: 'item-2' }), [episode('/1.mp3'), episode('/2.mp3')])
     expect(t.service.getEpisodeDownloadsInQueue('item-2')).toHaveLength(2)
   })
@@ -186,13 +190,13 @@ describe('queue', () => {
     t.service.downloadEpisodes(item, [episode('/2.mp3'), episode('/3.mp3')])
     t.service.downloadEpisodes(await tempItem({ id: 'item-2' }), [episode('/4.mp3')])
     t.service.clearDownloadQueue('item-1')
-    expect(t.service.getDownloadQueueDetails().queue.map((d) => d.url)).toEqual([url('/4.mp3')])
+    expect(t.queueDetails().queue.map((d) => d.url)).toEqual([url('/4.mp3')])
     // legacy checks the whole queue: an item with nothing queued still gets the event
     t.service.clearDownloadQueue('item-3')
     await until(() => cleared().length === 2)
     expect<unknown>(cleared()).toEqual(['item-1', 'item-3'])
     t.service.clearDownloadQueue()
-    expect(t.service.getDownloadQueueDetails().queue).toEqual([])
+    expect(t.queueDetails().queue).toEqual([])
     expect(cleared()).toHaveLength(2)
     expect(lines('info')).toEqual([
       '[PodcastManager] Clearing downloads in queue for item "item-1" (2)',
@@ -212,7 +216,6 @@ describe('queue', () => {
     t.service.clearDownloadQueue('item-1') // its item is only downloading, or not known here
     await until(() => t.emitted('episode_download_queue_cleared').length === 2)
 
-    const user = (accessExplicitContent: boolean) => ({ type: 'user', isActive: true, permissions: { accessAllLibraries: true, accessAllTags: true, accessExplicitContent } }) as unknown as AuthedUser
     const events = t.calls.filter((c) => c.method === 'emitter').map(({ args }) => {
       const filter = args[2] as ((u: AuthedUser) => boolean) | undefined
       return [args[0], filter?.(user(true)), filter?.(user(false))]
@@ -236,7 +239,7 @@ describe('queue', () => {
     const t = setup({ runs: ['hang'] })
     t.service.downloadEpisodes(await tempItem(), [episode('/1.mp3'), bad, episode('/2.mp3')])
     expect(t.service.currentDownload()?.url).toBe(url('/1.mp3'))
-    expect(t.service.getDownloadQueueDetails().queue).toEqual([])
+    expect(t.queueDetails().queue).toEqual([])
     expect(log.error.mock.calls).toEqual([['[PodcastManager] Failed to queue podcast episode downloads', expect.any(errorType)]])
   })
 })
@@ -258,7 +261,7 @@ describe('download', () => {
       ['episode_download_started', 'Two']
     ])
     expect(lines('info')).toEqual(['[PodcastManager] Successfully downloaded podcast episode "One"'])
-    expect(t.service.getDownloadQueueDetails()).toMatchObject({ currentDownload: { episodeDisplayTitle: 'Two' }, queue: [] })
+    expect(t.queueDetails()).toMatchObject({ currentDownload: { episodeDisplayTitle: 'Two' }, queue: [] })
   })
 
   test('the watcher ignores the item folder and the target path while downloading', async () => {
@@ -442,7 +445,7 @@ describe('stop', () => {
     await Bun.sleep(50)
     expect(t.calls.slice(callsBefore)).toEqual([])
     expect(requests.slice(requestsBefore)).toEqual([])
-    expect(t.service.getDownloadQueueDetails()).toEqual({ currentDownload: undefined, queue: [] })
+    expect(t.queueDetails()).toEqual({ currentDownload: undefined, queue: [] })
   }
 
   test('aborts the running ffmpeg: no retry, no event, nothing dequeued; later downloads are refused', async () => {

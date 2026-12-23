@@ -169,7 +169,8 @@ export interface DownloadQueueDetails {
  * Reads answer `toJSONForClient()` objects, the form every legacy caller sends.
  */
 export interface PodcastDownloadPort {
-  getDownloadQueueDetails(libraryId?: string): DownloadQueueDetails
+  /** The library's downloads of the podcasts that `user` may access (P3-R26; legacy answers all of them). */
+  getDownloadQueueDetails(libraryId: string, user: AuthedUser): DownloadQueueDetails
   /** `getEpisodeDownloadsInQueue(libraryItemId)` (`:36`): the item's queued downloads (A2 `?include=downloads`, A6 `/podcasts/:id/downloads`). */
   getEpisodeDownloadsInQueue(libraryItemId: string): EpisodeDownloadJSON[]
   /** `podcastManager.currentDownload` (A2 compares its `libraryItemId`), or null when nothing is downloading. */

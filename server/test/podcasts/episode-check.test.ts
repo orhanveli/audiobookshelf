@@ -3,13 +3,13 @@ import { eq } from 'drizzle-orm'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { libraryItems, podcasts } from '../../src/db/schema'
+import { libraryItems, podcasts, users } from '../../src/db/schema'
 import { logger } from '../../src/lib/logger'
 import type { RssPodcastEpisode } from '../../src/lib/podcast-feed'
 import type { PortContext } from '../../src/ports/context'
 import { PodcastDownloadService } from '../../src/podcasts/download-service'
 import type { PodcastItem } from '../../src/services/podcasts/check-new'
-import { makeApp, useTempDir } from '../auth/helpers'
+import { BASE, login, makeApp, useTempDir } from '../auth/helpers'
 import { recordingPorts } from '../helpers/recording-ports'
 import { rssEpisode } from './download-fixtures'
 
@@ -43,7 +43,7 @@ const lines = (level: keyof typeof log) => log[level].mock.calls.map((c) => c[0]
  */
 async function setup(feed: (RssPodcastEpisode[] | null)[] = [], opts: { maxFailed?: number; media?: Partial<typeof podcasts.$inferInsert> } = {}) {
   const rec = recordingPorts()
-  const { deps } = await makeApp({ ports: rec.ports })
+  const { app, deps } = await makeApp({ ports: rec.ports })
   const { id, mediaId } = (await deps.db.select().from(libraryItems).where(eq(libraryItems.mediaType, 'podcast')))[0]!
   await deps.db
     .update(podcasts)
@@ -63,6 +63,8 @@ async function setup(feed: (RssPodcastEpisode[] | null)[] = [], opts: { maxFaile
   const service = new PodcastDownloadService(ctx, { fetchHooks: { isBlocked: () => false } })
   services.push(service)
   return {
+    app,
+    ports: rec.ports,
     deps,
     service,
     item,
@@ -239,5 +241,28 @@ describe('runEpisodeCheck', () => {
     const start = Date.now()
     await hanging.service.stop()
     expect(Date.now() - start).toBeLessThan(5000)
+  })
+})
+
+describe('GET /libraries/:id/episode-downloads', () => {
+  test('answers only the downloads of podcasts the user may access', async () => {
+    const t = await setup([], { media: { explicit: true } })
+    t.ports.podcastDownloads = t.service
+    const found = (title: string) => rssEpisode({ title, enclosure: { url: `http://127.0.0.1:${silent.port}/${title}.mp3?token=secret` } })
+    t.service.downloadEpisodes(t.item, [found('One'), found('Two')])
+
+    const { id, permissions } = (await t.deps.db.select().from(users).where(eq(users.username, 'user')))[0]!
+    const { accessToken } = (await (await login(t.app, 'user')).json()).user
+    const get = async (accessExplicitContent: boolean) => {
+      await t.deps.db
+        .update(users)
+        .set({ permissions: { ...permissions!, accessAllLibraries: true, accessAllTags: true, accessExplicitContent } })
+        .where(eq(users.id, id))
+      const res = await t.app.request(`${BASE}/api/libraries/${t.item.libraryId}/episode-downloads`, { headers: { authorization: `Bearer ${accessToken}` } })
+      expect(res.status).toBe(200)
+      return res.json()
+    }
+    expect(await get(true)).toMatchObject({ currentDownload: { episodeDisplayTitle: 'One' }, queue: [{ episodeDisplayTitle: 'Two' }] })
+    expect(await get(false)).toEqual({ queue: [] })
   })
 })
