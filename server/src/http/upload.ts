@@ -26,7 +26,12 @@ async function discard(out: WriteStream, path: string): Promise<void> {
       out.destroy()
     })
   }
-  await unlink(path).catch(() => {}) // an empty file input is already gone
+  try {
+    await unlink(path)
+  } catch (error) {
+    // ENOENT: an empty file input is already gone
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') logger.warn(`[FileUpload] Failed to remove upload temp file "${path}": ${(error as Error).message}`)
+  }
 }
 
 /** express-fileupload's `moveFile`: when the rename fails, for any reason, the bytes go into `dest` in place. */
