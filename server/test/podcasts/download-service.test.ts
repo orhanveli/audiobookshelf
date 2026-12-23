@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
+import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { logger } from '../../src/lib/logger'
@@ -78,7 +79,8 @@ function setup(script: { runs?: Run[]; added?: (boolean | Error | Promise<boolea
       const outcome = script.runs?.[runs.length] ?? 0
       runs.push(run)
       if (outcome === 'hang') {
-        await new Promise<void>((resolve) => opts.signal!.addEventListener('abort', () => resolve(), { once: true }))
+        await writeFile(run.target, 'half')
+        if (!opts.signal!.aborted) await new Promise<void>((resolve) => opts.signal!.addEventListener('abort', () => resolve(), { once: true }))
         run.aborted = true
         return { code: null, signal: 'SIGKILL', killed: true, stderrTail: [] }
       }
@@ -345,12 +347,27 @@ describe('download', () => {
     expect(await readFile(t.adds[0]!.target, 'utf8')).toBe('tagged')
   })
 
-  test('an unexpected throw is logged, fails that download and does not block the queue', async () => {
+  test('a path that cannot be read as free is never written to: a dangling symlink stays as it is (upstream #1977)', async () => {
+    const t = setup()
+    const item = await tempItem()
+    const target = join(item.path!, 'gone', 'elsewhere.mp3')
+    await symlink(target, join(item.path!, 'One.mp3'))
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One')])
+    await t.idle()
+    const [finished] = t.emitted('episode_download_finished')
+    expect(finished).toMatchObject({ appendRandomId: true, failed: false })
+    expect((await readdir(item.path!)).sort()).toEqual([`One (${finished!.id}).mp3`, 'One.mp3'])
+    expect(await readlink(join(item.path!, 'One.mp3'))).toBe(target)
+  })
+
+  test('an unexpected throw is logged, fails that download and does not block the queue; the complete file stays', async () => {
     const boom = new Error('boom')
     const t = setup({ added: [boom] })
-    t.service.downloadEpisodes(await tempItem(), [episode('/1.mp3', 'One'), episode('/2.mp3', 'Two')])
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One'), episode('/2.mp3', 'Two')])
     await t.idle()
     expect(log.error.mock.calls).toEqual([['[PodcastManager] Podcast Episode download failed', boom]])
+    expect((await readdir(item.path!)).sort()).toEqual(['One.mp3', 'Two.mp3'])
     expect(t.emitted('episode_download_finished')).toMatchObject([{ failed: true }, { failed: false }])
   })
 
@@ -404,6 +421,7 @@ describe('stop', () => {
     await until(() => t.runs.length === 1)
     await expectQuietStop(t)
     expect(t.runs).toMatchObject([{ aborted: true }])
+    expect(await readdir(item.path!)).toEqual([]) // half an episode would be added by a later scan
 
     const calls = t.calls.length
     t.service.downloadEpisodes(item, [episode('/3.mp3')])
@@ -419,7 +437,7 @@ describe('stop', () => {
     expect(t.runs).toEqual([]) // ffmpeg never ran
   })
 
-  test('aborts the untagged retry, the partial file stays', async () => {
+  test('aborts the untagged retry and removes its partial file', async () => {
     const t = setup({ runs: [1] })
     const item = await tempItem()
     t.service.downloadEpisodes(item, [episode('/then-endless.mp3', 'One'), episode('/2.mp3')])
@@ -427,7 +445,33 @@ describe('stop', () => {
     await Bun.sleep(50) // into the body
     await expectQuietStop(t)
     expect(t.adds).toEqual([])
+    expect(await readdir(item.path!)).toEqual([])
+  })
+
+  test('removes only the file of the cut download, not the one that was there before', async () => {
+    const t = setup({ runs: ['hang'] })
+    const item = await tempItem()
+    await writeFile(join(item.path!, 'One.mp3'), 'mine')
+    t.service.downloadEpisodes(item, [episode('/endless.mp3', 'One')])
+    await until(() => t.runs.length === 1)
+    await expectQuietStop(t)
     expect(await readdir(item.path!)).toEqual(['One.mp3'])
+    expect(await readFile(join(item.path!, 'One.mp3'), 'utf8')).toBe('mine')
+  })
+
+  test('storage that hangs while the partial file is removed does not hold up the stop', async () => {
+    const remove = spyOn(fsPromises, 'rm').mockImplementation(() => new Promise(() => {}))
+    try {
+      const t = setup({ runs: ['hang'] })
+      t.service.downloadEpisodes(await tempItem(), [episode('/endless.mp3')])
+      await until(() => t.runs.length === 1)
+      const start = Date.now()
+      await t.service.stop()
+      expect(remove).toHaveBeenCalledTimes(1)
+      expect(Date.now() - start).toBeLessThan(3000)
+    } finally {
+      remove.mockRestore()
+    }
   })
 
   test('waits for an episode being added, then emits nothing', async () => {
