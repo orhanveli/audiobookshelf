@@ -30,6 +30,8 @@ const mediaTables = ['libraryItems', 'books', 'authors', 'bookAuthors', 'series'
 // Response and row values written at request time or created with a random id (allowed: they cannot match).
 const itemStamp = ['/libraryItem/updatedAt']
 const stamped = (table: string, row: number) => [`/${table}/${row}/updatedAt`]
+// Upstream #5311: legacy keeps the duration when a track is disabled (porting/items.md; pinned in test/items/delete.test.ts)
+const BOOK1_DURATION = '/books/2/duration'
 const fresh = (table: string, row: number, cols = ['id', 'createdAt', 'updatedAt']) => cols.map((col) => `/${table}/${row}/${col}`)
 const deleteTables = ['libraryItems', 'books', 'podcasts', 'podcastEpisodes', 'authors', 'bookAuthors', 'series', 'bookSeries', 'feeds', 'feedEpisodes', 'mediaProgresses', 'playlistMediaItems']
 // P2-R47: legacy destroys the book without awaiting, so its author check can race and keep an author left with no book; the port always removes it (test/items/delete.test.ts)
@@ -226,7 +228,7 @@ export const cases: ContractCase[] = [
     mutates: true,
     pairGroup: 'items-write-book1',
     dbTables: ['books'],
-    allow: [...stamped('books', 2)]
+    allow: [...stamped('books', 2), BOOK1_DURATION]
   },
   {
     name: 'items: drop the Book 1 series as admin (Series A removed)',
@@ -237,7 +239,7 @@ export const cases: ContractCase[] = [
     mutates: true,
     pairGroup: 'items-write-book1',
     dbTables: mediaTables.concat('feeds'),
-    allow: [...itemStamp, ...stamped('libraryItems', 3), ...stamped('books', 2)]
+    allow: [...itemStamp, ...stamped('libraryItems', 3), ...stamped('books', 2), BOOK1_DURATION]
   },
   { name: 'items: delete Book 1 as admin (403, no delete permission)', method: 'DELETE', path: `/api/items/${book1}`, as: 'admin' },
   { name: 'items: delete Book 1 as tagged (403, hidden)', method: 'DELETE', path: `/api/items/${book1}`, as: 'tagged' },
