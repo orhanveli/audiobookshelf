@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { isUUID } from '../lib/legacy-utils'
 import { resizeImage } from '../lib/image-resize'
 import { logger } from '../lib/logger'
+import type { FfmpegRunner } from '../media/ffmpeg'
 
 /** A status for the route's `sendStatus`, or the cached (or freshly written) file to pipe. */
 export type CacheResult = { status: 400 | 404 | 500 } | { path: string; contentType: string }
@@ -15,7 +16,7 @@ export interface CacheOptions {
 
 export interface CacheManagerDeps {
   metadataPath: string
-  ffmpegPath?: string
+  media: FfmpegRunner
   /** `LibraryItem.getCoverPath`. */
   getCoverPath(libraryItemId: string): Promise<string | null>
   /** `Author.findByPk(id).imagePath`; null for an unknown author. */
@@ -73,7 +74,7 @@ export class CacheManager {
 
     const source = await sourcePath()
     if (!source || !existsSync(source)) return { status: 404 }
-    if (!(await (this.deps.resize ?? resizeImage)(source, path, width, height, this.deps.ffmpegPath))) return { status: 500 }
+    if (!(await (this.deps.resize ?? resizeImage)(source, path, width, height, this.deps.media))) return { status: 500 }
     return { path, contentType }
   }
 
