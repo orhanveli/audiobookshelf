@@ -69,6 +69,19 @@ describe('oracle: groupFileItemsIntoLibraryItemDirs', () => {
   }
 })
 
+// Security fix (porting/scanner.md): legacy finds the member every object inherits and throws, which stops its process on a watcher batch.
+test.each(['constructor', 'toString', 'valueOf', '__proto__'])('a folder named %s is grouped like any other', (name) => {
+  const media = [`${name}/a.mp3`, `${name}/b.mp3`, `Author/${name}/a.mp3`, `${name}2/CD1/a.mp3`].map(toItem)
+  expect(() => legacy.groupFileItemsIntoLibraryItemDirs('book', media, false)).toThrow(TypeError)
+  expect(Object.entries(groupFileItemsIntoLibraryItemDirs('book', [...media, toItem(`${name}/cover.jpg`)], false))).toEqual([
+    [name, ['a.mp3', 'b.mp3', 'cover.jpg']],
+    [`Author/${name}`, ['a.mp3']],
+    [`${name}2`, ['CD1/a.mp3']]
+  ])
+  // Without a media file there is no group to join.
+  expect(Object.keys(groupFileItemsIntoLibraryItemDirs('book', [toItem(`${name}/cover.jpg`)], false))).toEqual([])
+})
+
 describe('oracle: getDataFromMediaDir', () => {
   const relPaths = [
     'Title',

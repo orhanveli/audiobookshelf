@@ -30,6 +30,7 @@ export const checkFilepathIsAudioFile = (path: string): boolean => getLibraryFil
 /**
  * Files by library item folder: `{ 'Author/Book': ['CD1/1.mp3', 'cover.jpg'] }`. A media file in the root is an item of its own, with its
  * name in place of the list (typed as legacy's JSDoc has it). `includeNonMediaFiles` lets a cover or metadata file make a group (watcher).
+ * The result has no prototype, so a folder named `constructor` is only a key; a `{ ...copy }` has one again.
  */
 export function groupFileItemsIntoLibraryItemDirs(mediaType: 'book' | 'podcast', fileItems: FilePathItem[], audiobooksOnly: boolean, includeNonMediaFiles = false): Record<string, string[]> {
   const mediaFileItems: FilePathItem[] = []
@@ -42,7 +43,7 @@ export function groupFileItemsIntoLibraryItemDirs(mediaType: 'book' | 'podcast',
     else otherFileItems.push(item)
   }
 
-  const groups: Record<string, string[]> = {}
+  const groups: Record<string, string[]> = Object.create(null)
   for (const item of mediaFileItems) {
     const dirparts = item.reldirpath.split('/').filter(Boolean)
     if (!dirparts.length) {

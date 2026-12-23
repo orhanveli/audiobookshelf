@@ -1,11 +1,11 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, describe, expect, setSystemTime, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { libraries, libraryFolders } from '../../src/db/schema'
-import { LogLevel } from '../../src/lib/logger'
+import { logger, LogLevel } from '../../src/lib/logger'
 import { LibraryScan, ScanLogger } from '../../src/scanner/scan-log'
 import type { LibraryWithFolders } from '../../src/services/libraries'
 import { FIXTURE_DB } from '../auth/helpers'
@@ -116,6 +116,39 @@ describe('LibraryScan', () => {
       return JSON.stringify([scan.scanResults, scan.resultStats, scan.elapsedTimestamp])
     })
     expect(results[0]).toBe(results[1]!)
+  })
+})
+
+describe('oracle: a verbose log also writes to the server log', () => {
+  /** The arguments of the DEBUG lines written while `log` is verbose, and nothing when it is not. */
+  function debugLines(log: LegacyLog | LibraryScan | ScanLogger): unknown[][] {
+    const debug = spyOn(console, 'debug').mockImplementation(() => {})
+    try {
+      log.addLog(LogLevel.INFO, 'quiet')
+      expect(debug).not.toHaveBeenCalled()
+      log.verbose = true
+      log.addLog(LogLevel.INFO, 'one', 2, { three: 3 })
+      return debug.mock.calls.map(([prefix, ...args]) => [String(prefix).replace(/^\[[^\]]+\] /, ''), ...args])
+    } finally {
+      debug.mockRestore()
+    }
+  }
+  beforeAll(() => logger.useLevel(() => LogLevel.DEBUG))
+  afterAll(() => logger.useLevel(() => LogLevel.INFO))
+
+  test('LibraryScan', () => {
+    const [port, legacy] = bothScans()
+    const lines = debugLines(port)
+    expect(lines).toEqual(debugLines(legacy))
+    expect(lines).toEqual([['DEBUG:', '[LibraryScan] "Books":', 'one', 2, { three: 3 }]])
+  })
+
+  test('ScanLogger', () => {
+    const [port, legacy] = [new ScanLogger(), new LegacyScanLogger()]
+    for (const log of [port, legacy]) log.setData('libraryItem', 'Item')
+    const lines = debugLines(port)
+    expect(lines).toEqual(debugLines(legacy))
+    expect(lines).toEqual([['DEBUG:', '[Scan] "Item":', 'one', 2, { three: 3 }]])
   })
 })
 

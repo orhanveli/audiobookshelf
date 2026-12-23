@@ -163,7 +163,7 @@ export function parseOpfMetadataJson(json: XmlNode): OpfMetadata | null {
 
   const metadataMeta: XmlNode[] | undefined = prefix ? metadata[`${prefix}:meta`] || metadata.meta : metadata.meta
 
-  metadata.meta = {}
+  metadata.meta = Object.create(null) // keyed by names from the file
   if (metadataMeta?.length) {
     metadataMeta.forEach((meta) => {
       if (meta?.['$']?.name) {

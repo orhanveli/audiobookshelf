@@ -62,6 +62,14 @@ describe('oracle: same results as legacy', () => {
     expect(opf!.description).not.toMatch(/<|onerror|javascript:/)
   })
 
+  test('meta tags named like members every object inherits: same result as legacy, kept as plain keys', async () => {
+    const names = ['__proto__', 'constructor', 'toString', 'calibre:series']
+    const json = () => ({ package: { metadata: [{ 'dc:title': ['T'], meta: names.map((name) => ({ $: { name, content: 'x' } })) }] } })
+    const parsed = json()
+    expect(parseOpfMetadataJson(parsed)).toEqual(legacyOpf.parseOpfMetadataJson(json()) as ReturnType<typeof parseOpfMetadataJson>)
+    expect(Object.keys(parsed.package.metadata[0]!.meta)).toEqual(names)
+  })
+
   test('book-no-title.opf: no title, no throw', async () => {
     const opf = await parseOpfMetadataXML(fixture('book-no-title.opf'))
     expect(opf!.title).toBeNull()
