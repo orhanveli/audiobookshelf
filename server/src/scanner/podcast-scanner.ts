@@ -1,6 +1,6 @@
 // Legacy scanner/PodcastScanner.js: adds a podcast found on disk, and updates one that changed.
-import { readdir, rm, stat } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { readdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import { eq, inArray } from 'drizzle-orm'
 import type { AudioFileObject, LibrarySettings } from '../db/json-types'
 import { libraryItems, mediaProgresses, podcastEpisodes, podcasts, type LibraryItemRow, type PodcastEpisodeRow, type PodcastRow } from '../db/schema'
@@ -39,16 +39,12 @@ async function findUnreadPath(data: LibraryItemScanData): Promise<string | null>
   // In a renamed folder, a replaced file (new path and inode) is both removed and found.
   const found = new Set(data.libraryFiles.map((file) => file.metadata.relPath))
   const files = data.audioLibraryFilesRemoved.map((file) => file.metadata.relPath).filter((file) => !found.has(file))
-  const listed = new Set((await recurseFiles(data.path)).map((file) => file.path))
-  const isRead = (read: Promise<unknown>) => read.then(() => true, (error: NodeJS.ErrnoException) => error.code === 'ENOENT' || error.code === 'ENOTDIR')
-  const folders = new Set<string>()
-  for (const file of files) {
-    if (listed.has(file) || !(await isRead(stat(join(data.path, file))))) return join(data.path, file)
-    // The scan leaves out everything below a folder it cannot list.
-    for (let folder = dirname(file); folder !== '.' && folder !== '/'; folder = dirname(folder)) folders.add(join(data.path, folder))
-  }
-  for (const folder of folders) if (!(await isRead(readdir(folder)))) return folder
-  return null
+  const listing = await recurseFiles(data.path)
+  const listed = new Set(listing.files.map((file) => file.path))
+  // The scan leaves out everything below a folder it cannot list.
+  const unread = listing.unread.map(({ path }) => path)
+  const inDoubt = files.map((file) => (listed.has(file) ? file : unread.find((path) => !path || file === path || file.startsWith(path + '/')))).find((path) => path !== undefined)
+  return inDoubt === undefined ? null : join(data.path, inDoubt)
 }
 
 export class PodcastScanner {

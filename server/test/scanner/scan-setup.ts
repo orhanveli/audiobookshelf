@@ -58,7 +58,7 @@ export async function setup(serverSettings: object = {}, librarySettings: Librar
   /** What is on disk, as legacy `LibraryScanner.scanFolder` lists it. */
   const found = async () => {
     const items: LibraryItemScanData[] = []
-    for (const [path, files] of Object.entries(groupFileItemsIntoLibraryItemDirs(mediaType, await recurseFiles(dir), !!settings.audiobooksOnly))) {
+    for (const [path, files] of Object.entries(groupFileItemsIntoLibraryItemDirs(mediaType, (await recurseFiles(dir)).files, !!settings.audiobooksOnly))) {
       const isFile = (files as unknown) === path
       const data = isFile ? { path: join(dir, path), relPath: path, mediaMetadata: { title: basename(path, '.m4b') } } : getDataFromMediaDir(mediaType, dir, path, false)
       const stats = await getFileTimestampsWithIno(data.path)
