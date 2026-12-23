@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { series, users } from '../../src/db/schema'
 import type { Plan3Ports } from '../../src/ports'
@@ -87,6 +87,31 @@ describe('item writes (legacy LibraryItemController)', () => {
     // control: the same user and permissions on visible items only pass, so the 403 above is the access check
     expect((await send('tagged', 'POST', '/items/batch/update', [{ id: ids.ebook, mediaPayload: { tags: ['x'] } }])).status).toBe(200)
     expect((await send('tagged', 'POST', '/items/batch/delete', { libraryItemIds: [ids.ebook] })).status).toBe(200)
+  })
+
+  // Upstream #5423: legacy checks only the admin role here.
+  test('batch scan and batch quick match refuse an admin who cannot see one of the items (403), before starting anything', async () => {
+    const { ports, calls } = recordingPorts()
+    const { send, ids, deps } = await setup(ports)
+    const match = spyOn(deps.areas.metadata, 'quickMatchLibraryItem').mockResolvedValue({ warning: 'none' })
+    const podcastLibrary = (await deps.libraryItems.getExpandedById(ids.podcast))!.libraryId!
+    const admin = (await deps.db.select().from(users).where(eq(users.username, 'admin')))[0]!
+    await deps.db
+      .update(users)
+      .set({ permissions: { ...admin.permissions!, accessAllLibraries: false, librariesAccessible: [podcastLibrary] } })
+      .where(eq(users.id, admin.id))
+    const scanned = () => calls.filter((c) => c.method === 'scanLibraryItem').map((c) => c.args[0])
+    for (const path of ['/items/batch/scan', '/items/batch/quickmatch']) {
+      expect((await send('admin', 'POST', path, { libraryItemIds: [ids.podcast, ids.solo] })).status).toBe(403)
+    }
+    await Bun.sleep(20)
+    expect(scanned()).toEqual([])
+    expect(match).not.toHaveBeenCalled()
+    // control: the visible item alone passes
+    for (const path of ['/items/batch/scan', '/items/batch/quickmatch']) expect((await send('admin', 'POST', path, { libraryItemIds: [ids.podcast] })).status).toBe(200)
+    for (let i = 0; i < 100 && !calls.some((c) => c.method === 'clientEmitter'); i++) await Bun.sleep(10)
+    expect(scanned()).toEqual([ids.podcast])
+    expect(match).toHaveBeenCalledTimes(1)
   })
 
   test('the inputs on which legacy exits the process answer crash from the service, after the earlier writes (P2-R26)', async () => {
