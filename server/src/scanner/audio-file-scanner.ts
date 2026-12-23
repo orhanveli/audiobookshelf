@@ -180,7 +180,7 @@ export class AudioFileScanner {
   }
 
   /** Metadata from the first file's tags, and chapters from all files. */
-  setBookMetadataFromAudioMetaTags(bookTitle: string, audioFiles: AudioFileObject[], bookMetadata: BookScanMetadata, log: ScanLog): void {
+  setBookMetadataFromAudioMetaTags(audioFiles: AudioFileObject[], bookMetadata: BookScanMetadata, log: ScanLog): void {
     const { metaTags } = audioFiles[0]!
     for (const { key, isAltTag, value } of readTags(metaTags, BOOK_TAGS)) {
       if (key === 'narrators' || key === 'authors') {
@@ -195,7 +195,7 @@ export class AudioFileScanner {
       }
     }
 
-    const chapters = this.getBookChaptersFromAudioFiles(bookTitle, audioFiles, log)
+    const chapters = this.getBookChaptersFromAudioFiles(audioFiles, log)
     if (chapters.length) bookMetadata.chapters = chapters
   }
 
@@ -226,7 +226,7 @@ export class AudioFileScanner {
   }
 
   /** From OverDrive markers, else the chapters embedded in the files, else (with several files) one chapter for each file. */
-  getBookChaptersFromAudioFiles(bookTitle: string, audioFiles: AudioFileObject[], log: ScanLog): ChapterObject[] {
+  getBookChaptersFromAudioFiles(audioFiles: AudioFileObject[], log: ScanLog): ChapterObject[] {
     const overdriveChapters = parseOverdriveMediaMarkersAsChapters(audioFiles)
     if (overdriveChapters?.length) {
       log.addLog(LogLevel.DEBUG, 'Overdrive Media Markers and preference found! Using these for chapter definitions')
@@ -243,7 +243,7 @@ export class AudioFileScanner {
       log.addLog(LogLevel.DEBUG, `setChapters: Using embedded chapters from all audio files ${first!.metadata?.path}`)
       return joinEmbeddedChapters(audioFiles, log)
     }
-    return second ? chapterPerFile(bookTitle, audioFiles) : []
+    return second ? chapterPerFile(audioFiles) : []
   }
 }
 
@@ -283,9 +283,9 @@ function joinEmbeddedChapters(audioFiles: AudioFileObject[], log: ScanLog): Chap
   return chapters
 }
 
-/** Titled by the title tags when every file has one, all differ and none is the book's title; else by file name. */
-function chapterPerFile(bookTitle: string, audioFiles: AudioFileObject[]): ChapterObject[] {
-  const titleTags = new Set(audioFiles.map((af) => af.metaTags?.tagTitle).filter((title) => title && title !== bookTitle))
+/** Titled by the title tags when every file has one and all differ; else by file name. */
+function chapterPerFile(audioFiles: AudioFileObject[]): ChapterObject[] {
+  const titleTags = new Set(audioFiles.map((af) => af.metaTags?.tagTitle).filter(Boolean))
   const useTitleTags = titleTags.size === audioFiles.length
 
   const chapters: ChapterObject[] = []
