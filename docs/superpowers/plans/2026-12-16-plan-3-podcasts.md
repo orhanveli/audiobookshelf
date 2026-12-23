@@ -14,7 +14,7 @@
 
 ## Area constraints (on top of the index's Global Constraints)
 
-- Carried and bound here: P2-R40 (every episode download fetch passes `stopOnProtocolChange: true`, no http→https retry); A6.3 ruling (a) (`runEpisodeCheck` calls `deps.areas.podcasts.checkNew.checkPodcastForNewEpisodes(item, dateToCheckForEpisodesAfter, item.media.maxNewEpisodesToDownload)`); A6.3 ruling (b) and the roadmap's queue-wide check (`clearDownloadQueue` returns when the whole queue is empty, emits `episode_download_queue_cleared` with the item id only when given an id); pending cases `podcasts: opml create as admin`, `podcasts: download episodes as admin`.
+- Carried and bound here: P2-R40 (every episode download fetch passes `stopOnProtocolChange: true`, no http→https retry; **reversed 2026-12-23, upstream #5230:** episode, cover and author image downloads follow such redirects, every hop's address checked, so every mention of P2-R40, `stopOnProtocolChange` and the protocol text for `safeFetchOk` below is out of date); A6.3 ruling (a) (`runEpisodeCheck` calls `deps.areas.podcasts.checkNew.checkPodcastForNewEpisodes(item, dateToCheckForEpisodesAfter, item.media.maxNewEpisodesToDownload)`); A6.3 ruling (b) and the roadmap's queue-wide check (`clearDownloadQueue` returns when the whole queue is empty, emits `episode_download_queue_cleared` with the item id only when given an id); pending cases `podcasts: opml create as admin`, `podcasts: download episodes as admin`.
 - Log lines keep legacy's text and prefixes (`[PodcastManager]`, `[FfmpegHelpers]`, `[ffmpegHelpers]`, `[fileUtils]`); levels as legacy.
 - Every outbound request goes through `safeFetch` (`lib/safe-fetch.ts`) with `ctx.config.ssrf`; tests inject `SafeFetchHooks` through the service's second constructor argument (as `services/items/covers.ts` does).
 - Port methods that legacy calls without `await` (`downloadEpisodes`, `createPodcastsFromFeedUrls`) return at once; their async work never rejects unhandled: an unexpected throw is logged with `logger.error` and the server keeps running (P2-R26 rule; one row in `server/porting/podcasts.md`, PD2).
@@ -56,7 +56,7 @@ One worker, in this order: PD1 → PD2 → PD4, then, once SC1 has merged into `
    *  `ProtocolChangeError` to legacy's follow-redirects text (P2-R40). `services/items/covers.ts#downloadImageFile` uses it too. */
   export function safeFetchOk(url: string, init: RequestInit & { timeoutMs?: number }, cfg: AppConfig['ssrf'], hooks?: SafeFetchHooks): Promise<Response>
   ```
-  (always `stopOnProtocolChange: true`; the mapping is moved from `covers.ts:189-195`, not copied).
+  (always `stopOnProtocolChange: true`; the mapping is moved from `covers.ts:189-195`, not copied). **Reversed by upstream #5230:** neither the flag nor the mapping exists any more; redirects between http and https are followed.
 - Produces (`podcasts/episode-download.ts`):
   ```ts
   /** Legacy `objects/PodcastEpisodeDownload`. */
