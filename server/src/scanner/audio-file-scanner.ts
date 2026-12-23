@@ -274,6 +274,9 @@ function seriesFromTags(value: string, seriesPart: string | undefined, log: Scan
   return [{ name: value, sequence: seriesPart || null }]
 }
 
+/** A file may hold the previous and next chapters with almost no duration (https://github.com/advplyr/audiobookshelf/issues/3361). */
+const isTooShort = (c: ChapterObject) => c.end - c.start < 0.1
+
 const sameChapters = (a: AudioFileObject, b: AudioFileObject) => a.chapters.length === b.chapters?.length && a.chapters.every((c, i) => c.title === b.chapters[i]!.title && c.start === b.chapters[i]!.start)
 
 /**
@@ -282,7 +285,7 @@ const sameChapters = (a: AudioFileObject, b: AudioFileObject) => a.chapters.leng
  */
 function withChaptersInsideFiles(audioFiles: AudioFileObject[]): AudioFileObject[] {
   const [first, second] = audioFiles.filter((af) => af.chapters?.length)
-  const wholeBook = (first && second && sameChapters(first, second)) || audioFiles.some((af) => af.duration && af.chapters?.some((c) => c.start >= af.duration!))
+  const wholeBook = (first && second && sameChapters(first, second)) || audioFiles.some((af) => af.duration && af.chapters?.some((c) => c.start >= af.duration! && !isTooShort(c)))
   return audioFiles.map((af) => ({ ...af, chapters: wholeBook ? [] : (af.chapters ?? []).map((c) => ({ ...c, end: Math.min(c.end, af.duration || c.end) })) }))
 }
 
@@ -300,8 +303,7 @@ function joinChapters(audioFiles: AudioFileObject[], log: ScanLog): ChapterObjec
     if (!duration) continue
     const countBefore = chapters.length
     embedded?.forEach((c, i) => {
-      // A file may hold the previous and next chapters with almost no duration (https://github.com/advplyr/audiobookshelf/issues/3361)
-      if (c.end - c.start < 0.1) {
+      if (isTooShort(c)) {
         log.addLog(LogLevel.WARN, `Audio file "${metadata.filename}" Chapter "${c.title}" (index ${i}) has invalid duration of ${c.end - c.start} seconds. Skipping this chapter.`)
         return
       }

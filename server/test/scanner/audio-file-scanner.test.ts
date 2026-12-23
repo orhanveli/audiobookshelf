@@ -366,6 +366,9 @@ describe('oracle: getBookChaptersFromAudioFiles', () => {
     }
     // An end a little past the file's own is cut there.
     expect(run(scanner, [intro, embedded('1', [0, 5, 'A'], [5, 10.02, 'B'])]).map((c) => [c.start, c.end, c.title])).toEqual([[0, 3, 'Intro'], [3, 8, 'A'], [8, 13, 'B']])
+    // The next chapter with almost no duration, at the file's very end, does not make it the whole book's list.
+    const split = [intro, embedded('1', [0, 4, 'C1'], [4, 10, 'C2'], [10, 10.02, 'C3']), embedded('2', [0, 0.05, 'C2'], [0.05, 10, 'C3'])]
+    expect(run(scanner, split).map((c) => [c.start, c.end, c.title])).toEqual([[0, 3, 'Intro'], [3, 7, 'C1'], [7, 13, 'C2'], [13.05, 23, 'C3']])
     // A file whose chapters are all too short to use counts as one without any.
     expect(run(scanner, [intro, embedded('1', [0, 0.05, 'x']), embedded('2', [0, 10, 'Real'])]).map((c) => [c.start, c.end, c.title])).toEqual([[0, 3, 'Intro'], [3, 13, '1'], [13, 23, 'Real']])
   })
