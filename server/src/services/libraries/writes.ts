@@ -7,6 +7,7 @@ import { canAccessLibrary } from '../../auth/library-access'
 import type { Db } from '../../db'
 import { bookAuthors, bookSeries, books, collections, customMetadataProviders, libraries, libraryFolders, libraryItems, playbackSessions, podcastEpisodes, podcasts, type LibraryRow, type UserRow } from '../../db/schema'
 import type { LibrarySettings } from '../../db/json-types'
+import { cronValidate } from '../../lib/cron-validate'
 import { logger } from '../../lib/logger'
 import type { Plan3Ports, PortResult } from '../../ports'
 import { libraryToOldJSON } from '../../serializers/library'
@@ -22,6 +23,7 @@ export type LibraryItemCleanup = Pick<ItemsArea, 'handleDeleteLibraryItem' | 'ch
 type Json = Record<string, any>
 export type WriteResult<T = unknown> = PortResult<T>
 const bad = (message: string): WriteResult<never> => ({ ok: false, status: 400, message })
+const INVALID_SCAN_CRON = 'Invalid request. Settings "autoScanCronExpression" must be a valid cron expression'
 const forbidden: WriteResult<never> = { ok: false, status: 403 }
 
 /** Legacy `Library.getDefaultLibrarySettingsForMediaType`. */
@@ -105,6 +107,7 @@ export class LibraryWritesService {
         } else if (key === 'autoScanCronExpression' || key === 'podcastSearchRegion') {
           if (!value) continue
           if (typeof value !== 'string') return bad(`Invalid request. Settings "${key}" must be a string`)
+          if (key === 'autoScanCronExpression' && !cronValidate(value)) return bad(INVALID_SCAN_CRON)
           settings[key] = value
         } else if (key === 'markAsFinishedPercentComplete' || key === 'markAsFinishedTimeRemaining') {
           if (value !== null && isNaNLike(value)) return bad(`Invalid request. Setting "${key}" must be a number`)
@@ -251,6 +254,10 @@ export class LibraryWritesService {
             return bad(`Invalid request. Settings "${key}" must be a string`)
           }
           if (value !== updatedSettings[key]) {
+            if (key === 'autoScanCronExpression' && value && !cronValidate(value)) {
+              logger.error(`[LibraryController] ${INVALID_SCAN_CRON}`)
+              return bad(INVALID_SCAN_CRON)
+            }
             if (key === 'autoScanCronExpression') hasUpdatedScanCron = true
             hasUpdates = true
             updatedSettings[key] = value

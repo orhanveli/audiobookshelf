@@ -30,3 +30,4 @@ Plan 1 Task 9 (libraries read endpoints); Plan 2 A1 adds its rows here.
 
 ### No `episodes-recently-added` shelf (A1.3, plan note)
 The A1 plan text lists an `episodes-recently-added` shelf for podcast libraries. Legacy has none (`LibraryItem.getPersonalizedShelves` builds `continue-listening`, `newest-episodes`, `recently-added`, `listen-again` for podcasts), so the port has none either: legacy wins.
+| Invalid `autoScanCronExpression` (upstream #5831) | `POST /libraries` and `PATCH /libraries/:id` save any string; the `PATCH` then throws, and the next start of the server fails. | An invalid expression is a 400 (`Invalid request. Settings "autoScanCronExpression" must be a valid cron expression`) and nothing is saved. An empty string and null stay allowed, and a stored invalid value sent back unchanged does not block the other settings. | Owner ruling on upstream issues, 2026-12-23. Pinned in `test/libraries/writes.test.ts`. |
