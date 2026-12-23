@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import Watcher, { type WatcherOptions } from '../../src/lib/watcher'
@@ -43,7 +43,10 @@ beforeEach(async () => {
   await new Promise<void>((ready) => watcher.on('ready', ready))
 })
 
-afterEach(() => watcher.close())
+afterEach(() => {
+  watcher.close()
+  rmSync(root, { recursive: true, force: true })
+})
 
 // The watcher takes a rejected stat for a missing path, so a slow or wrong rejection here is silent.
 test('stat of a missing path rejects at once with ENOENT', async () => {
@@ -92,7 +95,16 @@ describe('vendored watcher', () => {
     const file = join(dir, 'new.mp3')
     writeFileSync(file, 'new')
     await until(() => seen('add', file))
-  })
+  }, 15_000)
+
+  test('a renamed folder is still watched', async () => {
+    const dir = join(root, 'renamed')
+    renameSync(sub, dir)
+    await Bun.sleep(3000) // past `renameTimeout`, so the folder is re-watched under its new name
+    const file = join(dir, 'new.mp3')
+    writeFileSync(file, 'new')
+    await until(() => seen('add', file))
+  }, 15_000)
 
   test('close stops events and leaves no handle', async () => {
     const script = `
