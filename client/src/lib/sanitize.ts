@@ -59,11 +59,10 @@ export function sanitizeSlug(str: string | null | undefined): string {
   }
 
   return str
-    .replace('.', '-')
-    .replace(/[^a-z0-9 -_]/g, '')
+    .replace(/\./g, '-')
+    .replace(/[^a-z0-9 _-]/g, '') // legacy's ` -_` is a range that lets `?`, `#`, `%`, `/` and others through
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
-    .replace(/\//g, '')
 }
 
 /** Elements kept, with the attributes each may keep (any other attribute, `on*` and `style` included, is dropped). */
