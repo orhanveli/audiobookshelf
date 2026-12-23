@@ -8,7 +8,7 @@ import { ProtocolChangeError, safeFetch, type SafeFetchHooks } from './safe-fetc
 import { sanitize, stripAllTags } from './sanitize'
 
 /** A node of xml2js' default output: child elements as arrays, attributes under `$`, text under `_`. */
-type XmlNode = Record<string, any>
+export type XmlNode = Record<string, any>
 
 export interface RssPodcastChapter {
   id: number
@@ -74,7 +74,7 @@ export function timestampToSeconds(timestamp: unknown): number | null {
 }
 
 /** Legacy `utils/index.js` `xmlToJSON`: xml2js with its defaults; a parse error is logged and gives null. */
-function xmlToJSON(xml: string): Promise<XmlNode | null> {
+export function xmlToJSON(xml: string): Promise<XmlNode | null> {
   return new Promise((resolve) => {
     parseString(xml, (err: Error | null, results: XmlNode) => {
       if (err) {

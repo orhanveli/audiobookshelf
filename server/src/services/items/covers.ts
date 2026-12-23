@@ -9,7 +9,7 @@ import type { UploadedFile } from '../../lib/http-types'
 import { canUpload } from '../../auth/item-access'
 import imageType from '../../lib/image-type.cjs'
 import { logger } from '../../lib/logger'
-import { ProtocolChangeError, safeFetch, type SafeFetchHooks } from '../../lib/safe-fetch'
+import { safeFetchOk, type SafeFetchHooks } from '../../lib/safe-fetch'
 import type { Plan3Ports } from '../../ports'
 import type { CacheManager } from '../cache-manager'
 import { isPodcastMedia, type LibraryItemExpanded } from '../library-items'
@@ -179,23 +179,12 @@ export class CoverService {
   }
 
   /**
-   * `fileUtils.downloadImageFile`: axios rejects a non-2xx status; the content type must be `image/*` but not svg; a guarded redirect
-   * to the other protocol fails with legacy's follow-redirects text (P2-R40). Also used by `AuthorService.saveAuthorImage`.
+   * `fileUtils.downloadImageFile`: `safeFetchOk` (axios' non-2xx rejection, P2-R40 protocol text); the content type must be `image/*`
+   * but not svg. Also used by `AuthorService.saveAuthorImage`.
    */
   async downloadImageFile(url: string, path: string): Promise<void> {
     logger.debug(`[fileUtils] Downloading file to ${path}`)
-    let response: Response
-    try {
-      response = await safeFetch(url, { timeoutMs: 30000, headers: { 'User-Agent': USER_AGENT }, stopOnProtocolChange: true }, this.deps.config.ssrf, this.deps.fetchHooks)
-    } catch (error) {
-      // P2-R40: legacy's filter agent serves one protocol, so follow-redirects fails such a hop with Node's ERR_INVALID_PROTOCOL, no retry
-      if (error instanceof ProtocolChangeError) {
-        const expected = error.target.protocol === 'https:' ? 'http:' : 'https:'
-        throw new Error(`Redirected request failed: Protocol "${error.target.protocol}" not supported. Expected "${expected}"`)
-      }
-      throw error
-    }
-    if (!response.ok) throw new Error(`Request failed with status code ${response.status}`)
+    const response = await safeFetchOk(url, { timeoutMs: 30000, headers: { 'User-Agent': USER_AGENT } }, this.deps.config.ssrf, this.deps.fetchHooks)
     const contentType = response.headers.get('content-type')
     if (!contentType?.startsWith('image/') || contentType === 'image/svg+xml') {
       await response.body?.cancel()
