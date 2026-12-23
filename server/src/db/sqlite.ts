@@ -22,6 +22,10 @@ export function openSqlite(cfg: AppConfig): Database {
   // so foreign keys are enforced in legacy.
   db.run('PRAGMA foreign_keys = ON')
 
+  // node-sqlite3's default: a statement waits up to 1 s for another connection's lock (a backup's snapshot). Bun's default is 0,
+  // where a write fails at once with `database is locked`. The wait blocks this thread.
+  db.run('PRAGMA busy_timeout = 1000')
+
   for (const name of PRAGMAS) {
     const value = cfg.sqlitePragmas[name]
     if (value === undefined) continue

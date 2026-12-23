@@ -1,14 +1,19 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import * as fs from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { copyToExisting, isWritable } from '../../src/lib/file-ops'
+import { Readable } from 'node:stream'
+import { copyFileOver, copyToExisting, isWritable } from '../../src/lib/file-ops'
 
 // @ts-expect-error legacy CommonJS, no types
 const legacy = (await import('../../../legacy/server/utils/fileUtils')).default as {
   isWritable(directory: string): Promise<boolean>
   copyToExisting(src: string, dest: string): Promise<void>
 }
+// @ts-expect-error legacy CommonJS, no types
+const legacyFs = (await import('../../../legacy/server/libs/fsExtra')).default as { copy(src: string, dest: string, opts: { overwrite: boolean }): Promise<void> }
 
 let dir: string
 let quiet: ReturnType<typeof spyOn>[]
@@ -68,5 +73,117 @@ describe('copyToExisting', () => {
     const legacyResult = await run(legacy.copyToExisting, 'legacy')
     expect(legacyResult.code).toBe('ENOENT')
     expect(await run(copyToExisting, 'ours')).toEqual(legacyResult)
+  })
+})
+
+describe('copyFileOver', () => {
+  const impls = { legacy: (src: string, dest: string) => legacyFs.copy(src, dest, { overwrite: true }), ours: copyFileOver }
+  /** Runs `scenario` for legacy and the port, each in its own directory, and expects the same outcome; answers it. */
+  async function sameAsLegacy<T>(scenario: (copy: typeof copyFileOver, dir: string) => Promise<T>): Promise<T> {
+    const [legacyResult, result] = await Promise.all(
+      Object.entries(impls).map(async ([name, copy]) => {
+        const own = join(dir, name)
+        mkdirSync(own)
+        return scenario(copy, own)
+      })
+    )
+    expect(result).toEqual(legacyResult!)
+    return result!
+  }
+  const messageOf = (copy: Promise<void>, own: string) => copy.then(() => null, (e: Error) => e.message.replaceAll(own, ''))
+
+  test("replaces an existing file and a symlink (not the file it points to); dest gets src's mode", async () => {
+    const outcome = await sameAsLegacy(async (copy, own) => {
+      const [src, plain, link, target] = ['src', 'plain', 'link', 'target'].map((n) => join(own, n)) as [string, string, string, string]
+      writeFileSync(src, 'new')
+      chmodSync(src, 0o640)
+      writeFileSync(plain, 'old, longer')
+      writeFileSync(target, 'target')
+      symlinkSync(target, link)
+      await copy(src, plain)
+      await copy(src, link)
+      return [plain, link, target].map((p) => [readFileSync(p, 'utf8'), lstatSync(p).isSymbolicLink(), (statSync(p).mode & 0o777) === 0o640])
+    })
+    expect(outcome).toEqual([['new', false, true], ['new', false, true], ['target', false, false]])
+  })
+
+  test('the same file (a hard link) and a directory as dest are refused and stay', async () => {
+    const outcome = await sameAsLegacy(async (copy, own) => {
+      const [src, hard, folder] = ['src', 'hard', 'folder'].map((n) => join(own, n)) as [string, string, string]
+      writeFileSync(src, 'bytes')
+      linkSync(src, hard)
+      mkdirSync(folder)
+      return [await messageOf(copy(src, src), own), await messageOf(copy(src, hard), own), await messageOf(copy(src, folder), own), readFileSync(src, 'utf8'), readFileSync(hard, 'utf8'), statSync(folder).isDirectory()]
+    })
+    expect(outcome).toEqual(['Source and destination must not be the same.', 'Source and destination must not be the same.', "Cannot overwrite directory '/folder' with non-directory '/src'.", 'bytes', 'bytes', true])
+  })
+
+  test('a missing src rejects and dest stays', async () => {
+    const dest = join(dir, 'dest')
+    writeFileSync(dest, 'keep')
+    expect(await copyFileOver(join(dir, 'nope'), dest).catch((e: NodeJS.ErrnoException) => e.code)).toBe('ENOENT')
+    expect(readFileSync(dest, 'utf8')).toBe('keep')
+  })
+
+  test('a symlink as src is followed; legacy recreates the link, broken when its target is relative (porting/items.md)', async () => {
+    writeFileSync(join(dir, 'target'), 'bytes')
+    symlinkSync('target', join(dir, 'link'))
+    mkdirSync(join(dir, 'out'))
+    await impls.legacy(join(dir, 'link'), join(dir, 'out', 'legacy'))
+    expect(lstatSync(join(dir, 'out', 'legacy')).isSymbolicLink()).toBe(true)
+    expect(existsSync(join(dir, 'out', 'legacy'))).toBe(false)
+    await copyFileOver(join(dir, 'link'), join(dir, 'out', 'ours'))
+    expect(lstatSync(join(dir, 'out', 'ours')).isFile()).toBe(true)
+    expect(readFileSync(join(dir, 'out', 'ours'), 'utf8')).toBe('bytes')
+  })
+
+  describe('when fs.copyFile fails', () => {
+    const src = () => join(dir, 'src.bin')
+    const dest = () => join(dir, 'dest.bin')
+    const bytes = Buffer.alloc(3 * 1024 * 1024, 'audiobookshelf')
+    let copyFile: ReturnType<typeof spyOn>
+    const failWith = (code: string) => {
+      copyFile = spyOn(fsPromises, 'copyFile').mockRejectedValue(Object.assign(new Error(code), { code }))
+    }
+    beforeEach(() => {
+      writeFileSync(src(), bytes)
+      chmodSync(src(), 0o640)
+    })
+    afterEach(() => copyFile.mockRestore())
+
+    test('EPERM: streams the file, same bytes and mode', async () => {
+      failWith('EPERM')
+      await copyFileOver(src(), dest())
+      expect(copyFile).toHaveBeenCalledTimes(1)
+      expect(readFileSync(dest()).equals(bytes)).toBe(true)
+      expect(statSync(dest()).mode & 0o777).toBe(0o640)
+    })
+
+    test('EPERM and the stream fails halfway: rejects with the stream error, no partial dest', async () => {
+      failWith('EPERM')
+      let partial = false
+      const read = spyOn(fs, 'createReadStream').mockImplementation((() =>
+        Readable.from(
+          (async function* () {
+            yield bytes.subarray(0, 1024 * 1024)
+            await Bun.sleep(20)
+            partial = existsSync(dest())
+            throw new Error('read failed')
+          })()
+        )) as unknown as typeof fs.createReadStream)
+      try {
+        expect(await messageOf(copyFileOver(src(), dest()), dir)).toBe('read failed')
+      } finally {
+        read.mockRestore()
+      }
+      expect(partial).toBe(true)
+      expect(existsSync(dest())).toBe(false)
+    })
+
+    test('any other error rejects, nothing is streamed', async () => {
+      failWith('ENOSPC')
+      expect(await messageOf(copyFileOver(src(), dest()), dir)).toBe('ENOSPC')
+      expect(existsSync(dest())).toBe(false)
+    })
   })
 })

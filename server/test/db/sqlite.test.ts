@@ -192,6 +192,18 @@ describe('openSqlite', () => {
     expect(db.query('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 })
   })
 
+  test("a write waits for another connection's read lock instead of failing at once", async () => {
+    const db = open('db-2.38.sqlite')
+    // Another process holds the lock for 200 ms: within this one the waiting write would block the release.
+    const hold = `const db = new (require('bun:sqlite').Database)(process.argv[1], { readonly: true })
+      db.run('BEGIN'); db.query('SELECT count(*) FROM settings').get(); console.log('locked'); await Bun.sleep(200); db.run('COMMIT')`
+    const child = Bun.spawn([process.execPath, '-e', hold, join(dir, 'absdatabase.sqlite')], { stdout: 'pipe' })
+    await child.stdout.getReader().read()
+    db.run('UPDATE settings SET updatedAt = updatedAt')
+    expect(await child.exited).toBe(0)
+    expect(db.query('PRAGMA busy_timeout').get()).toEqual({ timeout: 1000 })
+  })
+
   test('applies allow-listed pragmas', () => {
     const db = open(undefined, { SQLITE_CACHE_SIZE: '-4096', SQLITE_TEMP_STORE: '2' })
     expect(db.query('PRAGMA cache_size').get()).toEqual({ cache_size: -4096 })

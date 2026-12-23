@@ -1,7 +1,8 @@
-// Legacy utils/fileUtils.js `isWritable` (:468-478) and `copyToExisting` (:556-589).
+// Legacy utils/fileUtils.js `isWritable` (:468-478) and `copyToExisting` (:556-589), and fs-extra's file copy.
 import { createReadStream, createWriteStream } from 'node:fs'
-import { rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, lstat, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { logger } from './logger'
 
 /** Writes and removes `<directory>/accessTest`; legacy's way because `fs.access(W_OK)` fails on Windows. */
@@ -41,4 +42,33 @@ export function copyToExisting(srcPath: string, destPath: string): Promise<void>
       reject(error)
     })
   })
+}
+
+/**
+ * fs-extra `copy(src, dest)` of one file, which overwrites (`libs/fsExtra/copy/copy.js`): an existing `dest` is removed first, so a
+ * symlink there is replaced and not followed; `dest` gets `src`'s mode. A symlink as `src` is followed (fs-extra copies the link).
+ */
+export async function copyFileOver(src: string, dest: string): Promise<void> {
+  const srcStat = await stat(src, { bigint: true })
+  const destStat = await lstat(dest, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  if (destStat) {
+    if (destStat.ino === srcStat.ino && destStat.dev === srcStat.dev) throw new Error('Source and destination must not be the same.')
+    if (destStat.isDirectory()) throw new Error(`Cannot overwrite directory '${dest}' with non-directory '${src}'.`)
+    await unlink(dest)
+  }
+  try {
+    await copyFile(src, dest)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error
+    // Some network mounts refuse copyFile: stream the bytes.
+    try {
+      await pipeline(createReadStream(src), createWriteStream(dest))
+    } catch (streamError) {
+      await unlink(dest).catch(() => {})
+      throw streamError
+    }
+  }
+  await chmod(dest, Number(srcStat.mode) & 0o7777)
 }
