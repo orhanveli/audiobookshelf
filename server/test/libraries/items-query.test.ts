@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { authors, bookSeries, libraryItems, mediaProgresses, series } from '../../src/db/schema'
 import { LibraryItemListService, type ItemListOptions } from '../../src/services/libraries/items'
 import { decode, parseFilterBy } from '../../src/services/queries/library-filters'
+import { getFilteredSeries } from '../../src/services/queries/series-filters'
 import { makeApp, useTempDir } from '../auth/helpers'
 import { fixtureItemIds, fixtureUser } from '../helpers/fixture-items'
 
@@ -226,6 +227,24 @@ describe('LibraryItemListService.getByFilterAndSort: books', () => {
     expect(await by('root', 'not-started')).toEqual(['Book 1', 'Book Solo', 'Ebook Only'])
   })
 
+  // Upstream #5525: legacy looks at the audio position only.
+  test('progress.not-started leaves out an ebook that is being read, for items and series', async () => {
+    const { deps, ids, list, bookLibrary, seriesA, user, titles } = await setup()
+    const reader = await user('root')
+    const mediaId = (await deps.libraryItems.getExpandedById(ids.ebook))!.mediaId!
+    const now = new Date()
+    await deps.db.insert(mediaProgresses).values({ id: 'mp-ebook', mediaItemId: mediaId, mediaItemType: 'book', userId: reader.id, currentTime: 0, ebookProgress: 0.4, isFinished: false, createdAt: now, updatedAt: now })
+    await deps.db.update(bookSeries).set({ bookId: mediaId }).where(eq(bookSeries.seriesId, seriesA.id))
+    const by = async (v: string) => titles(await list.getByFilterAndSort(bookLibrary, reader, opts({ filterBy: `progress.${enc(v)}`, sortBy: 'media.metadata.title' })))
+    const seriesBy = async (v: string) => (await getFilteredSeries(deps.db, bookLibrary, reader, `progress.${enc(v)}`, undefined, false, [], 10, 0, { sortingIgnorePrefix: false })).count
+    expect(await by('in-progress')).toEqual(['Ebook Only'])
+    expect(await by('not-started')).toEqual(['Book 1', 'Book Solo'])
+    expect([await seriesBy('in-progress'), await seriesBy('not-started')]).toEqual([1, 0])
+    await deps.db.update(mediaProgresses).set({ ebookProgress: 0 }).where(eq(mediaProgresses.id, 'mp-ebook'))
+    expect(await by('not-started')).toEqual(['Book 1', 'Book Solo', 'Ebook Only'])
+    expect(await seriesBy('not-started')).toBe(1)
+  })
+
   test('the authors filter keeps S6’s behaviour', async () => {
     const { deps, list, bookLibrary, user, titles } = await setup()
     const authorTwo = (await deps.db.select().from(authors).where(eq(authors.name, 'Author Two')))[0]!
@@ -337,6 +356,30 @@ describe('LibraryItemListService.handleCollapseSubseries (legacy libraryHelpers.
     const collapsed = (results as Array<{ id: string; collapsedSeries?: unknown }>).find((r) => r.collapsedSeries)!
     expect(collapsed.id).toBe(ids.solo)
     expect(collapsed.collapsedSeries).toEqual({ id: 'series-b', name: 'Series B', nameIgnorePrefix: 'Series B', libraryItemIds: [ids.solo, ids.ebook], numBooks: 2, seriesSequenceList: '2-3' })
+  })
+
+  // Upstream #5008: legacy databases hold blank sequences.
+  test.each(['', ' ', null])('a stored blank sequence (%j) comes last, in the series and when its sub-series picks a first book', async (blank) => {
+    const { deps, list, bookLibrary, seriesA, ids, user, titles } = await setup()
+    const now = new Date()
+    const mediaId = async (id: string) => (await deps.libraryItems.getExpandedById(id))!.mediaId!
+    const [solo, ebook] = [await mediaId(ids.solo), await mediaId(ids.ebook)]
+    await deps.db.insert(bookSeries).values([
+      { id: 'a-solo', sequence: blank, createdAt: now, bookId: solo, seriesId: seriesA.id },
+      { id: 'a-ebook', sequence: '2', createdAt: now, bookId: ebook, seriesId: seriesA.id }
+    ])
+    const root = await user('root')
+    expect(titles({ libraryItems: (await list.handleCollapseSubseries(opts(), 0, seriesA.id, root, bookLibrary)).results })).toEqual(['Book 1', 'Ebook Only', 'Book Solo'])
+
+    await deps.db.insert(series).values({ id: 'series-b', name: 'Series B', nameIgnorePrefix: 'Series B', createdAt: now, updatedAt: now, libraryId: seriesA.libraryId })
+    await deps.db.insert(bookSeries).values([
+      { id: 'b-solo', sequence: blank, createdAt: now, bookId: solo, seriesId: 'series-b' },
+      { id: 'b-ebook', sequence: '1', createdAt: now, bookId: ebook, seriesId: 'series-b' }
+    ])
+    const { results } = await list.handleCollapseSubseries(opts(), 0, seriesA.id, root, bookLibrary)
+    const collapsed = (results as Array<{ id: string; collapsedSeries?: unknown }>).find((r) => r.collapsedSeries)!
+    expect(collapsed.id).toBe(ids.ebook)
+    expect(collapsed.collapsedSeries).toMatchObject({ libraryItemIds: [ids.ebook, ids.solo], seriesSequenceList: '2' })
   })
 
   test('a user who may not see a book never gets it', async () => {

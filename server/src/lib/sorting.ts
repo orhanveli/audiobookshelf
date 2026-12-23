@@ -22,6 +22,9 @@ export function getTitlePrefixAtEnd(title: string | null | undefined, prefixes: 
   return prefix ? `${sort}, ${prefix}` : title
 }
 
+/** A series sequence, or null when it is blank (legacy stores `''`, which sorts as 0, upstream #5008). In SQL: `sequenceNumber` in `services/queries/library-item-filters.ts`. */
+export const sequenceOrNull = (sequence: string | null | undefined): string | null => (sequence?.trim() ? sequence : null)
+
 let prefixSource: (() => string[]) | undefined
 
 /** Where serializers read `serverSettings.sortingPrefixes` from (set once at startup, like `logger.useLevel`). */

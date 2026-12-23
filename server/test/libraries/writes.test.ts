@@ -68,9 +68,53 @@ describe('create', () => {
     expect((await bad({ name: 'X', folders: [{ path: '/dev/null/x' }] })).message).toBe('Invalid request. Invalid folder directory "/dev/null/x"')
     expect(await deps.db.$count(libraries)).toBe(2)
   })
+
+  // Upstream #5831: legacy stores the expression and then does not start any more.
+  test('an invalid autoScanCronExpression is a 400 and creates nothing; an empty or null one is allowed', async () => {
+    const { deps, rec, writes, as } = await setup()
+    const admin = await as('admin')
+    const folder = newDir()
+    const create = (autoScanCronExpression: unknown) => writes.create(admin, { name: 'X', folders: [{ path: folder }], settings: { autoScanCronExpression } })
+    expect(await create('not a cron')).toEqual({ ok: false, status: 400, message: 'Invalid request. Settings "autoScanCronExpression" must be a valid cron expression' })
+    expect(existsSync(folder)).toBe(false)
+    expect(await deps.db.$count(libraries)).toBe(2)
+    expect(rec.calls).toEqual([])
+    for (const allowed of ['', null, '0 0 * * 1-5']) expect((await create(allowed)).ok).toBe(true)
+  })
 })
 
 describe('update', () => {
+  // Upstream #5831
+  test('an invalid autoScanCronExpression is a 400 and saves nothing; an empty or null one is allowed', async () => {
+    const { deps, rec, book, writes, as } = await setup()
+    const admin = await as('admin')
+    const { items } = fakeItems()
+    const row = async () => (await deps.db.select().from(libraries).where(eq(libraries.id, book.id)))[0]!
+    const before = await row()
+    for (const autoScanCronExpression of ['not a cron', '61 * * * *', ' ']) {
+      expect(await writes.update(admin, book, { name: 'Renamed', settings: { audiobooksOnly: true, autoScanCronExpression } }, items)).toEqual({
+        ok: false,
+        status: 400,
+        message: 'Invalid request. Settings "autoScanCronExpression" must be a valid cron expression'
+      })
+    }
+    expect(await row()).toEqual(before)
+    expect(rec.calls).toEqual([])
+    for (const autoScanCronExpression of ['0 0 * * *', '', null]) {
+      expect((await writes.update(admin, (await deps.libraries.findByIdWithFolders(book.id))!, { settings: { autoScanCronExpression } }, items)).ok).toBe(true)
+      expect((await row()).settings!.autoScanCronExpression).toBe(autoScanCronExpression)
+    }
+  })
+
+  test('a stored invalid autoScanCronExpression sent back unchanged does not block other settings', async () => {
+    const { deps, rec, book, writes, as } = await setup()
+    const stored = { ...book, settings: { ...book.settings!, autoScanCronExpression: 'not a cron' } }
+    const result = await writes.update(await as('admin'), stored, { settings: { autoScanCronExpression: 'not a cron', audiobooksOnly: true } }, fakeItems().items)
+    expect(result.ok).toBe(true)
+    expect((await deps.db.select().from(libraries).where(eq(libraries.id, book.id)))[0]!.settings!.audiobooksOnly).toBe(true)
+    expect(rec.calls.some((c) => c.port === 'cron')).toBe(false)
+  })
+
   test('a scan cron change calls the cron port; a disableWatcher change the watcher port; both emit library_updated and recount the issues', async () => {
     const { deps, rec, book, writes, as, events } = await setup()
     const admin = await as('admin')

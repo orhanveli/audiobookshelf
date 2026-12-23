@@ -112,6 +112,42 @@ describe('progress payload (legacy MediaProgress.applyProgressUpdate / createUpd
   })
 })
 
+describe('bookmarks of a deleted item (upstream #5495)', () => {
+  test('DELETE removes them; reading, creating and updating stay 404; an unknown bookmark is 404', async () => {
+    const { deps, call, userId, userUpdates } = await setup()
+    const gone = crypto.randomUUID()
+    const stored = () => deps.db.select().from(users).where(eq(users.id, userId)).get()!.bookmarks!
+    const kept = stored()
+    await deps.db.update(users).set({ bookmarks: [...kept, { libraryItemId: gone, time: 5, title: 'Orphan', createdAt: 1 }] }).where(eq(users.id, userId))
+    expect((await call('GET', `/me/bookmarks/${gone}`)).status).toBe(404)
+    expect((await call('POST', `/me/item/${gone}/bookmark`, { time: 6, title: 'x' })).status).toBe(404)
+    expect((await call('PATCH', `/me/item/${gone}/bookmark`, { time: 5, title: 'x' })).status).toBe(404)
+    expect((await call('DELETE', `/me/item/${gone}/bookmark/6`)).status).toBe(404)
+    expect(userUpdates()).toHaveLength(0)
+    expect((await call('DELETE', `/me/item/${gone}/bookmark/5`)).status).toBe(200)
+    expect(stored()).toEqual(kept)
+    expect(userUpdates()).toHaveLength(1)
+  })
+})
+
+describe('GET /me/progress?libraryItemId= (upstream #5276)', () => {
+  test('answers only the progress of that item; without a usable id the whole list, as legacy', async () => {
+    const { deps, call, userId } = await setup()
+    const podcast = deps.sqlite.query<{ id: string }, []>("SELECT id FROM libraryItems WHERE mediaType = 'podcast'").get()!.id
+    const episodes = deps.sqlite.query<{ id: string }, []>('SELECT id FROM podcastEpisodes').all().map((e) => e.id)
+    for (const id of episodes) await call('PATCH', `/me/progress/${podcast}/${id}`, { currentTime: 1, duration: 100 })
+    const get = async (query = '') => ((await (await call('GET', `/me/progress${query}`)).json()) as { mediaProgress: Array<{ libraryItemId: string; episodeId: string | null; userId: string }> }).mediaProgress
+    const all = await get()
+    const filtered = await get(`?libraryItemId=${podcast}`)
+    expect(filtered.map((p) => p.episodeId!).sort()).toEqual([...episodes].sort())
+    expect(filtered).toEqual(all.filter((p) => p.libraryItemId === podcast))
+    expect(filtered.length).toBeLessThan(all.length)
+    expect(filtered.every((p) => p.userId === userId)).toBe(true)
+    expect(await get(`?libraryItemId=${crypto.randomUUID()}`)).toEqual([])
+    for (const query of ['?libraryItemId=', '?libraryItemId=a&libraryItemId=b', '?other=1']) expect(await get(query)).toEqual(all)
+  })
+})
+
 describe('route order (legacy ApiRouter)', () => {
   test('GET /me/progress/:id/remove-from-continue-listening is not read as an episode id', async () => {
     const { deps, call } = await setup()

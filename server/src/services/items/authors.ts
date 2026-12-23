@@ -9,6 +9,7 @@ import type { AppConfig } from '../../config'
 import { logger } from '../../lib/logger'
 import { nameToLastFirst } from '../../lib/parse-full-name'
 import { sanitize } from '../../lib/sanitize'
+import { sequenceOrNull } from '../../lib/sorting'
 import type { Plan3Ports } from '../../ports'
 import { authorToOldJSON, authorToOldJSONExpanded } from '../../serializers/author'
 import { libraryItemToOldJSONMinified } from '../../serializers/library-item'
@@ -92,7 +93,7 @@ export class AuthorService {
             else seriesMap.set(series.id, { id: series.id, name: series.name, items: [itemWithSeries] })
           }
         }
-        const sequence = (li: ReturnType<typeof libraryItemToOldJSONMinified>) => ((li.media.metadata as Record<string, any>).series as { sequence: string | null }).sequence
+        const sequence = (li: ReturnType<typeof libraryItemToOldJSONMinified>) => sequenceOrNull(((li.media.metadata as Record<string, any>).series as { sequence: string | null }).sequence)
         for (const entry of seriesMap.values()) entry.items = entry.items.slice().sort((a, b) => collator.compare(sequence(a) as string, sequence(b) as string))
         authorJson.series = [...seriesMap.values()]
       }

@@ -37,7 +37,8 @@ export const cases: ContractCase[] = [
   { name: 'libraries: filterdata podcast library as restricted (403)', method: 'GET', path: `/api/libraries/${podcasts}/filterdata`, as: 'restricted' },
   { name: 'libraries: search unknown library as user (404)', method: 'GET', path: `/api/libraries/${unknown}/search?q=a`, as: 'user' },
   ...(actors).flatMap((as) => [q(books, 'q=book', as), q(podcasts, 'q=fixture', as)]),
-  ...['q=Book%201', 'q=Author', 'q=Narrator', 'q=Series', 'q=adult', 'q=Fiction', 'q=Fixture%20Press', 'q=book&limit=1', 'q=%20book%20', 'q=B%C3%B6ok', 'q=Autho%CC%88r', 'q=zzz', 'q=%25', 'q=book&limit=abc', 'q=book&limit=0'].map((query) => q(books, query, 'root')),
+  // No `%` or `_` here: legacy reads them as wildcards (upstream #5685, porting/libraries.md); pinned in `test/libraries/text-search.test.ts`.
+  ...['q=Book%201', 'q=Author', 'q=Narrator', 'q=Series', 'q=adult', 'q=Fiction', 'q=Fixture%20Press', 'q=book&limit=1', 'q=%20book%20', 'q=B%C3%B6ok', 'q=Autho%CC%88r', 'q=zzz', 'q=book&limit=abc', 'q=book&limit=0'].map((query) => q(books, query, 'root')),
   ...['q=Fixture', 'q=episode', 'q=Fixture&limit=1', 'q=%C3%B6', 'q=zzz'].map((query) => q(podcasts, query, 'root')),
   q(books, 'q=Series', 'tagged'),
   { name: 'libraries: search missing q (400)', method: 'GET', path: `/api/libraries/${books}/search`, as: 'user' },

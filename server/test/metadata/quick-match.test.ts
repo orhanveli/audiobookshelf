@@ -85,6 +85,22 @@ describe('Scanner.quickMatchLibraryItem', () => {
     expect(emits().slice(before)).toEqual([['libraryItemEmitter', 'item_updated']])
   })
 
+  // Upstream #5008: Audible and Storytel answer '' for a series without a position
+  test('a blank sequence from the provider is stored as null, on a new and on an existing link', async () => {
+    const matches = [{ ...MATCH, series: [{ series: 'Stub Saga', sequence: '' }] }]
+    const { qm, item, deps } = await setup(matches)
+    const one = await item(BOOK_ONE)
+    const stored = async () => (await deps.db.select().from(bookSeries).where(eq(bookSeries.bookId, one.mediaId!))).map((r) => r.sequence)
+    await qm.quickMatchLibraryItem(items, one, { overrideDetails: true })
+    expect(await stored()).toEqual([null])
+    matches[0]!.series[0]!.sequence = '3'
+    await qm.quickMatchLibraryItem(items, one, { overrideDetails: true })
+    expect(await stored()).toEqual(['3'])
+    matches[0]!.series[0]!.sequence = ' '
+    await qm.quickMatchLibraryItem(items, one, { overrideDetails: true })
+    expect(await stored()).toEqual([null])
+  })
+
   test('unique-constraint fallbacks: a series or link that already exists is loaded, not created again (legacy catches SequelizeUniqueConstraintError)', async () => {
     const { qm, item, emits, deps } = await setup()
     const stale = await item(BOOK_ONE)

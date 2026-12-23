@@ -7,7 +7,7 @@ import type { Fetch } from '../../src/services/metadata/http'
 import { Audnexus } from '../../src/services/metadata/providers/audnexus'
 import type { LibraryItemExpanded } from '../../src/services/library-items'
 import { BASE, logs, makeApp, PASSWORDS, useTempDir } from '../auth/helpers'
-import { CUSTOM_PROVIDER, normalizeUrl, readRecording, recordingFiles, replay } from './record'
+import { CUSTOM_PROVIDER, normalizeUrl, readRecording, readRecordingForPort, recordingFiles, replay } from './record'
 
 useTempDir()
 
@@ -26,7 +26,7 @@ describe('BookFinder on scripted provider answers equals legacy (output and requ
   for (const file of [...recordingFiles('book-finder'), ...recordingFiles('custom')]) {
     test(file, async () => {
       const { deps } = await appWithCustomProvider()
-      const { call, requests, legacyOutput } = readRecording(file)
+      const { call, requests, legacyOutput } = readRecordingForPort(file)
       const { fetch, urls } = replay(requests)
       const finder = finderFor(deps, fetch) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
       const output = await finder[call.method]!(...call.args)
@@ -47,6 +47,46 @@ describe('BookFinder on scripted provider answers equals legacy (output and requ
     expect(googleQueries('book-finder/google-fuzzy.json')).toEqual(['?q=intitle:The Way of Kings (Book 1) - Brandon Sanderson [64kbps] unabridged+inauthor:B. Sanderson', '?q=intitle:the way of kings+inauthor:brandon sanderson'])
     // first query + maxFuzzySearches (3)
     expect(googleQueries('book-finder/google-fuzzy-capped.json')).toHaveLength(4)
+  })
+})
+
+// Upstream #5729: legacy drops the brackets and matches by title words.
+describe('an ASIN in brackets in the title', () => {
+  const RIGHT = 'B0DKB3FPZC'
+  const OTHER = 'B0FM69NRJK'
+  async function search(title: string, provider = 'audible', asin?: string, known = [RIGHT, OTHER]) {
+    const { deps } = await makeApp()
+    const urls: URL[] = []
+    const fetch = (async (input: string) => {
+      const url = new URL(input)
+      urls.push(url)
+      if (url.host.startsWith('api.audible')) return Response.json({ products: [{ asin: OTHER }] })
+      const id = url.pathname.split('/').pop()!
+      return known.includes(id) ? Response.json({ asin: id, title: id, runtimeLengthMin: 1 }) : new Response('{}', { status: 404 })
+    }) as unknown as Fetch
+    const books = await finderFor(deps, fetch).search(null, provider, title, '', undefined, asin)
+    return { asins: books.map((book) => book.asin), lookups: urls.filter((url) => url.host === 'api.audnex.us' && url.pathname.startsWith('/books/')).map((url) => url.pathname.split('/').pop()) }
+  }
+
+  test('is looked up first with an Audible provider, in any region', async () => {
+    const title = `A War in the Depths: Newly Summoned Demoness, Book 2 [${RIGHT}]`
+    expect(await search(title)).toEqual({ asins: [RIGHT], lookups: [RIGHT] })
+    expect((await search(title, 'audible.uk')).asins).toEqual([RIGHT])
+    expect((await search(`[${RIGHT.toLowerCase()}] A War`)).asins).toEqual([RIGHT])
+  })
+
+  test('an asin sent with the request wins', async () => {
+    expect((await search(`A War [${RIGHT}]`, 'audible', OTHER)).asins).toEqual([OTHER])
+  })
+
+  test('an unknown one is looked up once, then the title search runs', async () => {
+    expect(await search('A War [B000000000]')).toEqual({ asins: [OTHER], lookups: ['B000000000', OTHER] })
+  })
+
+  test('other bracketed words are not looked up', async () => {
+    for (const title of ['A War [UNABRIDGED]', 'A War [1234567890]', `A War [x${RIGHT}]`, `A War ${RIGHT}`, `A War(${RIGHT})`]) {
+      expect((await search(title)).lookups).toEqual([OTHER])
+    }
   })
 })
 

@@ -84,6 +84,16 @@ describe('embedArgs', () => {
     })
   }
 
+  // Upstream #4505: the Nero list holds 255 chapters at most, and players that find one ignore the complete QuickTime list.
+  test('an mp4 with more than 255 chapters gets no Nero chapter list (not as legacy)', () => {
+    const input: EmbedInput = { audioFilePath: '/books/x.m4b', coverFilePath: null, metadataFilePath: '/cache/ffmetadata.txt', track: 1, mimeType: 'audio/mp4' }
+    expect(embedArgs({ ...input, chapterCount: 255 })).toEqual(embedArgs(input))
+    expect(embedArgs({ ...input, mimeType: 'audio/mpeg', chapterCount: 256 })).toEqual(embedArgs({ ...input, mimeType: 'audio/mpeg' }))
+    const args = embedArgs({ ...input, chapterCount: 256 })
+    expect(args.slice(args.indexOf('-f'), args.indexOf('-f') + 4)).toEqual(['-f', 'mp4', '-movflags', 'disable_chpl'])
+    expect(args.filter((arg) => arg !== '-movflags' && arg !== 'disable_chpl')).toEqual(embedArgs(input))
+  })
+
   test('embedTempPath is <dir>/<base>.tmp<ext>', () => {
     expect(embedTempPath("/books/-it's ü #1.m4b")).toBe("/books/-it's ü #1.tmp.m4b")
     expect(embedTempPath('/books/noext')).toBe('/books/noext.tmp')
@@ -159,6 +169,18 @@ describe('embedFile (real ffmpeg)', () => {
     expect(probed.format.tags.title).toBe("Embedded ü; #1 = it's")
     expect(probed.streams.some((s) => s.codec_type === 'video' && s.disposition.attached_pic === 1)).toBe(true)
     expect(percents.at(-1)).toBeCloseTo(100, -1) // within 5: the last timemark is one mp3 frame past 2 s
+  })
+
+  // Upstream #4505
+  test('300 chapters in an m4b: all in the QuickTime list, no Nero list', async () => {
+    const audioFilePath = join(dir, 'book.m4b')
+    expect((await runner.ffmpeg(['-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono', '-t', '4', '-c:a', 'aac', audioFilePath])).code).toBe(0)
+    const chapters = Array.from({ length: 300 }, (_, id) => ({ id, start: id / 100, end: (id + 1) / 100, title: `Chapter ${id}` }))
+    const metadataFilePath = join(dir, 'ffmetadata.txt')
+    expect(await writeFFMetadataFile({ title: 'Long' }, chapters, metadataFilePath)).toBe(true)
+    await embedFile(runner, { audioFilePath, coverFilePath: null, metadataFilePath, track: 1, mimeType: 'audio/mp4', chapterCount: chapters.length }, 4, null)
+    expect(((await rawProbe(runner, audioFilePath)) as { chapters: unknown[] }).chapters).toHaveLength(300)
+    expect(readFileSync(audioFilePath).includes('chpl')).toBe(false)
   })
 
   test('aborted → rejects FFMPEG_CANCELED and leaves the original untouched', async () => {

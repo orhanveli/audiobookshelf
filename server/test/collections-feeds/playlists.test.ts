@@ -38,6 +38,19 @@ const isErrorPage = async (res: Response) => {
   expect(await res.text()).toContain('<pre>Internal Server Error</pre>')
 }
 
+// Upstream #4824: legacy ignores a falsy description.
+test('PATCH clears the description with null or an empty string and keeps it when the body has none', async () => {
+  const t = await setup()
+  const id = await t.playlistId('Fixture Playlist')
+  const patch = async (body: object) => ((await (await t.request('user', 'PATCH', `/playlists/${id}`, body)).json()) as any).description
+  for (const cleared of [null, '']) {
+    expect(await patch({ description: 'Text' })).toBe('Text')
+    expect(await patch({ name: 'Renamed' })).toBe('Text')
+    expect(await patch({ description: cleared })).toBeNull()
+    expect((await t.deps.db.select().from(playlists).where(eq(playlists.id, id)))[0]!.description).toBeNull()
+  }
+})
+
 describe('playlist socket events (legacy SocketAuthority.clientEmitter to the owner)', () => {
   test('removing an item emits playlist_updated; removing the last one deletes the playlist and emits playlist_removed', async () => {
     const t = await setup()

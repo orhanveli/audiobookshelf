@@ -399,8 +399,8 @@ test('a podcast cron firing while the same expression still runs warns and does 
   checks[1]!.resolve(true)
 })
 
-// Legacy bug, kept (`porting/watcher-cron.md`): the emptied cron leaves its expression marked as executing.
-test('after a cron is removed because it emptied, a new cron with the same expression never runs', async () => {
+// Upstream #5090: legacy leaves the expression of the emptied cron marked as executing.
+test('after a cron is removed because it emptied, a new cron with the same expression runs', async () => {
   const s = await setup()
   s.setPodcastCron(HOURLY)
   await s.service.start()
@@ -408,8 +408,8 @@ test('after a cron is removed because it emptied, a new cron with the same expre
   s.service.checkUpdatePodcastCron(await s.podcastItem())
   expect(s.running()).toEqual([NIGHTLY, HOURLY])
   await s.task(HOURLY).fn()
-  expect(s.checkedIds()).toEqual([s.ids.item])
-  expect(lines('warn')).toEqual([`[CronManager] Podcast cron "${HOURLY}" is already executing`])
+  expect(s.checkedIds()).toEqual([s.ids.item, s.ids.item])
+  expect(lines('warn')).toEqual([])
 })
 
 test('checkUpdatePodcastCron moves the item to the cron of its schedule, starts a new one, or only removes it', async () => {
@@ -571,6 +571,25 @@ test('a run whose cron was emptied during the check ends on a reload and leaves 
   checks[2]!.resolve(true)
   await next
   expect(lines('error')).toEqual([])
+})
+
+// Upstream #5090
+test('a podcast put back on its schedule during the check is still checked afterwards', async () => {
+  const { s, checks, run } = await emptiedDuringCheck()
+  s.sqlite.run('UPDATE podcasts SET autoDownloadEpisodes = 1')
+  s.service.checkUpdatePodcastCron(await s.podcastItem())
+  for (let i = 0; i < 2; i++) {
+    checks[i]!.resolve(false)
+    if (i === 0) await until(() => checks.length === 2)
+  }
+  await run
+  expect(s.running()).toEqual([NIGHTLY, HOURLY])
+  const next = s.task(HOURLY).fn()
+  await until(() => checks.length === 3)
+  checks[2]!.resolve(true)
+  await next
+  expect(lines('error')).toEqual([])
+  expect(lines('warn')).toEqual([])
 })
 
 // --- stop

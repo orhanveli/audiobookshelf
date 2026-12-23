@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import type { Db } from '../../db'
-import { feeds, libraryItems, type FeedRow, type LibraryItemRow } from '../../db/schema'
+import { bookSeries, feeds, libraryItems, type FeedRow, type LibraryItemRow } from '../../db/schema'
 import { loadMedia, type LibraryItemExpanded } from '../library-items'
 
 // The parts of legacy's filtered item queries (`libraryItemsBookFilters` / `libraryItemsPodcastFilters`) both media types share:
@@ -73,6 +73,12 @@ export async function assembleItems(db: Db, ids: string[], extras: (item: Librar
   })
 }
 
+/** Legacy's `CAST(bookSeries.sequence AS FLOAT)` for sorting, with a blank sequence (stored by legacy) as NULL instead of 0 (upstream #5008). */
+export const sequenceNumber = sql`CAST(NULLIF(TRIM(${bookSeries.sequence}), '') AS FLOAT)`
+
+/** `column LIKE %query%` with `%`, `_` and `\` in the query as plain text (legacy leaves them wildcards, upstream #5685); the pattern is bound. */
+export const contains = (column: SQL | AnyColumn, query: string): SQL => sql`${column} LIKE ${`%${query.replace(/[\\%_]/g, '\\$&')}%`} ESCAPE '\\'`
+
 /**
  * Legacy `Database.TextSearchQuery`: `LIKE %query%`, with `unaccent` on the column too when the nunicode extension is loaded
  * (`NUSQLITE3_PATH`) and the query itself has no accent (a query with an accent matches the column as it is).
@@ -90,10 +96,9 @@ export class TextSearch {
     return new TextSearch(query, true, query !== row!.normalized_query)
   }
 
-  /** Legacy `matchExpression(column)`; the pattern is bound, not spliced in. */
+  /** Legacy `matchExpression(column)`. */
   match(column: SQL | AnyColumn): SQL {
-    const pattern = `%${this.query}%`
-    return this.supportsUnaccent && !this.hasAccents ? sql`unaccent(${column}) LIKE ${pattern}` : sql`${column} LIKE ${pattern}`
+    return contains(this.supportsUnaccent && !this.hasAccents ? sql`unaccent(${column})` : column, this.query)
   }
 }
 

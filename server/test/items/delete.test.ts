@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
-import { authors, feeds, libraryItems, series } from '../../src/db/schema'
+import { authors, books, feeds, libraryItems, series } from '../../src/db/schema'
+import type { BookExpanded } from '../../src/services/library-items'
 import { useTempDir } from '../auth/helpers'
 import { recordingPorts, type PortCall } from '../helpers/recording-ports'
 import { signedInApp } from './helpers'
@@ -66,6 +67,26 @@ describe('item deletion (legacy ApiRouter helpers)', () => {
     expect((await request('root', `/items/${ids.solo}`, { method: 'DELETE' })).status).toBe(200)
     expect([`${ids.solo}_400.webp`, `${ids.solo}_800.jpeg`, `${ids.book1}_400.webp`].map((name) => existsSync(join(covers, name)))).toEqual([false, false, true])
     expect(existsSync(itemMetadata)).toBe(false)
+  })
+
+  // Upstream #5311: legacy keeps the old duration.
+  test('the duration of a book counts its enabled tracks only, after disabling a track and after deleting a file', async () => {
+    const { ports, calls } = recordingPorts()
+    const { request, ids, deps } = await signedInApp(ports)
+    const book = async () => (await deps.libraryItems.getExpandedById(ids.book1))!.media as BookExpanded
+    const [one, two] = (await book()).audioFiles!
+    await deps.db.update(books).set({ audioFiles: [{ ...one!, duration: 10 }, { ...two!, duration: 4.5 }], duration: 14.5 }).where(eq(books.id, (await book()).id))
+    const updated = () => (calls.findLast((c) => c.args[0] === 'item_updated')!.args[1] as { media: BookExpanded }).media.duration
+    for (const [exclude, duration] of [[true, 10], [false, 14.5]] as const) {
+      const body = JSON.stringify({ orderedFileData: [{ ino: one!.ino }, { ino: two!.ino, exclude }] })
+      expect((await request('root', `/items/${ids.book1}/tracks`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body })).status).toBe(200)
+      expect([updated(), (await book()).duration]).toEqual([duration, duration])
+    }
+    expect((await request('root', `/items/${ids.book1}/file/${one!.ino}`, { method: 'DELETE' })).status).toBe(200)
+    expect((await book()).duration).toBe(4.5)
+    expect(updated()).toBe(4.5)
+    expect((await request('root', `/items/${ids.book1}/file/${two!.ino}`, { method: 'DELETE' })).status).toBe(200)
+    expect((await book()).duration).toBe(0)
   })
 
   test('deleting the last media file of a book marks the item missing', async () => {

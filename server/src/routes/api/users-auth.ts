@@ -53,11 +53,11 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
   const passwordChangeLimiter = createAuthRateLimiter(deps.config.rateLimitAuth, `${deps.config.routerBasePath}/api`, (c) => c.get('user')?.id ?? 'unknown-user')
   /** The request's progress row, as legacy's `req.user.mediaProgresses.find((mp) => mp.id === id)`. */
   const ownProgress = async (user: UserRow, id: string) => (await loadUserMediaProgress(deps, user.id)).find((mp) => mp.id === id)
-  /** Legacy bookmark routes' lookup: 404 without the item, 403 (logged) without access. */
+  /** Legacy bookmark routes' lookup: 404 without the item, 403 (logged) without access. Removing goes on without the item: it is the user's own list (upstream #5495). */
   const bookmarkItem = async (c: Context<AppEnv>, action: string) => {
     const user = c.get('user')!
     const item = await deps.libraryItems.getExpandedById(c.req.param('id')!)
-    if (!item) return sendStatus(c, 404)
+    if (!item) return action === 'remove' ? null : sendStatus(c, 404)
     if (!checkCanAccessLibraryItem(user, item)) {
       logger.error(`[MeController] User "${user.username}" attempted to ${action} bookmark for library item "${c.req.param('id')}" without access`)
       return sendStatus(c, 403)
@@ -212,7 +212,10 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       .get('/me/progress', async (c) => {
         const user = c.get('user')!
-        return json(c, { mediaProgress: (await loadUserMediaProgress(deps, user.id)).map(mediaProgressToOldJSON) })
+        const mediaProgress = (await loadUserMediaProgress(deps, user.id)).map(mediaProgressToOldJSON)
+        // Optional filter, not in legacy (upstream #5276); a repeated, nested or empty one is ignored.
+        const { libraryItemId } = qsQuery(c)
+        return json(c, { mediaProgress: typeof libraryItemId === 'string' && libraryItemId ? mediaProgress.filter((mp) => mp.libraryItemId === libraryItemId) : mediaProgress })
       })
       .get('/me/bookmarks', (c) => {
         const bookmarks = c.get('user')!.bookmarks
