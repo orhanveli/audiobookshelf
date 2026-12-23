@@ -29,13 +29,15 @@ function checkIntegrity(sqlite: Database, schema: Schema): void {
   if (lines.join() !== 'ok') throw failed(lines.join(', '))
 }
 
-/** Why a restore failed: `error`, unless the live database itself is damaged. Rows cannot be copied into that; legacy replaces the file. */
-export function restoreFailure(sqlite: Database, error: unknown): string {
+const LIVE_DAMAGED =
+  'Nothing was changed: the live database of this server is damaged, not the backup. To recover, stop the server and rename absdatabase.sqlite in the config folder, and absdatabase.sqlite-wal and absdatabase.sqlite-shm if they are there. Keep the renamed files. Then put the absdatabase.sqlite from the backup (a zip file) in the config folder and start the server.'
+
+const isDamaged = (sqlite: Database) => {
   try {
     checkIntegrity(sqlite, 'main')
-    return (error as Error).message
+    return false
   } catch {
-    return 'Nothing was changed: the live database of this server is damaged, not the backup. To recover, stop the server, replace absdatabase.sqlite in the config folder with the absdatabase.sqlite from the backup (a zip file), and start the server.'
+    return true
   }
 }
 
@@ -59,7 +61,15 @@ export function restoreDbFrom(sqlite: Database, backupDbPath: string, serverVers
   try {
     sqlite.run('ATTACH ? AS restore', [backupDbPath])
     try {
-      copyRestore(sqlite, serverVersion)
+      checkIntegrity(sqlite, 'restore')
+      // A backup's own violations are kept, as legacy's file swap keeps them.
+      const violations = new Set(foreignKeyViolations(sqlite, 'restore'))
+      try {
+        copyRestore(sqlite, serverVersion, violations)
+      } catch (error) {
+        // Only here: the backup has passed its own checks. Rows cannot be copied into a damaged file; legacy replaces it.
+        throw isDamaged(sqlite) ? new Error(LIVE_DAMAGED, { cause: error }) : error
+      }
     } finally {
       try {
         sqlite.run('DETACH restore')
@@ -72,10 +82,8 @@ export function restoreDbFrom(sqlite: Database, backupDbPath: string, serverVers
   }
 }
 
-function copyRestore(sqlite: Database, serverVersion: string): void {
-  checkIntegrity(sqlite, 'restore')
-  // A backup's own violations are kept, as legacy's file swap keeps them.
-  const violations = new Set(foreignKeyViolations(sqlite, 'restore'))
+/** `violations`: the backup's own, which are no reason to refuse. */
+function copyRestore(sqlite: Database, serverVersion: string, violations: Set<string>): void {
   const tables = tablesOf(sqlite, 'main')
   const backupTables = lowerSet(tablesOf(sqlite, 'restore'))
   // Legacy's list of executed migrations is not missed: legacy makes the table when it is not there, and runs none up to the DB's version.

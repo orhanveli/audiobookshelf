@@ -17,6 +17,7 @@ import { CronService } from '../../src/watcher-cron/cron-service'
 import { WatcherService } from '../../src/watcher-cron/watcher-service'
 import { BASE, FIXTURE_DB, fixtureIdentity, login, logs, makeApp, useTempDir } from '../auth/helpers'
 import { writeBackupZip, zip64WithBadDirectory } from '../helpers/backup-zip'
+import { damageIndex } from '../helpers/damage-db'
 import { dumpDb } from '../helpers/dump-db'
 import { recordingPorts } from '../helpers/recording-ports'
 
@@ -882,25 +883,24 @@ test('apply is refused when a task starts while the backup is unpacked', async (
   await expectNotApplied(s, { ok: false, status: 500, message: expect.stringContaining('Scanning "Books"') })
 })
 
-test('a damaged live database is named as the reason, with the way to recover; nothing changes', async () => {
+const LIVE_DAMAGED =
+  'Nothing was changed: the live database of this server is damaged, not the backup. To recover, stop the server and rename absdatabase.sqlite in the config folder, and absdatabase.sqlite-wal and absdatabase.sqlite-shm if they are there. Keep the renamed files. Then put the absdatabase.sqlite from the backup (a zip file) in the config folder and start the server.'
+
+// Only a backup that passed its own checks may be recommended in place of the live database.
+test.each([
+  ['a good backup: the live database is the reason, with the way to recover', LIVE_DAMAGED, () => {}],
+  ['a backup from before 2.35: its version is the reason', expect.stringContaining('older than the minimum supported 2.35.0'), (file: string) => {
+    const db = new Database(file)
+    db.run("UPDATE migrationsMeta SET value = '2.30.0' WHERE key = 'version'")
+    db.close()
+  }],
+  ['a damaged backup: its damage is the reason', expect.stringMatching(/^(?!.*live database)/), damageIndex]
+])('damaged live database and %s; nothing changes', async (_name, message, changeBackup) => {
   const s = await applySetup()
-  // One entry less than the index has: the copy itself fails on such a file, or its last check does.
-  const page = s.deps.sqlite.query<{ page: number }, []>("SELECT (rootpage - 1) * (SELECT page_size FROM pragma_page_size) AS page FROM sqlite_master WHERE name = 'sqlite_autoindex_bookAuthors_1'").get()!.page
-  const file = join(s.configPath, 'absdatabase.sqlite')
-  const bytes = readFileSync(file)
-  bytes.fill(0xff, page, page + 100)
-  writeFileSync(file, bytes)
-  // Another connection's write makes the server's drop its cached pages.
-  const other = new Database(file)
-  other.run("UPDATE users SET lastSeen = lastSeen WHERE username = 'root'")
-  other.close()
-  const answer = await s.service.apply('r', 'asker')
-  expect(answer).toEqual({
-    ok: false,
-    status: 500,
-    message: 'Nothing was changed: the live database of this server is damaged, not the backup. To recover, stop the server, replace absdatabase.sqlite in the config folder with the absdatabase.sqlite from the backup (a zip file), and start the server.'
-  })
-  expect(s.temps()).toEqual([])
+  changeBackup(join(s.configPath, 'source.sqlite'))
+  await writeBackupZip(s.zipPath, { 'absdatabase.sqlite': s.sourceDb(), details: details('r') })
+  damageIndex(join(s.configPath, 'absdatabase.sqlite'))
+  await expectNotApplied(s, { ok: false, status: 500, message })
   await Bun.sleep(5)
   expect(s.emits()).toEqual([])
 })

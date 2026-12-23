@@ -16,7 +16,7 @@ import { SERVER_VERSION } from '../version'
 import { type BackupJSON, backupFromDetails, detailsString, newBackup } from './backup'
 import { readBackupZip } from './backup-zip'
 import { snapshotDb } from './db-snapshot'
-import { restoreDbFrom, restoreFailure } from './restore-db'
+import { restoreDbFrom } from './restore-db'
 import { extractFolder } from './restore-metadata'
 
 const EXTENSION = '.audiobookshelf'
@@ -156,7 +156,6 @@ export class BackupService implements BackupPort, BackgroundService {
           return refuse('Failed to extract sqlite db from backup', error)
         }
         if (this.isStopped) return STOPPED
-        const { sqlite } = this.ctx.deps()
         const oldBackupPath = this.backupPath()
         let oldLibraries: LibraryWithFolders[]
         try {
@@ -164,9 +163,9 @@ export class BackupService implements BackupPort, BackgroundService {
           // Again, with no await before the copy: unpacking took a while.
           const started = this.runningTasks()
           if (started) return refuse(started)
-          restoreDbFrom(sqlite, tempPath, SERVER_VERSION)
+          restoreDbFrom(this.ctx.deps().sqlite, tempPath, SERVER_VERSION)
         } catch (error) {
-          return refuse(restoreFailure(sqlite, error), error)
+          return refuse((error as Error).message, error)
         }
         // At once: until then a request that saves the settings would write the old ones over the restored ones.
         failed = await this.resetAfterRestore(oldLibraries, oldBackupPath)

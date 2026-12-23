@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { restoreDbFrom } from '../../src/backups-notify/restore-db'
 import { SchemaVersionError } from '../../src/db/schema-version'
 import { FIXTURE_DB } from '../auth/helpers'
+import { damageIndex } from '../helpers/damage-db'
 import { dumpDb } from '../helpers/dump-db'
 
 const VERSION = '2.39.0'
@@ -177,6 +178,15 @@ test('a damaged backup is refused', () => {
   bytes.writeUInt16BE(bytes.readUInt16BE(page + 3) - 1, page + 3)
   writeFileSync(backupPath, bytes)
   expectRefused(/^Restore check failed: /)
+})
+
+test('a damaged live database is named only when the backup passed its own checks', () => {
+  damageIndex(join(dir, 'live.sqlite'))
+  expectRefused(/the live database of this server is damaged, not the backup/)
+  damageIndex(backupPath)
+  expectRefused(/^(?!.*live database)/)
+  inBackup((db) => db.run("UPDATE migrationsMeta SET value = '2.30.0' WHERE key = 'version'"))
+  expectRefused(/older than the minimum supported 2\.35\.0/)
 })
 
 test('older than 2.35.0 refused, live DB untouched', () => {
