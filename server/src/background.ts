@@ -37,21 +37,23 @@ const START_ORDER = {
   afterListen: ['sockets']
 } as const satisfies Record<string, ReadonlyArray<keyof BackgroundServices>>
 
-// Legacy `Server.stop` closes the watcher, then the sockets; the rest had no stop in legacy (process exit).
-const STOP_ORDER = ['watcher', 'sockets', 'scan', 'downloads', 'mediaTools', 'cron', 'backups', 'notifications', 'binaries'] as const satisfies ReadonlyArray<keyof BackgroundServices>
+// Legacy `Server.stop` closes the watcher, then the sockets; the rest had no stop in legacy (process exit). The slots of one step stop at the
+// same time: each waits up to its own limit for running work, and one after the other these limits are longer than `SHUTDOWN_TIMEOUT_MS`.
+const STOP_STEPS = [['watcher'], ['sockets'], ['scan', 'downloads', 'mediaTools', 'cron', 'backups', 'notifications'], ['binaries']] as const satisfies ReadonlyArray<ReadonlyArray<keyof BackgroundServices>>
 
 /** `beforeListen`: streams, binaries, backups, cron, watcher in that order; `afterListen`: sockets. A failing start rejects (the server does not start, as in legacy). */
 export async function startBackground(s: BackgroundServices, phase: 'beforeListen' | 'afterListen'): Promise<void> {
   for (const slot of START_ORDER[phase]) await s[slot].start()
 }
 
-/** Legacy `Server.stop` order first (watcher, sockets), then scan, downloads, mediaTools, cron, backups, notifications, binaries; each failure is logged with `logger.error` and the rest still stop. */
+/** Legacy `Server.stop` order first (watcher, sockets), then scan, downloads, mediaTools, cron, backups and notifications together, binaries last; each failure is logged with `logger.error` and the rest still stop. */
 export async function stopBackground(s: BackgroundServices): Promise<void> {
-  for (const slot of STOP_ORDER) {
+  const stop = async (slot: keyof BackgroundServices) => {
     try {
       await s[slot].stop()
     } catch (error) {
       logger.error(`[Server] Failed to stop ${slot}`, error)
     }
   }
+  for (const slots of STOP_STEPS) await Promise.all(slots.map(stop))
 }

@@ -5,11 +5,8 @@ import { ConfigError, loadConfig } from './config'
 import { SchemaVersionError } from './db/schema-version'
 import { LogLevel, logger } from './lib/logger'
 import { listeningMessage, socketAwareFetch, startServer } from './serve'
-import { createShutdown, installProcessHandlers } from './shutdown'
+import { createShutdown, installProcessHandlers, SHUTDOWN_TIMEOUT_MS } from './shutdown'
 import { SERVER_VERSION } from './version'
-
-// Longest we wait for in-flight requests to finish before giving up and exiting 1.
-const SHUTDOWN_TIMEOUT_MS = 10_000
 
 async function main() {
   const config = loadConfig(process.env)

@@ -1,5 +1,8 @@
 import { format } from 'node:util'
 
+/** Longest the whole stop may take, background services and in-flight requests together, before giving up and exiting 1. */
+export const SHUTDOWN_TIMEOUT_MS = 10_000
+
 export interface ShutdownDeps {
   /** Stop accepting requests and release resources. */
   stop: () => Promise<void>

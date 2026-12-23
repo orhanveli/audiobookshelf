@@ -13,7 +13,7 @@ import { removePartialBackups } from './original-files'
 
 /** `MediaToolsPort`: legacy's `AbMergeManager` and `AudioMetadataManager` behind one port, plus the ffprobe and metadata-object reads. */
 export class MediaToolsService implements MediaToolsPort {
-  /** How long `stop()` waits for files that are being moved; with the cron's 5 s it stays under the shutdown's 10 s. A field so tests can shorten it. */
+  /** How long `stop()` waits for files that are being moved; it must stay under `SHUTDOWN_TIMEOUT_MS`. A field so tests can shorten it. */
   stopTimeoutMs = 4000
 
   private readonly merge: AbMerge

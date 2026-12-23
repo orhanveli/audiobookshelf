@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, spyOn, test, type Mock } from 'bun:test'
 import { type BackgroundService, type BackgroundServices, idleService, startBackground, stopBackground } from '../src/background'
+import { SHUTDOWN_TIMEOUT_MS } from '../src/shutdown'
+import { makeApp, useTempDir } from './auth/helpers'
+
+useTempDir()
 
 const SLOTS = ['streams', 'binaries', 'backups', 'cron', 'watcher', 'sockets', 'scan', 'downloads', 'mediaTools', 'notifications'] as const
 
@@ -61,6 +65,35 @@ test('a failing stop is logged with logger.error and the next slots still stop',
   expect(message).toBe('[Server] Failed to stop sockets')
   expect((cause as Error).message).toBe('sockets stop failed')
 })
+
+test('the slots that wait for running work stop at the same time, binaries only after all of them', async () => {
+  const { services, calls } = recordingServices()
+  const scan = Promise.withResolvers<void>()
+  services.scan.stop = () => (calls.push('stop:scan'), scan.promise)
+  const stopped = stopBackground(services)
+  await Bun.sleep(5)
+  expect(calls).toEqual(['stop:watcher', 'stop:sockets', 'stop:scan', 'stop:downloads', 'stop:mediaTools', 'stop:cron', 'stop:backups', 'stop:notifications'])
+  scan.resolve()
+  await stopped
+  expect(calls.at(-1)).toBe('stop:binaries')
+})
+
+test('with work that never ends in every slot, the real services stop inside the shutdown limit and leave time for open HTTP requests', async () => {
+  const { background, ports } = (await makeApp()).deps
+  const never = new Promise<void>(() => {})
+  const busy = <T>(service: unknown) => service as T
+  busy<{ libraryScans: Set<unknown> }>(ports.scan).libraryScans.add(never)
+  busy<{ background: Set<unknown> }>(ports.podcastDownloads).background.add(never)
+  busy<{ merge: { runs: Set<unknown> } }>(ports.mediaTools).merge.runs.add(never)
+  busy<{ metadata: { embedding: unknown } }>(ports.mediaTools).metadata.embedding = never
+  busy<{ running: Set<unknown> }>(ports.cron).running.add(never)
+  busy<{ runBackup: () => unknown }>(ports.backups).runBackup = () => never
+  const backup = ports.backups.create()
+  const start = performance.now()
+  await stopBackground(background)
+  expect(performance.now() - start).toBeLessThan(SHUTDOWN_TIMEOUT_MS * 0.7)
+  expect(await backup).toEqual({ ok: false, status: 500 })
+}, 20_000)
 
 test('idleService start and stop resolve at once', async () => {
   await expect(idleService.start()).resolves.toBeUndefined()

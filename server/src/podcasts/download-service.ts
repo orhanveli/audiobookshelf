@@ -23,7 +23,7 @@ import { downloadFile, downloadPodcastEpisode, type DownloadNet } from './downlo
 import { PodcastEpisodeDownload } from './episode-download'
 import { importPodcastsFromFeedUrls } from './opml-import'
 
-// Of the 10 s all services share (`SHUTDOWN_TIMEOUT_MS`): the partial file's removal, and all of `stop()`.
+// Inside the shutdown's limit (`SHUTDOWN_TIMEOUT_MS`): the partial file's removal, and all of `stop()`.
 const REMOVE_ON_STOP_MS = 2000
 const STOP_MS = 3000
 

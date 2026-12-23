@@ -127,7 +127,7 @@ describe('MediaToolsService', () => {
     test('a file move that does not end is given up, so that the shutdown stays under its limit', async () => {
       const { ports, background, solo } = await slots(runner)
       const tools = ports.mediaTools as MediaToolsService
-      expect(tools.stopTimeoutMs).toBeLessThan(5000) // the cron slot waits up to 5 s after it, the whole shutdown has 10 s
+      expect(tools.stopTimeoutMs).toBeLessThan(5000) // the whole shutdown has 10 s, open HTTP requests included
       tools.stopTimeoutMs = 50
       let moving = false
       const spy = spyOn(fileOps, 'copyToExisting').mockImplementation(() => ((moving = true), new Promise(() => {})))
