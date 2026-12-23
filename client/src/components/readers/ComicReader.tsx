@@ -26,18 +26,28 @@ const metadataText = (v: XmlJson[string] | undefined) => (typeof v === 'object' 
 // One fixed locale: the saved page number must mean the same page in every browser.
 const naturalOrder = new Intl.Collator('en', { numeric: true })
 
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
 /** Image files in natural order of their path, one folder after the other (legacy: by the last number of the file name only; upstream #5011). */
 export function orderComicPages(filenames: string[]): string[] {
   const acceptableImages = ['.jpeg', '.jpg', '.png', '.webp']
-  return filenames
-    .filter((f) => acceptableImages.includes(extname(f).toLowerCase()))
-    .map((filename) => ({ filename, parts: filename.split('/') }))
-    .sort((a, b) => {
-      // Part by part, so that the folder "1" comes before "1.5"
-      const i = a.parts.findIndex((part, n) => part !== b.parts[n])
-      return i < 0 ? 0 : naturalOrder.compare(a.parts[i], b.parts[i] ?? '')
-    })
-    .map((page) => page.filename)
+  return (
+    filenames
+      .filter((f) => acceptableImages.includes(extname(f).toLowerCase()))
+      // Without the extension, whose dot would sort "p1.jpg" after "p1.5.jpg"
+      .map((filename) => ({ filename, parts: filename.slice(0, -extname(filename).length).split('/') }))
+      .sort((a, b) => {
+        // Part by part, so that the folder "1" comes before "1.5"
+        for (let i = 0; i < Math.max(a.parts.length, b.parts.length); i++) {
+          const [x, y] = [a.parts[i] ?? '', b.parts[i] ?? '']
+          // The collator calls "1" and "01" equal: compare their text, or the pages of the two folders would mix
+          const order = naturalOrder.compare(x, y) || compareText(x, y)
+          if (order) return order
+        }
+        return compareText(a.filename, b.filename)
+      })
+      .map((page) => page.filename)
+  )
 }
 
 /** Legacy `flattenFilesObject`: images in subfolders keyed by their path (https://github.com/advplyr/audiobookshelf/issues/811). */
