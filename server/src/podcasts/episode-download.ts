@@ -1,13 +1,11 @@
 import { extname, posix } from 'node:path'
 import type { RssPodcastEpisode } from '../lib/podcast-feed'
-import { sanitizeFilename } from '../lib/upload-path'
+import { fitFilename, sanitizeFilename } from '../lib/upload-path'
 import type { EpisodeDownloadJSON } from '../ports'
 import type { LibraryItemExpanded, PodcastExpanded } from '../services/library-items'
 
 /** Legacy `globals.SupportedAudioTypes` (`utils/globals.js:3`). */
 const SUPPORTED_AUDIO_TYPES = ['m4b', 'mp3', 'm4a', 'flac', 'opus', 'ogg', 'oga', 'mp4', 'aac', 'wma', 'aiff', 'aif', 'wav', 'webm', 'webma', 'mka', 'awb', 'caf', 'mpg', 'mpeg']
-
-const MAX_FILENAME_BYTES = 255
 
 /** Legacy `objects/PodcastEpisodeDownload`. */
 export class PodcastEpisodeDownload {
@@ -66,9 +64,7 @@ export class PodcastEpisodeDownload {
     const filename = sanitizeFilename(`${title}${suffix}`) as string // a string in, a string out
     if (!this.appendRandomId || filename.endsWith(suffix)) return filename
     // Too long: the id was cut off, and the name could be that of the file it must differ from. Shorten the title instead.
-    const base = [...(sanitizeFilename(`${title}.${this.fileExtension}`) as string).slice(0, -(this.fileExtension.length + 1))]
-    while (Buffer.byteLength(base.join('') + suffix) > MAX_FILENAME_BYTES) base.pop()
-    return `${base.join('').trimEnd()}${suffix}`
+    return fitFilename((sanitizeFilename(`${title}.${this.fileExtension}`) as string).slice(0, -(this.fileExtension.length + 1)), suffix)
   }
 
   setAppendRandomId(append: boolean): void {

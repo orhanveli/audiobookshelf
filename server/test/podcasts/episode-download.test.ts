@@ -68,7 +68,12 @@ describe('PodcastEpisodeDownload', () => {
     expect(dl.targetFilename).toEndWith(` (${dl.id}).mp3`)
     expect(title).toStartWith(dl.targetFilename.slice(0, -` (${dl.id}).mp3`.length))
     expect(Buffer.byteLength(dl.targetFilename)).toBeLessThanOrEqual(255)
-    expect(Buffer.byteLength(dl.targetFilename)).toBeGreaterThan(160)
+    expect(Buffer.byteLength(dl.targetFilename)).toBeGreaterThan(120)
+  })
+
+  test('a long Chinese title fits 255 UTF-8 bytes and keeps its extension (upstream #4121)', () => {
+    const { targetFilename } = PodcastEpisodeDownload.create(rssEpisode({ title: '时事大家谈'.repeat(30) }), podcastItem(), false, null)
+    expect(targetFilename).toBe(`${'时事大家谈'.repeat(30).slice(0, 83)}.mp3`)
   })
 
   test('pubYear is the local-time year of publishedAt, or null', () => {
