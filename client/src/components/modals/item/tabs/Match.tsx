@@ -110,7 +110,6 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
   const [usage, setUsage] = useState<MatchUsage>(initSelectedMatchUsage)
   const [selectAll, setSelectAll] = useState(true)
   const lastSearch = useRef<string | null>(null)
-  const prevItemId = useRef<string | null>(null)
   const waitingForProviders = useRef(false)
   const latest = useRef({ libraryItem, providersData, isPodcast })
   latest.current = { libraryItem, providersData, isPodcast }
@@ -180,18 +179,16 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
     if (title) submitSearch({ provider: p, title, author })
   }
 
-  // Legacy `libraryItem` watcher (immediate) → `init`.
+  // Legacy `libraryItem` watcher (immediate) → `init`, but only for another item: an update of the shown one (each
+  // downloaded episode sends one) must not drop the picked match (upstream #3502).
   useEffect(() => {
     setSelectedMatch(null)
     setSelectedMatchOrig(null)
     const u = initSelectedMatchUsage()
     setUsage(u)
     setSelectAll(allOn(u))
-    if (libraryItem.id !== prevItemId.current) {
-      setSearchResults([])
-      setHasSearched(false)
-      prevItemId.current = libraryItem.id
-    }
+    setSearchResults([])
+    setHasSearched(false)
     const title = (libraryItem.media?.metadata?.title as string | null) || null
     if (!title) {
       setSearchTitle(null)
@@ -206,7 +203,7 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
       waitingForProviders.current = false
       initProviderAndSearch(title, author)
     } else waitingForProviders.current = true
-  }, [libraryItem])
+  }, [libraryItem.id])
 
   // Legacy `providersLoaded` watcher: complete initialization once providers are loaded.
   useEffect(() => {

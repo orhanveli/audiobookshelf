@@ -85,6 +85,29 @@ describe('Match tab', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true'))
     expect(useUiStore.getState().modals.editItem).toBeDefined()
   })
+
+  it('keeps the picked result and its edits when the item is updated (a downloaded episode)', async () => {
+    const searches = serveSearch([{ title: 'Match T', artistName: 'Host' }])
+    const item = makePodcast()
+    const { user, socket } = setupEditModal({ item, tab: 'match' })
+    await user.click(await screen.findByText('Match T'))
+    const title = screen.getAllByLabelText('Title').at(-1) as HTMLInputElement
+    await user.type(title, ' edited')
+    socket().trigger('item_updated', { ...item, updatedAt: 99 })
+    expect(screen.getByText('Update Details')).toBeInTheDocument()
+    expect(title).toHaveValue('Match T edited')
+    expect(searches).toHaveLength(1)
+  })
+
+  it('starts over for another item', async () => {
+    serveSearch([{ title: 'Match T' }])
+    const { user } = setupEditModal({ item: makeBook('li1'), items: [makeBook('li2')], bookshelfBookIds: ['li1', 'li2'], tab: 'match' })
+    await user.click(await screen.findByText('Match T'))
+    // Legacy's labels are swapped: the next-item arrow is called "Previous".
+    await user.click(screen.getByRole('button', { name: 'Previous' }))
+    await waitFor(() => expect(screen.queryByText('Update Details')).toBeNull())
+    expect(await screen.findByDisplayValue('Book li2')).toBeInTheDocument()
+  })
 })
 
 describe('Match helpers', () => {

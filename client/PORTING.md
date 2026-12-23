@@ -443,6 +443,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | --- | --- | --- | --- |
 | `components/app/BookShelfCategorized.tsx` without shelves (upstream #5818) | "Library is empty!" with the scanner buttons whenever `/personalized` returns no shelf, which for podcasts also happens once everything is older than 60 days | Only when `GET /api/libraries/:id/items?limit=1` counts no item; else a line and a button to the library (new text `MessageLibraryHomeNothingNew`) | A full library looked lost |
 | Links to other sites (`lib/external-links.ts`, upstream #4560) | Links in show notes, descriptions, the changelog and the login message open in the same tab, unless the stored HTML names a target | Every link to another origin opens in a new tab with `noopener`; time markers, app links and `mailto:` are unchanged | A click stopped playback |
+| `modals/item/tabs/Match.tsx` item updates (upstream #3502) | Every update of the shown item (one per downloaded episode) closes the picked match and resets the search fields | Only another item resets the tab | Edits in the match form were lost |
 
 ## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
 
