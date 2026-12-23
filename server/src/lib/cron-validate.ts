@@ -19,18 +19,22 @@ const BOUNDS: Array<[number, number]> = [[0, 59], [0, 59], [0, 23], [1, 31], [1,
 // Deviation from legacy (security fix): legacy expands `a-b` into a list before checking bounds, so `0-4000000000` hangs the
 // process. An endpoint outside its field's bounds makes the expression invalid, which is the answer legacy reaches anyway,
 // after the expansion. Fields past the sixth are not checked by legacy, so their ranges are not expanded.
+// Second deviation (upstream #5453): a step directly after a range counts from the start of the range (`1-23/2` is 1,3,5), as the
+// client's preview does; legacy keeps the values divisible by the step (2,4,6).
 function convertRange(expression: string, field: number): string {
   if (field >= BOUNDS.length) return expression
   const [min, max] = BOUNDS[field]!
-  const rangeRegEx = /(\d+)-(\d+)/
+  const rangeRegEx = /(\d+)-(\d+)(?:\/(\d+)(?=,|$))?/
   let match = rangeRegEx.exec(expression)
   while (match !== null) {
     let first = parseInt(match[1]!)
     let last = parseInt(match[2]!)
     if (first < min || first > max || last < min || last > max) throw new Error(`range ${match[0]} is outside ${min}-${max}`)
     if (first > last) [first, last] = [last, first]
+    const step = match[3] === undefined ? 1 : parseInt(match[3], 10)
     const numbers: number[] = []
-    for (let i = first; i <= last; i++) numbers.push(i)
+    // a step of 0 leaves nothing, which is invalid, as in legacy
+    for (let i = first; step > 0 && i <= last; i += step) numbers.push(i)
     expression = expression.replace(new RegExp(match[0], 'i'), numbers.join())
     match = rangeRegEx.exec(expression)
   }

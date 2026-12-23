@@ -31,6 +31,21 @@ describe('cronMatches', () => {
     expect(ours).toEqual(dates.map((date) => legacy.match(date)))
     expect(ours.some(Boolean)).toBe(true)
   })
+
+  // Upstream #5453: legacy keeps the values divisible by the step (`1-23/2` ran at even hours).
+  test.each([
+    ['0 1-23/2 * * *', '0 0 1,3,5,7,9,11,13,15,17,19,21,23 1-31 * *'],
+    ['0 4-10/3 * * *', '0 0 4,7,10 * * *'],
+    ['0 1,10-20/5 * * *', '0 0 1,10,15,20 * * *'],
+    ['0 1-5/2,8 * * *', '0 0 1,3,5,8 * * *'],
+    ['1-59/30 * * * *', '0 1,31 * * * *'],
+    ['0 0 */2 * *', '0 0 0 1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31 * *'],
+    ['0 0 1 */3 *', '0 0 0 1 1,4,7,10 *'],
+    ['*/15 */6 * * *', '0 0,15,30,45 0,6,12,18 * * *']
+  ])('a step counts from the start of its range: %s', (expression, listed) => {
+    const legacy = new LegacyMatcher(listed)
+    expect(dates.map((date) => cronMatches(expression, date))).toEqual(dates.map((date) => legacy.match(date)))
+  })
 })
 
 describe('validatePattern', () => {
