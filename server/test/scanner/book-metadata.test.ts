@@ -177,6 +177,28 @@ describe('oracle: same metadata as legacy', () => {
   })
 })
 
+// Difference (porting/scanner.md, upstream #4731): legacy reads every nfo file as UTF-8.
+describe('nfo file encodings', () => {
+  const read = async (bytes: Buffer) => {
+    const input = await scanInput({ 'b.nfo': '' })
+    writeFileSync(join(dir, 'b.nfo'), bytes)
+    return (await logged((log) => getBookMetadataFromScanData(sc, [], null, new LibraryItemScanData(input), log, { metadataPrecedence: ['nfoFile'] }))).result
+  }
+  const TEXT = 'Title: Caf\u00e9\nAuthor: J\u00f6rg M\u00fcller\nPublisher: '
+
+  test('not valid UTF-8: windows-1252, which holds ISO-8859-1', async () => {
+    // 0x93, 0x94 and 0x80 are the windows-1252 quotes and euro sign.
+    const bytes = Buffer.concat([Buffer.from(TEXT, 'latin1'), Buffer.from([0x93, 0x80, 0x94])])
+    expect(await read(bytes)).toMatchObject({ title: 'Caf\u00e9', authors: ['J\u00f6rg M\u00fcller'], publisher: '\u201c\u20ac\u201d' })
+  })
+
+  test('UTF-8 stays UTF-8, with or without a byte order mark', async () => {
+    const expected = { title: 'Caf\u00e9', authors: ['J\u00f6rg M\u00fcller'], publisher: '\u65e5\u672c' }
+    expect(await read(Buffer.from(`${TEXT}\u65e5\u672c`))).toMatchObject(expected)
+    expect(await read(Buffer.from(`\ufeff${TEXT}\u65e5\u672c`))).toMatchObject(expected)
+  })
+})
+
 describe('files that cannot be used: logged, the other sources still count', () => {
   test('malformed', async () => {
     const { result, lines } = await bookBoth(await scanInput({ 'metadata.json': '@metadata-bad.json', 'b.opf': '@book-no-title.opf', 'b.nfo': '@book-html.nfo', 'reader.txt': '\n', 'desc.txt': ' ' }), undefined)

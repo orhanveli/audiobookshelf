@@ -1,5 +1,6 @@
 // Legacy utils/fileUtils.js, the parts the scanner uses, with libs/recursiveReaddirAsync as `recurseFiles` runs it. `filePathToPOSIX`
 // only changes Windows paths and is left out.
+import { isUtf8 } from 'node:buffer'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname } from 'node:path'
 import { shouldIgnoreFile } from '../lib/file-ignore'
@@ -45,6 +46,17 @@ export async function getIno(path: string): Promise<string | null> {
 export async function readTextFile(path: string): Promise<string> {
   try {
     return await readFile(path, 'utf8')
+  } catch (error) {
+    logger.error(`[FileUtils] ReadTextFile error ${error}`)
+    return ''
+  }
+}
+
+/** As `readTextFile`, but a file that is not valid UTF-8 is read as windows-1252 (ISO-8859-1 and more), which older Windows programs write. */
+export async function readNfoFile(path: string): Promise<string> {
+  try {
+    const bytes = await readFile(path)
+    return new TextDecoder(isUtf8(bytes) ? 'utf-8' : 'windows-1252').decode(bytes)
   } catch (error) {
     logger.error(`[FileUtils] ReadTextFile error ${error}`)
     return ''
