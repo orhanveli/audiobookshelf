@@ -1,16 +1,25 @@
 // Ports of legacy plugins/init.client.js sanitizeFilename / sanitizeSlug.
 import { extname } from './path'
 
-/** Legacy measured with Buffer.byteLength(_, 'utf16le'): two bytes per UTF-16 code unit. */
-function utf16ByteLength(str: string): number {
-  return str.length * 2
+const MAX_FILENAME_BYTES = 255
+const utf8 = new TextEncoder()
+const utf8ByteLength = (name: string) => utf8.encode(name).length
+/** Legacy counts UTF-16 bytes; Linux limits the UTF-8 bytes, which are more for e.g. Chinese (upstream #4121). A name must fit both, as on the server (`lib/upload-path.ts`). */
+const filenameByteLength = (name: string) => Math.max(name.length * 2, utf8ByteLength(name))
+
+/** `base` + `suffix`, with `base` cut at a whole character so that the name fits. */
+function fitFilename(base: string, suffix: string): string {
+  if (filenameByteLength(base + suffix) <= MAX_FILENAME_BYTES) return base + suffix
+  let trimmed = ''
+  for (const char of base) {
+    if (filenameByteLength(trimmed + char + suffix) > MAX_FILENAME_BYTES) break
+    trimmed += char
+  }
+  return trimmed.trim() + suffix
 }
 
 export function sanitizeFilename(filename: string | null | undefined, colonReplacement = ' - '): string | false {
   if (typeof filename !== 'string') return false
-
-  // Most file systems limit the filename in bytes; legacy uses 255 bytes counted in UTF-16 (abs issue #1261).
-  const MAX_FILENAME_BYTES = 255
 
   const replacement = ''
   const illegalRe = /[/?<>\\:*|"]/g
@@ -32,17 +41,11 @@ export function sanitizeFilename(filename: string | null | undefined, colonRepla
 
   const ext = extname(sanitized)
   const basename = ext ? sanitized.slice(0, -ext.length) : sanitized
-  const extByteLength = utf16ByteLength(ext)
-  if (utf16ByteLength(basename) + extByteLength > MAX_FILENAME_BYTES) {
-    const maxBytesForBasename = MAX_FILENAME_BYTES - extByteLength
-    let totalBytes = 0
-    let trimmedBasename = ''
-    for (const char of basename) {
-      totalBytes += utf16ByteLength(char)
-      if (totalBytes > maxBytesForBasename) break
-      trimmedBasename += char
-    }
-    sanitized = trimmedBasename.trim() + ext
+  if (filenameByteLength(sanitized) > MAX_FILENAME_BYTES) {
+    // As on the server: when `ext` (all after the last dot of a title such as `Vol. 1 <long>`) leaves no room for `basename`, the whole name is cut.
+    const shortest = ([...basename][0] ?? '') + ext
+    const legacyAnswersExt = shortest.length * 2 > MAX_FILENAME_BYTES && utf8ByteLength(ext) <= MAX_FILENAME_BYTES
+    sanitized = utf8ByteLength(shortest) > MAX_FILENAME_BYTES && !legacyAnswersExt ? fitFilename(sanitized, '') : fitFilename(basename, ext)
   }
   return sanitized
 }

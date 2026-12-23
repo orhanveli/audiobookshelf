@@ -14,11 +14,14 @@ test('reserved names, illegal and control characters', () => {
   expect(sanitizeFilename('a\u0001b\u0085c\nd\re  f. ')).toBe('abcde f')
 })
 
-test('a long multibyte name is trimmed to 255 UTF-16 bytes and keeps its extension', () => {
+test('a long name is trimmed to 255 bytes, in UTF-16 (legacy) and in UTF-8 (Linux), and keeps its extension', () => {
   const result = sanitizeFilename('é'.repeat(150) + '漢'.repeat(150) + '.epub')
   expect(result).toBe('é'.repeat(122) + '.epub')
-  // UTF-16 byte counting (legacy Buffer.byteLength(_, 'utf16le')), not UTF-8: 100 CJK chars fit.
-  expect(sanitizeFilename('漢'.repeat(100) + '.m4b')).toBe('漢'.repeat(100) + '.m4b')
+  // Upstream #4121: 100 of these are 200 bytes in UTF-16 but 300 in UTF-8.
+  expect(sanitizeFilename('漢'.repeat(100) + '.m4b')).toBe('漢'.repeat(83) + '.m4b')
+  expect(sanitizeFilename('漢'.repeat(86))).toBe('漢'.repeat(85))
+  // Everything after the last dot of a title counts as the extension: the whole name is cut, as on the server.
+  expect(sanitizeFilename('Vol. 1 ' + '漢'.repeat(100))).toBe('Vol. 1 ' + '漢'.repeat(82))
 })
 
 test('non-string -> false', () => {
