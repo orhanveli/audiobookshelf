@@ -148,6 +148,7 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
         if ('status' in result) return result.error ? sendText(c, result.error, result.status) : sendStatus(c, result.status)
         // Legacy's rotation sets the cookie of the acting user's own session; this endpoint returns no tokens.
         if (result.tokens) setRefreshCookie(c, result.tokens.refreshToken, deps.config.refreshTokenExpiry)
+        if (result.hasUpdates) deps.ports.realtime.usersChanged(result.user.id)
         const user = await area().usersAdmin.browserJson(result.user)
         // Legacy quirk: the event goes to the acting admin, not to the edited user.
         if (result.hasUpdates) deps.ports.realtime.clientEmitter(actor.id, 'user_updated', user)
@@ -167,6 +168,7 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         const user = await area().usersAdmin.browserJson(target!)
         area().usersAdmin.delete(target!)
+        deps.ports.realtime.usersChanged(target!.id)
         deps.ports.realtime.adminEmitter('user_removed', user)
         return json(c, { success: true })
       })

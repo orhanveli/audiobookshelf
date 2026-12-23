@@ -240,12 +240,13 @@ export class BackupService implements BackupPort, BackgroundService {
   private async resetAfterRestore(oldLibraries: LibraryWithFolders[], oldBackupPath: string): Promise<string[]> {
     const { ctx } = this
     const { areas, shares, sqlite } = ctx.deps()
-    const { watcher, cron } = ctx.ports()
+    const { watcher, cron, realtime } = ctx.ports()
     const failed: string[] = []
     const step = this.restoreStep(failed)
     // Already here: an item scan that starts meanwhile looks up authors and series in it. Again below: the clean-up can remove some.
     await step('filter data', () => ctx.filterData.clear())
     await step('settings', () => ctx.settings.load())
+    await step('users of open connections', () => realtime.usersChanged())
     await step('backup folder setting', () => this.keepUsableBackupPath(oldBackupPath, failed))
     await step('database cleanup', () => runStartupCleanup(ctx.db))
     await step('playback session cleanup', () => areas.playback.playbackSessions.removeShortSessions())

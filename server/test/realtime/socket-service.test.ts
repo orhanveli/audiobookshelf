@@ -1,4 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { eq } from 'drizzle-orm'
+import { users } from '../../src/db/schema'
 import { logSinks } from '../../src/lib/log-sinks'
 import { logger } from '../../src/lib/logger'
 import type { PortContext } from '../../src/ports/context'
@@ -6,8 +8,10 @@ import { CoverSearch } from '../../src/realtime/cover-search'
 import { SocketService } from '../../src/realtime/socket-service'
 import { libraryItemToOldJSONExpanded } from '../../src/serializers/library-item'
 import { userToJSONForPublic } from '../../src/services/playback/sessions'
+import type { AuthedUser } from '../../src/services/tokens'
 import { logs, useTempDir } from '../auth/helpers'
-import { nextEvent, record, roundTrip, startSockets, useSocketCleanup, wire } from './socket-helpers'
+import { until } from '../helpers/until'
+import { type ClientSocket, nextEvent, record, roundTrip, startSockets, useSocketCleanup, wire } from './socket-helpers'
 
 useTempDir()
 useSocketCleanup()
@@ -222,6 +226,99 @@ describe('emitters', () => {
     await s.connected()
     const online = s.sockets.getUsersOnline() as Array<{ username: string; connections: number }>
     expect(online.map((u) => [u.username, u.connections])).toEqual([['user', 2]])
+  })
+})
+
+describe('usersChanged', () => {
+  /** Writes to the row of `username`, as a route does, and says so. */
+  async function change(s: Awaited<ReturnType<typeof startSockets>>, username: string, fields: Partial<typeof users.$inferInsert>) {
+    const user = (await s.deps.users.getByUsername(username))!
+    await s.deps.db.update(users).set(fields).where(eq(users.id, user.id))
+    s.sockets.usersChanged(user.id)
+    return user
+  }
+  const closed = (socket: ClientSocket) => new Promise<string>((resolve) => socket.once('disconnect', resolve))
+
+  test('new permissions count for the next event, on every socket of the user', async () => {
+    const s = await startSockets()
+    const [one, two] = [await s.authed('user'), await s.authed('user')]
+    const seen = [record(one.socket), record(two.socket)]
+    const filter = (user: AuthedUser) => !!user.permissions?.accessExplicitContent
+    const { permissions } = (await s.deps.users.getByUsername('user'))!
+    await change(s, 'user', { permissions: { ...permissions!, accessExplicitContent: true } })
+    s.sockets.emitter('before', 1, filter)
+    await change(s, 'user', { permissions: { ...permissions!, accessExplicitContent: false } })
+    s.sockets.emitter('after', 1, filter)
+    await Promise.all([roundTrip(one.socket), roundTrip(two.socket)])
+    expect(seen).toEqual([[['before', 1]], [['before', 1]]])
+  })
+
+  test('an admin made a user gets no admin event and no log line any more; a user made admin does', async () => {
+    const s = await startSockets()
+    const [admin, user] = [await s.authed('admin'), await s.authed('user')]
+    admin.socket.emit('set_log_listener', 2)
+    await roundTrip(admin.socket)
+    const seen = [record(admin.socket), record(user.socket)]
+    await change(s, 'admin', { type: 'user' })
+    await change(s, 'user', { type: 'admin' })
+    logger.info('secret line')
+    s.sockets.adminEmitter('for_admins', 1)
+    await Promise.all([roundTrip(admin.socket), roundTrip(user.socket)])
+    expect(seen).toEqual([[], [['for_admins', 1]]])
+  })
+
+  test.each(['deactivated', 'deleted'])('the sockets of a %s user are closed and get nothing more; other users stay', async (how) => {
+    const s = await startSockets()
+    const [one, two, admin] = [await s.authed('user'), await s.authed('user'), await s.authed('admin')]
+    const seen = [record(one.socket), record(two.socket)]
+    const gone = Promise.all([closed(one.socket), closed(two.socket)])
+    if (how === 'deactivated') await change(s, 'user', { isActive: false })
+    else {
+      const user = (await s.deps.users.getByUsername('user'))!
+      s.deps.areas.usersAuth.usersAdmin.delete(user)
+      s.sockets.usersChanged(user.id)
+    }
+    s.sockets.emitter('later', 1)
+    expect(await gone).toEqual(['io server disconnect', 'io server disconnect'])
+    expect(seen).toEqual([[], []])
+    expect(s.sockets.getUsersOnline()).toMatchObject([{ username: 'admin' }])
+    expect(admin.socket.connected).toBe(true)
+  })
+
+  test('without an id it reads the users of all sockets again', async () => {
+    const s = await startSockets()
+    const [user, guest] = [await s.authed('user'), await s.authed('guest')]
+    await s.deps.db.update(users).set({ isActive: false }).where(eq(users.username, 'guest'))
+    await s.deps.db.update(users).set({ type: 'admin' }).where(eq(users.username, 'user'))
+    const gone = closed(guest.socket)
+    s.sockets.usersChanged()
+    await gone
+    const got = nextEvent(user.socket, 'for_admins')
+    s.sockets.adminEmitter('for_admins', 1)
+    expect(await got).toBe(1)
+  })
+
+  test.each([
+    ['deactivated', { isActive: false }],
+    ['made a user', { type: 'user' as const }]
+  ])('an admin %s while the token is being checked is not let in as an active admin', async (how, fields) => {
+    const s = await startSockets()
+    const verify = s.ctx.tokens.verifySocketToken.bind(s.ctx.tokens)
+    const spy = spyOn(s.ctx.tokens, 'verifySocketToken').mockImplementation(async (token) => {
+      const result = await verify(token)
+      await change(s, 'admin', fields)
+      return result
+    })
+    try {
+      const socket = await s.connected()
+      const events = record(socket)
+      socket.emit('auth', await s.token('admin'))
+      await until(() => events.length > 0)
+      if (how === 'deactivated') expect(events).toEqual([['auth_failed', { message: 'Invalid user' }]])
+      else expect(events).toEqual([['init', { userId: (await s.deps.users.getByUsername('admin'))!.id, username: 'admin' }]])
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

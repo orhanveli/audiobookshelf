@@ -521,6 +521,7 @@ export class OidcService {
     logger.info(`[OidcAuth] openid callback: Updating user "${user.username}" type to "${type}" from "${user.type}"`)
     const updatedAt = new Date()
     this.deps.db.transaction((tx) => tx.update(users).set({ type, updatedAt }).where(eq(users.id, user.id)).run(), { behavior: 'immediate' })
+    this.deps.ports.realtime.usersChanged(user.id)
     return { ...user, type, updatedAt }
   }
 
@@ -568,6 +569,7 @@ export class OidcService {
     const updatedAt = new Date()
     const next = permissions as unknown as UserPermissions
     this.deps.db.transaction((tx) => tx.update(users).set({ permissions: next, updatedAt }).where(eq(users.id, user.id)).run(), { behavior: 'immediate' })
+    this.deps.ports.realtime.usersChanged(user.id)
     return { ...user, permissions: next, updatedAt }
   }
 

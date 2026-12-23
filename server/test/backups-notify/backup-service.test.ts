@@ -550,7 +550,7 @@ async function applySetup(opts: { change?: (db: Database) => void; entries?: Rec
     /** The backup's database, for a zip a test makes itself. */
     sourceDb: () => readFileSync(source),
     live: () => dumpDb(s.deps.sqlite),
-    emits: () => s.calls.filter((c) => c.port === 'realtime').map((c) => [c.method, ...c.args]),
+    emits: () => s.calls.filter((c) => c.port === 'realtime' && c.method !== 'usersChanged').map((c) => [c.method, ...c.args]),
     /** Temporary databases left in the config folder. */
     temps: () => readdirSync(s.configPath).filter((f) => APPLY_TEMP.test(f))
   }
@@ -587,7 +587,8 @@ test('apply restores, extracts metadata and emits backup_applied', async () => {
   expect(tree(join(s.metadataPath, 'items'))).toEqual(['li1', 'li1/later.jpg', 'li1/metadata.json'])
   await Bun.sleep(5)
   expect(s.calls.at(-1)).toEqual({ port: 'realtime', method: 'emitter', args: ['backup_applied', undefined, undefined] })
-  expect(s.calls.filter((c) => c.port === 'realtime')).toHaveLength(1)
+  // The open sockets read their users from the restored database
+  expect(s.calls.filter((c) => c.port === 'realtime').map((c) => c.method)).toEqual(['usersChanged', 'emitter'])
   expect(readdirSync(s.configPath).filter((f) => APPLY_TEMP.test(f))).toEqual([])
   expect(errorLines()).toEqual([])
 })

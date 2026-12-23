@@ -56,6 +56,13 @@ async function setup(settings: Record<string, unknown> = {}) {
   const get = (path: string, jar: Jar = {}) => app.request(`${ORIGIN}${BASE}${path}`, { headers: { cookie: cookieHeader(jar) } })
   const identity = (claims: Record<string, unknown>) => fetch(`${issuer}/identity`, { method: 'POST', body: JSON.stringify(claims) })
   const userAdded = () => recording.calls.filter((c: PortCall) => c.port === 'realtime' && c.method === 'adminEmitter' && c.args[0] === 'user_added')
+  /** The users whose sockets were told to read them again, since the last call. */
+  let seen = 0
+  const changed = () => {
+    const calls = recording.calls.slice(seen)
+    seen = recording.calls.length
+    return calls.filter((c: PortCall) => c.method === 'usersChanged').map((c: PortCall) => c.args[0])
+  }
 
   /** Web login: /auth/openid, the provider's /authorize, then our callback. Returns the callback's response and the cookie jar. */
   async function webLogin(claims: Record<string, unknown> = {}) {
@@ -69,7 +76,7 @@ async function setup(settings: Record<string, unknown> = {}) {
     const callback = keep(jar, await get(back.pathname.slice(BASE.length) + back.search, jar))
     return { callback, jar }
   }
-  return { app, deps, get, identity, userAdded, webLogin, issuer }
+  return { app, deps, get, identity, userAdded, changed, webLogin, issuer }
 }
 
 const errorOf = (res: Response) => new URL(res.headers.get('location')!, ORIGIN).searchParams.get('error')
@@ -297,6 +304,20 @@ describe('users from userinfo (legacy User.findUserFromOpenIdUserInfo / createUs
     await webLogin({ abs: { canDownload: false, canUpload: true, canAccessAllLibraries: false, allowedLibraries: ['lib-1'] } })
     const perms = (await deps.db.select().from(users).where(eq(users.username, 'oidcuser')))[0]!.permissions as Record<string, unknown>
     expect(perms).toMatchObject({ download: false, upload: true, accessAllLibraries: false, librariesAccessible: ['lib-1'] })
+  })
+
+  test('a login that changes the type or the permissions tells the open sockets of the user, one that changes nothing does not', async () => {
+    const s = await setup({ authOpenIDGroupClaim: 'groups', authOpenIDAdvancedPermsClaim: 'abs' })
+    const claims = (groups: string[], canDownload: boolean) => s.webLogin({ groups, abs: { canDownload } })
+    await claims(['user'], true)
+    const { id } = (await s.deps.db.select().from(users).where(eq(users.username, 'oidcuser')))[0]!
+    s.changed()
+    await claims(['user'], true)
+    expect(s.changed()).toEqual([])
+    await claims(['user'], false)
+    expect(s.changed()).toEqual([id])
+    await claims(['admin'], false)
+    expect(s.changed()).toEqual([id])
   })
 })
 

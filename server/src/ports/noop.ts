@@ -19,7 +19,8 @@ export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports
       adminEmitter: nothing,
       libraryItemEmitter: nothing,
       libraryItemsEmitter: nothing,
-      getUsersOnline: () => []
+      getUsersOnline: () => [],
+      usersChanged: () => {}
     },
     tasks: {
       tasksJSON: () => [],

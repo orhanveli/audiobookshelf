@@ -1,7 +1,8 @@
 import { Server as Engine } from '@socket.io/bun-engine'
+import { eq } from 'drizzle-orm'
 import { Server as IOServer, type Socket } from 'socket.io'
 import { checkCanAccessLibraryItem, isAdminOrUp } from '../auth/item-access'
-import type { UserRow } from '../db/schema'
+import { users, type UserRow } from '../db/schema'
 import { logSinks } from '../lib/log-sinks'
 import { logger, LogLevel } from '../lib/logger'
 import type { LibraryItemExpanded, RealtimePort } from '../ports'
@@ -11,7 +12,7 @@ import { userToJSONForPublic } from '../services/playback/sessions'
 import type { AuthedUser } from '../services/tokens'
 import { CoverSearch } from './cover-search'
 
-/** Legacy `@typedef SocketClient`. `user` is the row read at the socket's last successful `auth`. */
+/** Legacy `@typedef SocketClient`. `user` is the row as of the socket's last successful `auth` or `usersChanged`. */
 interface SocketClient {
   id: string
   socket: Socket
@@ -134,6 +135,25 @@ export class SocketService implements RealtimePort {
     }
   }
 
+  /** Reads the users of the open sockets again. Those of a user who is inactive or gone are closed: the web client and the apps then have to log in. */
+  usersChanged(userId?: string): void {
+    for (const client of [...this.clients.values()]) {
+      if (!client.user || (userId && client.user.id !== userId)) continue
+      const user = this.readUser(client.user.id)
+      if (user?.isActive) {
+        client.user = user
+        if (!isAdminOrUp(user)) logSinks.removeListener(client.id)
+      } else {
+        logger.info(`[SocketAuthority] Closing socket ${client.id}: user "${client.user.username}" is not active or was deleted`)
+        client.socket.disconnect(true)
+      }
+    }
+  }
+
+  private readUser(id: string): UserRow | undefined {
+    return this.ctx.db.select().from(users).where(eq(users.id, id)).get()
+  }
+
   private publicUser(user: UserRow) {
     return userToJSONForPublic(user, this.ctx.deps().areas.playback.playbackSessions.sessions)
   }
@@ -215,7 +235,12 @@ export class SocketService implements RealtimePort {
       socket.emit('auth_failed', { message: result.message })
       return
     }
-    const { user } = result
+    // Again: a change during the check above found no user on this socket to change.
+    const user = this.readUser(result.user.id)
+    if (!user?.isActive) {
+      socket.emit('auth_failed', { message: 'Invalid user' })
+      return
+    }
     const client = this.clients.get(socket.id)
     if (!client) {
       logger.error(`[SocketAuthority] Socket for user ${user.username} has no client`)

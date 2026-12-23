@@ -29,6 +29,8 @@ export interface RealtimePort {
   libraryItemEmitter(event: string, item: LibraryItemExpanded): void
   libraryItemsEmitter(event: string, items: LibraryItemExpanded[]): void
   getUsersOnline(): unknown[]
+  /** Call after a write that changes what a user may see or do, or removes them; without an id after one that may change any user. Legacy shares one user object, so it needs no call. */
+  usersChanged(userId?: string): void
 }
 
 /** Legacy `Task.toJSON()` (`objects/Task.js:39-59`), keys in this order. */

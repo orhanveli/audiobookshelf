@@ -18,7 +18,9 @@ async function setup(as: 'admin' | 'root' = 'admin') {
       body: body === undefined ? undefined : JSON.stringify(body)
     })
   const emits = (method: string, event: string) => recording.calls.filter((c: PortCall) => c.port === 'realtime' && c.method === method && c.args[method === 'adminEmitter' ? 0 : 1] === event)
-  return { deps, call, actingId: user.id, emits }
+  /** The users whose sockets were told to read them again, in order with the events. */
+  const realtime = () => recording.calls.filter((c: PortCall) => c.port === 'realtime').map((c: PortCall) => [c.method, c.args[0]])
+  return { deps, call, actingId: user.id, emits, realtime }
 }
 
 describe('UserController.update (legacy quirks)', () => {
@@ -30,6 +32,21 @@ describe('UserController.update (legacy quirks)', () => {
     expect(emit!.args[0]).toBe(actingId)
     expect((emit!.args[2] as { id: string; email: string }).id).toBe(target.id)
     expect((emit!.args[2] as { email: string }).email).toBe('x@example.com')
+  })
+
+  test('the open sockets of an updated and of a deleted user learn it before the event goes out', async () => {
+    const { deps, call, actingId, realtime } = await setup()
+    const { id } = await fixtureUser(deps, 'user')
+    const before = realtime().length
+    expect((await call('PATCH', `/users/${id}`, { type: 'guest' })).status).toBe(200)
+    expect((await call('PATCH', `/users/${id}`, {})).status).toBe(200)
+    expect((await call('DELETE', `/users/${id}`)).status).toBe(200)
+    expect(realtime().slice(before)).toEqual([
+      ['usersChanged', id],
+      ['clientEmitter', actingId],
+      ['usersChanged', id],
+      ['adminEmitter', 'user_removed']
+    ])
   })
 
   test('no change: no emit', async () => {
