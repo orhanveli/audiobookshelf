@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import * as fs from 'node:fs'
+import * as fsPromises from 'node:fs/promises'
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -214,5 +215,36 @@ describe('sweepUploadTempFiles', () => {
     expect(info.mock.calls.at(-1)![1]).toBe(`[FileUpload] Removed 2 leftover upload temp file(s) from "${tmpDir}"`)
     info.mockRestore()
     expect(readdirSync(tmpDir).sort()).toEqual(['comic-extract.cbz', 'other', 'tmp-folder'])
+  })
+})
+
+describe('file.mv when rename fails (another mount)', () => {
+  /** Uploads "new bytes" and moves it with `rename` failing, and `copyFile` too when `copyCode` is given. */
+  async function moveAcrossMounts(dest: string, copyCode?: string) {
+    let result: Awaited<ReturnType<typeof receiveUpload>> | undefined
+    await post(async (c) => ((result = await receiveUpload(c, { tmpDir: join(dir, 'mounts') })), c.text('ok')), multipart(fileBlock('f', 'a.txt', 'new bytes')), uploader)
+    const file = result!.files.f![0]!
+    const fail = (name: 'rename' | 'copyFile', code: string) => spyOn(fsPromises, name).mockRejectedValue(Object.assign(new Error(code), { code }))
+    const spies = [fail('rename', 'EXDEV'), ...(copyCode ? [fail('copyFile', copyCode)] : [])]
+    try {
+      const error = await file.mv(dest).then(() => null, (e: NodeJS.ErrnoException) => e.code)
+      for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1)
+      return { error, tempLeft: existsSync(file.tempFilePath) }
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  }
+
+  test.each([undefined, 'EPERM', 'ENOTSUP'])('copyFile failing with %p: the bytes land in dest in place and the temp file goes', async (copyCode) => {
+    const dest = join(dir, `mount-${copyCode}.txt`)
+    writeFileSync(dest, 'reserved, longer than the upload')
+    const { ino } = statSync(dest)
+    expect(await moveAcrossMounts(dest, copyCode)).toEqual({ error: null, tempLeft: false })
+    expect(readFileSync(dest, 'utf8')).toBe('new bytes')
+    expect(statSync(dest).ino).toBe(ino)
+  })
+
+  test('the stream fails too: rejects, and the temp file stays', async () => {
+    expect(await moveAcrossMounts(join(dir, 'no-such-dir', 'a.txt'), 'EPERM')).toEqual({ error: 'ENOENT', tempLeft: true })
   })
 })
