@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { join } from 'node:path'
 import { loadConfig } from '../../src/config'
 import { FfmpegRunner } from '../../src/media/ffmpeg'
@@ -10,6 +10,8 @@ import { loadFixtureItem } from '../helpers/fixture-items'
 
 // @ts-expect-error legacy CommonJS, no types
 const legacyProber = (await import('../../../legacy/server/utils/prober')).default as { rawProbe(file: string): Promise<unknown> }
+
+setDefaultTimeout(30_000) // the first run of a cold ffprobe binary can take longer than Bun's 5 s
 
 const TINY_M4B = join(import.meta.dir, '../fixtures/media/tiny-chapters.m4b')
 const runner = new FfmpegRunner({ config: loadConfig({ FFMPEG_PATH: process.env.FFMPEG_PATH, FFPROBE_PATH: process.env.FFPROBE_PATH }) })

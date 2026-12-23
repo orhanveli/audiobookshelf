@@ -4,7 +4,7 @@ import { rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { copyToExisting } from '../lib/file-ops'
 import { logger } from '../lib/logger'
-import type { FfmpegResult, FfmpegRunner } from '../media/ffmpeg'
+import { extractError, type FfmpegResult, type FfmpegRunner } from '../media/ffmpeg'
 
 /** A ' within a quoted string is escaped with '\'' in ffmpeg (ffmpeg-utils "Quoting and escaping"). */
 export const escapeSingleQuotes = (path: string): string => path.replace(/'/g, "'\\''")
@@ -83,12 +83,9 @@ export function embedArgs(input: EmbedInput): string[] {
   return args
 }
 
-/** fluent's `utils.extractError`: the last stderr lines that don't start with a space or `[`. */
-const extractError = (lines: string[]) => lines.reduce<string[]>((messages, line) => (line.startsWith(' ') || line.startsWith('[') ? [] : [...messages, line]), []).join('\n')
-
-/** Legacy fluent error text: `ffmpeg exited with code <n>: <extractError(last 100 stderr lines)>`, `ffmpeg was killed with signal SIGKILL`, or null on success. */
+/** Legacy fluent error text: `ffmpeg exited with code <n>: <extractError(last 100 stderr lines)>`, `ffmpeg was killed with signal <signal>`, or null on success. */
 export function fluentErrorMessage(result: FfmpegResult, stderrLines: string[]): string | null {
-  if (result.killed) return 'ffmpeg was killed with signal SIGKILL'
+  if (result.signal) return `ffmpeg was killed with signal ${result.signal}`
   if (result.code === 0) return null
   return `ffmpeg exited with code ${result.code}: ${extractError(stderrLines)}`
 }
@@ -96,8 +93,8 @@ export function fluentErrorMessage(result: FfmpegResult, stderrLines: string[]):
 const FLUENT_STDERR_LINES = 100 // fluent's default `stdoutLines`, which also sizes its stderr ring
 
 /**
- * Legacy `addCoverAndMetadataToFile`: run, copy temp over the original, remove temp. Rejects `Error('FFMPEG_CANCELED')` when killed,
- * `Error(fluentErrorMessage)` on failure. `durationSeconds` turns progress seconds into the percent legacy's callback gets.
+ * Legacy `addCoverAndMetadataToFile`: run, copy temp over the original, remove temp. Rejects `Error('FFMPEG_CANCELED')` when the runner killed it,
+ * `Error(fluentErrorMessage)` on failure (also a SIGKILL from outside, `porting/media-tools.md`). `durationSeconds` turns progress seconds into the percent legacy's callback gets.
  */
 export async function embedFile(runner: FfmpegRunner, input: EmbedInput, durationSeconds: number, onPercent: ((percent: number) => void) | null, signal?: AbortSignal): Promise<void> {
   const stderr: string[] = []
@@ -112,7 +109,7 @@ export async function embedFile(runner: FfmpegRunner, input: EmbedInput, duratio
       },
       onProgress: (progress) => {
         const percent = (progress.seconds / durationSeconds) * 100
-        if (!onPercent || !percent) return
+        if (!onPercent || !percent || !Number.isFinite(percent)) return // a stored duration of 0 gives Infinity
         logger.debug(`[ffmpegHelpers] Progress: ${percent}%`)
         onPercent(percent)
       }

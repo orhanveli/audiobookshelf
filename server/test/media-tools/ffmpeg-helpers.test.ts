@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig } from '../../src/config'
-import { FfmpegRunner } from '../../src/media/ffmpeg'
+import { type FfmpegResult, FfmpegRunner, type FfmpegRunOptions } from '../../src/media/ffmpeg'
 import { rawProbe } from '../../src/media/prober'
 import { writeFFMetadataFile } from '../../src/media-tools/ffmetadata'
 import { type ConcatTrack, concatFileContent, type EmbedInput, embedArgs, embedFile, embedTempPath, escapeSingleQuotes, fluentErrorMessage, writeConcatFile } from '../../src/media-tools/ffmpeg-helpers'
@@ -14,6 +14,8 @@ const legacy = (await import('../../../legacy/server/utils/ffmpegHelpers')).defa
   writeConcatFile(tracks: ConcatTrack[], outputPath: string, startTime?: number): Promise<number | null>
   addCoverAndMetadataToFile(audioFilePath: string, coverFilePath: string | null, metadataFilePath: string, track: number | null, mimeType: string | null, progressCB: null, ffmpeg: undefined, copyFunc: () => Promise<void>): Promise<void>
 }
+
+setDefaultTimeout(30_000) // the first run of a cold ffmpeg binary can take longer than Bun's 5 s
 
 const TINY_MP3 = join(import.meta.dir, '../fixtures/media/tiny.mp3')
 const runner = new FfmpegRunner({ config: loadConfig({ FFMPEG_PATH: process.env.FFMPEG_PATH, FFPROBE_PATH: process.env.FFPROBE_PATH }) })
@@ -88,13 +90,45 @@ describe('embedArgs', () => {
 describe('fluentErrorMessage', () => {
   test('a failed run: exit code and the last lines not starting with a space or [', () => {
     const lines = ['Input #0, mp3', '  Stream #0:0', '[aac @ 0x1] x', 'Error opening output files']
-    expect(fluentErrorMessage({ code: 1, killed: false, stderrTail: [] }, lines)).toBe('ffmpeg exited with code 1: Error opening output files')
+    expect(fluentErrorMessage({ code: 1, killed: false, signal: null, stderrTail: [] }, lines)).toBe('ffmpeg exited with code 1: Error opening output files')
   })
-  test('a killed run', () => {
-    expect(fluentErrorMessage({ code: null, killed: true, stderrTail: [] }, [])).toBe('ffmpeg was killed with signal SIGKILL')
+  test('a run ended by a signal, whoever sent it', () => {
+    expect(fluentErrorMessage({ code: null, killed: true, signal: 'SIGKILL', stderrTail: [] }, [])).toBe('ffmpeg was killed with signal SIGKILL')
+    expect(fluentErrorMessage({ code: null, killed: false, signal: 'SIGSEGV', stderrTail: [] }, ['x'])).toBe('ffmpeg was killed with signal SIGSEGV')
   })
   test('success → null', () => {
-    expect(fluentErrorMessage({ code: 0, killed: false, stderrTail: [] }, ['x'])).toBeNull()
+    expect(fluentErrorMessage({ code: 0, killed: false, signal: null, stderrTail: [] }, ['x'])).toBeNull()
+  })
+})
+
+describe('embedFile (fake runner)', () => {
+  const failed: FfmpegResult = { code: 1, killed: false, signal: null, stderrTail: [] }
+
+  /** Runs embedFile on a runner that reports progress at `seconds` and answers `result`: the percents and the error message. */
+  async function run(result: FfmpegResult, durationSeconds: number, seconds: number[]) {
+    const fake = {
+      ffmpeg: async (_args: string[], opts: FfmpegRunOptions = {}) => {
+        for (const s of seconds) opts.onProgress?.({ timemark: '', seconds: s, targetSize: 0 })
+        return result
+      }
+    } as unknown as FfmpegRunner
+    const input: EmbedInput = { audioFilePath: '/books/x.mp3', coverFilePath: null, metadataFilePath: '/cache/ffmetadata.txt', track: null, mimeType: null }
+    const percents: number[] = []
+    const error = await embedFile(fake, input, durationSeconds, (p) => percents.push(p)).catch((e: Error) => e)
+    return { percents, message: (error as Error).message }
+  }
+
+  test('percent is seconds over the duration, reported only when truthy', async () => {
+    expect((await run(failed, 10, [0, Number.NaN, 5])).percents).toEqual([50])
+  })
+
+  test('an unknown duration (0) reports no percent', async () => {
+    expect((await run(failed, 0, [0, 5])).percents).toEqual([])
+  })
+
+  test('SIGKILL from the runner is a cancel; from anyone else (OOM killer) a failure', async () => {
+    expect((await run({ code: null, killed: true, signal: 'SIGKILL', stderrTail: [] }, 10, [])).message).toBe('FFMPEG_CANCELED')
+    expect((await run({ code: null, killed: false, signal: 'SIGKILL', stderrTail: [] }, 10, [])).message).toBe('ffmpeg was killed with signal SIGKILL')
   })
 })
 
@@ -115,13 +149,13 @@ describe('embedFile (real ffmpeg)', () => {
     const input = await prepare()
     const inode = statSync(input.audioFilePath).ino
     const percents: number[] = []
-    await embedFile(runner, input, 1, (p) => percents.push(p))
+    await embedFile(runner, input, 2, (p) => percents.push(p)) // tiny.mp3 lasts 2 s
     expect(statSync(input.audioFilePath).ino).toBe(inode)
     expect(readdirSync(dir).sort()).toEqual(["-it's ü #1.mp3", 'cover.jpg', 'ffmetadata.txt'])
     const probed = (await rawProbe(runner, input.audioFilePath)) as { format: { tags: Record<string, string> }; streams: Array<{ codec_type: string; disposition: { attached_pic: number } }> }
     expect(probed.format.tags.title).toBe("Embedded ü; #1 = it's")
     expect(probed.streams.some((s) => s.codec_type === 'video' && s.disposition.attached_pic === 1)).toBe(true)
-    for (const p of percents) expect(p).toBeGreaterThan(0)
+    expect(percents.at(-1)).toBeCloseTo(100, -1) // within 5: the last timemark is one mp3 frame past 2 s
   })
 
   test('aborted → rejects FFMPEG_CANCELED and leaves the original untouched', async () => {
