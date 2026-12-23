@@ -71,7 +71,7 @@ export class BookScanner {
       set('audioFiles', audioFiles)
       set('duration', totalDuration(audioFiles))
     }
-    await updateCoverFromImages('book', book, data, (path) => set('coverPath', path), log)
+    const coverChanged = await updateCoverFromImages(this.sc, existing.id, 'book', book, data, (path) => set('coverPath', path), log)
     this.updateEbookFile(book, data, librarySettings, set, log)
 
     const ebookScanData = await parseEbookMetadata(book.ebookFile, ctx.config.metadataPath)
@@ -169,7 +169,7 @@ export class BookScanner {
     log.authorsRemovedFromBooks.push(...removedAuthors.map(({ id }) => id))
     log.seriesRemovedFromBooks.push(...removedSeries.map(({ id }) => id))
     const linksChanged = [authorLinks, removedAuthors, seriesLinks, newSequences, removedSeries].some((list) => list.length > 0)
-    return { libraryItem: await loadItem(this.sc, existing.id), wasUpdated: Object.keys(changes).length > 0 || itemUpdated || linksChanged }
+    return { libraryItem: await loadItem(this.sc, existing.id), wasUpdated: Object.keys(changes).length > 0 || coverChanged || itemUpdated || linksChanged }
   }
 
   /** Null (logged) when the folder holds no usable audio file and no ebook. When this rejects before the commit, nothing was added; after it, the item is saved. */

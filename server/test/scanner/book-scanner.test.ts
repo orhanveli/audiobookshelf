@@ -794,6 +794,57 @@ describe('stored audio files that do not fit the files on disk (not as legacy)',
   })
 })
 
+// Upstream #5438: legacy goes on serving the old picture.
+describe('a cover replaced under its name (not as legacy)', () => {
+  const withCover = async () => {
+    const s = await setup()
+    s.putMedia('Book/01.mp3')
+    s.put('Book/cover.jpg', 'image')
+    const { id } = (await s.add('Book'))!
+    const cached = join(s.deps.config.metadataPath, 'cache/covers', `${id}_400.webp`)
+    mkdirSync(join(cached, '..'), { recursive: true })
+    writeFileSync(cached, 'old picture')
+    return { ...s, cached }
+  }
+
+  test('changed in place: the cached versions go and the item counts as updated', async () => {
+    const s = await withCover()
+    const before = await s.rowAt('Book')
+    s.put('Book/cover.jpg', 'another image')
+    const { wasUpdated, libraryItem } = await s.rescan('Book')
+    expect(wasUpdated).toBe(true)
+    expect(libraryItem.updatedAt.valueOf()).toBeGreaterThan(before.updatedAt.valueOf())
+    expect(existsSync(s.cached)).toBe(false)
+  })
+
+  test('another image takes its place: the cached versions go too', async () => {
+    const s = await withCover()
+    s.put('Book/art.jpg', 'another image')
+    rmSync(join(s.dir, 'Book/cover.jpg'))
+    await s.rescan('Book')
+    expect((await s.book('Book')).coverPath).toBe(join(s.dir, 'Book/art.jpg'))
+    expect(existsSync(s.cached)).toBe(false)
+  })
+
+  test('another image or nothing changed: the cache stays', async () => {
+    const s = await withCover()
+    s.put('Book/other.jpg', 'image')
+    expect((await s.rescan('Book')).wasUpdated).toBe(false)
+    expect(existsSync(s.cached)).toBe(true)
+  })
+
+  test('the cache cannot be purged: nothing is saved, and the next scan tries again', async () => {
+    const s = await withCover()
+    s.put('Book/cover.jpg', 'another image')
+    const before = s.dump()
+    spyOn(s.deps.areas.items.cache, 'purgeCoverCache').mockRejectedValueOnce(Object.assign(new Error('EACCES: no access'), { code: 'EACCES' }))
+    await expect(s.rescan('Book')).rejects.toThrow('EACCES')
+    expect(s.dump()).toEqual(before)
+    expect((await s.rescan('Book')).wasUpdated).toBe(true)
+    expect(existsSync(s.cached)).toBe(false)
+  })
+})
+
 describe('updateAudioFileFromScan (legacy AudioFile.updateFromScan)', async () => {
   // @ts-expect-error legacy CommonJS, no types
   const LegacyAudioFile = (await import('../../../legacy/server/objects/files/AudioFile')).default as new (file: unknown) => { updateFromScan(file: unknown): boolean; toJSON(): AudioFileObject }

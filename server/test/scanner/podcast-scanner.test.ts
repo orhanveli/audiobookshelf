@@ -421,6 +421,19 @@ describe('a failure inside one item', () => {
 })
 
 describe('cover', () => {
+  // Upstream #5438.
+  test('one replaced under its name: the cached versions go and the podcast counts as updated (not as legacy)', async () => {
+    const s = await podcastSetup()
+    s.put('Show/a.mp3', taggedMp3({}))
+    s.put('Show/cover.jpg', 'image')
+    const { id } = (await s.add('Show'))!
+    const purged = spyOn(s.deps.areas.items.cache, 'purgeCoverCache')
+    s.put('Show/cover.jpg', 'another image')
+    expect((await s.rescan('Show')).wasUpdated).toBe(true)
+    expect(purged.mock.calls).toEqual([[id]])
+    expect((await s.rescan('Show')).wasUpdated).toBe(false)
+  })
+
   test('a removed one is dropped, a renamed one followed, and an image is picked when there is none', async () => {
     const s = await podcastSetup()
     s.put('Show/a.mp3', taggedMp3({}))

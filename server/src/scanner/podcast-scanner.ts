@@ -79,7 +79,7 @@ export class PodcastScanner {
     const audioFiles = [...kept, ...added].map((episode) => episode.audioFile).filter((audioFile) => audioFile !== null)
     const numEpisodes = kept.length + added.length
     if (numEpisodes !== podcast.numEpisodes) set('numEpisodes', numEpisodes)
-    await updateCoverFromImages('podcast', podcast, data, (path) => set('coverPath', path), log)
+    const coverChanged = await updateCoverFromImages(this.sc, existing.id, 'podcast', podcast, data, (path) => set('coverPath', path), log)
 
     const { genres, tags, ...values } = await this.getPodcastMetadata(audioFiles[0], data, log, existing.id)
     const { title } = values
@@ -133,7 +133,7 @@ export class PodcastScanner {
     for (const episode of removed) info(log, `Podcast episode "${episode.title}" audio file was removed`)
     // Has its own transactions and events. Entries left by an error here are not shown, and the start-up clean-up removes them.
     await removeMediaItemsFromPlaylists({ db: ctx.db, ports: ctx.ports() }, removedIds)
-    return { libraryItem: await loadItem(this.sc, existing.id), wasUpdated: [Object.keys(changes), removed, updated, added].some((list) => list.length > 0) }
+    return { libraryItem: await loadItem(this.sc, existing.id), wasUpdated: coverChanged || [Object.keys(changes), removed, updated, added].some((list) => list.length > 0) }
   }
 
   /** Null (logged) when the folder holds no usable audio file. When this rejects before the commit, nothing was added; after it, the item is saved. */
