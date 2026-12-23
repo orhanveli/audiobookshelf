@@ -14,6 +14,7 @@ export const bookshelfKeys = {
   series: (libraryId: string, seriesId: string) => ['bookshelf', 'series', libraryId, seriesId] as const,
   search: (libraryId: string, q: string) => ['bookshelf', 'search', libraryId, q] as const,
   narrators: (libraryId: string) => ['bookshelf', 'narrators', libraryId] as const,
+  itemCount: (libraryId: string) => ['bookshelf', 'itemCount', libraryId] as const,
   stats: (libraryId: string) => ['bookshelf', 'stats', libraryId] as const
 }
 
@@ -88,6 +89,15 @@ export function authorMatchPayload(author: { asin?: string | null; name: string 
 /** Legacy `libraries/requestLibraryScan`. */
 export function requestLibraryScan(libraryId: string, force = false): Promise<unknown> {
   return api.post(`/api/libraries/${libraryId}/scan?force=${force ? 1 : 0}`)
+}
+
+/** How many items of the library the user can see. */
+export function useLibraryItemCount(libraryId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: bookshelfKeys.itemCount(libraryId),
+    queryFn: () => api.get<EntitiesPage>(`/api/libraries/${libraryId}/items?limit=1&minified=1`).then((page) => page.total),
+    enabled
+  })
 }
 
 /** Legacy `BookShelfCategorized.fetchCategories`: the home shelves; the limit follows the window width (wide screens show more). */
