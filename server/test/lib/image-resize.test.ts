@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { resizeImage } from '../../src/lib/image-resize'
+import { logger } from '../../src/lib/logger'
 import type { FfmpegResult, FfmpegRunner, FfmpegRunOptions } from '../../src/media/ffmpeg'
 
 let quiet: ReturnType<typeof spyOn>[]
@@ -24,7 +25,7 @@ function fakeRunner(result: FfmpegResult) {
 }
 
 test("runs legacy's fluent arguments through the runner (every ffmpeg call goes through it) and resolves true", async () => {
-  const { runner, calls } = fakeRunner({ code: 0, killed: false, stderrTail: [] })
+  const { runner, calls } = fakeRunner({ code: 0, killed: false, signal: null, stderrTail: [] })
   expect(await resizeImage('/covers/-a.jpg', '/cache/covers/x_400.webp', 400, null, runner)).toBe(true)
   expect(await resizeImage('/covers/a.png', '/cache/covers/x_100x50.png', 100, 50, runner)).toBe(true)
   expect(calls).toEqual([
@@ -33,9 +34,18 @@ test("runs legacy's fluent arguments through the runner (every ffmpeg call goes 
   ])
 })
 
-test('a failed or killed ffmpeg run resolves false', async () => {
-  expect(await resizeImage('/a.jpg', '/b.webp', 400, null, fakeRunner({ code: 1, killed: false, stderrTail: ['x'] }).runner)).toBe(false)
-  expect(await resizeImage('/a.jpg', '/b.webp', 400, null, fakeRunner({ code: null, killed: true, stderrTail: [] }).runner)).toBe(false)
+test("a failed or killed ffmpeg run logs legacy's line and resolves false", async () => {
+  const errors = spyOn(logger, 'error').mockImplementation(() => {})
+  try {
+    const failed = fakeRunner({ code: 1, killed: false, signal: null, stderrTail: ['Input #0', '  Stream #0:0', 'Conversion failed!'] })
+    expect(await resizeImage('/a.jpg', '/b.webp', 400, null, failed.runner)).toBe(false)
+    const killed = fakeRunner({ code: null, killed: true, signal: 'SIGKILL', stderrTail: ['Input #0'] })
+    expect(await resizeImage('/a.jpg', '/b.webp', 400, null, killed.runner)).toBe(false)
+    // Legacy: `Resize Image Error ${err} ${stdout} ${stderr}`, stdout empty
+    expect(errors.mock.calls).toEqual([['[FfmpegHelpers] Resize Image Error Error: ffmpeg exited with code 1: Conversion failed!  Input #0\n  Stream #0:0\nConversion failed!'], ['[FfmpegHelpers] Resize Image Error Error: ffmpeg was killed with signal SIGKILL  Input #0']])
+  } finally {
+    errors.mockRestore()
+  }
 })
 
 test('a runner that cannot spawn resolves false', async () => {
