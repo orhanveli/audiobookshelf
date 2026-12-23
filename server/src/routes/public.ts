@@ -5,6 +5,7 @@ import type { AppDeps } from '../deps'
 import { clientOf } from './auth'
 import { clearCookie, readCookie } from '../http/cookies'
 import { json } from '../http/json'
+import { expressRedirect } from '../http/oidc-cookies'
 import { qsQuery } from '../http/query'
 import { sendFile, xAccelResponse } from '../http/send-file'
 import { sendNoContent, sendStatus } from '../http/send-status'
@@ -57,8 +58,7 @@ export function publicRoutes(deps: AppDeps): Hono<AppEnv> {
     // Handles bug introduced in android v0.10.0-beta where transcode requests are made to this endpoint
     if (playbackSession.playMethod === PlayMethod.TRANSCODE && audioTrack.contentUrl) {
       logger.debug(`[SessionController] Redirecting transcode request to "${audioTrack.contentUrl}"`)
-      // shortcut: no Express "Found. Redirecting to" body; pinned by the pending/plan3 case once transcodes exist (deviations row).
-      return c.redirect(audioTrack.contentUrl as string, 302)
+      return expressRedirect(c, audioTrack.contentUrl as string)
     }
 
     const filePath = (audioTrack.metadata as { path?: string } | null)?.path

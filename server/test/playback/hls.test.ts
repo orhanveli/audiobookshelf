@@ -35,7 +35,7 @@ async function setup(streamOpts?: Parameters<typeof fakeStream>[1]) {
   writeFileSync(join(deps.config.metadataPath, 'streams', 'other', 'output.m3u8'), '#EXTM3U other\n')
   const get = (file: string) => app.request(`${BASE}/hls/${id}/${file}`)
   const resets = () => calls.filter((c) => c.port === 'realtime' && c.method === 'emitter' && c.args[0] === 'stream_reset').map((c) => c.args.slice(1))
-  return { get, asked, resets, id }
+  return { get, asked, resets, id, streamDir }
 }
 
 describe('GET /hls/:stream/:file (legacy HlsRouter.streamFileRequest)', () => {
@@ -83,6 +83,20 @@ describe('GET /hls/:stream/:file (legacy HlsRouter.streamFileRequest)', () => {
     expect([segment.status, await segment.text(), segment.headers.get('accept-ranges')]).toEqual([200, 'segment-bytes', 'bytes'])
     expect(segment.headers.get('content-type')).toBe('video/mp2t')
     expect(segment.headers.get('last-modified')).not.toBeNull()
+  })
+
+  test("only the stream's playlist and segments are sent, not other files of its folder", async () => {
+    const { get, asked, id, streamDir } = await setup({ resetAt: 42 })
+    for (const file of ['final-output.m3u8', 'x-1.ts', 'output--1.ts', 'output-1e3.ts']) {
+      writeFileSync(join(streamDir, file), id)
+      expect([file, (await get(file)).status]).toEqual([file, 404])
+    }
+    expect(asked).toEqual([])
+  })
+
+  test("another session's stream cannot be reached through this one", async () => {
+    const { get } = await setup()
+    for (const file of ['..%2fother%2foutput.m3u8', '%2e%2e%2Fother%2Foutput.m3u8']) expect([file, (await get(file)).status]).toEqual([file, 400])
   })
 
   test('a missing segment asks the stream for its number and emits stream_reset when it answers a time', async () => {

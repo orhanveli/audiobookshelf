@@ -18,6 +18,9 @@ const validateStreamFilePath = (streamDir: string, filepath: string): boolean =>
   return !!rel && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
+/** The files a stream makes for its player. Its folder also holds `files.txt` and ffmpeg's own `final-output.m3u8`. */
+const STREAM_FILE = /^output(-\d+\.ts|\.m3u8)$/
+
 /** A4 `/hls/:stream/:file`, mounted at `<base>/hls`. Pre-mounted in `app.ts` (S4); the area adds its routes here. */
 export function hlsRoutes(deps: AppDeps): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
@@ -47,6 +50,8 @@ export function hlsRoutes(deps: AppDeps): Hono<AppEnv> {
       return sendStatus(c, 400)
     }
 
+    if (!STREAM_FILE.test(file)) return sendStatus(c, 404)
+
     if (!(await pathExists(fullFilePath))) {
       logger.warn('File path does not exist', fullFilePath)
       if (fileExt === '.ts') {
@@ -65,7 +70,9 @@ export function hlsRoutes(deps: AppDeps): Hono<AppEnv> {
       return sendStatus(c, 404)
     }
 
-    return sendFile(c, fullFilePath)
+    const res = await sendFile(c, fullFilePath)
+    // Bun adds a `Content-Disposition` to an `application/*` file body, which legacy does not send; a playlist is small enough to send from memory.
+    return fileExt === '.m3u8' && res.body ? new Response(await res.arrayBuffer(), res) : res
   })
 
   return router

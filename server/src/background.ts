@@ -7,7 +7,7 @@ export interface BackgroundService {
 
 /** One slot per long-running service, in legacy `Server.init` / `start` order (`Server.js:171-221, 259-345`). */
 export interface BackgroundServices {
-  /** 1 MT: `PlaybackSessionManager.removeOrphanStreams`. Start only: open streams end with `mediaTools`. */
+  /** 1 MT: `PlaybackSessionManager.removeOrphanStreams`, and the unfinished backups (`<uuid>.partial`) of a crash. Start only: open streams end with `mediaTools`. */
   streams: BackgroundService
   /** 2 SH3: `FfmpegRunner`. */
   binaries: BackgroundService

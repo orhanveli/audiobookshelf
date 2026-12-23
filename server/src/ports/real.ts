@@ -3,6 +3,8 @@ import { BackupService } from '../backups-notify/backup-service'
 import { EmailService } from '../backups-notify/email-service'
 import { NotificationService } from '../backups-notify/notification-service'
 import { FfmpegRunner } from '../media/ffmpeg'
+import { MediaToolsService } from '../media-tools/media-tools-service'
+import { TranscodeService } from '../media-tools/transcode-service'
 import type { Plan3Ports } from '../ports'
 import { SocketService } from '../realtime/socket-service'
 import { TaskService } from '../realtime/task-service'
@@ -16,12 +18,16 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
   const noop = noopPorts(ctx.config, ctx.settings)
   const sockets = new SocketService(ctx)
   const binaries = new FfmpegRunner(ctx)
+  const tasks = new TaskService(ctx)
+  const mediaTools = new MediaToolsService(ctx)
+  tasks.useQueuedEmbedMetadata(() => mediaTools.queuedTaskData())
+  const transcode = new TranscodeService(ctx)
   const watcher = new WatcherService(ctx)
   const cron = new CronService(ctx)
   const ports: Plan3Ports = {
     realtime: sockets,
     // realtime: SH2
-    tasks: new TaskService(ctx),
+    tasks,
     // tasks: SH1
     scan: noop.scan,
     // scan: SC replaces
@@ -31,9 +37,9 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // cron: WC replaces
     podcastDownloads: noop.podcastDownloads,
     // podcastDownloads: PD replaces
-    transcode: noop.transcode,
+    transcode,
     // transcode: MT replaces
-    mediaTools: noop.mediaTools,
+    mediaTools,
     // mediaTools: MT replaces
     backups: new BackupService(ctx),
     // backups: BN replaces
@@ -43,7 +49,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // email: BN replaces
   }
   const background: BackgroundServices = {
-    streams: idleService,
+    streams: { start: () => Promise.all([transcode.removeOrphanStreams(), mediaTools.removePartialBackups()]).then(() => {}), stop: idleService.stop },
     // streams: MT replaces
     binaries,
     // binaries: SH3
@@ -59,7 +65,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // scan: SC replaces
     downloads: idleService,
     // downloads: PD replaces
-    mediaTools: idleService,
+    mediaTools: { start: idleService.start, stop: () => Promise.all([mediaTools.stop(), transcode.stop()]).then(() => {}) },
     // mediaTools: MT replaces
     notifications: ports.notifications as NotificationService
     // notifications: BN replaces
