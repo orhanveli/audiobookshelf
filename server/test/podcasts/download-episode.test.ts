@@ -64,15 +64,15 @@ function fakeRunner(result: Partial<FfmpegResult> = {}, stderr: string[] = []) {
   return { runner, runs }
 }
 
-/** Legacy's arguments with this server's one addition, `album_artist` after `artist-sort` (upstream #5886). */
+/** Legacy's arguments with this server's differences: `album_artist` after `artist-sort` (upstream #5886), the fixture's date as ISO 8601 (upstream #4453). */
 function expectedArgs(dl: PodcastEpisodeDownload): string[] {
-  const args = legacyEpisodeDownloadArgs(dl)
+  const args = legacyEpisodeDownloadArgs(dl).map((arg) => arg.replace(/^((?:release)?date)=Tue, 01 Oct 2024 10:00:00 GMT$/, '$1=2024-10-01T10:00:00Z'))
   const artistSort = args.find((arg) => arg.startsWith('artist-sort='))
   if (artistSort) args.splice(args.indexOf(artistSort) + 1, 0, '-metadata', artistSort.replace('artist-sort', 'album_artist'))
   return args
 }
 
-describe('episodeDownloadArgs equals legacy\'s fluent arguments plus album_artist', () => {
+describe('episodeDownloadArgs equals legacy\'s fluent arguments plus album_artist and ISO dates', () => {
   test('a full episode: every tag, genres joined with ;', () => {
     const dl = download('/a.mp3')
     expect(episodeDownloadArgs(dl)).toEqual(expectedArgs(dl))
@@ -94,6 +94,18 @@ describe('episodeDownloadArgs equals legacy\'s fluent arguments plus album_artis
     } finally {
       warn.mockRestore()
     }
+  })
+  test.each([
+    ['Tue, 04 Nov 2025 19:59:59 +0100', '2025-11-04T18:59:59Z'],
+    ['Tue, 04 Nov 2025 19:59:59 EST', '2025-11-05T00:59:59Z'],
+    ['2025-11-04', '2025-11-04T00:00:00Z'],
+    ['some day', 'some day']
+  ])('the pubDate %p is written as %p', (pubDate, written) => {
+    const args = episodeDownloadArgs(download('/a.mp3', { pubDate }))
+    expect(args.filter((arg) => /^(release)?date=/.test(arg))).toEqual([`date=${written}`, `releasedate=${written}`])
+  })
+  test('without a pubDate no date is written', () => {
+    for (const pubDate of [null, '', undefined]) expect(episodeDownloadArgs(download('/a.mp3', { pubDate: pubDate as never })).filter((arg) => /^(release)?date=/.test(arg))).toEqual([])
   })
   test('a title with quotes, non-ASCII, # and a dash, in a folder starting with -', () => {
     const dl = download('/a.mp3', { title: "it's ü #1 -x" }, podcastItem({}, '/podcasts/-Show'))
@@ -315,6 +327,6 @@ describe('real run', () => {
     const dl = download('/tiny.mp3', {}, podcastItem({}, dir))
     expect(await downloadPodcastEpisode(dl, runner, OPEN)).toEqual({ success: true })
     const probe = (await runner.ffprobeJson(dl.targetPath)) as { format: { tags: Record<string, string> } }
-    expect(probe.format.tags).toMatchObject({ album: 'Show', artist: 'Host', album_artist: 'Host', title: 'Episode 1', podcast: '1' })
+    expect(probe.format.tags).toMatchObject({ album: 'Show', artist: 'Host', album_artist: 'Host', date: '2024-10-01T10:00:00Z', title: 'Episode 1', podcast: '1' })
   }, 20000) // the first exec of a freshly copied ffmpeg binary on macOS (Gatekeeper scan) took over 5 s once; CI is Linux
 })

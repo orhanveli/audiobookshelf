@@ -16,7 +16,13 @@ export interface DownloadNet {
 const USER_AGENTS = ['audiobookshelf (+https://audiobookshelf.org; like iTMS)', 'audiobookshelf (+https://audiobookshelf.org)']
 const MAX_TAG_LENGTH = 10000
 
-/** The ffmpeg arguments legacy's fluent command produces for this download plus `album_artist`, input `pipe:0` (`ffmpegHelpers.js:153-196`). */
+/** ISO 8601 in UTC, as ID3 asks for (upstream #4453); a text that is no date stays. The `Z` keeps the time right when the tag is read back. */
+function isoDate(pubDate: string): string {
+  const date = new Date(pubDate || NaN) // the client's null is no date, not 1970
+  return isNaN(date.valueOf()) ? pubDate : date.toISOString().replace('.000Z', 'Z')
+}
+
+/** The ffmpeg arguments legacy's fluent command produces for this download plus `album_artist` and with ISO dates, input `pipe:0` (`ffmpegHelpers.js:153-196`). */
 export function episodeDownloadArgs(dl: PodcastEpisodeDownload): string[] {
   const podcast = dl.libraryItem.media as PodcastExpanded
   const ep = dl.rssPodcastEpisode
@@ -38,8 +44,8 @@ export function episodeDownloadArgs(dl: PodcastEpisodeDownload): string[] {
     title: ep.title,
     'title-sort': ep.title,
     year: dl.pubYear,
-    date: ep.pubDate,
-    releasedate: ep.pubDate,
+    date: isoDate(ep.pubDate),
+    releasedate: isoDate(ep.pubDate),
     'itunes-id': podcast.itunesId,
     'podcast-type': podcast.podcastType,
     'episode-type': ep.episodeType
