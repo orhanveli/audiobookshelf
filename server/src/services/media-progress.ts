@@ -147,7 +147,12 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
     set('finishedAt', null)
   }
 
-  if (unfinishedAtPosition) extraData.progress = progressOf(mp)
+  // A new position without a percentage of the client's own (legacy ignores one next to `isFinished`): computed, so it is never stale (upstream #5468).
+  const progressSent = payload.isFinished === undefined && !Number.isNaN(Number(payload.progress))
+  if (!progressSent && changed.has('currentTime') && !isNullOrNaN(currentTime) && duration > 0 && !mp.isFinished) {
+    extraData.progress = progressOf(mp)
+    changed.add('extraData')
+  }
 
   // Sequelize `save()`: nothing changed, no query (and no new updatedAt).
   if (changed.size) {

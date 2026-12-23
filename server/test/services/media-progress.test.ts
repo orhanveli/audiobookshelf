@@ -112,6 +112,29 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     expect(await finished(899, 90)).toBe(false)
   })
 
+  test('a changed currentTime without a progress updates the percentage (upstream #5468)', async () => {
+    const { deps, user, item } = await setup()
+    const u = await user('user')
+    const send = async (payload: Record<string, unknown>) => {
+      const res = await createUpdateMediaProgress(deps.db, u, { libraryItemId: item('Book 1').id, ...payload })
+      if (!('mediaProgress' in res)) throw new Error('expected a progress')
+      return res.mediaProgress.extraData!.progress
+    }
+    expect(await send({ currentTime: 150, duration: 1000, progress: 0.15 })).toBe(0.15)
+    expect(await send({ currentTime: 700 })).toBe(0.7)
+    expect(await send({ currentTime: 700, duration: 1400 })).toBe(0.7) // the position did not change
+    expect(await send({ currentTime: 350, duration: 1000, isFinished: false })).toBe(0.35) // legacy ignores a progress next to isFinished
+    // Unchanged from legacy: the client's own value wins; without a position, or with a bad one, the percentage stays.
+    expect(await send({ currentTime: 400, progress: 0.5 })).toBe(0.5)
+    expect(await send({ ebookLocation: '3', ebookProgress: 0.9 })).toBe(0.5)
+    expect(await send({ currentTime: null })).toBe(0.5)
+    expect(await send({ currentTime: 500, duration: 0 })).toBe(0.5) // duration unknown
+    // A finished item stays at 1 while it stays finished, and gets the position's percentage when moved back.
+    expect(await send({ currentTime: 995, duration: 1000 })).toBe(1)
+    expect(await send({ currentTime: 996 })).toBe(1)
+    expect(await send({ currentTime: 250 })).toBe(0.25)
+  })
+
   test('a payload that changes nothing leaves updatedAt alone (Sequelize save skips)', async () => {
     const { deps, user, item } = await setup()
     const u = await user('user')

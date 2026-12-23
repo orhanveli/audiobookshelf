@@ -61,16 +61,20 @@ const progressCase = (name: string, method: ContractCase['method'], p: string, b
 
 export const cases: ContractCase[] = [
   // Progress writes, composed in one pair: each case sees the rows the earlier ones left.
+  // A body that moves the position also sends `progress`, and un-finishing sends no `currentTime`: without that this server differs
+  // on purpose (upstream #5468, #5844; rows in server/porting/playback.md), pinned in server/test/services/media-progress.test.ts.
   progressCase('update book progress', 'PATCH', `/api/me/progress/${book1}`, { currentTime: 10, duration: 100, progress: 0.1 }),
   progressCase('create book progress', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 5, duration: 20, ebookLocation: 'epubcfi(/6/2)', ebookProgress: 0.25 }),
   progressCase('finish book progress', 'PATCH', `/api/me/progress/${ebookOnly}`, { isFinished: true }),
   progressCase('mark finished from time remaining', 'PATCH', `/api/me/progress/${book1}`, { currentTime: 95 }),
-  progressCase('un-finish book progress resets time', 'PATCH', `/api/me/progress/${book1}`, { isFinished: false, currentTime: 50 }),
+  progressCase('un-finish book progress resets time', 'PATCH', `/api/me/progress/${book1}`, { isFinished: false }),
   progressCase('mark finished from percent complete', 'PATCH', `/api/me/progress/${book1}`, { currentTime: 92, markAsFinishedPercentComplete: 90 }),
-  progressCase('progress with string values', 'PATCH', `/api/me/progress/${book1}`, { currentTime: '20', isFinished: 'false', hideFromContinueListening: 'true' }),
+  progressCase('progress with string values', 'PATCH', `/api/me/progress/${book1}`, { currentTime: '20', progress: '0.2', hideFromContinueListening: 'true' }),
+  progressCase('finish with a string boolean', 'PATCH', `/api/me/progress/${book1}`, { isFinished: 'true' }),
+  progressCase('un-finish with a string boolean', 'PATCH', `/api/me/progress/${book1}`, { isFinished: 'false' }),
   progressCase('create episode progress with createdAt', 'PATCH', `/api/me/progress/${podcast}/${episodeTwo}`, { currentTime: 3, duration: 60, createdAt: 1700000000000 }),
   progressCase('un-finish episode progress', 'PATCH', `/api/me/progress/${podcast}/${episodeOne}`, { isFinished: false }),
-  progressCase('progress with a lastUpdate', 'PATCH', `/api/me/progress/${podcast}/${episodeOne}`, { currentTime: 1, lastUpdate: 1700000000000 }),
+  progressCase('progress with a lastUpdate', 'PATCH', `/api/me/progress/${podcast}/${episodeOne}`, { currentTime: 1, progress: 0.1, lastUpdate: 1700000000000 }),
   progressCase('finish episode progress', 'PATCH', `/api/me/progress/${podcast}/${episodeTwo}`, { isFinished: true, finishedAt: 1700000000000 }),
   progressCase('progress for a podcast item without episode (400)', 'PATCH', `/api/me/progress/${podcast}`, { currentTime: 1 }),
   progressCase('progress for an unknown item (404)', 'PATCH', `/api/me/progress/${unknown}`, { currentTime: 1 }),
@@ -81,14 +85,14 @@ export const cases: ContractCase[] = [
   // The body's id/userId/mediaItemId/... are ignored (P2-R20): that case is in pending/me-progress-allowlist.ts, unit-pinned.
   // Unusual payloads: a custom time-remaining threshold, an invalid lastUpdate (warned, ignored), a string boolean that is neither 'true' nor 'false'.
   // Book 1 (duration 100) is not finished here: at 92, 8 s left stays unfinished with a threshold of 6, would finish with the default 10.
-  progressCase('mark finished from a custom time remaining', 'PATCH', `/api/me/progress/${book1}`, { currentTime: 92, markAsFinishedTimeRemaining: 6 }),
-  progressCase('progress with an invalid lastUpdate', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 4, lastUpdate: 'not-a-date' }),
-  progressCase('progress with a non-boolean string', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 3, hideFromContinueListening: 'yes' }),
+  progressCase('mark finished from a custom time remaining', 'PATCH', `/api/me/progress/${book1}`, { currentTime: 92, progress: 0.92, markAsFinishedTimeRemaining: 6 }),
+  progressCase('progress with an invalid lastUpdate', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 4, progress: 0.2, lastUpdate: 'not-a-date' }),
+  progressCase('progress with a non-boolean string', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 3, progress: 0.15, hideFromContinueListening: 'yes' }),
 
   // Own pair: an invalid finishedAt on finishing a row.
   { name: 'me: finish with an invalid finishedAt', method: 'PATCH', path: `/api/me/progress/${book1}`, as: 'user', body: { isFinished: true, finishedAt: 'garbage' }, mutates: true, dbTables: ['mediaProgresses'], allow: ['/mediaProgresses/0/updatedAt' /* request time */] },
 
-  progressCase('batch update with two entries', 'PATCH', '/api/me/progress/batch/update', [{ libraryItemId: bookSolo, currentTime: 2 }, { libraryItemId: podcast, episodeId: episodeTwo, currentTime: 4 }]),
+  progressCase('batch update with two entries', 'PATCH', '/api/me/progress/batch/update', [{ libraryItemId: bookSolo, currentTime: 2 }, { libraryItemId: podcast, episodeId: episodeTwo, currentTime: 4, progress: 0.07 }]),
   progressCase('batch update where every entry fails', 'PATCH', '/api/me/progress/batch/update', [{ libraryItemId: unknown }, { episodeId: unknown }]),
   progressCase('batch update with an empty array (400)', 'PATCH', '/api/me/progress/batch/update', []),
   progressCase('batch update with an object (400)', 'PATCH', '/api/me/progress/batch/update', { libraryItemId: bookSolo }),
