@@ -239,6 +239,12 @@ describe('xAccelResponse', () => {
     expect(res.headers.get('x-accel-redirect')).toBe('/protected/audiobooks/%C3%9Cn%C3%AF%20%231/book%201.m4b')
     expect(res.headers.get('etag')).toBeNull()
   })
+  // Upstream #5420, #5258: nginx decodes the header, so a % of the file name has to be encoded.
+  test('a percent sign in the path is encoded', async () => {
+    const res = await appFor(() => '/books/100% %41 %2e%2e/x.m4b', undefined, '/protected').request('/x')
+    expect(res.headers.get('x-accel-redirect')).toBe('/protected/books/100%25%20%2541%20%252e%252e/x.m4b')
+    expect(decodeURIComponent(res.headers.get('x-accel-redirect')!)).toBe('/protected/books/100% %41 %2e%2e/x.m4b')
+  })
 })
 
 describe('pipeFile', () => {

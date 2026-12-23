@@ -159,6 +159,33 @@ test('ffprobeJson rejects with the JSON.parse error when the output is not JSON 
   await expect(rejection).rejects.toBeInstanceOf(SyntaxError)
 })
 
+// Upstream #5750: killed for lack of memory, ffprobe leaves a "{", and legacy reports a JSON syntax error.
+test.each([
+  ['KILL', 'ffprobe was killed with signal SIGKILL, probably because the server ran out of memory'],
+  ['TERM', 'ffprobe was killed with signal SIGTERM']
+])('ffprobeJson names the signal SIG%s that ended ffprobe', async (signal, message) => {
+  const fake = join(await tempDir(), 'ffprobe')
+  await writeFile(fake, `#!/bin/sh\nprintf '{'\nkill -${signal} $$\n`)
+  await chmod(fake, 0o755)
+  await expect(runnerWith({ FFPROBE_PATH: fake }).ffprobeJson(TINY_MP3)).rejects.toThrow(new Error(message))
+})
+
+// Upstream #5843: legacy waits forever, and the library stays "scanning".
+test('ffprobeJson kills an ffprobe that takes too long, and does not wait for a child that holds its output', async () => {
+  const dir = await tempDir()
+  const fake = join(dir, 'ffprobe')
+  await writeFile(fake, `#!/bin/sh\necho $$ > '${dir}/pid'\nsleep 5\n`)
+  await chmod(fake, 0o755)
+  const hung = runnerWith({ FFPROBE_PATH: fake })
+  const started = Date.now()
+  await expect(hung.ffprobeJson(TINY_MP3, 500)).rejects.toThrow(new Error('ffprobe did not finish within 0.5 seconds and was stopped'))
+  await hung.stop()
+  expect(Date.now() - started).toBeLessThan(4000)
+  const pid = Number(await Bun.file(join(dir, 'pid')).text())
+  await Bun.sleep(100)
+  expect(() => process.kill(pid, 0)).toThrow() // no such process
+})
+
 test('extractCoverArt writes the attached picture and resolves the output path; resolves false for tiny.mp3 (no picture)', async () => {
   const dir = await tempDir()
   const output = join(dir, 'new-dir', 'cover.jpg') // the folder is created, like legacy's ensureDir

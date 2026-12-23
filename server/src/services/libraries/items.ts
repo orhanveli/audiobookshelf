@@ -4,7 +4,7 @@ import type { Db } from '../../db'
 import { bookSeries, books, libraryItems, series, type UserRow } from '../../db/schema'
 import { logger } from '../../lib/logger'
 import { sortBySorters, type Sorter } from '../../lib/natural-sort'
-import { getTitlePrefixAtEnd, sortingPrefixes } from '../../lib/sorting'
+import { getTitlePrefixAtEnd, sequenceOrNull, sortingPrefixes } from '../../lib/sorting'
 import { feedToOldJSONMinified } from '../../serializers/feed'
 import { libraryItemToOldJSONMinified } from '../../serializers/library-item'
 import { isPodcastMedia, loadMedia, type BookExpanded, type LibraryItemExpanded } from '../library-items'
@@ -111,7 +111,7 @@ export class LibraryItemListService {
     const filteredSeriesOf = (e: Collapsible) => e.item.media.series.find((s) => s.id === seriesId)!
     let sorters: Sorter<Collapsible>[]
     if (!sortBy || sortBy === 'sequence') {
-      sorters = [{ dir, by: (e) => filteredSeriesOf(e).bookSeries.sequence }, { dir, by: titleOf }]
+      sorters = [{ dir, by: (e) => sequenceOrNull(filteredSeriesOf(e).bookSeries.sequence) }, { dir, by: titleOf }]
     } else {
       sorters = []
       // Collapsed series go to the end, alphabetically, unless sorting by title.
@@ -155,7 +155,7 @@ export class LibraryItemListService {
     const bySeries = new Map<string, CollapsedSubseries>()
     for (const item of items) {
       for (const link of item.media.series) {
-        const entry = { id: item.id, sequence: link.bookSeries.sequence, duration: Number(item.media.duration), filterSeriesSequence: item.media.series.find((s) => s.id === filterSeries)?.bookSeries.sequence }
+        const entry = { id: item.id, sequence: sequenceOrNull(link.bookSeries.sequence), duration: Number(item.media.duration), filterSeriesSequence: sequenceOrNull(item.media.series.find((s) => s.id === filterSeries)?.bookSeries.sequence) }
         const existing = bySeries.get(link.id)
         if (existing) existing.books.push(entry)
         else bySeries.set(link.id, { id: link.id, name: link.name, nameIgnorePrefix: getTitlePrefixAtEnd(link.name, sortingPrefixes()), books: [entry] })

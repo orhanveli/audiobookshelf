@@ -3,6 +3,7 @@ import { and, eq, gte, inArray, sql, type SQL } from 'drizzle-orm'
 import { canAccessExplicitContent } from '../../auth/item-access'
 import type { Db } from '../../db'
 import { bookSeries, books, feeds, libraryItems, series, type SeriesRow, type UserRow } from '../../db/schema'
+import { sequenceOrNull } from '../../lib/sorting'
 import { feedToOldJSONMinified } from '../../serializers/feed'
 import { libraryItemToOldJSONMinified } from '../../serializers/library-item'
 import { seriesToOldJSON } from '../../serializers/series'
@@ -57,9 +58,9 @@ async function firstFeeds(db: Db, seriesIds: string[]) {
 
 /** Legacy's in-JS sort of a series' books: no sequence last, numeric-aware compare otherwise (its comparator is inconsistent for two empties; ported as is). */
 const bySequence = (a: { sequence: string | null }, b: { sequence: string | null }): number => {
-  if (!a.sequence) return 1
-  if (!b.sequence) return -1
-  return a.sequence.localeCompare(b.sequence, undefined, { numeric: true, sensitivity: 'base' })
+  if (!sequenceOrNull(a.sequence)) return 1
+  if (!sequenceOrNull(b.sequence)) return -1
+  return a.sequence!.localeCompare(b.sequence!, undefined, { numeric: true, sensitivity: 'base' })
 }
 
 /**
@@ -131,7 +132,7 @@ export async function getFilteredSeries(
     } else if (filterValue === 'finished') {
       where.push(sql`(${progressJoin} AND (mp.isFinished IS NULL OR mp.isFinished = 0)) = 0`)
     } else if (filterValue === 'not-started') {
-      where.push(sql`(${progressJoin} AND (mp.isFinished = 1 OR mp.currentTime > 0)) = 0`)
+      where.push(sql`(${progressJoin} AND (mp.isFinished = 1 OR mp.currentTime > 0 OR mp.ebookProgress > 0)) = 0`)
     } else if (filterValue === 'in-progress') {
       attr = sql`${progressJoin} AND (mp.currentTime > 0 OR mp.ebookProgress > 0) AND mp.isFinished = 0`
     }

@@ -274,21 +274,20 @@ export class CronService implements CronPort, BackgroundService {
       }
     }
     if (dropped()) return
+    this.podcastCronExpressionsExecuting = this.podcastCronExpressionsExecuting.filter((exp) => exp !== expression)
 
     if (!podcastCron.libraryItemIds.length) {
-      // The expression stays marked as executing: legacy bug, kept (porting/watcher-cron.md).
       this.removePodcastEpisodeCron(podcastCron)
       return
     }
 
     logger.debug(`[CronManager] Finished executing podcast cron ${expression} for ${items.length} item(s)`)
-    this.podcastCronExpressionsExecuting = this.podcastCronExpressionsExecuting.filter((exp) => exp !== expression)
   }
 
   private removePodcastEpisodeCron(podcastCron: PodcastCron): void {
     logger.info(`[CronManager] Stopping & removing podcast episode cron for ${podcastCron.expression}`)
     this.stopTask(podcastCron.task)
-    this.podcastCrons = this.podcastCrons.filter((pc) => pc.expression !== podcastCron.expression)
+    this.podcastCrons = this.podcastCrons.filter((pc) => pc !== podcastCron)
   }
 
   checkUpdatePodcastCron(libraryItem: LibraryItemExpanded): void {

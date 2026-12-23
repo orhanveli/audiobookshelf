@@ -2,21 +2,22 @@
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { and, eq } from 'drizzle-orm'
-import type { AudioFileObject, EBookFileObject, LibrarySettings } from '../db/json-types'
+import type { AudioFileObject, EBookFileObject, LibraryFileObject, LibrarySettings } from '../db/json-types'
 import { bookAuthors, books, bookSeries, libraryItems, type BookRow, type LibraryItemRow } from '../db/schema'
 import { areEquivalent } from '../lib/equivalence'
 import { pathExists } from '../lib/legacy-utils'
 import { LogLevel } from '../lib/logger'
 import { nameToLastFirst } from '../lib/parse-full-name'
 import { getTitleIgnorePrefix } from '../lib/sorting'
-import { audioFileToJSON, ebookFileToJSON, getLibraryFileType } from '../serializers/files'
+import { bookIncludedAudioFiles } from '../serializers/book'
+import { audioFileToJSON, ebookFileToJSON, fileMetadataToJSON, getLibraryFileType } from '../serializers/files'
 import type { BookExpanded, LibraryItemExpanded } from '../services/library-items'
 import { announceAdded, checkAuthorsRemovedFromBooks, checkSeriesRemovedFromBooks, emitAuthorsNumBooksUpdated, insertLinks, resolveAuthors, resolveSeries, type AddedRows, type AuthorLink, type SeriesLink } from './authors-series'
 import { getBookMetadataFromScanData } from './book-metadata'
 import type { ScanContext } from './context'
 import { saveEbookCoverArt, saveEmbeddedCoverArt, updateCoverFromImages } from './covers'
 import { debug, loadItem, sameValues, saveMetadataFile, scannedColumns, type RescanResult } from './item-updates'
-import type { LibraryItemScanData } from './library-item-scan-data'
+import { hasSameContent, isAt, type LibraryItemScanData } from './library-item-scan-data'
 import { cutText } from './log-text'
 import { parse as parseEbookMetadata, type EbookScanData } from './parsers/ebook'
 import type { ScanLog } from './scan-log'
@@ -25,7 +26,8 @@ import type { ScanLog } from './scan-log'
 type BookMetadataValues = Partial<BookRow> & { authors: Array<{ name: string | null }>; series: Array<{ name: string | null; sequence: string | null }> }
 
 const isEbook = (ext: string): boolean => getLibraryFileType(ext) === 'ebook'
-const totalDuration = (audioFiles: AudioFileObject[]): number => audioFiles.reduce((total, { duration }) => total + (isNaN(duration) ? 0 : Number(duration)), 0)
+/** Of the enabled tracks, as they are played. */
+const totalDuration = (audioFiles: AudioFileObject[]): number => bookIncludedAudioFiles({ audioFiles }).reduce((total, { duration }) => total + (isNaN(duration) ? 0 : Number(duration)), 0)
 const withSequence = (sequence: string | null): string => (sequence ? ` with sequence "${sequence}"` : '')
 
 /** Legacy `AudioFile.updateFromScan`, as JSON: the scanned values, but the times it was added and updated and `manuallyVerified` stay. */
@@ -36,6 +38,15 @@ export function updateAudioFileFromScan(existing: AudioFileObject, scanned: Audi
   // As legacy, only the scanned tags are compared: a tag removed from the file stays when no other tag changed.
   const sameTags = Object.entries(scanned.metaTags).every(([tag, value]) => existing.metaTags?.[tag] === value)
   return audioFileToJSON({ ...scanned, addedAt, updatedAt, manuallyVerified, metadata: { ...existing.metadata, ...metadata }, metaTags: sameTags ? existing.metaTags : scanned.metaTags })
+}
+
+/**
+ * `audioFile` with the inode, times and item folder of the scanned `file`, itself when it is up to date, null when the file may hold
+ * something else or has another name: then it has to be probed. Some file systems number their files anew, and clients download by inode.
+ */
+export function relinkAudioFile(audioFile: AudioFileObject, file: LibraryFileObject): AudioFileObject | null {
+  if (audioFile.metadata.relPath !== file.metadata.relPath || !hasSameContent(audioFile, file)) return null
+  return isAt(audioFile, file) ? audioFile : { ...audioFile, ino: file.ino, metadata: fileMetadataToJSON(file.metadata) }
 }
 
 export class BookScanner {
@@ -55,13 +66,16 @@ export class BookScanner {
       ;(book as BookRow)[key] = value
     }
 
-    if (data.hasAudioFileChanges || data.audioLibraryFiles.length !== (book.audioFiles ?? []).length) {
+    const storedAudioFiles = book.audioFiles ?? []
+    if (data.hasAudioFileChanges || data.audioLibraryFiles.length !== storedAudioFiles.length || data.hasStaleAudioFiles(storedAudioFiles)) {
       const audioFiles = await this.updateAudioFiles(existing, book, data, log)
       set('audioFiles', audioFiles)
       set('duration', totalDuration(audioFiles))
+    } else if (storedAudioFiles.some((audioFile) => audioFile.exclude) && book.duration !== totalDuration(storedAudioFiles)) {
+      set('duration', totalDuration(storedAudioFiles))
     }
-    await updateCoverFromImages('book', book, data, (path) => set('coverPath', path), log)
-    this.updateEbookFile(book, data, librarySettings, set, log)
+    const coverChanged = await updateCoverFromImages(this.sc, existing.id, 'book', book, data, (path) => set('coverPath', path), log)
+    this.updateEbookFile(existing, book, data, librarySettings, set, log)
 
     const ebookScanData = await parseEbookMetadata(book.ebookFile, ctx.config.metadataPath)
     const bookMetadata = await getBookMetadataFromScanData(this.sc, book.audioFiles ?? [], ebookScanData, data, log, librarySettings, existing.id)
@@ -158,14 +172,14 @@ export class BookScanner {
     log.authorsRemovedFromBooks.push(...removedAuthors.map(({ id }) => id))
     log.seriesRemovedFromBooks.push(...removedSeries.map(({ id }) => id))
     const linksChanged = [authorLinks, removedAuthors, seriesLinks, newSequences, removedSeries].some((list) => list.length > 0)
-    return { libraryItem: await loadItem(this.sc, existing.id), wasUpdated: Object.keys(changes).length > 0 || itemUpdated || linksChanged }
+    return { libraryItem: await loadItem(this.sc, existing.id), wasUpdated: Object.keys(changes).length > 0 || coverChanged || itemUpdated || linksChanged }
   }
 
   /** Null (logged) when the folder holds no usable audio file and no ebook. When this rejects before the commit, nothing was added; after it, the item is saved. */
   async scanNewBookLibraryItem(data: LibraryItemScanData, librarySettings: LibrarySettings, log: ScanLog): Promise<LibraryItemExpanded | null> {
     const { ctx } = this.sc
     const audioFiles = this.sc.audioFiles.runSmartTrackOrder(data.relPath, await this.sc.audioFiles.executeMediaFileScans(data.mediaType, data, data.audioLibraryFiles))
-    const ebookFile = librarySettings.audiobooksOnly ? null : this.pickEbookFile(data)
+    const ebookFile = librarySettings.audiobooksOnly ? null : this.pickEbookFile(data.ebookLibraryFiles)
     if (!ebookFile && !audioFiles.length) {
       log.addLog(LogLevel.WARN, `Library item at path "${data.relPath}" has no audio files and no ebook file - ignoring`)
       return null
@@ -254,45 +268,78 @@ export class BookScanner {
     return checkSeriesRemovedFromBooks(this.sc.ctx, libraryId, log)
   }
 
-  /** The book's audio files after removals, changes and additions on disk, in track order. */
+  /**
+   * The book's audio files after removals, changes and additions on disk, in track order. Each file on disk has one entry: legacy adds a
+   * second one when the stored inode is old, and keeps one whose file is gone.
+   */
   private async updateAudioFiles(existing: LibraryItemRow, book: BookExpanded, data: LibraryItemScanData, log: ScanLog): Promise<AudioFileObject[]> {
-    const scan = (files: LibraryItemScanData['libraryFiles']) => this.sc.audioFiles.executeMediaFileScans('book', data, files)
-    let audioFiles = (book.audioFiles ?? []).filter((audioFile) => !data.checkAudioFileRemoved(audioFile))
+    const stored = book.audioFiles ?? []
+    const files = data.matchAudioFiles(stored)
+    // Of several entries for one file, an enabled one stays, if possible the one with its inode.
+    const rank = (audioFile: AudioFileObject, file: LibraryFileObject) => (audioFile.exclude ? 2 : 0) + (audioFile.ino === file.ino ? 0 : 1)
+    const entries = new Map<LibraryFileObject, AudioFileObject>()
+    for (const [i, file] of files.entries()) {
+      const current = file && entries.get(file)
+      if (file && (!current || rank(stored[i]!, file) < rank(current, file))) entries.set(file, stored[i]!)
+    }
+    const dropped = stored.filter((audioFile, i) => !files[i] || entries.get(files[i]) !== audioFile)
+    for (const { metadata } of dropped) debug(log, `Audio file "${metadata.relPath}" of book "${book.title}" is gone or has another entry - removing the entry`)
 
-    let modified = await scan(data.audioLibraryFilesModified.map((file) => file.new))
-    audioFiles = audioFiles.map((audioFile) => {
-      const match = modified.find((file) => file.metadata.path === audioFile.metadata.path) ?? modified.find((file) => file.ino === audioFile.ino)
-      if (!match) return audioFile
-      modified = modified.filter((file) => file !== match)
-      return updateAudioFileFromScan(audioFile, match)
-    })
-    // Those left were not on the book.
-    audioFiles.push(...modified, ...(await scan(data.audioLibraryFilesAdded)))
+    const modified = data.audioLibraryFilesModified.map((file) => file.new)
+    const samePath = (a: { metadata: { path: string } }) => (b: { metadata: { path: string } }) => a.metadata.path === b.metadata.path
+    const changed: LibraryFileObject[] = []
+    const relinked = new Map<AudioFileObject, AudioFileObject>()
+    for (const [file, audioFile] of entries) {
+      const same = data.isAudioFileEdited(file) ? null : relinkAudioFile(audioFile, file)
+      if (same) relinked.set(audioFile, same)
+      else changed.push(file)
+    }
 
-    const unset = data.audioLibraryFiles.filter((file) => !audioFiles.some((audioFile) => audioFile.ino === file.ino))
+    const known = [...entries.keys()]
+    const isNew = (file: LibraryFileObject) => !known.some(samePath(file))
+    const added = [...modified.filter((file) => getLibraryFileType(file.metadata.ext) === 'audio'), ...data.audioLibraryFilesAdded].filter(isNew)
+    const unset = data.audioLibraryFiles.filter((file) => isNew(file) && !added.some(samePath(file)))
     for (const file of unset) debug(log, `Existing audio library file "${file.metadata.relPath}" was not set on book "${book.title}" so setting it now`)
-    audioFiles.push(...(await scan(unset)))
+
+    const newFiles = [...added, ...unset]
+    const scanned = await this.sc.audioFiles.executeMediaFileScans('book', data, [...changed, ...newFiles])
+    const audioFiles = stored
+      .filter((audioFile) => !dropped.includes(audioFile))
+      .map((audioFile) => {
+        const file = files[stored.indexOf(audioFile)]!
+        const update = scanned.find(samePath(file))
+        if (!update) return relinked.get(audioFile) ?? audioFile
+        const updated = updateAudioFileFromScan(audioFile, update)
+        // As legacy, a disabled track with other content is enabled again; a renamed one stays as it is.
+        return hasSameContent(audioFile, file) ? { ...updated, exclude: audioFile.exclude } : updated
+      })
+    // Only inodes or the item folder were replaced: the tracks stay in the order the user gave them.
+    if (!dropped.length && !changed.length && !newFiles.length) return audioFiles
+    audioFiles.push(...scanned.filter((audioFile) => newFiles.some(samePath(audioFile))))
     return this.sc.audioFiles.runSmartTrackOrder(existing.relPath!, audioFiles)
   }
 
-  private updateEbookFile(book: BookExpanded, data: LibraryItemScanData, { audiobooksOnly }: LibrarySettings, set: (key: 'ebookFile', value: EBookFileObject | null) => void, log: ScanLog): void {
-    if (book.ebookFile && (audiobooksOnly || data.checkEbookFileRemoved(book.ebookFile))) set('ebookFile', null)
-
-    const oldPath = book.ebookFile?.metadata.path
-    const modified = oldPath && data.ebookLibraryFilesModified.find((file) => file.old.metadata.path === oldPath)?.new
-    if (modified) {
-      debug(log, `Updating book ebook file "${oldPath}" => "${modified.metadata.path}" for book "${book.title}"`)
-      set('ebookFile', ebookFileToJSON({ ...modified, ebookFormat: '' })) // the format is taken from the extension
+  private updateEbookFile(existing: LibraryItemRow, book: BookExpanded, data: LibraryItemScanData, { audiobooksOnly }: LibrarySettings, set: (key: 'ebookFile', value: EBookFileObject | null) => void, log: ScanLog): void {
+    // A book with audio and no ebook: the user may have made its ebooks supplementary, so only the others are looked at.
+    const keepsSupplementary = !book.ebookFile && !!book.audioFiles?.length
+    const isStoredSupplementary = (file: LibraryFileObject) => !data.ebookLibraryFilesAdded.includes(file) && existing.libraryFiles!.some((lf) => lf.metadata.path === file.metadata.path && lf.isSupplementary)
+    const file = book.ebookFile && !audiobooksOnly ? data.matchEbookFile(book.ebookFile) : undefined
+    if (book.ebookFile && !file) set('ebookFile', null)
+    // Changed by this scan, or stored with an old path or inode.
+    const modified = file && data.ebookLibraryFilesModified.find((lf) => lf.new.metadata.path === file.metadata.path)?.new
+    if (file && (modified || !isAt(book.ebookFile!, file))) {
+      debug(log, `Updating book ebook file "${book.ebookFile!.metadata.path}" => "${file.metadata.path}" for book "${book.title}"`)
+      set('ebookFile', ebookFileToJSON({ ...(modified ?? file), ebookFormat: '' })) // the format is taken from the extension
     }
 
-    const found = !book.ebookFile && !audiobooksOnly && this.pickEbookFile(data)
+    const files = data.ebookLibraryFiles.filter((file) => !keepsSupplementary || !isStoredSupplementary(file))
+    const found = !book.ebookFile && !audiobooksOnly && this.pickEbookFile(files)
     if (found) set('ebookFile', found)
   }
 
   /** The first epub, else the first ebook. As legacy, a library file plus its format. */
-  private pickEbookFile(data: LibraryItemScanData): EBookFileObject | null {
+  private pickEbookFile(files: LibraryFileObject[]): EBookFileObject | null {
     const formatOf = (ext: string) => ext.slice(1).toLowerCase()
-    const files = data.ebookLibraryFiles
     const file = files.find(({ metadata }) => formatOf(metadata.ext) === 'epub') ?? files[0]
     return file ? { ...file, ebookFormat: formatOf(file.metadata.ext) } : null
   }

@@ -524,10 +524,10 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         if (badItems) return text(c, 'Invalid playlist items', 400)
 
-        const playlistUpdatePayload: { name?: string; description?: string } = {}
+        const playlistUpdatePayload: { name?: string; description?: string | null } = {}
         const nameCleaned = stripAllTags(reqBody.name)
         if (nameCleaned) playlistUpdatePayload.name = nameCleaned
-        if (reqBody.description) playlistUpdatePayload.description = reqBody.description as string
+        if (reqBody.description !== undefined) playlistUpdatePayload.description = (reqBody.description as string) || null
 
         // Update name and description: Sequelize saves only the keys whose value changed.
         let wasUpdated = false

@@ -129,6 +129,17 @@ describe('AudioMetadata', () => {
     expect(await chaptersOf(book.paths[0]!)).toEqual(['New; 1', 'New 2'])
   })
 
+  // Upstream #4505
+  test('a book with more than 255 chapters keeps no Nero chapter list', async () => {
+    const { embed, finished, oneFile } = await setup()
+    const solo = oneFile()
+    solo.media.chapters = Array.from({ length: 256 }, (_, id) => ({ id, start: id / 200, end: (id + 1) / 200, title: `C${id}` }))
+    embed.updateMetadataForItem('user-1', solo.item, {})
+    await until(() => finished().length === 1)
+    expect(await chaptersOf(solo.paths[0]!)).toHaveLength(256)
+    expect(readFileSync(solo.paths[0]!).includes('chpl')).toBe(false)
+  })
+
   test('batch of two: the first runs, the second is queued until it has finished', async () => {
     const { ctx, calls, finished, oneFile, twoFiles } = await setup()
     const tools = new MediaToolsService(ctx)

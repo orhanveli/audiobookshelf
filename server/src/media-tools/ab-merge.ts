@@ -193,7 +193,7 @@ export class AbMerge {
 
     // Write metadata to merged file
     try {
-      const input = { audioFilePath: data.tempFilepath, coverFilePath: data.coverPath, metadataFilePath: data.ffmetadataPath, track: 1, mimeType: 'audio/mp4' }
+      const input = { audioFilePath: data.tempFilepath, coverFilePath: data.coverPath, metadataFilePath: data.ffmetadataPath, track: 1, mimeType: 'audio/mp4', chapterCount: data.chapters?.length }
       const onPercent = (percent: number) => {
         const progress = 100 * ENCODE_FRACTION + percent * EMBED_FRACTION
         logger.debug(`[AbMergeManager] Embedding metadata progress: ${progress}`)

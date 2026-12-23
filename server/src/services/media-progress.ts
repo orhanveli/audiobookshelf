@@ -55,6 +55,18 @@ function isChanged(key: Column, value: unknown, original: unknown): boolean {
   return !(value === original || Bun.deepEquals(value, original))
 }
 
+/** The time a client says the progress is from (local sync), for `updatedAt`; null without a valid one. */
+function lastUpdateOf(payload: Record<string, unknown>, mediaItemId: string): Date | null {
+  if (!payload.lastUpdate) return null
+  const lastUpdate = toDate(payload.lastUpdate)
+  if (Number.isNaN(lastUpdate.valueOf())) {
+    logger.warn(`[MediaProgress] Invalid date provided for lastUpdate: ${payload.lastUpdate} (media item ${mediaItemId})`)
+    return null
+  }
+  logger.info(`[MediaProgress] Manually setting updatedAt to '${formatSequelizeDate(lastUpdate)}' (media item ${mediaItemId})`)
+  return lastUpdate
+}
+
 /** Legacy `MediaProgress.applyProgressUpdate`. */
 async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPayload: Record<string, unknown>): Promise<MediaProgressRow> {
   const payload = { ...progressPayload }
@@ -70,6 +82,8 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
   if (!mp.extraData) set('extraData', extraData)
   else mp.extraData = extraData
 
+  // Un-finished at a position the client sent (upstream #5844): kept, and not finished again by this request.
+  let unfinishedAtPosition = false
   if (payload.isFinished !== undefined) {
     if (payload.isFinished && !mp.isFinished) {
       set('finishedAt', payload.finishedAt || Date.now())
@@ -79,12 +93,17 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
     } else if (!payload.isFinished && mp.isFinished) {
       set('finishedAt', null)
       extraData.progress = 0
-      set('currentTime', 0)
       changed.add('extraData')
       delete payload.finishedAt
-      delete payload.currentTime
+      if (isNullOrNaN(payload.currentTime)) {
+        set('currentTime', 0)
+        delete payload.currentTime
+      } else {
+        unfinishedAtPosition = true
+        changed.add('currentTime') // also when it equals the stored one: the item shows in continue listening again
+      }
     }
-  } else if (!Number.isNaN(Number(payload.progress)) && payload.progress !== progressOf(mp)) {
+  } else if (!isNullOrNaN(payload.progress) && payload.progress !== progressOf(mp)) {
     // Old model stored progress on object
     extraData.progress = Math.min(1, Math.max(0, payload.progress as number))
     changed.add('extraData')
@@ -102,12 +121,12 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
   // Check if progress is far enough to mark as finished
   //   - If markAsFinishedPercentComplete is provided, use that otherwise use markAsFinishedTimeRemaining (default 10 seconds)
   let shouldMarkAsFinished = false
-  if (duration) {
+  if (duration && !unfinishedAtPosition) {
     if (!isNullOrNaN(payload.markAsFinishedPercentComplete) && (payload.markAsFinishedPercentComplete as number) > 0) {
       const markAsFinishedPercentComplete = Number(payload.markAsFinishedPercentComplete) / 100
-      shouldMarkAsFinished = markAsFinishedPercentComplete < progressOf(mp)
+      shouldMarkAsFinished = markAsFinishedPercentComplete <= progressOf(mp)
       if (shouldMarkAsFinished) {
-        logger.info(`[MediaProgress] Marking media progress as finished because progress (${progressOf(mp)}) is greater than ${markAsFinishedPercentComplete} (media item ${mp.mediaItemId})`)
+        logger.info(`[MediaProgress] Marking media progress as finished because progress (${progressOf(mp)}) is at least ${markAsFinishedPercentComplete} (media item ${mp.mediaItemId})`)
       }
     } else {
       const markAsFinishedTimeRemaining = isNullOrNaN(payload.markAsFinishedTimeRemaining) ? 10 : Number(payload.markAsFinishedTimeRemaining)
@@ -128,6 +147,13 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
     set('finishedAt', null)
   }
 
+  // A new position without a percentage of the client's own (legacy ignores one next to `isFinished`): computed, so it is never stale (upstream #5468).
+  const progressSent = payload.isFinished === undefined && !isNullOrNaN(payload.progress)
+  if (!progressSent && changed.has('currentTime') && !isNullOrNaN(currentTime) && duration > 0 && !mp.isFinished) {
+    extraData.progress = progressOf(mp)
+    changed.add('extraData')
+  }
+
   // Sequelize `save()`: nothing changed, no query (and no new updatedAt).
   if (changed.size) {
     const values: Record<string, unknown> = { updatedAt: new Date() }
@@ -139,15 +165,8 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
   }
 
   // For local sync
-  if (payload.lastUpdate) {
-    const lastUpdate = toDate(payload.lastUpdate)
-    if (Number.isNaN(lastUpdate.valueOf())) {
-      logger.warn(`[MediaProgress] Invalid date provided for lastUpdate: ${payload.lastUpdate} (media item ${mp.mediaItemId})`)
-    } else {
-      logger.info(`[MediaProgress] Manually setting updatedAt to '${formatSequelizeDate(lastUpdate)}' (media item ${mp.mediaItemId})`)
-      db.transaction((tx) => tx.update(mediaProgresses).set({ updatedAt: lastUpdate }).where(eq(mediaProgresses.id, mp.id)).run(), { behavior: 'immediate' })
-    }
-  }
+  const lastUpdate = lastUpdateOf(payload, mp.mediaItemId)
+  if (lastUpdate) db.transaction((tx) => tx.update(mediaProgresses).set({ updatedAt: lastUpdate }).where(eq(mediaProgresses.id, mp.id)).run(), { behavior: 'immediate' })
   const [saved] = await db.select().from(mediaProgresses).where(eq(mediaProgresses.id, mp.id))
   return saved!
 }
@@ -220,14 +239,14 @@ export async function createUpdateMediaProgress(db: Db, user: UserRow, progressP
   const p = progressPayload
   const isFinished = !!p.isFinished
   const now = new Date()
+  const position = { duration: isNullOrNaN(p.duration) ? 0 : Number(p.duration), currentTime: isNullOrNaN(p.currentTime) ? 0 : Number(p.currentTime) }
   const row: MediaProgressRow = {
     id: crypto.randomUUID(),
     userId: user.id,
     mediaItemId,
     podcastId,
     mediaItemType: progressPayload.episodeId ? 'podcastEpisode' : 'book',
-    duration: isNullOrNaN(p.duration) ? 0 : Number(p.duration),
-    currentTime: isNullOrNaN(p.currentTime) ? 0 : Number(p.currentTime),
+    ...position,
     isFinished,
     hideFromContinueListening: !!p.hideFromContinueListening,
     ebookLocation: (p.ebookLocation as string) || null,
@@ -235,9 +254,28 @@ export async function createUpdateMediaProgress(db: Db, user: UserRow, progressP
     finishedAt: isFinished ? (p.finishedAt ? toDate(p.finishedAt) : now) : null,
     createdAt: now, // legacy takes `createdAt` from the body (P2-R20: ignored)
     updatedAt: now,
+    // Without a `progress` legacy stores 0; here it is the position's percentage (upstream #5468).
     // `libraryItemId` undefined (an episode payload without it) is dropped by JSON, as in legacy.
-    extraData: { libraryItemId: p.libraryItemId as string, progress: isFinished ? 1 : isNullOrNaN(p.progress) ? 0 : Number(p.progress) }
+    extraData: { libraryItemId: p.libraryItemId as string, progress: isFinished ? 1 : isNullOrNaN(p.progress) ? progressOf(position) : Number(p.progress) }
   }
-  db.transaction((tx) => tx.insert(mediaProgresses).values(row).run(), { behavior: 'immediate' })
-  return { mediaProgress: row }
+  // Looked up again under the write lock: a concurrent request may have created the row since the read above (upstream #3845).
+  const existing = db.transaction(
+    (tx) => {
+      const found = tx
+        .select()
+        .from(mediaProgresses)
+        .where(and(eq(mediaProgresses.mediaItemId, mediaItemId), eq(mediaProgresses.mediaItemType, row.mediaItemType!), eq(mediaProgresses.userId, user.id)))
+        .get()
+      if (!found) {
+        row.updatedAt = lastUpdateOf(p, mediaItemId) ?? now // legacy ignores `lastUpdate` on a new row (upstream #5701)
+        tx.insert(mediaProgresses).values(row).run()
+      }
+      return found
+    },
+    { behavior: 'immediate' }
+  )
+  if (!existing) return { mediaProgress: row }
+  // As `syncLocalSession` checks for a row it saw: an older local sync never replaces a newer position.
+  if (p.lastUpdate && toDate(p.lastUpdate).valueOf() < existing.updatedAt.valueOf()) return { mediaProgress: existing }
+  return { mediaProgress: await applyProgressUpdate(db, existing, progressPayload) }
 }

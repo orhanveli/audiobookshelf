@@ -1,6 +1,6 @@
 // Legacy scanner/PodcastScanner.js: adds a podcast found on disk, and updates one that changed.
-import { readdir, rm, stat } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { readdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import { eq, inArray } from 'drizzle-orm'
 import type { AudioFileObject, LibrarySettings } from '../db/json-types'
 import { libraryItems, mediaProgresses, podcastEpisodes, podcasts, type LibraryItemRow, type PodcastEpisodeRow, type PodcastRow } from '../db/schema'
@@ -9,12 +9,12 @@ import { sanitize } from '../lib/sanitize'
 import { getTitleIgnorePrefix } from '../lib/sorting'
 import type { LibraryItemExpanded, PodcastExpanded } from '../services/library-items'
 import { removeMediaItemsFromPlaylists } from '../services/playlist-core'
-import { updateAudioFileFromScan } from './book-scanner'
+import { relinkAudioFile, updateAudioFileFromScan } from './book-scanner'
 import type { ScanContext } from './context'
 import { pickCoverImage, saveEmbeddedCoverArt, updateCoverFromImages } from './covers'
 import { recurseFiles } from './file-utils'
 import { debug, loadItem, sameValues, saveMetadataFile, scannedColumns, type RescanResult } from './item-updates'
-import type { LibraryItemScanData } from './library-item-scan-data'
+import { isAt, type LibraryItemScanData } from './library-item-scan-data'
 import { cutText } from './log-text'
 import { scanPodcastMetadataFile } from './metadata-files'
 import type { ScanLog } from './scan-log'
@@ -39,16 +39,12 @@ async function findUnreadPath(data: LibraryItemScanData): Promise<string | null>
   // In a renamed folder, a replaced file (new path and inode) is both removed and found.
   const found = new Set(data.libraryFiles.map((file) => file.metadata.relPath))
   const files = data.audioLibraryFilesRemoved.map((file) => file.metadata.relPath).filter((file) => !found.has(file))
-  const listed = new Set((await recurseFiles(data.path)).map((file) => file.path))
-  const isRead = (read: Promise<unknown>) => read.then(() => true, (error: NodeJS.ErrnoException) => error.code === 'ENOENT' || error.code === 'ENOTDIR')
-  const folders = new Set<string>()
-  for (const file of files) {
-    if (listed.has(file) || !(await isRead(stat(join(data.path, file))))) return join(data.path, file)
-    // The scan leaves out everything below a folder it cannot list.
-    for (let folder = dirname(file); folder !== '.' && folder !== '/'; folder = dirname(folder)) folders.add(join(data.path, folder))
-  }
-  for (const folder of folders) if (!(await isRead(readdir(folder)))) return folder
-  return null
+  const listing = await recurseFiles(data.path)
+  const listed = new Set(listing.files.map((file) => file.path))
+  // The scan leaves out everything below a folder it cannot list.
+  const unread = listing.unread.map(({ path }) => path)
+  const inDoubt = files.map((file) => (listed.has(file) ? file : unread.find((path) => !path || file === path || file.startsWith(path + '/')))).find((path) => path !== undefined)
+  return inDoubt === undefined ? null : join(data.path, inDoubt)
 }
 
 export class PodcastScanner {
@@ -83,7 +79,7 @@ export class PodcastScanner {
     const audioFiles = [...kept, ...added].map((episode) => episode.audioFile).filter((audioFile) => audioFile !== null)
     const numEpisodes = kept.length + added.length
     if (numEpisodes !== podcast.numEpisodes) set('numEpisodes', numEpisodes)
-    await updateCoverFromImages('podcast', podcast, data, (path) => set('coverPath', path), log)
+    const coverChanged = await updateCoverFromImages(this.sc, existing.id, 'podcast', podcast, data, (path) => set('coverPath', path), log)
 
     const { genres, tags, ...values } = await this.getPodcastMetadata(audioFiles[0], data, log, existing.id)
     const { title } = values
@@ -137,7 +133,7 @@ export class PodcastScanner {
     for (const episode of removed) info(log, `Podcast episode "${episode.title}" audio file was removed`)
     // Has its own transactions and events. Entries left by an error here are not shown, and the start-up clean-up removes them.
     await removeMediaItemsFromPlaylists({ db: ctx.db, ports: ctx.ports() }, removedIds)
-    return { libraryItem: await loadItem(this.sc, existing.id), wasUpdated: [Object.keys(changes), removed, updated, added].some((list) => list.length > 0) }
+    return { libraryItem: await loadItem(this.sc, existing.id), wasUpdated: coverChanged || [Object.keys(changes), removed, updated, added].some((list) => list.length > 0) }
   }
 
   /** Null (logged) when the folder holds no usable audio file. When this rejects before the commit, nothing was added; after it, the item is saved. */
@@ -194,15 +190,38 @@ export class PodcastScanner {
     return this.sc.audioFiles.executeMediaFileScans('podcast', data, files)
   }
 
-  /** Rescans changed audio files. `updated` holds the new values of their episodes, also set on `episodes`; `unmatched` the files that have none. */
+  /** Rescans changed audio files, and replaces old inodes. Episodes may share a file. `updated` holds the new values of their episodes, also set on `episodes`; `unmatched` the files that have none. */
   private async updateEpisodes(episodes: PodcastEpisodeRow[], data: LibraryItemScanData, log: ScanLog): Promise<{ updated: Array<{ id: string; values: Partial<PodcastEpisodeRow> }>; unmatched: AudioFileObject[] }> {
-    let scanned = await this.scan(data, data.audioLibraryFilesModified.map((file) => file.new))
+    const audioFiles = episodes.map((episode) => episode.audioFile).filter((audioFile) => audioFile !== null)
+    const files = new Map(data.matchAudioFiles(audioFiles).map((file, i) => [audioFiles[i]!, file]))
+    const modified = new Map(data.audioLibraryFilesModified.map((file) => [file.new.metadata.path, file.new]))
+    const matchedPaths = new Set([...files.values()].map((file) => file?.metadata.path))
+    const toScan = new Map([...modified].filter(([path]) => !matchedPaths.has(path)))
+    const relinked = new Map<AudioFileObject, AudioFileObject>()
+    for (const [audioFile, file] of files) {
+      if (!file || (isAt(audioFile, file) && !modified.has(file.metadata.path))) continue
+      const same = data.isAudioFileEdited(file) ? null : relinkAudioFile(audioFile, file)
+      if (same) relinked.set(audioFile, same)
+      else toScan.set(file.metadata.path, file)
+    }
+
+    const scanned = await this.scan(data, [...toScan.values()])
+    const matched = new Set<AudioFileObject>()
     const updated: Array<{ id: string; values: Partial<PodcastEpisodeRow> }> = []
     for (const episode of episodes) {
       const { audioFile } = episode
-      const match = audioFile && (scanned.find((file) => file.metadata.path === audioFile.metadata.path) ?? scanned.find((file) => file.ino === audioFile.ino))
+      if (!audioFile) continue
+      const same = relinked.get(audioFile)
+      if (same) {
+        if (same === audioFile) continue
+        episode.audioFile = same
+        updated.push({ id: episode.id, values: { audioFile: same } })
+        continue
+      }
+      const path = files.get(audioFile)?.metadata.path
+      const match = scanned.find((file) => file.metadata.path === path)
       if (!match) continue
-      scanned = scanned.filter((file) => file !== match)
+      matched.add(match)
 
       const { title, subtitle, season, episode: number, episodeType, pubDate, description } = episode
       const before = { title, subtitle, season, episode: number, episodeType, pubDate, publishedAt: episode.publishedAt?.valueOf() ?? null, description }
@@ -216,7 +235,7 @@ export class PodcastScanner {
       updated.push({ id: episode.id, values })
       info(log, `Podcast episode "${episode.title}" keys changed [${keys.join(', ')}]`)
     }
-    return { updated, unmatched: scanned }
+    return { updated, unmatched: scanned.filter((audioFile) => !matched.has(audioFile)) }
   }
 
   private newEpisode(audioFile: AudioFileObject, log: ScanLog): EpisodeScanFields {

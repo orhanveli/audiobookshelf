@@ -8,7 +8,7 @@ import { seriesToOldJSON } from '../../serializers/series'
 import { type LibraryItemExpanded } from '../library-items'
 import { userPermissionBookWhere } from '../permission-filters'
 import { searchAuthors } from './author-filters'
-import { NO_LIMIT, assembleItems, loadFirstFeeds, type TextSearch, type CollapsedSeries, type FilteredLibraryItem, type ItemSeriesSequence } from './library-item-filters'
+import { NO_LIMIT, assembleItems, contains, loadFirstFeeds, sequenceNumber, type TextSearch, type CollapsedSeries, type FilteredLibraryItem, type ItemSeriesSequence } from './library-item-filters'
 
 export type { CollapsedSeries, FilteredLibraryItem, ItemSeriesSequence }
 
@@ -36,7 +36,7 @@ function progressConditions(value: string | null): SQL[] {
     case 'not-finished':
       return [or(isNull(p.isFinished), eq(p.isFinished, false))!]
     case 'not-started':
-      return [or(isNull(p.currentTime), eq(p.currentTime, 0))!, or(isNull(p.isFinished), eq(p.isFinished, false))!]
+      return [or(isNull(p.currentTime), eq(p.currentTime, 0))!, or(isNull(p.ebookProgress), eq(p.ebookProgress, 0))!, or(isNull(p.isFinished), eq(p.isFinished, false))!]
     case 'finished':
       return [eq(p.isFinished, true)]
     case 'in-progress':
@@ -147,7 +147,7 @@ function bookOrder(sortBy: string | null, sortDesc: boolean, collapseseries: boo
     case 'media.metadata.title':
       return [collapseseries ? sql`display_title COLLATE NOCASE ${dir}` : title(), ...tie]
     case 'sequence':
-      return [sql`CAST(${bookSeries.sequence} AS FLOAT) ${sql.raw(sortDesc ? 'DESC NULLS FIRST' : 'ASC NULLS LAST')}`]
+      return [sql`${sequenceNumber} ${sql.raw(sortDesc ? 'DESC NULLS FIRST' : 'ASC NULLS LAST')}`]
     case 'progress':
       return [sql`${mediaProgresses.updatedAt} ${dir} NULLS LAST`, ...tie]
     case 'progress.createdAt':
@@ -192,7 +192,7 @@ async function getCollapseSeriesBooksToExclude(db: Db, libraryId: string, user: 
     .innerJoin(libraryItems, itemJoin)
     .$dynamic()
   const query = bookGroupQuery.progress ? base.leftJoin(mediaProgresses, and(eq(books.id, mediaProgresses.mediaItemId), eq(mediaProgresses.userId, user.id))) : base
-  const rows = await query.where(and(...conditions)).orderBy(sql`CAST(${bookSeries.sequence} AS FLOAT) ASC NULLS LAST`, rowid(bookSeries))
+  const rows = await query.where(and(...conditions)).orderBy(sql`${sequenceNumber} ASC NULLS LAST`, rowid(bookSeries))
 
   const bySeries = new Map<string, { numBooks: number; books: Array<{ bookId: string; bookSeriesId: string; itemId: string }> }>()
   for (const row of rows) {
@@ -269,7 +269,7 @@ export async function getFilteredLibraryItems(
   let pagedInSql: { count: number } | null = null
   if (bySeries) {
     // Legacy's secondary sort by sequence (any sort but `sequence`).
-    if (sortBy !== 'sequence') order.push(sql`CAST(${bookSeries.sequence} AS FLOAT) ASC NULLS LAST`)
+    if (sortBy !== 'sequence') order.push(sql`${sequenceNumber} ASC NULLS LAST`)
     order.push(sql`${bookSeries}.rowid ASC`)
     const base = db
       .select({ id: libraryItems.id, series: { id: series.id, name: series.name, sequence: bookSeries.sequence } })
@@ -385,12 +385,11 @@ export async function getLongestBooks(db: Db, libraryId: string, limit: number, 
  * Rows come in table order where legacy's queries have no ORDER BY.
  */
 export async function searchBooks(db: Db, library: { id: string }, user: UserRow, query: string, limit: number, offset: number, text: TextSearch) {
-  const like = `%${query}%`
   const ids = await db
     .select({ id: libraryItems.id })
     .from(books)
     .innerJoin(libraryItems, and(eq(books.id, libraryItems.mediaId), eq(libraryItems.libraryId, library.id), eq(libraryItems.mediaType, 'book')))
-    .where(and(or(text.match(books.title), text.match(books.subtitle), sql`${books.asin} LIKE ${like}`, sql`${books.isbn} LIKE ${like}`), userPermissionBookWhere(user)))
+    .where(and(or(text.match(books.title), text.match(books.subtitle), contains(books.asin, query), contains(books.isbn, query)), userPermissionBookWhere(user)))
     .orderBy(sql`${books}.rowid`)
     .limit(limit)
     .offset(offset)
@@ -449,8 +448,8 @@ export interface ShelfLibrary {
  */
 export async function getContinueSeriesLibraryItems(db: Db, library: ShelfLibrary, user: UserRow, include: string[], limit: number, offset: number): Promise<{ libraryItems: FilteredLibraryItem[]; count: number }> {
   const laterOnly = !!library.settings?.onlyShowLaterBooksInContinueSeries
-  const maxSequence = sql`(SELECT CAST(max(bs.sequence) as FLOAT) FROM bookSeries bs, mediaProgresses mp WHERE mp.mediaItemId = bs.bookId AND mp.isFinished = 1 AND mp.userId = ${user.id} AND bs.seriesId = series.id)`
-  const notFinished = sql`SELECT count(*) FROM bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId AND mp.userId = ${user.id} WHERE bs.seriesId = series.id AND (mp.isFinished = 0 OR mp.isFinished IS NULL)${laterOnly ? sql` AND CAST(bs.sequence as FLOAT) > ${maxSequence}` : sql``}`
+  const maxSequence = sql`(SELECT CAST(max(NULLIF(TRIM(bs.sequence), '')) as FLOAT) FROM bookSeries bs, mediaProgresses mp WHERE mp.mediaItemId = bs.bookId AND mp.isFinished = 1 AND mp.userId = ${user.id} AND bs.seriesId = series.id)`
+  const notFinished = sql`SELECT count(*) FROM bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId AND mp.userId = ${user.id} WHERE bs.seriesId = series.id AND (mp.isFinished = 0 OR mp.isFinished IS NULL)${laterOnly ? sql` AND CAST(NULLIF(TRIM(bs.sequence), '') as FLOAT) > ${maxSequence}` : sql``}`
   const hidden = user.extraData?.seriesHideFromContinueListening ?? []
   const where = and(
     eq(series.libraryId, library.id),
@@ -478,7 +477,7 @@ export async function getContinueSeriesLibraryItems(db: Db, library: ShelfLibrar
       .innerJoin(books, and(eq(books.id, bookSeries.bookId), permission))
       .innerJoin(libraryItems, and(eq(libraryItems.mediaId, books.id), eq(libraryItems.mediaType, 'book')))
       .where(and(eq(bookSeries.seriesId, row.series.id), sql`NOT EXISTS (SELECT 1 FROM mediaProgresses mp WHERE mp.mediaItemId = ${books.id} AND mp.userId = ${user.id} AND mp.isFinished = 1)`))
-      .orderBy(sql`CAST(${bookSeries.sequence} AS FLOAT) ASC NULLS LAST`, sql`${bookSeries}.rowid`)
+      .orderBy(sql`${sequenceNumber} ASC NULLS LAST`, sql`${bookSeries}.rowid`)
     if (!links.length) continue
     let index = 0
     if (laterOnly) {
@@ -516,7 +515,7 @@ export async function getDiscoverLibraryItems(db: Db, libraryId: string, user: U
       .from(bookSeries)
       .innerJoin(books, and(eq(books.id, bookSeries.bookId), permission))
       .where(eq(bookSeries.seriesId, s.id))
-      .orderBy(sql`CAST(${bookSeries.sequence} AS FLOAT) ASC NULLS LAST`, sql`${bookSeries}.rowid`)
+      .orderBy(sql`${sequenceNumber} ASC NULLS LAST`, sql`${bookSeries}.rowid`)
       .limit(1)
     if (first?.bookId) firstBooks.push(first.bookId)
   }

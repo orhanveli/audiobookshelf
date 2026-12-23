@@ -9,6 +9,9 @@ import type { BookExpanded } from '../services/library-items'
 /** Legacy `Book.includedAudioFiles`. */
 export const bookIncludedAudioFiles = (book: Pick<BookExpanded, 'audioFiles'>): AudioFileObject[] => (book.audioFiles ?? []).filter((af) => !af.exclude)
 
+/** The duration of the enabled tracks, which are what is played (upstream #5311: legacy keeps counting disabled ones). */
+export const bookIncludedDuration = (book: Pick<BookExpanded, 'audioFiles'>): number => bookIncludedAudioFiles(book).reduce((total, { duration }) => total + (isNaN(duration) ? 0 : Number(duration)), 0)
+
 /** Legacy `Book.authorName`: comma separated author names. */
 export const bookAuthorName = (book: Pick<BookExpanded, 'authors'>): string => book.authors.map((au) => au.name).join(', ')
 

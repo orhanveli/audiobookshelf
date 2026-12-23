@@ -11,7 +11,7 @@ import { Kitapyurdu } from '../../src/services/metadata/providers/kitapyurdu'
 import { MusicBrainz } from '../../src/services/metadata/providers/music-brainz'
 import { OpenLibrary } from '../../src/services/metadata/providers/open-library'
 import { Storytel } from '../../src/services/metadata/providers/storytel'
-import { normalizeUrl, readRecording, recordingFiles, replay } from './record'
+import { normalizeUrl, readRecordingForPort, recordingFiles, replay } from './record'
 
 const PROVIDERS: Record<string, (fetch: Fetch) => object> = {
   GoogleBooks: (f) => new GoogleBooks(f),
@@ -44,7 +44,7 @@ describe('providers on recorded responses equal legacy (key order included) and 
   })
   for (const file of files) {
     test(file, async () => {
-      const { call, requests, legacyOutput } = readRecording(file)
+      const { call, requests, legacyOutput } = readRecordingForPort(file)
       const { fetch, urls } = replay(requests)
       const provider = PROVIDERS[call.provider]!(fetch) as Record<string, (...args: unknown[]) => Promise<unknown>>
       const output = await provider[call.method]!(...call.args)
@@ -52,6 +52,15 @@ describe('providers on recorded responses equal legacy (key order included) and 
       expect(sorted(urls)).toEqual(sorted(requests.map((r) => r.url)))
     })
   }
+})
+
+// Upstream #5048: legacy asks for every result (100) and then sends one more request for each, at once.
+test('Open Library searches ask for at most 10 results', async () => {
+  const urls: string[] = []
+  const openLibrary = new OpenLibrary((async (url: string) => (urls.push(url), Response.json({ docs: [] }))) as unknown as Fetch)
+  await openLibrary.searchTitle('Focus')
+  await openLibrary.search({ title: 'Focus' })
+  expect(urls.map((url) => new URL(url).search)).toEqual(['?title=Focus&limit=10', '?title=Focus&limit=10'])
 })
 
 describe('httpGet (legacy axios 0.27 get)', () => {

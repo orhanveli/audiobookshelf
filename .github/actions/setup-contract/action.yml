@@ -13,11 +13,31 @@ runs:
         cache: npm
         cache-dependency-path: legacy/package-lock.json
 
+    # Ubuntu's mirror sometimes answers below 100 kB/s, and a job then waits ten minutes for ffmpeg: keep the packages.
+    - uses: actions/cache@v6
+      with:
+        path: .ci/apt/*.deb
+        key: apt-ffmpeg-ubuntu-24.04-x64-v1
+
     - name: Install ffmpeg
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends ffmpeg
+        if ! ls .ci/apt/*.deb >/dev/null 2>&1; then
+          mkdir -p .ci/apt/partial
+          fetch='apt-get update && apt-get install -y --no-install-recommends --download-only -o Dir::Cache::archives="$0" ffmpeg'
+          # The runner's Azure mirror is the slow one: after 3 minutes go on with Ubuntu's own server.
+          sudo timeout 180 bash -c "$fetch" "$PWD/.ci/apt" || {
+            sudo sed -i 's/azure\.archive\.ubuntu/archive.ubuntu/' $(ls /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null)
+            sudo bash -c "$fetch" "$PWD/.ci/apt"
+          }
+        fi
+        # A newer runner image can need other packages than the cached ones: apt then completes the installation.
+        sudo DEBIAN_FRONTEND=noninteractive dpkg -iE --refuse-downgrade .ci/apt/*.deb || {
+          sudo apt-get update
+          sudo apt-get install -y --fix-broken --no-install-recommends
+          sudo apt-get install -y --no-install-recommends ffmpeg
+        }
+        ffmpeg -version | head -1
 
     - name: Install libnusqlite3 (mikiher/nunicode-sqlite v1.2, linux-x64)
       shell: bash
