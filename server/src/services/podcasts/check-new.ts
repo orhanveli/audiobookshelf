@@ -5,7 +5,7 @@ import { logger } from '../../lib/logger'
 import { getPodcastFeed, type RssPodcastEpisode } from '../../lib/podcast-feed'
 import type { LibraryItemExpanded, PodcastExpanded } from '../library-items'
 
-type PodcastItem = LibraryItemExpanded & { media: PodcastExpanded }
+export type PodcastItem = LibraryItemExpanded & { media: PodcastExpanded }
 
 /**
  * What A7 provides (`deps.areas.metadata`, request time): legacy `Scanner.quickMatchPodcastEpisodes(item, { overrideDetails })`, which
@@ -68,7 +68,6 @@ export class PodcastCheckNewService {
    * download port (`isAutoDownload` false), then `lastEpisodeCheck` and the item's `updatedAt` are saved and `item_updated` is emitted.
    */
   async checkAndDownloadNewEpisodes(item: PodcastItem, maxEpisodesToDownload: number): Promise<RssPodcastEpisode[]> {
-    const { db, ports } = this.deps
     const lastEpisodeCheck = item.media.lastEpisodeCheck?.valueOf() || 0
     const lastEpisodeCheckDate = lastEpisodeCheck > 0 ? item.media.lastEpisodeCheck : 'Never'
     logger.info(`[PodcastManager] checkAndDownloadNewEpisodes for "${item.media.title}" - Last episode check: ${lastEpisodeCheckDate}`)
@@ -76,19 +75,27 @@ export class PodcastCheckNewService {
     const newEpisodes = await this.checkPodcastForNewEpisodes(item, lastEpisodeCheck, maxEpisodesToDownload)
     if (newEpisodes?.length) {
       logger.info(`[PodcastManager] Found ${newEpisodes.length} new episodes for podcast "${item.media.title}" - starting download`)
-      ports.podcastDownloads.downloadEpisodes(item, newEpisodes, false)
+      this.deps.ports.podcastDownloads.downloadEpisodes(item, newEpisodes, false)
     } else {
       logger.info(`[PodcastManager] No new episodes found for podcast "${item.media.title}"`)
     }
 
-    // Two saves, as legacy: the podcast (`lastEpisodeCheck`, `updatedAt`), then the item with `updatedAt` marked changed
-    item.media.lastEpisodeCheck = new Date()
-    item.media.updatedAt = new Date()
-    await db.update(podcasts).set({ lastEpisodeCheck: item.media.lastEpisodeCheck, updatedAt: item.media.updatedAt }).where(eq(podcasts.id, item.media.id))
+    await this.finishEpisodeCheck(item)
+    return newEpisodes || []
+  }
+
+  /**
+   * How both legacy checks end: two saves, the podcast (`lastEpisodeCheck`, `updatedAt`), then the item with `updatedAt` marked changed, and
+   * `item_updated`. `autoDownloadEpisodes` is saved only when the check changed it, as Sequelize does: a user may have changed it meanwhile.
+   */
+  async finishEpisodeCheck(item: PodcastItem, changes: { autoDownloadEpisodes?: boolean } = {}): Promise<void> {
+    const { db, ports } = this.deps
+    Object.assign(item.media, changes, { lastEpisodeCheck: new Date(), updatedAt: new Date() })
+    const { lastEpisodeCheck, updatedAt } = item.media
+    await db.update(podcasts).set({ ...changes, lastEpisodeCheck, updatedAt }).where(eq(podcasts.id, item.media.id))
     item.updatedAt = new Date()
     await db.update(libraryItems).set({ updatedAt: item.updatedAt }).where(eq(libraryItems.id, item.id))
 
     ports.realtime.libraryItemEmitter('item_updated', item)
-    return newEpisodes || []
   }
 }

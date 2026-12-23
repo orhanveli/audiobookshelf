@@ -8,6 +8,7 @@ import type { SafeFetchHooks } from '../lib/safe-fetch'
 import type { DownloadQueueDetails, EpisodeDownloadJSON, PodcastDownloadPort, TaskHandle } from '../ports'
 import type { PortContext } from '../ports/context'
 import type { LibraryItemExpanded } from '../services/library-items'
+import type { PodcastItem } from '../services/podcasts/check-new'
 import { downloadFile, downloadPodcastEpisode, type DownloadNet } from './download-episode'
 import { PodcastEpisodeDownload } from './episode-download'
 
@@ -21,6 +22,8 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
   /** The running download's chain, which `stop()` awaits. */
   private running: Promise<void> = Promise.resolve()
   private readonly abort = new AbortController()
+  /** Failed episode checks in a row, by library item id (legacy `failedCheckMap`). */
+  private readonly failedChecks = new Map<string, number>()
 
   constructor(
     private readonly ctx: PortContext,
@@ -85,9 +88,52 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
   // PD5 implements it; until then nothing happens, as with the no-op port
   createPodcastsFromFeedUrls(_urls: string[], _folder: LibraryFolderRow, _autoDownloadEpisodes: boolean): void {}
 
-  // PD4 implements it; until then the no-op port's answer
-  runEpisodeCheck(_item: LibraryItemExpanded): Promise<boolean> {
-    return Promise.resolve(false)
+  /** Legacy `runEpisodeCheck` (cron): false when auto download is off, which too many failed checks in a row (`MAX_FAILED_EPISODE_CHECKS`) cause. */
+  async runEpisodeCheck(libraryItem: LibraryItemExpanded): Promise<boolean> {
+    const item = libraryItem as PodcastItem // the cron passes podcasts only
+    const { id, media } = item
+    const { checkNew } = this.ctx.deps().areas.podcasts
+    const lastEpisodeCheck = media.lastEpisodeCheck?.valueOf() || 0
+    const latestEpisodePublishedAt = Math.max(0, ...media.podcastEpisodes.map((ep) => ep.publishedAt?.valueOf() || 0))
+    logger.info(
+      `[PodcastManager] runEpisodeCheck: "${media.title}" | Last check: ${new Date(lastEpisodeCheck)} | ${latestEpisodePublishedAt ? `Latest episode pubDate: ${new Date(latestEpisodePublishedAt)}` : 'No latest episode'}`
+    )
+
+    // `lastEpisodeCheck` is the current time when a podcast is added
+    const dateToCheckForEpisodesAfter = latestEpisodePublishedAt || lastEpisodeCheck
+    logger.debug(`[PodcastManager] runEpisodeCheck: "${media.title}" checking for episodes after ${new Date(dateToCheckForEpisodesAfter)}`)
+    const newEpisodes = await checkNew.checkPodcastForNewEpisodes(item, dateToCheckForEpisodesAfter, media.maxNewEpisodesToDownload as number)
+    logger.debug(`[PodcastManager] runEpisodeCheck: ${newEpisodes?.length || 'N/A'} episodes found`)
+
+    let disable = false
+    if (newEpisodes) {
+      this.failedChecks.delete(id)
+      if (newEpisodes.length) {
+        logger.info(`[PodcastManager] Found ${newEpisodes.length} new episodes for podcast "${media.title}" - starting download`)
+        this.downloadEpisodes(item, newEpisodes, true)
+      } else {
+        logger.debug(`[PodcastManager] No new episodes for "${media.title}"`)
+      }
+    } else {
+      const { notifications } = this.ctx.ports()
+      const { maxFailedEpisodeChecks } = this.ctx.config
+      const failed = (this.failedChecks.get(id) ?? 0) + 1
+      const message = `[PodcastManager] runEpisodeCheck ${failed} failed attempts at checking episodes for "${media.title}"`
+      disable = maxFailedEpisodeChecks !== 0 && failed >= maxFailedEpisodeChecks
+      // The feed URL and the title are passed on as they are, null too
+      if (disable) {
+        logger.error(`${message} - disabling auto download`)
+        void notifications.onRSSFeedDisabled(media.feedURL!, failed, media.title!)
+        this.failedChecks.delete(id)
+      } else {
+        logger.warn(message)
+        void notifications.onRSSFeedFailed(media.feedURL!, failed, media.title!)
+        this.failedChecks.set(id, failed)
+      }
+    }
+
+    await checkNew.finishEpisodeCheck(item, disable ? { autoDownloadEpisodes: false } : {})
+    return !!media.autoDownloadEpisodes
   }
 
   /**
