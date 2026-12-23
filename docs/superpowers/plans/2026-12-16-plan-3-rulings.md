@@ -54,6 +54,7 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 
 ## Watcher and cron (WC)
 
+- The area was merged before SC1: the plan's merge order applies only when several areas are ready. Cost if wrong: none seen, there was no conflict.
 - The dotfile test asserts legacy: the library ignores the `ignored` option and `shouldIgnoreFile` filters. Cost if wrong: none.
 - A failed watcher batch is caught, logged, and its task marked as failed: a file name must not stop the server. Cost if wrong: one catch.
 - The vendored rename lock timer is `unref()`ed instead of torn down. Cost if wrong: one line.
@@ -76,6 +77,7 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 
 ## Media tools (MT)
 
+- `resizeImage` takes the `FfmpegRunner` (`CacheManagerDeps.media`, passed in `areas/items.ts`), two small edits of Plan 2 code: every ffmpeg run goes through the runner. Cost if wrong: one commit reverted.
 - Only a kill sent by the server is a cancel; one from outside (out of memory) is a failure. In legacy that task hangs for ever. Cost if wrong: one condition.
 - Once tracks are being backed up or moved, a cancel is ignored and the encode finishes. Legacy left the first track empty. Cost if wrong: one condition.
 - Backups of same-named tracks get different names, compared without case, and no backup is ever replaced or deleted by a later job: it can be the only untouched original. Cost if wrong: the item cache grows until it is purged.
@@ -83,6 +85,7 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 - An embed replaces the file by a rename, never in place. The file gets a new inode; hard links are no longer shared and extended attributes are lost. Cost if wrong: a scan updates the inode.
 - The temp file of a killed embed is removed: a scan would add it as a track. Cost if wrong: one unlink of our own file.
 - An encode and an embed of one book at once stay possible, as legacy. Cost if wrong: one check.
+- Closing or resetting a stream waits for the exit of its ffmpeg (legacy `waitCancelTranscode`), at most 10 s: a segment still being written would keep the folder alive. Cost if wrong: one wait.
 - `/hls` keeps legacy's access rule: the random session id is the only credential, since players ask for segments without a token. Cost if wrong: who learns a live session id can stream that one book.
 - At shutdown a running file move gets 4 s, then it is cut. Cost if wrong: one incomplete library track, its original is in the item cache.
 - An unfinished `<base>.m4b` left in the item cache by a crash is kept: nothing tells it from a backup. Cost if wrong: disk space.
@@ -104,10 +107,11 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 
 ## Upstream issues and security
 
-- #5250: a book whose file says explicit becomes hidden from restricted users. Intended. Stored books keep their value until their metadata changes; `rtng` 4 counts as explicit too. Cost if wrong: one source.
+- #5250: a book whose file says explicit becomes hidden from restricted users. Intended. Books already in the library keep their stored value, even when the audio tag changes: `metadata.json`, which always holds one, wins by default, and unchanged files are not probed again. `rtng` 4 counts as explicit too. Cost if wrong: one source.
 - #5048: Open Library answers are limited to 10. Cost if wrong: one number.
 - #5844: "unfinished" with a position keeps the position, also past the finish threshold; without one it resets to 0. The issue's third point (a stale session overwrites newer progress) is left: it needs a design. Cost if wrong: one condition.
 - #5011: comic pages are sorted by their full path. Saved page numbers of oddly named archives can point elsewhere. Cost if wrong: one sort.
+- #5673: batch download uses the existing, documented download address form. Cost if wrong: one address.
 - #5729: only `B0` and 8 characters in brackets count as an ASIN. Cost if wrong: one pattern.
 - Identical full chapter lists after an intro give one chapter per file, as legacy; an earlier ruling is reversed, since it made chapters beyond the end of the book. Cost if wrong: one condition.
 - The client may have texts in `en-us.json` that legacy lacks. Cost if wrong: untranslated texts in other languages.
