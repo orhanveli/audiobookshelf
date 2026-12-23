@@ -49,8 +49,12 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 - An item left alone answers `NOTHING`, with no message in the client; the log names it. Cost if wrong: a client text.
 - An inode alone never matches an item: a stored file with the same inode and size must be there too. ext4 gives a deleted folder's inode to the next new one, so a deleted book's progress moved to an unrelated book. Cost if wrong: a folder renamed with all its files replaced becomes a new item.
 - Watcher batches of a library wait for its scan, and a scan waits for a running batch; a match-all holds nothing back, and batches of different libraries may run together. Otherwise a new item is added twice. Cost if wrong: a batch starts later.
-- A file counts as moved only when its old path is gone: a hard link is not a move. Cost if wrong: one condition.
-- `scanFilesChanged` resets its running flag whatever happens; in legacy one error left every later batch waiting. Cost if wrong: none.
+- An item counts as moved only when it is no longer at its path. It still is when its file is there, when its folder has media of its own (not only its stored files), or when that cannot be told: a hard link, or one file moved out of a book, does not take the item and its progress. By library scan and by watcher batch. Cost if wrong: one condition.
+- When a file moved out of a book becomes a single-file item in the library folder, the book is scanned too: the watcher reports only the new path. Cost if wrong: one more item scan.
+- A watcher batch ends its task whatever happens, an empty batch too, and a failed one does not hold up the next; one bad item is logged and skipped. An open task would block every restore. Cost if wrong: none.
+- In a watcher batch a deleted item follows the rules of the single item scan: not missing when the library folder is empty, counted and sent once. Cost if wrong: one condition.
+- Items above and below a changed folder are compared exactly, not with `LIKE`: `_` and `%` in a folder name hid new books. Cost if wrong: one query.
+- A watcher batch finds new books as a library scan does: changes below a folder that also has a changed file of its own are grouped folder by folder, media files come first and the least deep before the others, and groups without a media file last. In legacy a cover, or the order of the reported files, could merge, split or hide new books. Cost if wrong: one sort and one split.
 
 ## Watcher and cron (WC)
 

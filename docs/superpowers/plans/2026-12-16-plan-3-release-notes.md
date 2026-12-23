@@ -17,6 +17,11 @@ What a user of the legacy server (2.38) notices after the switch, from the scann
 ## Library scans
 
 - A library folder that cannot be read, or is empty although it had items, no longer marks everything as missing: the scan stops, or leaves these items alone, and says why in the log (#5843). The same holds for podcast episodes, which were deleted together with everyone's progress. Side effect: when you delete the last item of a folder yourself, it is not marked as missing.
+- Changes the folder watcher finds are handled as in a library scan:
+  - A book moved or renamed on disk keeps its item and progress. One file moved out of a book, or a hard link to one, no longer takes the item with it.
+  - New books are found one by one, also when a cover lies beside them in the author's folder, when the author's folder is a number such as `1984`, or when another folder name differs only where this one has `_` or `%`.
+  - A change that arrives during a scan of the same library waits for it, so new books are no longer added twice. Its task stays in the list until then.
+  - One bad file no longer blocks every later change until a restart.
 - One broken file or folder no longer ends the whole scan. It is logged and skipped, and tried again at the next scan (#5349).
 - A book or podcast whose files were moved into a new folder keeps its item and progress (#5379). An unrelated new book no longer takes over the item and progress of a deleted one.
 - Files that were replaced or renamed are recognised by their path, so broken file entries repair themselves at the next scan (#4415, #5020, #5568).
