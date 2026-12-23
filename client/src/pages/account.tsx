@@ -102,7 +102,8 @@ export function Page() {
       const logoutPayload = await postLogout(allDevices)
       const redirectUrl = logoutPayload?.redirect_url
       if (redirectUrl) browser.assign(redirectUrl)
-      else void navigate({ to: '/login' })
+      // With OpenID auto launch, a plain /login would log the user in again (upstream #5313).
+      else void navigate({ to: '/login', search: { autoLaunch: '0' } })
     } catch (error) {
       console.error(error)
     } finally {

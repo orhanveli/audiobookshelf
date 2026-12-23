@@ -59,7 +59,8 @@ test('browse: home shelves, the book library bookshelf, an item', async ({ page 
   await open(page, 'user', '/')
   await expect(page.getByText('Recently Added').first()).toBeVisible()
   await page.getByRole('link', { name: 'import_contacts Library', exact: true }).click()
-  await page.waitForURL(app(`/library/${BOOK_LIBRARY}/bookshelf`))
+  // By path: the bookshelf adds its sort query (`?sort=…&desc=0`) to the URL as it mounts, which can be before this wait starts.
+  await page.waitForURL((u) => u.pathname === `${basePath}/library/${BOOK_LIBRARY}/bookshelf`)
   // The home shelves stay up for a moment after the URL changes: only the library bookshelf has #shelf-N rows.
   const card = page.locator('[id^="shelf-"] [id^="book-card-"]').filter({ hasText: 'Book Solo' })
   // Hovering shows the Play button over the card's centre, so a click there plays the book: click the title.
