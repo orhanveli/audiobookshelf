@@ -87,18 +87,19 @@ export function buildPodcasts(dir: string): void {
   write(join(dir, 'Broken/bad.mp3'), 'not audio')
 }
 
+/** New files come before removals: Linux may give a new file the inode of a deleted one, and a scan then takes it for that file, renamed. */
 export function changePodcasts(dir: string): void {
-  rmSync(join(dir, 'Fixture Podcast/ep2.mp3'))
   write(join(dir, 'Fixture Podcast/ep3.mp3'), taggedMp3({ TIT2: 'Episode Three', TDRC: '2021-03-04' }))
   // Replaced by rename: same path, new inode.
   write(join(dir, 'Fixture Podcast/ep1.tmp'), taggedMp3({ ...PILOT, TIT2: 'Episode One, again' }))
   renameSync(join(dir, 'Fixture Podcast/ep1.tmp'), join(dir, 'Fixture Podcast/ep1.mp3'))
+  rmSync(join(dir, 'Fixture Podcast/ep2.mp3'))
   write(join(dir, 'Tagged/metadata.json'), JSON.stringify({ ...SHOW, title: 'A Changed Show', genres: ['Drama'], tags: [], explicit: false }))
   rmSync(join(dir, 'Tagged/cover.jpg'))
   renameSync(join(dir, 'Tags Only/z.No.Title.mp3'), join(dir, 'Tags Only/z.Renamed.mp3'))
   // The only episode is replaced: the podcast is left with the new one.
-  rmSync(join(dir, 'With Cover/01.m4b'))
   write(join(dir, 'With Cover/02.mp3'), taggedMp3({}))
+  rmSync(join(dir, 'With Cover/01.m4b'))
 }
 
 /** Between the scans a user has played these and put them in these playlists. `changePodcasts` removes the first; the second playlist is left empty. */

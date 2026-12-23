@@ -339,9 +339,9 @@ describe('a failure inside one item', () => {
     const s = await podcastSetup()
     await s.twoEpisodes()
     const { id } = await s.rowAt('Show')
-    rmSync(join(s.dir, 'Show/Season 2'), { recursive: true })
     s.putMedia('Show/a.mp3', 'tiny-chapters.m4b') // has a cover
-    s.put('Show/c.mp3', taggedMp3({ TIT2: 'C' }))
+    s.put('Show/c.mp3', taggedMp3({ TIT2: 'C' })) // before the removal, as in changePodcasts
+    rmSync(join(s.dir, 'Show/Season 2'), { recursive: true })
     const before = s.dump()
     failOn(s, when)
     await expect(s.rescan('Show')).rejects.toThrow('disk full')
