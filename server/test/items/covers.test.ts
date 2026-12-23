@@ -117,7 +117,7 @@ describe('CoverService.uploadCoverFromUrl', () => {
 })
 
 describe('an aborted cover download', () => {
-  // `/stalled` sends headers and a part of the body, `/silent` nothing
+  // `/stalled` sends headers and a part of the body, `/untyped` the same without a content type, `/silent` nothing
   const over = Promise.withResolvers<void>()
   let stub: ReturnType<typeof Bun.serve>
   beforeAll(() => {
@@ -125,7 +125,8 @@ describe('an aborted cover download', () => {
       hostname: '127.0.0.1',
       port: 0,
       fetch(req) {
-        if (new URL(req.url).pathname === '/silent') return over.promise.then(() => new Response('late'))
+        const { pathname } = new URL(req.url)
+        if (pathname === '/silent') return over.promise.then(() => new Response('late'))
         const part = new ReadableStream({
           async start(out) {
             out.enqueue(new Uint8Array(200_000).fill(1))
@@ -133,7 +134,7 @@ describe('an aborted cover download', () => {
             out.close()
           }
         })
-        return new Response(part, { headers: { 'content-type': 'image/jpeg' } })
+        return new Response(part, { headers: pathname === '/untyped' ? {} : { 'content-type': 'image/jpeg' } })
       }
     })
   })
@@ -159,19 +160,21 @@ describe('an aborted cover download', () => {
 
   for (const disabled of [false, true]) {
     const mode = `request filter ${disabled ? 'off' : 'on'}`
-    test(`in the middle of the body: ends at once and leaves no file, also later (${mode})`, async () => {
-      const { dir, abort, download } = setup(disabled)
-      const result = download('/stalled')
-      while (!existsSync(join(dir, 'cover'))) await Bun.sleep(5)
-      await Bun.sleep(50) // the part is on its way to the disk
-      const start = Date.now()
-      abort.abort()
-      expect(await result).toEqual({ error: 'Failed to download image from url' })
-      expect(Date.now() - start).toBeLessThan(1000)
-      expect(readdirSync(dir)).toEqual([])
-      await Bun.sleep(100)
-      expect(readdirSync(dir)).toEqual([])
-    })
+    for (const [path, file] of [['/stalled', 'cover'], ['/untyped', 'cover.download']] as const) {
+      test(`in the middle of the body: ends at once and leaves no file, also later (${path}, ${mode})`, async () => {
+        const { dir, abort, download } = setup(disabled)
+        const result = download(path)
+        while (!existsSync(join(dir, file))) await Bun.sleep(5)
+        await Bun.sleep(50) // the part is on its way to the disk
+        const start = Date.now()
+        abort.abort()
+        expect(await result).toEqual({ error: 'Failed to download image from url' })
+        expect(Date.now() - start).toBeLessThan(1000)
+        expect(readdirSync(dir)).toEqual([])
+        await Bun.sleep(100)
+        expect(readdirSync(dir)).toEqual([])
+      })
+    }
 
     test(`before the answer: ends at once and keeps a file named cover that was there (${mode})`, async () => {
       const { dir, abort, download } = setup(disabled)
