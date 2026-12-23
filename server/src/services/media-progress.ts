@@ -55,6 +55,18 @@ function isChanged(key: Column, value: unknown, original: unknown): boolean {
   return !(value === original || Bun.deepEquals(value, original))
 }
 
+/** The time a client says the progress is from (local sync), for `updatedAt`; null without a valid one. */
+function lastUpdateOf(payload: Record<string, unknown>, mediaItemId: string): Date | null {
+  if (!payload.lastUpdate) return null
+  const lastUpdate = toDate(payload.lastUpdate)
+  if (Number.isNaN(lastUpdate.valueOf())) {
+    logger.warn(`[MediaProgress] Invalid date provided for lastUpdate: ${payload.lastUpdate} (media item ${mediaItemId})`)
+    return null
+  }
+  logger.info(`[MediaProgress] Manually setting updatedAt to '${formatSequelizeDate(lastUpdate)}' (media item ${mediaItemId})`)
+  return lastUpdate
+}
+
 /** Legacy `MediaProgress.applyProgressUpdate`. */
 async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPayload: Record<string, unknown>): Promise<MediaProgressRow> {
   const payload = { ...progressPayload }
@@ -148,15 +160,8 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
   }
 
   // For local sync
-  if (payload.lastUpdate) {
-    const lastUpdate = toDate(payload.lastUpdate)
-    if (Number.isNaN(lastUpdate.valueOf())) {
-      logger.warn(`[MediaProgress] Invalid date provided for lastUpdate: ${payload.lastUpdate} (media item ${mp.mediaItemId})`)
-    } else {
-      logger.info(`[MediaProgress] Manually setting updatedAt to '${formatSequelizeDate(lastUpdate)}' (media item ${mp.mediaItemId})`)
-      db.transaction((tx) => tx.update(mediaProgresses).set({ updatedAt: lastUpdate }).where(eq(mediaProgresses.id, mp.id)).run(), { behavior: 'immediate' })
-    }
-  }
+  const lastUpdate = lastUpdateOf(payload, mp.mediaItemId)
+  if (lastUpdate) db.transaction((tx) => tx.update(mediaProgresses).set({ updatedAt: lastUpdate }).where(eq(mediaProgresses.id, mp.id)).run(), { behavior: 'immediate' })
   const [saved] = await db.select().from(mediaProgresses).where(eq(mediaProgresses.id, mp.id))
   return saved!
 }
@@ -243,7 +248,7 @@ export async function createUpdateMediaProgress(db: Db, user: UserRow, progressP
     ebookProgress: isNullOrNaN(p.ebookProgress) ? 0 : Number(p.ebookProgress),
     finishedAt: isFinished ? (p.finishedAt ? toDate(p.finishedAt) : now) : null,
     createdAt: now, // legacy takes `createdAt` from the body (P2-R20: ignored)
-    updatedAt: now,
+    updatedAt: lastUpdateOf(p, mediaItemId) ?? now, // legacy ignores `lastUpdate` on a new row (upstream #5701)
     // `libraryItemId` undefined (an episode payload without it) is dropped by JSON, as in legacy.
     extraData: { libraryItemId: p.libraryItemId as string, progress: isFinished ? 1 : isNullOrNaN(p.progress) ? 0 : Number(p.progress) }
   }

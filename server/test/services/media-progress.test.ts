@@ -130,6 +130,22 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     expect(res.mediaProgress.updatedAt.valueOf()).toBe(1_700_000_000_000)
   })
 
+  test('a new row takes updatedAt from a valid lastUpdate, else the request time (upstream #5701)', async () => {
+    const { deps, user, item } = await setup()
+    const admin = await user('admin')
+    const create = async (title: string, payload: Record<string, unknown>) => {
+      const { id, mediaId } = item(title)
+      await createUpdateMediaProgress(deps.db, admin, { libraryItemId: id, currentTime: 1, ...payload })
+      return (await findMediaProgress(deps.db, admin.id, mediaId))!
+    }
+    const before = Date.now()
+    const synced = await create('Book 1', { lastUpdate: 1_700_000_000_000 })
+    expect(synced.updatedAt.valueOf()).toBe(1_700_000_000_000)
+    expect(synced.createdAt.valueOf()).toBeGreaterThanOrEqual(before)
+    expect((await create('Book Solo', {})).updatedAt.valueOf()).toBeGreaterThanOrEqual(before)
+    expect((await create('Ebook Only', { lastUpdate: 'not-a-date' })).updatedAt.valueOf()).toBeGreaterThanOrEqual(before)
+  })
+
   // P2-R20: legacy's `set(payload)` writes any column a client body names (mass assignment); only the progress fields are written.
   const forged = { id: crypto.randomUUID(), userId: crypto.randomUUID(), mediaItemId: crypto.randomUUID(), mediaItemType: 'podcastEpisode', podcastId: crypto.randomUUID(), extraData: { forged: true }, createdAt: 1_000_000_000_000 }
 

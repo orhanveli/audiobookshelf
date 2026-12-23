@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { eq } from 'drizzle-orm'
-import { devices, playbackSessions } from '../../src/db/schema'
+import { devices, mediaProgresses, playbackSessions } from '../../src/db/schema'
 import { BASE, FIXTURE_DB, login, logPrefix, logs, makeApp, post, useTempDir } from '../auth/helpers'
 import { recordingPorts } from '../helpers/recording-ports'
 
@@ -103,6 +103,18 @@ describe('PlaybackSessionService (legacy PlaybackSessionManager)', () => {
     expect(session.deviceInfo.deviceId).toBe(fixtureDevice.deviceId)
     expect((await deps.db.select().from(devices).where(eq(devices.id, fixtureDevice.id)))[0]).toEqual(before)
     expect(await deps.db.select().from(devices)).toHaveLength(2)
+  })
+
+  test('local-all on a book without progress: every queued session updates the progress, stamped with its own time (upstream #5701)', async () => {
+    const { app, deps, auth } = await setup()
+    await deps.db.delete(mediaProgresses)
+    const local = (currentTime: number, updatedAt: number) => ({ id: crypto.randomUUID(), libraryItemId: solo, mediaType: 'book', timeListening: 30, currentTime, startedAt: updatedAt - 30_000, updatedAt })
+    const res = await post(app, '/api/session/local-all', { deviceInfo: play.deviceInfo, sessions: [local(1, 1_700_000_000_000), local(2, 1_700_000_100_000)] }, auth)
+    const { results } = (await res.json()) as { results: Array<{ progressSynced: boolean }> }
+    expect(results.map((r) => r.progressSynced)).toEqual([true, true])
+    const rows = await deps.db.select().from(mediaProgresses)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ currentTime: 2, updatedAt: new Date(1_700_000_100_000) })
   })
 
   test('closeStaleOpenSessions drops sessions not updated for 36 hours', async () => {
