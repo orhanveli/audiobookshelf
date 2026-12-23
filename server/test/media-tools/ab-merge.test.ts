@@ -1,10 +1,12 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import * as fsPromises from 'node:fs/promises'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, join } from 'node:path'
 import { loadConfig } from '../../src/config'
 import type { AudioFileObject } from '../../src/db/json-types'
 import { FfmpegRunner, type FfmpegResult, type FfmpegRunOptions } from '../../src/media/ffmpeg'
 import { rawProbe } from '../../src/media/prober'
+import * as fileOps from '../../src/lib/file-ops'
 import { AbMerge } from '../../src/media-tools/ab-merge'
 import * as ffmetadata from '../../src/media-tools/ffmetadata'
 import { MediaToolsService } from '../../src/media-tools/media-tools-service'
@@ -19,6 +21,7 @@ import { recordingPorts } from '../helpers/recording-ports'
 setDefaultTimeout(30_000) // the first run of a cold ffmpeg binary can take longer than Bun's 5 s
 
 const TINY_MP3 = join(import.meta.dir, '../fixtures/media/tiny.mp3')
+const TINY_M4B = join(import.meta.dir, '../fixtures/media/tiny-chapters.m4b')
 const realRunner = new FfmpegRunner({ config: loadConfig({ FFMPEG_PATH: process.env.FFMPEG_PATH, FFPROBE_PATH: process.env.FFPROBE_PATH }) })
 
 /** A runner whose child only ends when the caller aborts it. */
@@ -38,6 +41,11 @@ function hangingRunner() {
   return { runner, running }
 }
 
+/** Which track of `setup` the file is (its last byte). */
+const trackIn = (path: string) => Number(readFileSync(path).toString('latin1').at(-1))
+
+const durationOf = async (path: string) => Number(((await rawProbe(realRunner, path)) as { format: { duration: string } }).format.duration)
+
 async function until(done: () => boolean): Promise<void> {
   const deadline = Date.now() + 20_000
   while (!done()) {
@@ -49,19 +57,20 @@ async function until(done: () => boolean): Promise<void> {
 describe('AbMerge', () => {
   useTempDir()
 
-  /** Book 1 as two copies of tiny.mp3 in a temp folder, and an AbMerge on recording ports. */
-  async function setup(runner: FfmpegRunner = realRunner) {
+  /** Book 1 as copies of tiny.mp3 in a temp folder (`names`: paths in it), and an AbMerge on recording ports. */
+  async function setup(runner: FfmpegRunner = realRunner, names = ['01.mp3', '02.mp3']) {
     const { deps, item } = await loadFixtureItem('book-1')
     const libraryItemDir = join(mkdtempSync(join(dirname(deps.config.metadataPath), 'book-')), "It's ü #1")
     mkdirSync(libraryItemDir)
     const media = item.media as BookExpanded
-    const files = media.audioFiles!.map((af, i): AudioFileObject => {
-      const filename = `0${i + 1}.mp3`
-      const path = join(libraryItemDir, filename)
+    const template = media.audioFiles![0]!
+    const files = names.map((relPath, i): AudioFileObject => {
+      const path = join(libraryItemDir, relPath)
+      mkdirSync(dirname(path), { recursive: true })
       copyFileSync(TINY_MP3, path)
-      return { ...af, index: i + 1, duration: 2, metadata: { ...af.metadata, filename, ext: '.mp3', path, relPath: filename } }
+      appendFileSync(path, `track ${i}`) // tells the backups apart; ffmpeg skips it
+      return { ...template, ino: `ino-${i}`, index: i + 1, duration: 2, metadata: { ...template.metadata, filename: basename(path), ext: extname(path), path, relPath } }
     })
-    expect(files).toHaveLength(2)
     media.audioFiles = files
     media.duration = 4
     media.coverPath = null
@@ -103,7 +112,7 @@ describe('AbMerge', () => {
     expect(readdirSync(libraryItemDir)).toEqual(["It's ü #1.m4b"])
     expect(statSync(target).mode & 0o777).toBe(0o640) // the first track's permissions
     expect(readdirSync(itemCachePath).sort()).toEqual(['01.mp3', '02.mp3'])
-    for (const name of ['01.mp3', '02.mp3']) expect(readFileSync(join(itemCachePath, name)).equals(readFileSync(TINY_MP3))).toBe(true)
+    expect(['01.mp3', '02.mp3'].map((name) => trackIn(join(itemCachePath, name)))).toEqual([0, 1])
 
     const probed = (await rawProbe(realRunner, target)) as { streams: Array<{ codec_type: string }>; format: { tags: Record<string, string> }; chapters: Array<{ start_time: string; end_time: string; tags: { title: string } }> }
     expect(probed.streams.filter((s) => s.codec_type === 'audio')).toHaveLength(1)
@@ -248,13 +257,19 @@ describe('AbMerge', () => {
     expect(readdirSync(libraryItemDir).sort()).toEqual(['01.mp3', '02.mp3'])
   })
 
-  test('a cancel that lands once the embed is done leaves the originals alone', async () => {
+  test.each([
+    ['before the merge has spawned', '-acodec', 'before'],
+    ['once the merge has exited', '-acodec', 'after'],
+    ['once the embed has exited', '-map_metadata', 'after']
+  ])('a cancel that lands %s leaves the originals alone', async (_label, arg, when) => {
     const { merge, item, finished, libraryItemDir, itemCachePath } = await setup()
     const realFfmpeg = realRunner.ffmpeg.bind(realRunner)
     let cancelled: Promise<void> | undefined
     const spy = spyOn(realRunner, 'ffmpeg').mockImplementation(async (args, opts) => {
+      const cancel = () => (cancelled = merge.cancelEncode(merge.pendingTaskFor(item.id)!))
+      if (args.includes(arg) && when === 'before') void cancel()
       const result = await realFfmpeg(args, opts)
-      if (args.includes('-map_metadata')) cancelled = merge.cancelEncode(merge.pendingTaskFor(item.id)!) // ffmpeg has exited, its output is not moved yet
+      if (args.includes(arg) && when === 'after') void cancel()
       return result
     })
     try {
@@ -268,7 +283,146 @@ describe('AbMerge', () => {
     expect(finished()).toMatchObject([{ isFailed: true, error: 'Task canceled by user' }])
     expect(readdirSync(itemCachePath)).toEqual([])
     expect(readdirSync(libraryItemDir).sort()).toEqual(['01.mp3', '02.mp3'])
-    expect(readFileSync(join(libraryItemDir, '01.mp3')).equals(readFileSync(TINY_MP3))).toBe(true)
+    expect(trackIn(join(libraryItemDir, '01.mp3'))).toBe(0)
+  })
+
+  test('a cancel while the files are being moved is ignored: the task finishes, isEncoding stays true until then', async () => {
+    const { ctx, item, calls, finished, libraryItemDir, itemCachePath, target } = await setup()
+    const tools = new MediaToolsService(ctx)
+    const copy = fileOps.copyToExisting
+    let duringMove: { before: boolean; after: boolean; finished: number } | undefined
+    const spy = spyOn(fileOps, 'copyToExisting').mockImplementation(async (src, dest) => {
+      if (dest === join(libraryItemDir, '01.mp3')) {
+        const before = tools.isEncoding(item.id)
+        await tools.cancelEncode(item.id)
+        duringMove = { before, after: tools.isEncoding(item.id), finished: finished().length }
+      }
+      return copy(src, dest)
+    })
+    try {
+      tools.encodeM4b({ id: 'user-1' } as AuthedUser, item, {})
+      await until(() => finished().length > 0)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(duringMove).toEqual({ before: true, after: true, finished: 0 })
+    expect(finished()).toMatchObject([{ isFailed: false, error: null }])
+    expect(calls.at(-1)).toMatchObject({ port: 'tasks', method: 'taskFinished' })
+    expect(tools.isEncoding(item.id)).toBe(false)
+    expect(readdirSync(libraryItemDir)).toEqual([basename(target)])
+    expect(statSync(target).size).toBeGreaterThan(0)
+    expect(readdirSync(itemCachePath).sort()).toEqual(['01.mp3', '02.mp3'])
+  })
+
+  test('tracks with the same file name get distinct backups, clear of every other name in use', async () => {
+    const { merge, item, finished, itemCachePath } = await setup(realRunner, ['CD1/01.mp3', 'CD2/01.mp3', 'CD3/01 (2).mp3', 'CD4/01.mp3'])
+    mkdirSync(itemCachePath)
+    writeFileSync(join(itemCachePath, '01.mp3'), 'older backup') // replaced, as legacy does on a second encode
+    writeFileSync(join(itemCachePath, '01 (3).mp3'), 'kept')
+    await merge.startAudiobookMerge('user-1', item, {})
+    await until(() => finished().length > 0)
+    expect(finished()).toMatchObject([{ isFailed: false }])
+    expect(readdirSync(itemCachePath).sort()).toEqual(['01 (2).mp3', '01 (3).mp3', '01 (4).mp3', '01 (5).mp3', '01.mp3'])
+    expect(['01.mp3', '01 (4).mp3', '01 (2).mp3', '01 (5).mp3'].map((name) => trackIn(join(itemCachePath, name)))).toEqual([0, 1, 2, 3])
+    expect(readFileSync(join(itemCachePath, '01 (3).mp3'), 'utf8')).toBe('kept')
+  })
+
+  test('tracks named like the output: backed up as <base>.backup.m4b, without hitting a track of that name', async () => {
+    const { merge, item, finished, itemCachePath, libraryItemDir, target } = await setup(realRunner, ["It's ü #1.m4b", "CD2/It's ü #1.m4b", "CD3/It's ü #1.backup.m4b"])
+    await merge.startAudiobookMerge('user-1', item, {})
+    await until(() => finished().length > 0)
+    expect(finished()).toMatchObject([{ isFailed: false }])
+    expect(["It's ü #1.backup.m4b", "It's ü #1.backup (2).m4b", "It's ü #1.backup (3).m4b"].map((name) => trackIn(join(itemCachePath, name)))).toEqual([0, 1, 2])
+    expect(readdirSync(itemCachePath)).toHaveLength(3)
+    expect(readdirSync(libraryItemDir).filter((name) => name.endsWith('.m4b'))).toEqual([basename(target)])
+    expect(await durationOf(target)).toBeCloseTo(6, 0)
+  })
+
+  test('re-encoding a single m4b file (item.isFile) backs the original up and replaces it', async () => {
+    const { merge, item, media, finished, itemCachePath, libraryItemDir } = await setup(realRunner, ['01.mp3'])
+    const book = join(libraryItemDir, 'Solo.m4b')
+    renameSync(join(libraryItemDir, '01.mp3'), join(libraryItemDir, 'other.mp3')) // another item's file in the same folder
+    copyFileSync(TINY_M4B, book)
+    Object.assign(media.audioFiles![0]!.metadata, { filename: 'Solo.m4b', ext: '.m4b', path: book, relPath: 'Solo.m4b' })
+    item.isFile = true
+    item.path = book
+    await merge.startAudiobookMerge('user-1', item, { bitrate: '32k' })
+    await until(() => finished().length > 0)
+    expect(finished()).toMatchObject([{ isFailed: false, data: { libraryItemDir, targetFilename: 'Solo.m4b', targetFilepath: book } }])
+    expect(readdirSync(itemCachePath)).toEqual(['Solo.backup.m4b'])
+    expect(readFileSync(join(itemCachePath, 'Solo.backup.m4b')).equals(readFileSync(TINY_M4B))).toBe(true)
+    expect(readFileSync(book).equals(readFileSync(TINY_M4B))).toBe(false)
+    expect(await durationOf(book)).toBeGreaterThan(0)
+    expect(readdirSync(libraryItemDir).sort()).toEqual(['Solo.m4b', 'other.mp3'])
+  })
+
+  /** A folder where the backup should go makes that backup fail. */
+  const blockBackup = (itemCachePath: string, name: string) => mkdirSync(join(itemCachePath, name, 'x'), { recursive: true })
+
+  test("the first track's backup fails: the task fails and every library file stays", async () => {
+    const { merge, item, finished, itemCachePath, libraryItemDir, temp } = await setup()
+    blockBackup(itemCachePath, '01.mp3')
+    await merge.startAudiobookMerge('user-1', item, {})
+    await until(() => finished().length > 0)
+    expect(finished()).toMatchObject([{ isFailed: true, error: 'Failed to backup audio file "01.mp3"', errorKey: 'MessageTaskFailedToBackupAudioFile', errorSubs: ['01.mp3'] }])
+    expect(readdirSync(libraryItemDir).sort()).toEqual(['01.mp3', '02.mp3'])
+    expect(['01.mp3', '02.mp3'].map((name) => trackIn(join(libraryItemDir, name)))).toEqual([0, 1])
+    expect(existsSync(temp)).toBe(false)
+  })
+
+  test('the m4b would replace a later track whose backup fails: the task fails and every library file stays', async () => {
+    const names = ['01.mp3', '02.mp3', "It's ü #1.m4b"]
+    const { merge, item, finished, itemCachePath, libraryItemDir } = await setup(realRunner, names)
+    blockBackup(itemCachePath, "It's ü #1.backup.m4b")
+    await merge.startAudiobookMerge('user-1', item, {})
+    await until(() => finished().length > 0)
+    expect(finished()).toMatchObject([{ isFailed: true, errorKey: 'MessageTaskFailedToBackupAudioFile', errorSubs: ["It's ü #1.m4b"] }])
+    expect(readdirSync(libraryItemDir).sort()).toEqual(names)
+    expect(names.map((name) => trackIn(join(libraryItemDir, name)))).toEqual([0, 1, 2])
+  })
+
+  test("a later track's move fails: logged, that track stays in the library and the task finishes, as legacy", async () => {
+    const { merge, item, finished, itemCachePath, libraryItemDir } = await setup()
+    blockBackup(itemCachePath, '02.mp3')
+    await merge.startAudiobookMerge('user-1', item, {})
+    await until(() => finished().length > 0)
+    expect(finished()).toMatchObject([{ isFailed: false }])
+    expect(readdirSync(libraryItemDir).sort()).toEqual(['02.mp3', "It's ü #1.m4b"])
+    expect(trackIn(join(libraryItemDir, '02.mp3'))).toBe(1)
+  })
+
+  test.each(['EXDEV', 'EPERM'])('an item cache that refuses a rename with %s gets copies', async (code) => {
+    const { merge, item, finished, itemCachePath, libraryItemDir } = await setup()
+    const refuse = (method: 'rename' | 'copyFile') => {
+      const original = fsPromises[method] as (from: string, to: string) => Promise<void>
+      return spyOn(fsPromises, method).mockImplementation((async (from: string, to: string) => {
+        if (to.startsWith(itemCachePath)) throw Object.assign(new Error(code), { code })
+        return original(from, to)
+      }) as never)
+    }
+    // A mount that answers EPERM refuses copyFile too: the bytes are streamed.
+    const spies = [refuse('rename'), ...(code === 'EPERM' ? [refuse('copyFile')] : [])]
+    try {
+      await merge.startAudiobookMerge('user-1', item, {})
+      await until(() => finished().length > 0)
+      expect(spies[0]!.mock.calls.some(([, to]) => String(to).startsWith(itemCachePath))).toBe(true)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+    expect(finished()).toMatchObject([{ isFailed: false }])
+    expect(['01.mp3', '02.mp3'].map((name) => trackIn(join(itemCachePath, name)))).toEqual([0, 1])
+    expect(readdirSync(libraryItemDir)).toEqual(["It's ü #1.m4b"])
+  })
+
+  test('a first track that is a symlink: its content is backed up, not the link', async () => {
+    const { merge, item, finished, itemCachePath, libraryItemDir } = await setup()
+    const elsewhere = join(dirname(libraryItemDir), 'elsewhere.mp3')
+    renameSync(join(libraryItemDir, '01.mp3'), elsewhere)
+    symlinkSync(elsewhere, join(libraryItemDir, '01.mp3'))
+    await merge.startAudiobookMerge('user-1', item, {})
+    await until(() => finished().length > 0)
+    expect(lstatSync(join(itemCachePath, '01.mp3')).isSymbolicLink()).toBe(false)
+    expect(trackIn(join(itemCachePath, '01.mp3'))).toBe(0)
   })
 
   test('stop aborts a running merge, resolves within 2 s, emits nothing after', async () => {

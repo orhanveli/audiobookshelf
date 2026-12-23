@@ -1,7 +1,8 @@
 // Legacy managers/AbMergeManager.js: merges a book's audio files into one m4b, embeds the metadata, backs the originals up to the item cache.
-import { copyFile, mkdir, rename, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
-import { copyToExisting, isWritable } from '../lib/file-ops'
+import { copyFileOver, copyToExisting, isWritable } from '../lib/file-ops'
 import { logger } from '../lib/logger'
 import type { TaskHandle } from '../ports'
 import type { PortContext } from '../ports/context'
@@ -15,7 +16,7 @@ import { TrackProgressMonitor } from './track-progress'
 interface PendingMerge {
   task: TaskHandle
   controller: AbortController
-  /** The merge or embed under way; as legacy's `task.data.ffmpeg` it stays set when that failed. */
+  /** The latest merge or embed. Null once the files are being moved: from then on the task cannot be cancelled. */
   ffmpeg: Promise<void> | null
 }
 
@@ -24,15 +25,37 @@ type MergeData = ReturnType<AbMerge['taskData']>
 const ENCODE_FRACTION = 0.95
 const EMBED_FRACTION = 1 - ENCODE_FRACTION
 
-/** Legacy `fs.move(src, dest, { overwrite: true })`: the item cache is often on another volume than the library. */
+/** Legacy `fs.move(src, dest, { overwrite: true })`: the item cache is often on another volume than the library; some mounts answer EPERM. */
 async function move(src: string, dest: string): Promise<void> {
   try {
     await rename(src, dest)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
-    await copyFile(src, dest)
+    const { code } = error as NodeJS.ErrnoException
+    if (code !== 'EXDEV' && code !== 'EPERM') throw error
+    await copyFileOver(src, dest)
     await rm(src)
   }
+}
+
+/**
+ * Where each original goes in the item cache: legacy's name (the file's own, or `<base>.backup<ext>` when that is the merged file's) for
+ * the first track that wants it, else the first `<name> (n)<ext>` that no track wants and no file has.
+ */
+function backupPaths({ originalTrackPaths, itemCachePath, tempFilepath }: MergeData): string[] {
+  const numbered = (path: string, suffix: string) => path.slice(0, path.length - extname(path).length) + suffix + extname(path)
+  const wanted = originalTrackPaths.map((trackPath) => {
+    const path = join(itemCachePath, basename(trackPath))
+    return path === tempFilepath ? numbered(path, '.backup') : path
+  })
+  const taken = new Set([...wanted, tempFilepath])
+  return wanted.map((path, index) => {
+    if (wanted.indexOf(path) === index) return path
+    let n = 2
+    while (taken.has(numbered(path, ` (${n})`)) || existsSync(numbered(path, ` (${n})`))) n++
+    const free = numbered(path, ` (${n})`)
+    taken.add(free)
+    return free
+  })
 }
 
 export class AbMerge {
@@ -46,7 +69,9 @@ export class AbMerge {
     return this.pending.find((p) => p.task.data.libraryItemId === libraryItemId)?.task ?? null
   }
 
-  cancelEncode(task: TaskHandle): Promise<void> {
+  /** Ignored once the files are being moved: the task then finishes (`porting/media-tools.md`). */
+  async cancelEncode(task: TaskHandle): Promise<void> {
+    if (this.pending.some((p) => p.task.id === task.id && !p.ffmpeg)) return
     task.setFailed({ text: 'Task canceled by user', key: 'MessageTaskCanceledByUser' })
     return this.removeTask(task, true)
   }
@@ -153,6 +178,8 @@ export class AbMerge {
         this.adminEmitter('task_progress', { libraryItemId, progress })
       }
       await this.runFfmpeg(pending, (signal) => embedFile(runner, input, data.duration ?? 0, onPercent, signal))
+      if (pending.controller.signal.aborted) throw new Error('FFMPEG_CANCELED')
+      pending.ffmpeg = null // no await since the check: no cancel can slip in between
     } catch (error) {
       if ((error as Error).message === 'FFMPEG_CANCELED') {
         logger.info(`[AbMergeManager] Task cancelled ${task.id}`)
@@ -164,22 +191,21 @@ export class AbMerge {
       return this.removeTask(task, true)
     }
 
-    // Move library item tracks to cache
-    for (const [index, trackPath] of data.originalTrackPaths.entries()) {
-      let moveToPath = join(data.itemCachePath, basename(trackPath))
-      // If the track is the same as the temp file, we need to rename it to avoid overwriting it
-      if (data.tempFilepath === moveToPath) {
-        const ext = extname(data.tempFilepath)
-        moveToPath = join(data.itemCachePath, basename(data.tempFilepath, ext) + '.backup' + ext)
-      }
-
-      logger.debug(`[AbMergeManager] Backing up original track "${trackPath}" to ${moveToPath}`)
-      if (index === 0) {
-        // copy the first track to the cache directory
-        await copyFile(trackPath, moveToPath).catch((err) => logger.error(`[AbMergeManager] Failed to copy track "${trackPath}" to "${moveToPath}"`, err))
-      } else {
-        // move the rest of the tracks to the cache directory
-        await move(trackPath, moveToPath).catch((err) => logger.error(`[AbMergeManager] Failed to move track "${trackPath}" to "${moveToPath}"`, err))
+    // Back up the library item's tracks to the cache. The first one is copied: the m4b takes its place, then its new name. A track that
+    // already has that name is replaced too, so it goes next: if either backup fails, nothing has left the library yet.
+    const backups = backupPaths(data)
+    const tracks = data.originalTrackPaths.map((trackPath, index) => ({ trackPath, index, replaced: index === 0 || trackPath === data.targetFilepath }))
+    for (const { trackPath, index, replaced } of [...tracks.filter((t) => t.replaced), ...tracks.filter((t) => !t.replaced)]) {
+      const backupPath = backups[index]!
+      logger.debug(`[AbMergeManager] Backing up original track "${trackPath}" to ${backupPath}`)
+      try {
+        await (index === 0 ? copyFileOver(trackPath, backupPath) : move(trackPath, backupPath))
+      } catch (err) {
+        logger.error(`[AbMergeManager] Failed to ${index === 0 ? 'copy' : 'move'} track "${trackPath}" to "${backupPath}"`, err)
+        if (!replaced) continue // it stays in the library, as in legacy
+        const filename = basename(trackPath)
+        task.setFailed({ text: `Failed to backup audio file "${filename}"`, key: 'MessageTaskFailedToBackupAudioFile', subs: [filename] })
+        return this.removeTask(task, true)
       }
     }
 
@@ -203,13 +229,12 @@ export class AbMerge {
     logger.info(`[AbMergeManager] Ab task finished ${task.id}`)
   }
 
-  /** Holds `run` as the task's ffmpeg. An abort that lands after ffmpeg exited still cancels, so the run never moves files under a cancelled task. */
+  /** Holds `run` as the task's ffmpeg. An abort that lands before it started or after it exited still cancels. */
   private async runFfmpeg(pending: PendingMerge, run: (signal: AbortSignal) => Promise<void>): Promise<void> {
     const { signal } = pending.controller
     pending.ffmpeg = run(signal)
     await pending.ffmpeg
     if (signal.aborted) throw new Error('FFMPEG_CANCELED')
-    pending.ffmpeg = null
   }
 
   private adminEmitter(event: string, data: unknown): void {
