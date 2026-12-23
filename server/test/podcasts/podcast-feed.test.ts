@@ -134,6 +134,28 @@ describe('getPodcastFeed', () => {
     expect([seen!.get('host'), seen!.get('user-agent'), seen!.get('accept-encoding')]).toEqual([`feed.test:${server.port}`, 'audiobookshelf (+https://audiobookshelf.org; like iTMS)', 'gzip, compress, deflate'])
   })
 
+  // CodeQL js/incomplete-url-substring-sanitization: a prefix check also takes www.cbc.ca.example for CBC
+  test('only www.cbc.ca over https gets the CBC user agent (issue #3322)', async () => {
+    const agents: unknown[] = []
+    const request = ((_url: URL, options: http.RequestOptions) => {
+      agents.push((options.headers as Record<string, string>)['user-agent'])
+      const req = new EventEmitter()
+      return Object.assign(req, { end: () => queueMicrotask(() => req.emit('error', new Error('no answer'))) })
+    }) as never
+    const plain = 'audiobookshelf (+https://audiobookshelf.org; like iTMS)'
+    for (const [url, agent] of [
+      ['https://www.cbc.ca/podcasting/includes/x.xml', `${plain} - CBC`],
+      ['https://www.cbc.ca', `${plain} - CBC`],
+      ['https://www.cbc.ca.example/x.xml', plain],
+      ['https://www.cbc.ca@feed.example/x.xml', plain],
+      ['http://www.cbc.ca/x.xml', plain]
+    ] as const) {
+      expect(await getPodcastFeed(url, cfg(GUARDED), false, { lookup: async () => [{ address: '8.8.8.8', family: 4 }], request })).toBeNull()
+      expect([url, agents.pop()]).toEqual([url, agent])
+    }
+    expect(await getPodcastFeed('not a url', cfg(GUARDED))).toBeNull()
+  })
+
   test('an SSRF-blocked URL is null, with legacy log line and the filter error', async () => {
     expect(await getPodcastFeed(`http://127.0.0.1:${server.port}/feed.xml`, cfg(GUARDED))).toBeNull()
     const call = errors.mock.calls.find((c) => c[1] === '[podcastUtils] getPodcastFeed Error')!

@@ -317,7 +317,7 @@ export async function getPodcastFeed(feedUrl: string, cfg: Pick<AppConfig, 'ssrf
   let userAgent = 'audiobookshelf (+https://audiobookshelf.org; like iTMS)'
   // Workaround for CBC RSS feeds rejecting our user agent string
   // See: https://github.com/advplyr/audiobookshelf/issues/3322
-  if (feedUrl.startsWith('https://www.cbc.ca')) userAgent = 'audiobookshelf (+https://audiobookshelf.org; like iTMS) - CBC'
+  if (URL.parse(feedUrl)?.origin === 'https://www.cbc.ca') userAgent = 'audiobookshelf (+https://audiobookshelf.org; like iTMS) - CBC'
 
   try {
     const response = await safeFetch(
