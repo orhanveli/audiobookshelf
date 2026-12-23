@@ -4,6 +4,7 @@ import type { EBookFileObject } from '../../db/json-types'
 import { logger } from '../../lib/logger'
 import StreamZip from '../../lib/node-stream-zip.cjs'
 import { xmlToJSON, type XmlNode } from '../../lib/podcast-feed'
+import { printDocument } from '../log-text'
 import type { EbookScanData } from './ebook'
 import { parseOpfMetadataJson } from './opf'
 
@@ -36,15 +37,6 @@ export async function extractEpubCoverImage(epubPath: string, epubImageFilepath:
   return success
 }
 
-/** For the log. A document nested deep enough overflows the stack of `JSON.stringify`. */
-function printJson(json: XmlNode): string {
-  try {
-    return JSON.stringify(json, null, 2)
-  } catch {
-    return '(nested too deeply to print)'
-  }
-}
-
 /** The manifest item of the cover: the id in `<meta name="cover" content="id"/>`, else the `cover-image` property, else the first image. */
 function findCoverItem(packageJson: XmlNode): XmlNode | undefined {
   let packageMetadata = packageJson.package?.metadata
@@ -68,7 +60,7 @@ export async function parseEpubMetadata(ebookFile: EBookFileObject): Promise<Ebo
 
   const packageDocPath: string | undefined = containerJson.container?.rootfiles?.[0]?.rootfile?.[0]?.$?.['full-path']
   if (!packageDocPath) {
-    logger.error(`Failed to get package doc path in Container.xml`, printJson(containerJson))
+    logger.error(`Failed to get package doc path in Container.xml`, printDocument(containerJson))
     return null
   }
 
@@ -79,7 +71,7 @@ export async function parseEpubMetadata(ebookFile: EBookFileObject): Promise<Ebo
   const coverImagePath: string | undefined = findCoverItem(packageJson)?.$?.href
   const opfMetadata = parseOpfMetadataJson(packageJson)
   if (!opfMetadata) {
-    logger.error(`Unable to parse metadata in package doc with json`, printJson(packageJson))
+    logger.error(`Unable to parse metadata in package doc with json`, printDocument(packageJson))
     return null
   }
 

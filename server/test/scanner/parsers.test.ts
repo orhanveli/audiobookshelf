@@ -200,6 +200,16 @@ describe('oracle: same results as legacy', () => {
     }
   })
 
+  // Fix (porting/scanner.md): legacy prints the whole value, which may be most of the file.
+  test.each(['start', 'end', 'title'])('parseAbMetadataJson: a huge chapter %s is not logged whole', async (key) => {
+    const chapter = { start: 0, end: 1, title: 'T', [key]: Array(50_000).fill('x') }
+    const { result, lines } = await warningsOf(() => parseAbMetadataJson(JSON.stringify({ title: 'Book', chapters: [chapter] }), 'book'))
+    expect(result).toEqual({ title: 'Book' })
+    expect(lines).toHaveLength(1)
+    expect(lines[0]![1]).toStartWith(`[abmetadataGenerator] Invalid chapter ${key}`)
+    expect(lines[0]![1]).toHaveLength(10_000)
+  })
+
   test("metadata-bad.json: null and legacy's error line", async () => {
     const text = fixture('metadata-bad.json')
     const port = await warningsOf(() => parseAbMetadataJson(text, 'book'))

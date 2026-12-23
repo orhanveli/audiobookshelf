@@ -115,27 +115,47 @@ describe('epub', () => {
   })
 })
 
-// Security fix (porting/scanner.md): legacy copies and prints the document recursively, and the stack overflow leaves the scan.
-describe('epub documents nested too deeply for a recursive copy', () => {
-  const nested = '<a>'.repeat(20_000) + '</a>'.repeat(20_000)
+// Security fix (porting/scanner.md): legacy copies and prints the document recursively. Very deep, the stack overflow leaves the scan;
+// less deep, a file of a few hundred bytes gives a log line of many megabytes.
+describe('epub documents too deep or too large to print', () => {
+  const nested = (levels: number) => '<a>'.repeat(levels) + '</a>'.repeat(levels)
   const container = '<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>'
   const manifest = '<manifest><item id="c" href="c.jpg" media-type="image/jpeg"/></manifest>'
-  const cases: Array<[string, Record<string, string>, title: string | null]> = [
-    ['container', { 'META-INF/container.xml': `<container>${nested}</container>` }, null],
-    ['package without metadata', { 'META-INF/container.xml': container, 'c.opf': `<package>${nested}</package>` }, null],
-    ['package with metadata', { 'META-INF/container.xml': container, 'c.opf': `<package><metadata><dc:title>Deep</dc:title>${nested}</metadata>${manifest}</package>` }, 'Deep']
-  ]
-  test.each(cases)('%s', async (name, files, title) => {
-    writeFileSync(join(books, `${name}.epub`), zip(files))
-    await expect(legacy.parse(ebookFile(`${name}.epub`))).rejects.toThrow(RangeError)
-    const { result, lines } = await warningsOf(() => parse(ebookFile(`${name}.epub`), metadataPath))
-    if (title) {
-      expect(result).toMatchObject({ ebookCoverPath: 'c.jpg', metadata: { title } })
-      expect(lines).toEqual([])
-    } else {
-      expect(result).toBeNull()
-      expect(lines).toHaveLength(1)
-    }
+  const withContainer = (content: string) => ({ 'META-INF/container.xml': `<container>${content}</container>` })
+  const withPackage = (content: string) => ({ 'META-INF/container.xml': container, 'c.opf': `<package>${content}</package>` })
+  const write = (files: Record<string, string>) => {
+    writeFileSync(join(books, 'large.epub'), zip(files))
+    return ebookFile('large.epub')
+  }
+  /** The document's text on the one line logged. */
+  const loggedDocument = async (files: Record<string, string>) => {
+    const { result, lines } = await warningsOf(() => parse(write(files), metadataPath))
+    expect(result).toBeNull()
+    expect(lines).toHaveLength(1)
+    return lines[0]![2] as string
+  }
+
+  test.each([
+    ['container', withContainer],
+    ['package without metadata', withPackage]
+  ])('%s', async (_name, files) => {
+    for (const levels of [101, 3_000, 20_000]) expect(await loggedDocument(files(nested(levels)))).toBe('(nested too deeply to print)')
+    await expect(legacy.parse(write(files(nested(20_000))))).rejects.toThrow(RangeError)
+
+    // Wide: the start of legacy's text, or nothing of a document that is far too large.
+    const wide = files('<a>x</a>'.repeat(2_000))
+    const text = await loggedDocument(wide)
+    const old = await warningsOf(() => legacy.parse(write(wide)))
+    expect(text).toHaveLength(10_000)
+    expect(text).toBe((old.lines[0]![2] as string).slice(0, 10_000))
+    expect(await loggedDocument(files('<a>x</a>'.repeat(200_000)))).toBe('(too large to print)')
+    expect(await loggedDocument(files(`<a>${'x'.repeat(2_000_000)}</a>`))).toBe('(too large to print)')
+  })
+
+  test('package with metadata: read as any other', async () => {
+    const { result, lines } = await warningsOf(() => parse(write(withPackage(`<metadata><dc:title>Deep</dc:title>${nested(20_000)}</metadata>${manifest}`)), metadataPath))
+    expect(result).toMatchObject({ ebookCoverPath: 'c.jpg', metadata: { title: 'Deep' } })
+    expect(lines).toEqual([])
   })
 })
 

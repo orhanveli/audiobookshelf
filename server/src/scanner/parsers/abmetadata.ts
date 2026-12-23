@@ -1,6 +1,7 @@
 // Legacy utils/generators/abmetadataGenerator.js `parseJson` (metadata.json read by the scanner).
 import type { ChapterObject } from '../../db/json-types'
 import { logger } from '../../lib/logger'
+import { MAX_LOGGED_TEXT } from '../log-text'
 import { dedupeNames } from './name-string'
 import { parseSeriesString } from './series-string'
 
@@ -138,15 +139,15 @@ function cleanChaptersArray(chaptersArray: Record<string, any>[], mediaTitle: st
   let index = 0
   for (const chap of chaptersArray) {
     if (chap.start === null || isNaN(chap.start)) {
-      logger.error(`[abmetadataGenerator] Invalid chapter start time ${chap.start} for "${mediaTitle}" metadata file`)
+      logger.error(`[abmetadataGenerator] Invalid chapter start time ${chap.start} for "${mediaTitle}" metadata file`.slice(0, MAX_LOGGED_TEXT))
       return null
     }
     if (chap.end === null || isNaN(chap.end)) {
-      logger.error(`[abmetadataGenerator] Invalid chapter end time ${chap.end} for "${mediaTitle}" metadata file`)
+      logger.error(`[abmetadataGenerator] Invalid chapter end time ${chap.end} for "${mediaTitle}" metadata file`.slice(0, MAX_LOGGED_TEXT))
       return null
     }
     if (!chap.title || typeof chap.title !== 'string') {
-      logger.error(`[abmetadataGenerator] Invalid chapter title ${chap.title} for "${mediaTitle}" metadata file`)
+      logger.error(`[abmetadataGenerator] Invalid chapter title ${chap.title} for "${mediaTitle}" metadata file`.slice(0, MAX_LOGGED_TEXT))
       return null
     }
     chapters.push({ id: index++, start: chap.start, end: chap.end, title: chap.title })
