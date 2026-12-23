@@ -114,6 +114,17 @@ export class ShareRegistry {
     for (const share of this.openShares) share.timeout?.clear()
   }
 
+  /**
+   * Restore reset: clears every pending expiry timer, empties the open share list, then `init()` from the DB, so each share is
+   * held once (a bare `init()` would list every permanent share twice). `openSharePlaybackSessions` is kept (open sessions are
+   * kept, as legacy). No legacy equivalent (legacy's `ShareManager` kept its list until restart).
+   */
+  async reload(): Promise<void> {
+    this.close()
+    this.openShares = []
+    await this.init()
+  }
+
   /** Legacy `scheduleMediaItemShare`. */
   private schedule(share: NewMediaItemShare, json: MediaItemShareJSON | MediaItemShareCreatedJSON = mediaItemShareToJSON(share as MediaItemShareRow)): void {
     if (!share.expiresAt) return
