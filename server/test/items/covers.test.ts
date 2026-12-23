@@ -76,7 +76,6 @@ describe('CacheManager covers', () => {
 })
 
 describe('CoverService.uploadCoverFromUrl', () => {
-
   function coverService(storeCoverWithItem: boolean) {
     const root = mkdtempSync(join(tmpdir(), 'abs-cover-url-'))
     const metadataPath = join(root, 'metadata')
@@ -133,7 +132,6 @@ describe('CacheManager author images', () => {
 })
 
 describe('cover writes through the app', () => {
-
   async function app() {
     const signed = await signedInApp()
     const purged = spyOn(signed.deps.areas.items.cache, 'purgeCoverCache')
