@@ -236,7 +236,8 @@ export function xAccelResponse(c: Context<AppEnv>, absPath: string): Response | 
   if (!xAccel) return null
   const uri = new URL('/', 'file://')
   // an assignment, so URL control characters such as # are read as part of the path (legacy `encodeUriPath`)
-  uri.pathname = xAccel + absPath
+  // the assignment keeps a `%`, which the proxy would decode (upstream #5420, #5258)
+  uri.pathname = xAccel + absPath.replaceAll('%', '%25')
   logger.debug(`Use X-Accel to serve static file ${uri.pathname}`)
   c.set('skipEtag', true)
   return c.body(null, 204, { 'x-accel-redirect': uri.pathname })
