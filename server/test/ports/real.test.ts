@@ -12,6 +12,7 @@ import * as noop from '../../src/ports/noop'
 import * as real from '../../src/ports/real'
 import { SocketService } from '../../src/realtime/socket-service'
 import { TaskService } from '../../src/realtime/task-service'
+import { ScanService } from '../../src/scanner/scan-service'
 import { CronService } from '../../src/watcher-cron/cron-service'
 import { WatcherService } from '../../src/watcher-cron/watcher-service'
 import { makeApp, useTempDir } from '../auth/helpers'
@@ -62,11 +63,12 @@ test('createPorts answers the SocketService as realtime, the TaskService as task
   expect(ports.backups).toBeInstanceOf(BackupService)
   expect(ports.mediaTools).toBeInstanceOf(MediaToolsService)
   expect(ports.transcode).toBeInstanceOf(TranscodeService)
+  expect(ports.scan).toBeInstanceOf(ScanService)
   const queued = [{ libraryItemId: 'x' }]
   spies.push(spyOn(ports.mediaTools as MediaToolsService, 'queuedTaskData').mockReturnValue(queued))
   expect(ports.tasks.queuedEmbedMetadata()).toBe(queued)
-  const others = ['scan', 'podcastDownloads'] as const
-  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', 'watcher', 'cron', 'notifications', 'email', 'backups', 'mediaTools', 'transcode', ...others].sort())
+  const others = ['podcastDownloads'] as const
+  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', 'watcher', 'cron', 'notifications', 'email', 'backups', 'mediaTools', 'transcode', 'scan', ...others].sort())
   for (const port of others) expect(ports[port]).toBe(noop![port])
   // No `opts.ports`: the composed deps carry the real ports.
   expect(deps.ports).toBe(ports)

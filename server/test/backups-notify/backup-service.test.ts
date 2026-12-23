@@ -817,7 +817,7 @@ test('resets that throw are logged, the others still run, the answer names them'
   const clear = spyOn(s.deps.filterData, 'clear')
   const purge = spyOn(s.deps.areas.items.cache, 'purgeAll')
   expect(await s.service.apply('r', 'asker')).toEqual({ ok: false, status: 500, message: 'The backup was only partly restored. The database was restored, but this failed: OpenID client, library watcher, scheduled tasks. See the server logs.' })
-  expect([clear, purge].map((spy) => spy.mock.calls.length)).toEqual([1, 1])
+  expect([clear, purge].map((spy) => spy.mock.calls.length)).toEqual([2, 1])
   expect(errorLines()).toHaveLength(3)
   await Bun.sleep(5)
   expect(s.emits()).toHaveLength(1)
@@ -904,6 +904,28 @@ test('apply is refused when a task starts while the backup is unpacked', async (
   const s = await applySetup()
   spyOn(s.ports.tasks, 'tasksJSON').mockReturnValue([running('Scanning "Books"')]).mockReturnValueOnce([])
   await expectNotApplied(s, { ok: false, status: 500, message: expect.stringContaining('Scanning "Books"') })
+})
+
+test('apply is refused while a single library item is scanned, which has no task, also when that starts while the backup is unpacked', async () => {
+  const s = await applySetup()
+  const answer = { ok: false, status: 500, message: 'Backup not applied: these tasks are still running: Scanning a library item. Wait for them to finish or cancel them, then try again.' }
+  const scanning = spyOn(s.ports.scan, 'isScanningLibraryItem').mockReturnValue(true)
+  await expectNotApplied(s, answer)
+  scanning.mockReturnValueOnce(false)
+  await expectNotApplied(s, answer)
+  scanning.mockReturnValue(false)
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
+})
+
+test('apply drops the filter data before anything else can run, since an item scan would look up authors in it, and again after the clean-up', async () => {
+  const s = await applySetup()
+  const order: string[] = []
+  const { filterData, settings } = s.deps
+  const [clear, load] = [filterData.clear.bind(filterData), settings.load.bind(settings)]
+  spyOn(filterData, 'clear').mockImplementation(() => (order.push('filter data'), clear()))
+  spyOn(settings, 'load').mockImplementation(() => (order.push('settings'), load()))
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
+  expect(order).toEqual(['filter data', 'settings', 'filter data'])
 })
 
 const LIVE_DAMAGED =

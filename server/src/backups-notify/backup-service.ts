@@ -199,7 +199,9 @@ export class BackupService implements BackupPort, BackgroundService {
 
   /** Why a restore cannot run now: a scan, download, encode or embed would write rows of the old database into the restored one. */
   private runningTasks(): string | null {
-    const titles = (this.ctx.ports().tasks.tasksJSON() as TaskJSON[]).filter((task) => !task.isFinished).map((task) => task.title)
+    const { tasks, scan } = this.ctx.ports()
+    const titles = (tasks.tasksJSON() as TaskJSON[]).filter((task) => !task.isFinished).map((task) => task.title)
+    if (scan.isScanningLibraryItem()) titles.push('Scanning a library item') // has no task
     return titles.length ? `Backup not applied: these tasks are still running: ${titles.join(', ')}. Wait for them to finish or cancel them, then try again.` : null
   }
 
@@ -241,6 +243,8 @@ export class BackupService implements BackupPort, BackgroundService {
     const { watcher, cron } = ctx.ports()
     const failed: string[] = []
     const step = this.restoreStep(failed)
+    // Already here: an item scan that starts meanwhile looks up authors and series in it. Again below: the clean-up can remove some.
+    await step('filter data', () => ctx.filterData.clear())
     await step('settings', () => ctx.settings.load())
     await step('backup folder setting', () => this.keepUsableBackupPath(oldBackupPath, failed))
     await step('database cleanup', () => runStartupCleanup(ctx.db))

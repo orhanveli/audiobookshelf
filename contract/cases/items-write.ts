@@ -344,7 +344,7 @@ export const cases: ContractCase[] = [
     allow: [...stamped('libraryItems', 2), ...stamped('books', 1), ...fresh('authors', 2), ...fresh('bookAuthors', 2, ['id', 'createdAt', 'authorId']), ...fresh('series', 1), ...fresh('bookSeries', 1, ['id', 'createdAt', 'seriesId'])]
   },
 
-  // Plan 3 routes: the permission and 4xx paths are live (success cases in pending/plan3/items.ts)
+  // Plan 3 routes: the permission and 4xx paths are live (success cases in p3-scanner-items.ts and p3-media-tools-items.ts)
   { name: 'items: scan as user (403)', method: 'POST', path: `/api/items/${solo}/scan`, as: 'user' },
   { name: 'items: scan as admin-less guest (403)', method: 'POST', path: `/api/items/${solo}/scan`, as: 'guest' },
   { name: 'items: batch scan as user (403)', method: 'POST', path: '/api/items/batch/scan', as: 'user', body: { libraryItemIds: [solo] } },

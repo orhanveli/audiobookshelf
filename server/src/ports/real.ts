@@ -8,6 +8,7 @@ import { TranscodeService } from '../media-tools/transcode-service'
 import type { Plan3Ports } from '../ports'
 import { SocketService } from '../realtime/socket-service'
 import { TaskService } from '../realtime/task-service'
+import { ScanService } from '../scanner/scan-service'
 import { CronService } from '../watcher-cron/cron-service'
 import { WatcherService } from '../watcher-cron/watcher-service'
 import type { PortContext } from './context'
@@ -24,12 +25,13 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
   const transcode = new TranscodeService(ctx)
   const watcher = new WatcherService(ctx)
   const cron = new CronService(ctx)
+  const scan = new ScanService(ctx)
   const ports: Plan3Ports = {
     realtime: sockets,
     // realtime: SH2
     tasks,
     // tasks: SH1
-    scan: noop.scan,
+    scan,
     // scan: SC replaces
     watcher,
     // watcher: WC replaces

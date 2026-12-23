@@ -69,7 +69,7 @@ export class PodcastScanner {
     const unreadPath = removed.length ? await findUnreadPath(data) : null
     if (unreadPath) {
       log.addLog(LogLevel.WARN, `Podcast "${stored.relPath}" could not be read completely ("${unreadPath}") - nothing changed`)
-      return { libraryItem: stored, wasUpdated: false }
+      return { libraryItem: stored, wasUpdated: false, leftAlone: true }
     }
     const kept = podcast.podcastEpisodes.filter((episode) => !removed.includes(episode))
     const { updated, unmatched } = await this.updateEpisodes(kept, data, log)
