@@ -140,7 +140,7 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         // Two `file` parts: legacy's `uploadBackup` reads `.name` of an array and its async throw exits the process (porting/admin.md, P2-R26).
         if (files.file.length > 1) return crash(c)
-        // CARRY Plan 3: the client's file name is passed as sent; BackupPort.upload must sanitise it (`BackupManager.js:110`, traversal guard).
+        // BackupService.upload sanitises the name (BackupManager.js:110).
         const result = await deps.ports.backups.upload(files.file[0]!)
         return result.ok ? json(c, { backups: result.value }) : answer(c, result)
       } finally {

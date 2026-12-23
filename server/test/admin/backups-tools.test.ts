@@ -95,6 +95,20 @@ describe('backups', () => {
     expect(readdirSync(join(deps.config.metadataPath, 'tmp'))).toEqual([])
   })
 
+  test('POST /backups/upload lifts the idle timeout before it reads the file, and only for an admin', async () => {
+    const { ports, request, deps } = await app()
+    const order: unknown[] = []
+    spyOn(ports.backups, 'upload').mockImplementation(() => (order.push('upload'), Promise.resolve({ ok: true, value: [] })))
+    const server = { timeout: (req: Request, seconds: number) => void order.push([new URL(req.url).pathname, seconds]) }
+    const form = new FormData()
+    form.append('file', new Blob(['zip']), 'mine.audiobookshelf')
+    expect((await request('POST', '/backups/upload', { form, server })).status).toBe(200)
+    expect(order).toEqual([[`${BASE}/api/backups/upload`, 0], 'upload'])
+    deps.sqlite.run("UPDATE users SET type = 'user' WHERE username = 'admin'")
+    expect((await request('POST', '/backups/upload', { form, server })).status).toBe(403)
+    expect(order).toHaveLength(2)
+  })
+
   test('upload with two `file` parts: 500 where legacy exits (P2-R26), the port is not called, temp files removed', async () => {
     const { deps, calls, request, unhandled } = await app()
     const form = new FormData()

@@ -1,14 +1,18 @@
 import { Database } from 'bun:sqlite'
 import { expect, spyOn, test } from 'bun:test'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { ZipArchive } from 'archiver'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { buffer } from 'node:stream/consumers'
 import type { BackupJSON } from '../../src/backups-notify/backup'
 import { BackupService } from '../../src/backups-notify/backup-service'
 import { snapshotDb } from '../../src/backups-notify/db-snapshot'
 import StreamZip from '../../src/lib/node-stream-zip.cjs'
+import type { UploadedFile } from '../../src/lib/http-types'
+import { sanitizeFilename } from '../../src/lib/upload-path'
 import type { PortContext } from '../../src/ports/context'
 import { FIXTURE_DB, logs, makeApp, useTempDir } from '../auth/helpers'
-import { writeBackupZip } from '../helpers/backup-zip'
+import { writeBackupZip, zip64WithBadDirectory } from '../helpers/backup-zip'
 import { recordingPorts } from '../helpers/recording-ports'
 
 useTempDir()
@@ -322,4 +326,126 @@ test('snapshotDb: overwrites a leftover file, times out with legacy\'s message a
     expect(existsSync(out)).toBe(false)
   }
   expect(errorLines()).toEqual(Array(3).fill('[BackupManager] Backup sqlite timed out'))
+})
+
+/** A started service and `send`: uploads a zip of `content` (or those raw bytes) as `name`. */
+async function uploadSetup() {
+  const s = await setup()
+  await s.service.start()
+  const tempFilePath = join(s.metadataPath, 'tmp-1')
+  const send = async (name: string, content: Record<string, string> | Uint8Array, mv?: UploadedFile['mv']) => {
+    if (content instanceof Uint8Array) writeFileSync(tempFilePath, content)
+    else await writeBackupZip(tempFilePath, content)
+    const file: UploadedFile = { name, size: 0, mimetype: '', tempFilePath, mv: mv ?? (async (dest) => renameSync(tempFilePath, dest)) }
+    return s.service.upload(file)
+  }
+  return { ...s, send }
+}
+
+/** Every file and folder under `root`. */
+const tree = (root: string) => (readdirSync(root, { recursive: true }) as string[]).sort()
+
+/** A zip whose `details` entry unpacks to 5 MB while the directory says 10 bytes (sizes in a data descriptor, so no CRC check). */
+async function lyingZip() {
+  const archive = new ZipArchive({ zlib: { level: 9 } })
+  archive.append('db', { name: 'absdatabase.sqlite' })
+  archive.append(Buffer.alloc(5_000_000, 'x'), { name: 'details' })
+  const [bytes] = await Promise.all([buffer(archive), archive.finalize()])
+  bytes.writeUInt32LE(10, bytes.lastIndexOf('details') - 46 + 24)
+  return bytes
+}
+
+test('upload adds a valid backup and answers the list', async () => {
+  const { backupDir, service, list, send } = await uploadSetup()
+  const result = await send('my.audiobookshelf', { 'absdatabase.sqlite': 'db', details: details('u', 5000) })
+  expect(result).toEqual({ ok: true, value: service.list() })
+  const fullPath = join(backupDir, 'my.audiobookshelf')
+  expect(list()).toEqual([expect.objectContaining({ id: 'u', key: 'sqlite', backupDirPath: backupDir, fullPath, filename: 'my.audiobookshelf', createdAt: 5000, serverVersion: '2.38.0', fileSize: readFileSync(fullPath).length })])
+  expect(readdirSync(backupDir)).toEqual(['my.audiobookshelf'])
+})
+
+test('upload name is sanitised into the backup folder', async () => {
+  // `configPath` holds the metadata folder: two levels above the backups.
+  const { backupDir, configPath, list, send } = await uploadSetup()
+  const name = '../../x.audiobookshelf'
+  const before = tree(configPath)
+  expect(await send(name, { 'absdatabase.sqlite': 'db', details: details('x') })).toMatchObject({ ok: true })
+  const { fullPath } = list()[0]!
+  expect(fullPath).toBe(join(backupDir, sanitizeFilename(name) as string))
+  expect(dirname(fullPath)).toBe(backupDir)
+  expect(tree(configPath)).toEqual([...before, 'metadata/backups/....x.audiobookshelf'].sort())
+})
+
+const UNREADABLE = { ok: false as const, status: 400, message: 'Failed to read backup file - backup might not be a valid .zip file' }
+const TOO_LARGE = { ok: false as const, status: 400, message: 'Invalid backup file - details entry too large' }
+const db = { 'absdatabase.sqlite': 'db' }
+const REJECTED: [string, () => Record<string, string> | Uint8Array | Promise<Uint8Array>, { ok: false; status: number; message: string }][] = [
+  ['not a zip', () => Buffer.from('not a zip'), UNREADABLE],
+  ['an empty file', () => Buffer.alloc(0), UNREADABLE],
+  ['a zip64 directory outside the file', zip64WithBadDirectory, UNREADABLE],
+  ['a malicious entry', () => ({ ...db, details: details('m'), 'metadata-items/../../escape.txt': 'x' }), UNREADABLE],
+  ['no database', () => ({ details: details('n') }), { ok: false, status: 500, message: 'Invalid backup with no absdatabase.sqlite file - might be a backup created on an old Audiobookshelf server.' }],
+  ['no details', () => db, { ok: false, status: 400, message: 'Invalid backup file - missing details entry' }],
+  ['details over 1 MiB', () => ({ ...db, details: 'x'.repeat(1024 * 1024 + 1) }), TOO_LARGE],
+  ['details larger than the directory says', lyingZip, TOO_LARGE],
+  ['no server version', () => ({ ...db, details: 'v\n1\n1000' }), { ok: false, status: 500, message: 'Invalid backup. Might be a backup created before version 2.0.0.' }]
+]
+
+test.each(REJECTED)('upload rejects %s: an existing backup of that name keeps its bytes and list entry', async (_what, content, answer) => {
+  const { service, backupDir, configPath, send } = await uploadSetup()
+  const existing = join(backupDir, 'a.audiobookshelf')
+  await writeBackupZip(existing, { ...db, details: details('a') })
+  await service.start()
+  const [bytes, listed] = [readFileSync(existing), service.list()]
+  for (const name of ['a.audiobookshelf', 'new.audiobookshelf']) expect(await send(name, await content())).toEqual(answer)
+  expect(readdirSync(backupDir)).toEqual(['a.audiobookshelf'])
+  expect(readFileSync(existing).equals(bytes)).toBe(true)
+  expect(service.list()).toEqual(listed)
+  expect(tree(configPath).filter((f) => f.includes('escape'))).toEqual([])
+})
+
+test('upload rejects another extension before anything is written', async () => {
+  const { backupDir, send } = await uploadSetup()
+  expect(await send('x.zip', { ...db, details: details('x') })).toEqual({ ok: false, status: 500, message: 'Invalid backup file' })
+  expect(readdirSync(backupDir)).toEqual([])
+  expect(errorLines()).toEqual(['[BackupManager] Invalid backup file uploaded "x.zip"'])
+})
+
+test('upload that cannot be moved, or whose name sanitises to nothing: 500, no partial file', async () => {
+  const { service, backupDir, send } = await uploadSetup()
+  const failed = { ok: false as const, status: 500, message: 'Failed to move backup file into backups directory' }
+  const zip = { ...db, details: details('x') }
+  // A copy across devices that dies half way.
+  expect(await send('x.audiobookshelf', zip, async (dest) => (writeFileSync(dest, 'part'), Promise.reject(new Error('disk full'))))).toEqual(failed)
+  expect(await send('con.audiobookshelf', zip)).toEqual(failed)
+  expect(readdirSync(backupDir)).toEqual([])
+  expect(service.list()).toEqual([])
+})
+
+test('same id replaces the listed backup', async () => {
+  const { backupDir, list, send } = await uploadSetup()
+  await send('one.audiobookshelf', { ...db, details: details('a', 1) })
+  await send('b.audiobookshelf', { ...db, details: details('b', 2) })
+  await send('two.audiobookshelf', { ...db, details: details('a', 3) })
+  expect(list().map((b) => [b.id, b.fullPath, b.createdAt])).toEqual([['a', join(backupDir, 'two.audiobookshelf'), 3], ['b', join(backupDir, 'b.audiobookshelf'), 2]])
+  expect(logs.warn.mock.calls.map((c) => c[1])).toEqual(['[BackupManager] Backup already exists with id a - overwriting'])
+})
+
+test('an upload over the file of another id drops that entry: removing it would delete the new backup', async () => {
+  const { ids, send } = await uploadSetup()
+  await send('same.audiobookshelf', { ...db, details: details('old') })
+  await send('same.audiobookshelf', { ...db, details: details('new') })
+  expect(ids()).toEqual(['new'])
+})
+
+test('rejected uploads and bad files in the folder leave no open file', async () => {
+  const { service, backupDir, send } = await uploadSetup()
+  writeFileSync(join(backupDir, 'bad.audiobookshelf'), 'not a zip')
+  const open = () => readdirSync('/dev/fd').length
+  const before = open()
+  for (let i = 0; i < 20; i++) {
+    await send('x.audiobookshelf', Buffer.from('not a zip'))
+    await service.start()
+  }
+  expect(open()).toBeLessThan(before + 10)
 })

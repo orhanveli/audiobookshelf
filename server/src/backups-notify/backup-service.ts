@@ -1,18 +1,19 @@
 import { ZipArchive } from 'archiver'
+import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { access, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import type { BackgroundService } from '../background'
 import type { UploadedFile } from '../lib/http-types'
 import { logger } from '../lib/logger'
-import StreamZip from '../lib/node-stream-zip.cjs'
+import { sanitizeFilename } from '../lib/upload-path'
 import { type BackupPort, PortNotReadyError, type PortResult } from '../ports'
 import type { PortContext } from '../ports/context'
 import { type BackupJSON, backupFromDetails, detailsString, newBackup } from './backup'
+import { readBackupZip } from './backup-zip'
 import { snapshotDb } from './db-snapshot'
 
 const EXTENSION = '.audiobookshelf'
-const MAX_DETAILS_SIZE = 1024 * 1024
 
 /** Legacy `fileUtils.getFileSize`: 0 when the file cannot be read. */
 const getFileSize = (path: string): Promise<number> =>
@@ -97,8 +98,72 @@ export class BackupService implements BackupPort, BackgroundService {
     return Promise.reject(new PortNotReadyError('backups', 'apply'))
   }
 
-  upload(_file: UploadedFile): Promise<PortResult<unknown[]>> {
-    return Promise.reject(new PortNotReadyError('backups', 'upload'))
+  /** Legacy `uploadBackup`. Checked under a temporary name, so a rejected upload never touches a backup of the same name. */
+  async upload(file: UploadedFile): Promise<PortResult<BackupJSON[]>> {
+    if (extname(file.name) !== EXTENSION) {
+      logger.error(`[BackupManager] Invalid backup file uploaded "${file.name}"`)
+      return { ok: false, status: 500, message: 'Invalid backup file' }
+    }
+    const backupPath = this.backupPath()
+    const fullPath = join(backupPath, sanitizeFilename(file.name) as string)
+    const tempPath = join(backupPath, `upload-${randomUUID()}.tmp`)
+    const moveFailed = (error: unknown): PortResult<never> => {
+      logger.error('[BackupManager] Failed to move backup file', fullPath, error)
+      return { ok: false, status: 500, message: 'Failed to move backup file into backups directory' }
+    }
+    try {
+      try {
+        await file.mv(tempPath)
+      } catch (error) {
+        return moveFailed(error)
+      }
+      const checked = await this.checkUpload(tempPath, fullPath)
+      if (!checked.ok) return checked
+      const backup = checked.value
+      backup.fileSize = await getFileSize(tempPath)
+      try {
+        await rename(tempPath, fullPath)
+      } catch (error) {
+        return moveFailed(error)
+      }
+      // An entry of another id whose file was just replaced: removing it later would delete the new backup.
+      this.backups = this.backups.filter((b) => b.fullPath !== fullPath || b.id === backup.id)
+      if (this.backups.some((b) => b.id === backup.id)) logger.warn(`[BackupManager] Backup already exists with id ${backup.id} - overwriting`)
+      this.addOrReplace(backup)
+      return { ok: true, value: this.list() }
+    } finally {
+      await rm(tempPath, { force: true }).catch((error) => logger.error(`[BackupManager] Failed to remove rejected backup file "${tempPath}"`, error))
+    }
+  }
+
+  /** The backup in the zip at `tempPath` as it will be listed under `fullPath`, or legacy's answer to a file that is none. */
+  private async checkUpload(tempPath: string, fullPath: string): Promise<PortResult<BackupJSON>> {
+    let zip: Awaited<ReturnType<typeof readBackupZip>>
+    try {
+      zip = await readBackupZip(tempPath)
+    } catch (error) {
+      logger.error('[BackupManager] Failed to read backup file - backup might not be a valid .zip file', fullPath, error)
+      return { ok: false, status: 400, message: 'Failed to read backup file - backup might not be a valid .zip file' }
+    }
+    if (!zip.hasDatabase) {
+      const message = 'Invalid backup with no absdatabase.sqlite file - might be a backup created on an old Audiobookshelf server.'
+      logger.error(`[BackupManager] ${message}`)
+      return { ok: false, status: 500, message }
+    }
+    if (zip.detailsSize === null) {
+      logger.error('[BackupManager] Invalid backup - missing details entry')
+      return { ok: false, status: 400, message: 'Invalid backup file - missing details entry' }
+    }
+    if (!zip.details) {
+      logger.error(`[BackupManager] Backup details entry too large: ${zip.detailsSize} bytes`)
+      return { ok: false, status: 400, message: 'Invalid backup file - details entry too large' }
+    }
+    const backup = backupFromDetails(zip.details, fullPath)
+    if (!backup.serverVersion) {
+      logger.error('[BackupManager] Invalid backup with no server version - might be a backup created before version 2.0.0')
+      return { ok: false, status: 500, message: 'Invalid backup. Might be a backup created before version 2.0.0.' }
+    }
+    return { ok: true, value: backup }
   }
 
   /** Legacy `reload()`; the route has saved the new path in the settings. */
@@ -249,23 +314,14 @@ export class BackupService implements BackupPort, BackgroundService {
 
   /** The lines of the zip's `details` entry, or null (logged) for a file that is not a usable backup. */
   private async readDetails(fullPath: string): Promise<string[] | null> {
-    const zip = new StreamZip.async({ file: fullPath })
     try {
-      const entry = (await zip.entries())['details']
-      if (!entry) {
-        logger.error(`[BackupManager] Backup "${fullPath}" missing details entry - skipping`)
-        return null
-      }
-      if (entry.size > MAX_DETAILS_SIZE) {
-        logger.error(`[BackupManager] Backup "${fullPath}" details entry too large (${entry.size} bytes) - skipping`)
-        return null
-      }
-      return (await zip.entryData('details')).toString('utf8').split('\n')
+      const { detailsSize, details } = await readBackupZip(fullPath)
+      if (detailsSize === null) logger.error(`[BackupManager] Backup "${fullPath}" missing details entry - skipping`)
+      else if (!details) logger.error(`[BackupManager] Backup "${fullPath}" details entry too large (${detailsSize} bytes) - skipping`)
+      return details
     } catch (error) {
       logger.error(`[BackupManager] Failed to unzip backup "${fullPath}"`, error)
       return null
-    } finally {
-      await zip.close().catch(() => {})
     }
   }
 

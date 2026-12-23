@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ContractCase, ContractRequest } from '../src/types'
 
 const create: ContractRequest = { method: 'POST', path: '/api/backups', as: 'admin' }
@@ -6,6 +8,9 @@ const create: ContractRequest = { method: 'POST', path: '/api/backups', as: 'adm
 const created = ['id', 'datePretty', 'fullPath', 'path', 'filename', 'fileSize', 'createdAt', 'serverVersion'].map((key) => `/backups/0/${key}`)
 // The name is the id (minute) plus the extension.
 const name = { 'content-disposition': '\\d{4}-\\d{2}-\\d{2}T\\d{4}' }
+// A real, small backup: details `2020-01-01T0000`, `sqlite`, `1577836800000`, `2.38.0`, and an empty absdatabase.sqlite.
+const tiny = readFileSync(join(import.meta.dir, '../fixtures/backups/tiny.audiobookshelf')).toString('base64')
+const upload = { method: 'POST', path: '/api/backups/upload', as: 'admin' } as const
 const modified = { 'last-modified': '.+' } // creation time
 
 export const cases: ContractCase[] = [
@@ -30,5 +35,16 @@ export const cases: ContractCase[] = [
     allow: ['/settings/0/updatedAt'] // the write time on each server
   },
   // The reload: the backup made in the old folder is no longer listed, the new location is.
-  { name: 'backups: list after the path change', method: 'GET', path: '/api/backups', as: 'admin', mutates: true, pairGroup: 'backups-path' }
+  { name: 'backups: list after the path change', method: 'GET', path: '/api/backups', as: 'admin', mutates: true, pairGroup: 'backups-path' },
+  // uploadBackup: the extension check (500 text), then the zip check (400 text).
+  { ...upload, name: 'backups: upload a .zip', multipart: { files: [{ field: 'file', filename: 'x.zip', content: 'zip' }] } },
+  { ...upload, name: 'backups: upload a file that is not a zip', multipart: { files: [{ field: 'file', filename: 'x.audiobookshelf', content: 'not a zip' }] } },
+  // Traversal guard (`sanitizeFilename`): `fullPath` and the file show that it lands in the backup folder, not two levels up.
+  {
+    ...upload,
+    name: 'backups: upload with a traversal name',
+    multipart: { files: [{ field: 'file', filename: '../../x.audiobookshelf', contentBase64: tiny }] },
+    mutates: true,
+    files: ['<METADATA>/backups/....x.audiobookshelf']
+  }
 ]
