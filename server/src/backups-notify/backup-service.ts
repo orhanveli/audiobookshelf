@@ -14,13 +14,11 @@ import { readBackupZip } from './backup-zip'
 import { snapshotDb } from './db-snapshot'
 
 const EXTENSION = '.audiobookshelf'
+/** The temporary names of `upload` and `runBackupNow`: `upload-<uuid>.tmp` and `<id>.audiobookshelf.tmp`. */
+const TEMP_FILE = /^(upload-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{4}-\d{2}-\d{2}T\d{4}\.audiobookshelf)\.tmp$/
 
-/** Legacy `fileUtils.getFileSize`: 0 when the file cannot be read. */
-const getFileSize = (path: string): Promise<number> =>
-  stat(path).then(
-    (s) => s.size,
-    () => 0
-  )
+/** Size (0 when the file cannot be read, legacy `fileUtils.getFileSize`) and time (then now: never taken for the oldest). */
+const getFileInfo = (path: string): Promise<{ size: number; mtimeMs: number }> => stat(path).catch(() => ({ size: 0, mtimeMs: Date.now() }))
 
 /** Legacy `BackupManager` (`managers/BackupManager.js`). */
 export class BackupService implements BackupPort, BackgroundService {
@@ -56,6 +54,7 @@ export class BackupService implements BackupPort, BackgroundService {
       logger.error(`[BackupManager] Failed to ensure backup directory at "${path}": ${(error as Error).message}`)
       throw new Error(`[BackupManager] Failed to ensure backup directory at "${path}"`, { cause: error })
     }
+    await this.removeLeftovers(path)
     await this.loadBackups()
   }
 
@@ -117,10 +116,11 @@ export class BackupService implements BackupPort, BackgroundService {
       } catch (error) {
         return moveFailed(error)
       }
-      const checked = await this.checkUpload(tempPath, fullPath)
+      const { size, mtimeMs } = await getFileInfo(tempPath)
+      const checked = await this.checkUpload(tempPath, fullPath, mtimeMs)
       if (!checked.ok) return checked
       const backup = checked.value
-      backup.fileSize = await getFileSize(tempPath)
+      backup.fileSize = size
       try {
         await rename(tempPath, fullPath)
       } catch (error) {
@@ -137,7 +137,7 @@ export class BackupService implements BackupPort, BackgroundService {
   }
 
   /** The backup in the zip at `tempPath` as it will be listed under `fullPath`, or legacy's answer to a file that is none. */
-  private async checkUpload(tempPath: string, fullPath: string): Promise<PortResult<BackupJSON>> {
+  private async checkUpload(tempPath: string, fullPath: string, mtimeMs: number): Promise<PortResult<BackupJSON>> {
     let zip: Awaited<ReturnType<typeof readBackupZip>>
     try {
       zip = await readBackupZip(tempPath)
@@ -158,7 +158,7 @@ export class BackupService implements BackupPort, BackgroundService {
       logger.error(`[BackupManager] Backup details entry too large: ${zip.detailsSize} bytes`)
       return { ok: false, status: 400, message: 'Invalid backup file - details entry too large' }
     }
-    const backup = backupFromDetails(zip.details, fullPath)
+    const backup = backupFromDetails(zip.details, fullPath, mtimeMs)
     if (!backup.serverVersion) {
       logger.error('[BackupManager] Invalid backup with no server version - might be a backup created before version 2.0.0')
       return { ok: false, status: 500, message: 'Invalid backup. Might be a backup created before version 2.0.0.' }
@@ -209,7 +209,7 @@ export class BackupService implements BackupPort, BackgroundService {
     }
 
     logger.info(`[BackupManager] Backup successful ${backup.id}`)
-    backup.fileSize = await getFileSize(backup.fullPath)
+    backup.fileSize = (await getFileInfo(backup.fullPath)).size
     this.addOrReplace(backup)
 
     const { backupsToKeep } = this.ctx.settings.serverSettings
@@ -280,6 +280,21 @@ export class BackupService implements BackupPort, BackgroundService {
     }
   }
 
+  /** Temporary files of a process that ended during a backup or an upload. */
+  private async removeLeftovers(backupPath: string): Promise<void> {
+    await this.lastRun // started again after `stop()`: that backup still writes its file
+    try {
+      for (const entry of await readdir(backupPath, { withFileTypes: true })) {
+        if (!entry.isFile() || !TEMP_FILE.test(entry.name)) continue
+        const path = join(backupPath, entry.name)
+        await rm(path, { force: true })
+        logger.info(`[BackupManager] Removed leftover temporary file "${path}"`)
+      }
+    } catch (error) {
+      logger.error('[BackupManager] Failed to remove leftover temporary files', error)
+    }
+  }
+
   private async loadBackups(): Promise<void> {
     this.backups = []
     const backupPath = this.backupPath()
@@ -291,14 +306,15 @@ export class BackupService implements BackupPort, BackgroundService {
         const details = await this.readDetails(fullPath)
         if (!details) continue
 
-        const backup = backupFromDetails(details, fullPath)
+        const { size, mtimeMs } = await getFileInfo(fullPath)
+        const backup = backupFromDetails(details, fullPath, mtimeMs)
         if (!backup.serverVersion) {
           // Backups before v2
           logger.error(`[BackupManager] Old unsupported backup was found "${backup.filename}"`)
         } else if (!backup.key) {
           logger.warn(`[BackupManager] Old unsupported backup was found "${backup.filename}" (pre sqlite migration)`)
         }
-        backup.fileSize = await getFileSize(fullPath)
+        backup.fileSize = size
         if (this.backups.some((b) => b.id === backup.id)) {
           logger.warn(`[BackupManager] Backup already loaded with id ${backup.id} - ignoring`)
         } else {

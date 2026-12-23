@@ -12,7 +12,7 @@ afterAll(() => {
 })
 
 test('construct from details', () => {
-  const backup = backupFromDetails(['2026-01-02T0304', '1', '1767323040000', '2.38.0'], '/data/b/2026-01-02T0304.audiobookshelf')
+  const backup = backupFromDetails(['2026-01-02T0304', '1', '1767323040000', '2.38.0'], '/data/b/2026-01-02T0304.audiobookshelf', 7)
   // Legacy `toJSON` key order.
   expect(JSON.stringify(backup)).toBe(
     JSON.stringify({
@@ -28,7 +28,7 @@ test('construct from details', () => {
       serverVersion: '2.38.0'
     })
   )
-  expect(backupFromDetails(['x', 'sqlite', '5'], '/b/x.audiobookshelf')).toMatchObject({ key: 'sqlite', serverVersion: null })
+  expect(backupFromDetails(['x', 'sqlite', '5'], '/b/x.audiobookshelf', 7)).toMatchObject({ key: 'sqlite', serverVersion: null })
 })
 
 test('setData uses local time', () => {
@@ -58,5 +58,10 @@ test('setData uses local time', () => {
 test('detailsString round-trips through backupFromDetails', () => {
   const backup = newBackup('/data/b', new Date('2026-11-23T14:05:00Z'))
   expect(detailsString(backup)).toBe(`2026-11-23T1405\nsqlite\n${backup.createdAt}\n${SERVER_VERSION}`)
-  expect(backupFromDetails(detailsString(backup).split('\n'), backup.fullPath)).toEqual(backup)
+  expect(backupFromDetails(detailsString(backup).split('\n'), backup.fullPath, 7)).toEqual(backup)
+})
+
+test.each(['soon', '', ' ', 'NaN', 'Infinity', '1e300', undefined])('createdAt %p is no date: the file time counts', (text) => {
+  const details = ['x', 'sqlite', text, '2.38.0'] as string[]
+  expect(backupFromDetails(details, '/b/x.audiobookshelf', 1767323040000.7)).toMatchObject({ createdAt: 1767323040000, datePretty: 'Fri, Jan 2 2026 03:04' })
 })

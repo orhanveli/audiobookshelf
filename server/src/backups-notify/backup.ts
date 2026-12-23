@@ -27,11 +27,13 @@ function build(id: string, key: string | null, createdAt: number, serverVersion:
   return { id, key, backupDirPath, datePretty: pretty(new Date(createdAt)), fullPath, path: join('backups', filename), filename, fileSize: null, createdAt, serverVersion }
 }
 
-/** Legacy `construct`: the lines of a backup's `details` entry. */
-export function backupFromDetails(details: string[], fullPath: string): BackupJSON {
-  const [id = '', key = null, createdAt, serverVersion] = details
+/** Legacy `construct`: the lines of a backup's `details` entry. Its date decides which backup is the oldest, so one that is no date becomes the file's `mtimeMs`. */
+export function backupFromDetails(details: string[], fullPath: string, mtimeMs: number): BackupJSON {
+  const [id = '', key = null, dateText = '', serverVersion] = details
+  const isDate = dateText.trim() !== '' && !Number.isNaN(new Date(Number(dateText)).getTime())
+  const createdAt = isDate ? Number(dateText) : Math.floor(mtimeMs)
   // v2.2.23 and below backups stored '1' as the key
-  return build(id, key === '1' ? null : key, Number(createdAt), serverVersion || null, fullPath)
+  return build(id, key === '1' ? null : key, createdAt, serverVersion || null, fullPath)
 }
 
 /** Legacy `setData`: the id is the local minute, `YYYY-MM-DD[T]HHmm`. */

@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { expect, spyOn, test } from 'bun:test'
 import { ZipArchive } from 'archiver'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { buffer } from 'node:stream/consumers'
 import type { BackupJSON } from '../../src/backups-notify/backup'
@@ -448,4 +448,40 @@ test('rejected uploads and bad files in the folder leave no open file', async ()
     await service.start()
   }
   expect(open()).toBeLessThan(before + 10)
+})
+
+test.each(['load', 'upload'])('%s: a createdAt that is no date falls back to the file time, so backupsToKeep removes the really oldest backup', async (how) => {
+  const { service, deps, backupDir, list, ids, send } = await uploadSetup()
+  deps.settings.serverSettings.backupsToKeep = 3
+  await writeBackupZip(join(backupDir, 'a.audiobookshelf'), { ...db, details: details('a', 3000) })
+  await writeBackupZip(join(backupDir, 'c.audiobookshelf'), { ...db, details: details('c', 1000) })
+  const bad = { ...db, details: 'b\nsqlite\nsoon\n2.38.0' }
+  const setTime = (path: string) => utimesSync(path, 5, 5)
+  if (how === 'load') {
+    await writeBackupZip(join(backupDir, 'b.audiobookshelf'), bad)
+    setTime(join(backupDir, 'b.audiobookshelf'))
+    await service.start()
+  } else {
+    await service.start()
+    await send('b.audiobookshelf', bad, async (dest) => (renameSync(join(deps.config.metadataPath, 'tmp-1'), dest), setTime(dest)))
+  }
+  expect(list().find((b) => b.id === 'b')).toMatchObject({ createdAt: 5000, datePretty: expect.stringContaining('1970') })
+  expect(await service.runBackup()).toBe(true)
+  expect(ids()).toEqual(['a', 'b', ID])
+  expect(existsSync(join(backupDir, 'c.audiobookshelf'))).toBe(false)
+})
+
+test('start removes the temporary files an earlier process left, and nothing else', async () => {
+  const { service, backupDir } = await setup()
+  mkdirSync(backupDir, { recursive: true })
+  const uuid = '0b8f1c9e-3a57-4d21-9c44-1f2e3d4c5b6a'
+  const ours = [`${FILE}.tmp`, `upload-${uuid}.tmp`]
+  const users = [`my-${FILE}.tmp`, 'holiday.audiobookshelf.tmp', `${FILE}.tmp.bak`, 'upload-notes.tmp', `upload-${uuid}.tmp.txt`, `old-upload-${uuid}.tmp`, 'other.tmp']
+  for (const name of [...ours, ...users]) writeFileSync(join(backupDir, name), 'x')
+  const folder = `upload-${uuid.replace('0', '1')}.tmp`
+  mkdirSync(join(backupDir, folder))
+  await service.start()
+  expect(readdirSync(backupDir).sort()).toEqual([...users, folder].sort())
+  const removed = logs.info.mock.calls.map((c) => String(c[1])).filter((line) => line.includes('leftover'))
+  expect(removed.sort()).toEqual(ours.map((name) => `[BackupManager] Removed leftover temporary file "${join(backupDir, name)}"`).sort())
 })
