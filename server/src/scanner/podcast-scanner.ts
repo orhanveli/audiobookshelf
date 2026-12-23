@@ -29,19 +29,25 @@ const info = (log: ScanLog, text: string): void => log.addLog(LogLevel.INFO, cut
 
 /**
  * The first path that leaves in doubt whether the audio files missing from the scan are gone, null when they are: a folder or file that
- * cannot be read, or a file that is there after all. A file that scans ignore counts as gone.
+ * cannot be read, or a file that is there although the scan did not find it. An empty podcast folder counts as a share that is not
+ * mounted. A file that scans ignore counts as gone.
  */
 async function findUnreadPath(data: LibraryItemScanData): Promise<string | null> {
-  try {
-    await readdir(data.path)
-  } catch {
-    return data.path
-  }
+  const names = await readdir(data.path).catch(() => [])
+  if (!names.length) return data.path
+
+  // In a renamed folder, a replaced file (new path and inode) is both removed and found.
+  const found = new Set(data.libraryFiles.map((file) => file.metadata.relPath))
+  const files = data.audioLibraryFilesRemoved.map((file) => file.metadata.relPath).filter((file) => !found.has(file))
   const listed = new Set((await recurseFiles(data.path)).map((file) => file.path))
   const isRead = (read: Promise<unknown>) => read.then(() => true, (error: NodeJS.ErrnoException) => error.code === 'ENOENT' || error.code === 'ENOTDIR')
-  const files = data.audioLibraryFilesRemoved.map((file) => file.metadata.relPath)
-  for (const file of files) if (listed.has(file) || !(await isRead(stat(join(data.path, file))))) return join(data.path, file)
-  for (const folder of new Set(files.map((file) => dirname(join(data.path, file))))) if (!(await isRead(readdir(folder)))) return folder
+  const folders = new Set<string>()
+  for (const file of files) {
+    if (listed.has(file) || !(await isRead(stat(join(data.path, file))))) return join(data.path, file)
+    // The scan leaves out everything below a folder it cannot list.
+    for (let folder = dirname(file); folder !== '.' && folder !== '/'; folder = dirname(folder)) folders.add(join(data.path, folder))
+  }
+  for (const folder of folders) if (!(await isRead(readdir(folder)))) return folder
   return null
 }
 

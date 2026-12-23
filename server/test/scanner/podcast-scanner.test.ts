@@ -183,15 +183,19 @@ describe('episodes whose files the scan did not find', () => {
     expect(wasUpdated).toBe(true)
     expect((libraryItem.media as PodcastExpanded).podcastEpisodes.map((episode) => episode.title)).toEqual(['A'])
     expect((libraryItem.media as PodcastExpanded).numEpisodes).toBe(1)
-    expect(s.playlistEvents()).toEqual(['playlist_updated'])
+    const sent = s.calls.filter((c) => c.method === 'clientEmitter')
+    expect(sent.map((c) => c.args[1])).toEqual(['playlist_updated'])
+    expect(sent[0]!.args[2]).toMatchObject({ name: 'List', items: [{ libraryItemId: libraryItem.id, episode: { title: 'A' } }] })
+    expect((sent[0]!.args[2] as { items: unknown[] }).items).toHaveLength(1)
   })
 
-  test('the folder is there and holds no episode: all go, the podcast stays (as legacy)', async () => {
+  test('the folder holds other files but no episode: all go, the podcast stays (as legacy)', async () => {
     const s = await podcastSetup()
     await s.twoEpisodes()
     const [data] = await s.found()
     rmSync(join(s.dir, 'Show/Season 2'), { recursive: true })
     rmSync(join(s.dir, 'Show/a.mp3'))
+    s.put('Show/notes.txt', 'text')
     await s.rescanWith(await s.rowAt('Show'), new LibraryItemScanData({ ...data!, libraryFiles: [] }))
     expect(await s.titles('Show')).toEqual([])
     expect(await s.rowAt('Show')).toMatchObject({ isMissing: false, libraryFiles: [] })
@@ -203,6 +207,25 @@ describe('episodes whose files the scan did not find', () => {
     s.put('Show/Season 2/.ignore', '')
     await s.rescan('Show')
     expect(await s.titles('Show')).toEqual(['A'])
+  })
+
+  test('the folder was renamed and a file in it replaced: the new paths are saved, that episode is removed and added again (as legacy)', async () => {
+    const s = await podcastSetup()
+    await s.twoEpisodes()
+    const before = (await s.podcast('Show')).podcastEpisodes
+    renameSync(join(s.dir, 'Show'), join(s.dir, 'Renamed'))
+    s.put('Renamed/Season 2/b.tmp', taggedMp3({ TIT2: 'B2' }))
+    renameSync(join(s.dir, 'Renamed/Season 2/b.tmp'), join(s.dir, 'Renamed/Season 2/b.mp3'))
+    const [data] = await s.found()
+    expect((await s.rescanWith(await s.rowAt('Show'), data!)).wasUpdated).toBe(true)
+    const after = (await s.podcast('Renamed')).podcastEpisodes
+    expect(after.map((episode) => [episode.title, episode.audioFile!.metadata.path])).toEqual([
+      ['A', join(s.dir, 'Renamed/a.mp3')],
+      ['B2', join(s.dir, 'Renamed/Season 2/b.mp3')]
+    ])
+    expect(after[0]!.id).toBe(before[0]!.id)
+    expect(after[1]!.id).not.toBe(before[1]!.id)
+    expect((await s.rescan('Renamed')).wasUpdated).toBe(false)
   })
 
   const keepsEverything = async (s: Awaited<ReturnType<typeof podcastSetup>>, data: LibraryItemScanData) => {
@@ -228,6 +251,15 @@ describe('episodes whose files the scan did not find', () => {
     expect(await s.titles('Show')).toEqual(['A', 'B'])
   })
 
+  test('the podcast folder is empty (its own mount point, not mounted): nothing changes', async () => {
+    const s = await podcastSetup()
+    await s.twoEpisodes()
+    const [data] = await s.found()
+    rmSync(join(s.dir, 'Show/Season 2'), { recursive: true })
+    rmSync(join(s.dir, 'Show/a.mp3'))
+    await keepsEverything(s, new LibraryItemScanData({ ...data!, libraryFiles: [] }))
+  })
+
   test('the files are back since the scan listed the folder: nothing changes', async () => {
     const s = await podcastSetup()
     await s.twoEpisodes()
@@ -245,6 +277,24 @@ describe('episodes whose files the scan did not find', () => {
     await s.twoEpisodes()
     const season = join(s.dir, 'Show/Season 2')
     chmodSync(season, mode)
+    try {
+      const [data] = await s.found()
+      expect(data!.libraryFiles.map((lf) => lf.metadata.filename)).toEqual(['a.mp3'])
+      await keepsEverything(s, data!)
+    } finally {
+      chmodSync(season, 0o700)
+    }
+  })
+
+  // The file and its own folder can be read, but the scan never got there.
+  test.skipIf(process.getuid?.() === 0)('a folder further up cannot be listed: nothing changes', async () => {
+    const s = await podcastSetup()
+    s.put('Show/a.mp3', taggedMp3({ TIT2: 'A' }))
+    s.put('Show/Season 2/Part 1/b.mp3', taggedMp3({ TIT2: 'B' }))
+    await s.add('Show')
+    await s.play(['B'], { List: ['A', 'B'] })
+    const season = join(s.dir, 'Show/Season 2')
+    chmodSync(season, 0o300)
     try {
       const [data] = await s.found()
       expect(data!.libraryFiles.map((lf) => lf.metadata.filename)).toEqual(['a.mp3'])
@@ -301,6 +351,8 @@ describe('a failure inside one item', () => {
     heal(s)
     expect((await s.rescan('Show')).wasUpdated).toBe(true)
     expect(await s.titles('Show')).toEqual(['Tiny Chapters', 'C'])
+    // As legacy: the new chapters are only in the audio file.
+    expect((await s.podcast('Show')).podcastEpisodes[0]).toMatchObject({ chapters: [], audioFile: { chapters: [{ title: 'Chapter 1' }, { title: 'Chapter 2' }] } })
     expect((await s.podcast('Show')).coverPath).toBe(join(s.metadataDir(id), 'cover.png'))
     expect(s.playlistEvents()).toEqual(['playlist_updated'])
   })
