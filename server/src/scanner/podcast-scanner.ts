@@ -14,7 +14,7 @@ import type { ScanContext } from './context'
 import { pickCoverImage, saveEmbeddedCoverArt, updateCoverFromImages } from './covers'
 import { recurseFiles } from './file-utils'
 import { debug, loadItem, sameValues, saveMetadataFile, scannedColumns, type RescanResult } from './item-updates'
-import type { LibraryItemScanData } from './library-item-scan-data'
+import { isAt, type LibraryItemScanData } from './library-item-scan-data'
 import { cutText } from './log-text'
 import { scanPodcastMetadataFile } from './metadata-files'
 import type { ScanLog } from './scan-log'
@@ -190,16 +190,17 @@ export class PodcastScanner {
     return this.sc.audioFiles.executeMediaFileScans('podcast', data, files)
   }
 
-  /** Rescans changed audio files, and replaces old inodes. `updated` holds the new values of their episodes, also set on `episodes`; `unmatched` the files that have none. */
+  /** Rescans changed audio files, and replaces old inodes. Episodes may share a file. `updated` holds the new values of their episodes, also set on `episodes`; `unmatched` the files that have none. */
   private async updateEpisodes(episodes: PodcastEpisodeRow[], data: LibraryItemScanData, log: ScanLog): Promise<{ updated: Array<{ id: string; values: Partial<PodcastEpisodeRow> }>; unmatched: AudioFileObject[] }> {
     const audioFiles = episodes.map((episode) => episode.audioFile).filter((audioFile) => audioFile !== null)
     const files = new Map(data.matchAudioFiles(audioFiles).map((file, i) => [audioFiles[i]!, file]))
-    const modified = data.audioLibraryFilesModified.map((file) => file.new)
-    const toScan = new Map(modified.map((file) => [file.metadata.path, file]))
+    const modified = new Map(data.audioLibraryFilesModified.map((file) => [file.new.metadata.path, file.new]))
+    const matchedPaths = new Set([...files.values()].map((file) => file?.metadata.path))
+    const toScan = new Map([...modified].filter(([path]) => !matchedPaths.has(path)))
     const relinked = new Map<AudioFileObject, AudioFileObject>()
     for (const [audioFile, file] of files) {
-      if (!file || toScan.has(file.metadata.path) || (file.ino === audioFile.ino && file.metadata.path === audioFile.metadata.path)) continue
-      const same = relinkAudioFile(audioFile, file)
+      if (!file || (isAt(audioFile, file) && !modified.has(file.metadata.path))) continue
+      const same = data.isAudioFileEdited(file) ? null : relinkAudioFile(audioFile, file)
       if (same) relinked.set(audioFile, same)
       else toScan.set(file.metadata.path, file)
     }
@@ -212,6 +213,7 @@ export class PodcastScanner {
       if (!audioFile) continue
       const same = relinked.get(audioFile)
       if (same) {
+        if (same === audioFile) continue
         episode.audioFile = same
         updated.push({ id: episode.id, values: { audioFile: same } })
         continue

@@ -17,7 +17,7 @@ import { getBookMetadataFromScanData } from './book-metadata'
 import type { ScanContext } from './context'
 import { saveEbookCoverArt, saveEmbeddedCoverArt, updateCoverFromImages } from './covers'
 import { debug, loadItem, sameValues, saveMetadataFile, scannedColumns, type RescanResult } from './item-updates'
-import type { LibraryItemScanData } from './library-item-scan-data'
+import { hasSameContent, isAt, type LibraryItemScanData } from './library-item-scan-data'
 import { cutText } from './log-text'
 import { parse as parseEbookMetadata, type EbookScanData } from './parsers/ebook'
 import type { ScanLog } from './scan-log'
@@ -41,13 +41,12 @@ export function updateAudioFileFromScan(existing: AudioFileObject, scanned: Audi
 }
 
 /**
- * `audioFile` with the inode and times of the scanned `file` at its path, null when the file may hold something else: then it has to be
- * probed. Some file systems number their files anew, and clients download by inode.
+ * `audioFile` with the inode, times and item folder of the scanned `file`, itself when it is up to date, null when the file may hold
+ * something else or has another name: then it has to be probed. Some file systems number their files anew, and clients download by inode.
  */
 export function relinkAudioFile(audioFile: AudioFileObject, file: LibraryFileObject): AudioFileObject | null {
-  const isSame = (['path', 'size', 'mtimeMs'] as const).every((key) => audioFile.metadata[key] === file.metadata[key])
-  if (!isSame) return null
-  return audioFile.ino === file.ino ? audioFile : { ...audioFile, ino: file.ino, metadata: fileMetadataToJSON(file.metadata) }
+  if (audioFile.metadata.relPath !== file.metadata.relPath || !hasSameContent(audioFile, file)) return null
+  return isAt(audioFile, file) ? audioFile : { ...audioFile, ino: file.ino, metadata: fileMetadataToJSON(file.metadata) }
 }
 
 export class BookScanner {
@@ -291,10 +290,9 @@ export class BookScanner {
     const changed: LibraryFileObject[] = []
     const relinked = new Map<AudioFileObject, AudioFileObject>()
     for (const [file, audioFile] of entries) {
-      const modifiedFile = modified.find(samePath(file))
-      const same = !modifiedFile && relinkAudioFile(audioFile, file)
+      const same = data.isAudioFileEdited(file) ? null : relinkAudioFile(audioFile, file)
       if (same) relinked.set(audioFile, same)
-      else changed.push(modifiedFile ?? file)
+      else changed.push(file)
     }
 
     const known = [...entries.keys()]
@@ -310,9 +308,12 @@ export class BookScanner {
       .map((audioFile) => {
         const file = files[stored.indexOf(audioFile)]!
         const update = scanned.find(samePath(file))
-        return relinked.get(audioFile) ?? (update ? updateAudioFileFromScan(audioFile, update) : audioFile)
+        if (!update) return relinked.get(audioFile) ?? audioFile
+        const updated = updateAudioFileFromScan(audioFile, update)
+        // As legacy, a disabled track with other content is enabled again; a renamed one stays as it is.
+        return hasSameContent(audioFile, file) ? { ...updated, exclude: audioFile.exclude } : updated
       })
-    // Only inodes were replaced: the tracks stay in the order the user gave them.
+    // Only inodes or the item folder were replaced: the tracks stay in the order the user gave them.
     if (!dropped.length && !changed.length && !newFiles.length) return audioFiles
     audioFiles.push(...scanned.filter((audioFile) => newFiles.some(samePath(audioFile))))
     return this.sc.audioFiles.runSmartTrackOrder(existing.relPath!, audioFiles)
@@ -322,14 +323,13 @@ export class BookScanner {
     // A book with audio and no ebook: the user may have made its ebooks supplementary, so only the others are looked at.
     const keepsSupplementary = !book.ebookFile && !!book.audioFiles?.length
     const isStoredSupplementary = (file: LibraryFileObject) => !data.ebookLibraryFilesAdded.includes(file) && existing.libraryFiles!.some((lf) => lf.metadata.path === file.metadata.path && lf.isSupplementary)
-    if (book.ebookFile && (audiobooksOnly || data.checkEbookFileRemoved(book.ebookFile))) set('ebookFile', null)
-
-    const oldPath = book.ebookFile?.metadata.path
-    // Changed by this scan, or stored with an old inode.
-    const modified = oldPath && (data.ebookLibraryFilesModified.find((file) => file.old.metadata.path === oldPath)?.new ?? data.ebookLibraryFiles.find((file) => file.metadata.path === oldPath && file.ino !== book.ebookFile!.ino))
-    if (modified) {
-      debug(log, `Updating book ebook file "${oldPath}" => "${modified.metadata.path}" for book "${book.title}"`)
-      set('ebookFile', ebookFileToJSON({ ...modified, ebookFormat: '' })) // the format is taken from the extension
+    const file = book.ebookFile && !audiobooksOnly ? data.matchEbookFile(book.ebookFile) : undefined
+    if (book.ebookFile && !file) set('ebookFile', null)
+    // Changed by this scan, or stored with an old path or inode.
+    const modified = file && data.ebookLibraryFilesModified.find((lf) => lf.new.metadata.path === file.metadata.path)?.new
+    if (file && (modified || !isAt(book.ebookFile!, file))) {
+      debug(log, `Updating book ebook file "${book.ebookFile!.metadata.path}" => "${file.metadata.path}" for book "${book.title}"`)
+      set('ebookFile', ebookFileToJSON({ ...(modified ?? file), ebookFormat: '' })) // the format is taken from the extension
     }
 
     const files = data.ebookLibraryFiles.filter((file) => !keepsSupplementary || !isStoredSupplementary(file))

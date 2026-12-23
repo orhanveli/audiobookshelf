@@ -1,6 +1,6 @@
 // What the book and podcast scanner tests share.
 import { afterAll, beforeAll } from 'bun:test'
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { eq } from 'drizzle-orm'
@@ -37,6 +37,26 @@ export class RecordingLog extends ScanLogger {
     super.addLog(level, ...args)
   }
 }
+
+/** Renames files below `folder`, all at once: names can be swapped. A file that is in the way of another one is overwritten. */
+export function renameAll(folder: string, renames: Record<string, string>): void {
+  for (const from of Object.keys(renames)) renameSync(join(folder, from), join(folder, `${from}.tmp`))
+  for (const [from, to] of Object.entries(renames)) renameSync(join(folder, `${from}.tmp`), join(folder, to))
+}
+
+/** Renames of 01.mp3 and 02.mp3, and 03.mp3 where it is named: the files after them, each with the one it was, and the file each episode of a podcast then has. */
+export const RENAMES: Array<{ name: string; renames: Record<string, string>; after: Record<string, string>; episodes: string[] }> = [
+  { name: 'one renamed', renames: { '01.mp3': '05.mp3' }, after: { '02.mp3': '02.mp3', '05.mp3': '01.mp3' }, episodes: ['05.mp3', '02.mp3'] },
+  { name: 'two renumbered', renames: { '01.mp3': '02.mp3', '02.mp3': '03.mp3' }, after: { '02.mp3': '01.mp3', '03.mp3': '02.mp3' }, episodes: ['02.mp3', '02.mp3'] },
+  { name: 'two swapped', renames: { '01.mp3': '02.mp3', '02.mp3': '01.mp3' }, after: { '01.mp3': '02.mp3', '02.mp3': '01.mp3' }, episodes: ['01.mp3', '02.mp3'] },
+  { name: 'the first moved over the second', renames: { '01.mp3': '02.mp3' }, after: { '02.mp3': '01.mp3' }, episodes: ['02.mp3', '02.mp3'] },
+  { name: 'the second moved over the first', renames: { '02.mp3': '01.mp3' }, after: { '01.mp3': '02.mp3' }, episodes: ['01.mp3', '01.mp3'] },
+  { name: 'three renumbered up', renames: { '01.mp3': '02.mp3', '02.mp3': '03.mp3', '03.mp3': '04.mp3' }, after: { '02.mp3': '01.mp3', '03.mp3': '02.mp3', '04.mp3': '03.mp3' }, episodes: ['02.mp3', '02.mp3', '03.mp3'] },
+  { name: 'three renumbered down', renames: { '01.mp3': '00.mp3', '02.mp3': '01.mp3', '03.mp3': '02.mp3' }, after: { '00.mp3': '01.mp3', '01.mp3': '02.mp3', '02.mp3': '03.mp3' }, episodes: ['01.mp3', '02.mp3', '02.mp3'] },
+  { name: 'three rotated', renames: { '01.mp3': '02.mp3', '02.mp3': '03.mp3', '03.mp3': '01.mp3' }, after: { '01.mp3': '03.mp3', '02.mp3': '01.mp3', '03.mp3': '02.mp3' }, episodes: ['01.mp3', '02.mp3', '03.mp3'] },
+  { name: 'two of three swapped', renames: { '01.mp3': '03.mp3', '03.mp3': '01.mp3' }, after: { '01.mp3': '03.mp3', '02.mp3': '02.mp3', '03.mp3': '01.mp3' }, episodes: ['01.mp3', '02.mp3', '03.mp3'] },
+  { name: 'three moved down over the first', renames: { '02.mp3': '01.mp3', '03.mp3': '02.mp3' }, after: { '01.mp3': '02.mp3', '02.mp3': '03.mp3' }, episodes: ['01.mp3', '02.mp3', '02.mp3'] }
+]
 
 /** An app on a copy of the fixture DB with one more, empty library, and what SC2's library scanner does around the item scanners. */
 export async function setup(serverSettings: object = {}, librarySettings: LibrarySettings = {}, mediaType: 'book' | 'podcast' = 'book') {
