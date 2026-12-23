@@ -15,19 +15,28 @@ const tablesOf = (sqlite: Database, schema: Schema) =>
   names(sqlite.query<{ name: string }, []>(`SELECT name FROM ${schema}.sqlite_master WHERE type = 'table'`).all()).filter((name) => !name.startsWith('sqlite_stat'))
 const columnsOf = (sqlite: Database, schema: Schema, table: string) => names(sqlite.query<{ name: string }, []>(`PRAGMA ${schema}.table_info(${quote(table)})`).all())
 
-/** Table, rowid and parent table of every violation, sorted. */
+/** Table, rowid and parent table of every violation. */
 const foreignKeyViolations = (sqlite: Database, schema: Schema) =>
   sqlite
     .query(`PRAGMA ${schema}.foreign_key_check`)
     .values()
     .map(([table, rowid, parent]) => `${table} row ${rowid}: no ${parent}`)
-    .sort()
 
 const failed = (detail: string) => new Error(`Restore check failed: ${detail}`)
 
 function checkIntegrity(sqlite: Database, schema: Schema): void {
   const lines = sqlite.query<{ integrity_check: string }, []>(`PRAGMA ${schema}.integrity_check(5)`).all().map((r) => r.integrity_check)
   if (lines.join() !== 'ok') throw failed(lines.join(', '))
+}
+
+/** Why a restore failed: `error`, unless the live database itself is damaged. Rows cannot be copied into that; legacy replaces the file. */
+export function restoreFailure(sqlite: Database, error: unknown): string {
+  try {
+    checkIntegrity(sqlite, 'main')
+    return (error as Error).message
+  } catch {
+    return 'Nothing was changed: the live database of this server is damaged, not the backup. To recover, stop the server, replace absdatabase.sqlite in the config folder with the absdatabase.sqlite from the backup (a zip file), and start the server.'
+  }
 }
 
 /**
@@ -66,7 +75,7 @@ export function restoreDbFrom(sqlite: Database, backupDbPath: string, serverVers
 function copyRestore(sqlite: Database, serverVersion: string): void {
   checkIntegrity(sqlite, 'restore')
   // A backup's own violations are kept, as legacy's file swap keeps them.
-  const violations = foreignKeyViolations(sqlite, 'restore')
+  const violations = new Set(foreignKeyViolations(sqlite, 'restore'))
   const tables = tablesOf(sqlite, 'main')
   const backupTables = lowerSet(tablesOf(sqlite, 'restore'))
   // Legacy's list of executed migrations is not missed: legacy makes the table when it is not there, and runs none up to the DB's version.
@@ -97,11 +106,8 @@ function copyRestore(sqlite: Database, serverVersion: string): void {
         fill(table)
       }
       checkIntegrity(sqlite, 'main')
-      const added = foreignKeyViolations(sqlite, 'main')
-      if (added.join('\n') !== violations.join('\n')) {
-        const known = new Set(violations)
-        throw failed(`foreign keys differ from the backup's: ${added.filter((line) => !known.has(line)).slice(0, 5).join(', ')}`)
-      }
+      const added = foreignKeyViolations(sqlite, 'main').filter((line) => !violations.has(line))
+      if (added.length) throw failed(`the copy adds foreign key violations: ${added.slice(0, 5).join(', ')}`)
       stampVersion(sqlite, serverVersion)
     },
     { behavior: 'immediate' }

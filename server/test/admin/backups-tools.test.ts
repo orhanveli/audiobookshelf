@@ -84,7 +84,7 @@ describe('backups', () => {
     expect([download.status, download.headers.get('content-disposition'), await download.text()]).toEqual([200, `attachment; filename=${entry.filename}`, 'zip'])
     const applied = await request('GET', `/backups/${entry.id}/apply`)
     expect([applied.status, await applied.text()]).toEqual([500, 'Invalid backup file. Does not include absdatabase.sqlite.'])
-    expect(apply).toHaveBeenCalledWith(entry.id)
+    expect(apply).toHaveBeenCalledWith(entry.id, expect.any(String))
     expect(await (await request('DELETE', `/backups/${entry.id}`)).json()).toEqual({ backups: [entry] })
     expect(remove).toHaveBeenCalledWith(entry.id)
   })

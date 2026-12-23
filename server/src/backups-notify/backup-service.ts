@@ -1,7 +1,7 @@
 import { ZipArchive } from 'archiver'
 import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { access, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
+import { access, constants, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import type { BackgroundService } from '../background'
 import { runStartupCleanup } from '../db/startup-cleanup'
@@ -9,14 +9,14 @@ import type { UploadedFile } from '../lib/http-types'
 import { logger } from '../lib/logger'
 import StreamZip from '../lib/node-stream-zip.cjs'
 import { sanitizeFilename } from '../lib/upload-path'
-import type { BackupPort, PortResult } from '../ports'
+import type { BackupPort, PortResult, TaskJSON } from '../ports'
 import type { PortContext } from '../ports/context'
 import type { LibraryWithFolders } from '../services/libraries'
 import { SERVER_VERSION } from '../version'
 import { type BackupJSON, backupFromDetails, detailsString, newBackup } from './backup'
 import { readBackupZip } from './backup-zip'
 import { snapshotDb } from './db-snapshot'
-import { restoreDbFrom } from './restore-db'
+import { restoreDbFrom, restoreFailure } from './restore-db'
 import { extractFolder } from './restore-metadata'
 
 const EXTENSION = '.audiobookshelf'
@@ -107,18 +107,34 @@ export class BackupService implements BackupPort, BackgroundService {
   }
 
   /** Legacy `requestApplyBackup`. A failure after the database was replaced does not undo it: the answer says what failed. */
-  apply(id: string): Promise<PortResult> {
-    return this.exclusive(() => this.applyNow(id))
+  async apply(id: string, userId: string): Promise<PortResult> {
+    const result = await this.exclusive(() => this.applyNow(id))
+    if (!result.ok) return result
+    const failed = result.value
+    // Browsers refresh, also after a partial restore: the database is another one. After the answer, as legacy: the route hands
+    // it over before the next timer. The user who asked must be able to read what failed; a refresh would remove it.
+    setTimeout(() => {
+      try {
+        this.ctx.ports().realtime.emitter('backup_applied', undefined, failed.length ? (user) => user.id !== userId : undefined)
+      } catch (error) {
+        logger.error('[BackupManager] Failed to send backup_applied', error)
+      }
+    }, 0)
+    if (!failed.length) return { ok: true, value: undefined }
+    return { ok: false, status: 500, message: `The backup was only partly restored. The database was restored, but this failed: ${failed.join(', ')}. See the server logs.` }
   }
 
-  private async applyNow(id: string): Promise<PortResult> {
+  /** Ok once the database was replaced, with the names of what failed after that. */
+  private async applyNow(id: string): Promise<PortResult<string[]>> {
     const backup = this.backups.find((b) => b.id === id)
     if (!backup) return { ok: false, status: 404 }
     logger.info(`[BackupManager] Applying backup at "${backup.fullPath}"`)
-    const refuse = (message: string, ...error: unknown[]): PortResult => {
-      logger.error(`[BackupManager] Backup not applied: ${message}`, ...error)
+    const refuse = (message: string, ...error: unknown[]): PortResult<never> => {
+      logger.error(`[BackupManager] Failed to apply backup: ${message}`, ...error)
       return { ok: false, status: 500, message }
     }
+    const running = this.runningTasks()
+    if (running) return refuse(running)
 
     const zip = new StreamZip.async({ file: backup.fullPath })
     try {
@@ -140,15 +156,20 @@ export class BackupService implements BackupPort, BackgroundService {
           return refuse('Failed to extract sqlite db from backup', error)
         }
         if (this.isStopped) return STOPPED
+        const { sqlite } = this.ctx.deps()
+        const oldBackupPath = this.backupPath()
         let oldLibraries: LibraryWithFolders[]
         try {
           oldLibraries = await this.ctx.libraries.getAllWithFolders()
-          restoreDbFrom(this.ctx.deps().sqlite, tempPath, SERVER_VERSION)
+          // Again, with no await before the copy: unpacking took a while.
+          const started = this.runningTasks()
+          if (started) return refuse(started)
+          restoreDbFrom(sqlite, tempPath, SERVER_VERSION)
         } catch (error) {
-          return refuse((error as Error).message, error)
+          return refuse(restoreFailure(sqlite, error), error)
         }
         // At once: until then a request that saves the settings would write the old ones over the restored ones.
-        failed = await this.resetAfterRestore(oldLibraries)
+        failed = await this.resetAfterRestore(oldLibraries, oldBackupPath)
       } finally {
         await this.removeFiles(SQLITE_SUFFIXES.map((suffix) => tempPath + suffix))
       }
@@ -162,13 +183,30 @@ export class BackupService implements BackupPort, BackgroundService {
       if (failedFiles) failed.push(`metadata files (${failedFiles})`)
       // After the covers: a request in between would cache an old one again.
       await step('image cache', () => this.ctx.deps().areas.items.cache.purgeAll())
-      // Browsers refresh, also after a partial restore: the database is another one.
-      await step('refresh of the browsers', () => this.ctx.ports().realtime.emitter('backup_applied', undefined))
-
-      if (!failed.length) return { ok: true, value: undefined }
-      return { ok: false, status: 500, message: `The backup was only partly restored. The database was restored, but this failed: ${failed.join(', ')}. See the server logs.` }
+      return { ok: true, value: failed }
     } finally {
       await zip.close().catch(() => {})
+    }
+  }
+
+  /** Why a restore cannot run now: a scan, download, encode or embed would write rows of the old database into the restored one. */
+  private runningTasks(): string | null {
+    const titles = (this.ctx.ports().tasks.tasksJSON() as TaskJSON[]).filter((task) => !task.isFinished).map((task) => task.title)
+    return titles.length ? `Backup not applied: these tasks are still running: ${titles.join(', ')}. Wait for them to finish or cancel them, then try again.` : null
+  }
+
+  /** The restored backup folder can be one of another machine, and `start()` fails without one: then the folder in use stays, saved. */
+  private async keepUsableBackupPath(oldPath: string, failed: string[]): Promise<void> {
+    const path = this.backupPath()
+    if (path === oldPath) return
+    try {
+      await mkdir(path, { recursive: true })
+      await access(path, constants.W_OK | constants.X_OK)
+    } catch (error) {
+      logger.error(`[BackupManager] The restored backup path "${path}" cannot be used, keeping "${oldPath}"`, error)
+      failed.push(`backup folder ("${path}" cannot be used here, still "${oldPath}")`)
+      this.ctx.settings.serverSettings.backupPath = oldPath
+      await this.ctx.settings.save()
     }
   }
 
@@ -189,13 +227,14 @@ export class BackupService implements BackupPort, BackgroundService {
    * Kept, as legacy keeps them until they end or the server restarts: open playback and share sessions, streams, the download and
    * notification queues, and the JWT secret (P3-R22). Answers the names of the resets that failed.
    */
-  private async resetAfterRestore(oldLibraries: LibraryWithFolders[]): Promise<string[]> {
+  private async resetAfterRestore(oldLibraries: LibraryWithFolders[], oldBackupPath: string): Promise<string[]> {
     const { ctx } = this
     const { areas, shares, sqlite } = ctx.deps()
     const { watcher, cron } = ctx.ports()
     const failed: string[] = []
     const step = this.restoreStep(failed)
     await step('settings', () => ctx.settings.load())
+    await step('backup folder setting', () => this.keepUsableBackupPath(oldBackupPath, failed))
     await step('database cleanup', () => runStartupCleanup(ctx.db))
     await step('playback session cleanup', () => areas.playback.playbackSessions.removeShortSessions())
     await step('database statistics', () => sqlite.run('ANALYZE'))

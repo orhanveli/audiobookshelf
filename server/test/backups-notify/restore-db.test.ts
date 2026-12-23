@@ -152,7 +152,18 @@ test('a copy that adds a foreign key violation rolls back', () => {
     rebuild(db, 'bookAuthors', (columns) => columns)
     db.run("UPDATE bookAuthors SET authorId = 'no-such-author' WHERE rowid = 1")
   })
-  expectRefused(/^Restore check failed: .*bookAuthors/)
+  expectRefused(/^Restore check failed: the copy adds foreign key violations: bookAuthors row 1: no authors$/)
+})
+
+test('a violation in a table this server does not have is no reason to refuse', () => {
+  inBackup((db) => {
+    db.run('PRAGMA foreign_keys = OFF')
+    db.run('CREATE TABLE books_backup (id, bookId REFERENCES books (id))')
+    db.run("INSERT INTO books_backup VALUES (1, 'no-such-book')")
+  })
+  restore()
+  expect(dumpDb(live)).toEqual(stamped((({ books_backup: _, ...rest }) => rest)(backupDump())))
+  expectCleanConnection()
 })
 
 test('a damaged backup is refused', () => {

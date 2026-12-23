@@ -39,7 +39,7 @@ test('no-op ports answer legacy idle values and reject awaited work with PortNot
   expect(ports.backups.backupPathEnvSet()).toBe(true)
   expect(noopPorts({} as AppConfig, settings).backups.backupPathEnvSet()).toBe(false)
   await expect(ports.transcode.closeStream('s')).resolves.toBeUndefined()
-  for (const call of [ports.scan.scanLibraryItem('i'), ports.backups.create(), ports.backups.apply('b'), ports.backups.upload({} as never), ports.email.sendTest(), ports.email.sendEBookToDevice('/b.epub', { name: 'K', email: 'k@x', availabilityOption: 'adminOrUp' }), ports.notifications.fireTestEvent(false), ports.mediaTools.ffprobe('/x')]) {
+  for (const call of [ports.scan.scanLibraryItem('i'), ports.backups.create(), ports.backups.apply('b', 'u'), ports.backups.upload({} as never), ports.email.sendTest(), ports.email.sendEBookToDevice('/b.epub', { name: 'K', email: 'k@x', availabilityOption: 'adminOrUp' }), ports.notifications.fireTestEvent(false), ports.mediaTools.ffprobe('/x')]) {
     await expect(call).rejects.toBeInstanceOf(PortNotReadyError)
   }
 })

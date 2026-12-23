@@ -13,7 +13,9 @@ import type { UploadedFile } from '../../src/lib/http-types'
 import { logger } from '../../src/lib/logger'
 import { sanitizeFilename } from '../../src/lib/upload-path'
 import type { PortContext } from '../../src/ports/context'
-import { FIXTURE_DB, fixtureIdentity, logs, makeApp, useTempDir } from '../auth/helpers'
+import { CronService } from '../../src/watcher-cron/cron-service'
+import { WatcherService } from '../../src/watcher-cron/watcher-service'
+import { BASE, FIXTURE_DB, fixtureIdentity, login, logs, makeApp, useTempDir } from '../auth/helpers'
 import { writeBackupZip, zip64WithBadDirectory } from '../helpers/backup-zip'
 import { dumpDb } from '../helpers/dump-db'
 import { recordingPorts } from '../helpers/recording-ports'
@@ -27,7 +29,7 @@ const details = (id: string, createdAt = 1000, key = 'sqlite') => `${id}\n${key}
 
 async function setup(opts: { now?: () => Date; env?: Record<string, string>; dbPath?: string } = {}) {
   const { ports, calls } = recordingPorts()
-  const { deps } = await makeApp({ ports, env: opts.env })
+  const { app, deps } = await makeApp({ ports, env: opts.env })
   const { configPath, metadataPath } = deps.config
   const backupDir = join(metadataPath, 'backups')
   if (!opts.env?.BACKUP_PATH) deps.settings.serverSettings.backupPath = backupDir
@@ -38,6 +40,7 @@ async function setup(opts: { now?: () => Date; env?: Record<string, string>; dbP
   mkdirSync(join(metadataPath, 'authors'), { recursive: true })
   writeFileSync(join(metadataPath, 'authors/a1.jpg'), 'jpg')
   return {
+    app,
     deps,
     service,
     ports,
@@ -525,7 +528,7 @@ async function applySetup(opts: { change?: (db: Database) => void; entries?: Rec
 /** The answer is `answer`, and nothing was touched, left behind or announced. */
 async function expectNotApplied(s: Awaited<ReturnType<typeof applySetup>>, answer: unknown) {
   const [before, files] = [s.live(), tree(s.configPath)]
-  expect(await s.service.apply('r')).toEqual(answer as never)
+  expect(await s.service.apply('r', 'asker')).toEqual(answer as never)
   expect(s.live()).toEqual(before)
   expect(tree(s.configPath)).toEqual(files)
   expect(s.calls.filter((c) => ['realtime', 'watcher', 'cron'].includes(c.port))).toEqual([])
@@ -544,14 +547,15 @@ test('apply restores, extracts metadata and emits backup_applied', async () => {
   writeFileSync(join(s.metadataPath, 'items/li1/later.jpg'), 'kept')
   s.calls.length = 0
 
-  expect(await s.service.apply(ID)).toEqual({ ok: true, value: undefined })
+  expect(await s.service.apply(ID, 'asker')).toEqual({ ok: true, value: undefined })
   // What the start-up cleanup removes was gone before the backup was made.
   expect(dumpDb(s.deps.sqlite)).toEqual(before)
   expect(s.deps.settings.serverSettings.language).toBe('en-us')
   expect(readFileSync(join(s.metadataPath, 'items/li1/metadata.json'), 'utf8')).toBe('{"title":"T"}')
   expect(readFileSync(join(s.metadataPath, 'authors/a1.jpg'), 'utf8')).toBe('jpg')
   expect(tree(join(s.metadataPath, 'items'))).toEqual(['li1', 'li1/later.jpg', 'li1/metadata.json'])
-  expect(s.calls.at(-1)).toEqual({ port: 'realtime', method: 'emitter', args: ['backup_applied', undefined] })
+  await Bun.sleep(5)
+  expect(s.calls.at(-1)).toEqual({ port: 'realtime', method: 'emitter', args: ['backup_applied', undefined, undefined] })
   expect(s.calls.filter((c) => c.port === 'realtime')).toHaveLength(1)
   expect(readdirSync(s.configPath).filter((f) => APPLY_TEMP.test(f))).toEqual([])
   expect(errorLines()).toEqual([])
@@ -577,7 +581,7 @@ test('apply of an unreadable zip, of one with a ../ entry and of a missing file 
   await expectNotApplied(s, unreadable)
   rmSync(s.zipPath)
   await expectNotApplied(s, unreadable)
-  expect(await s.service.apply('nope')).toEqual({ ok: false, status: 404 })
+  expect(await s.service.apply('nope', 'asker')).toEqual({ ok: false, status: 404 })
 })
 
 test('apply of a backup whose database cannot be unpacked or is none → 500, nothing touched', async () => {
@@ -610,7 +614,7 @@ test('apply whose copy fails → 500 with the message, rolled back', async () =>
 // Below: one test per holder of DB-derived state (brief, step 5).
 test('apply 1, settings: they and the log level come from the backup', async () => {
   const s = await applySetup({ change: (db) => (setSetting(db, 'logLevel', 4), setSetting(db, 'sortingPrefixes', ['zz'])) })
-  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
   expect(s.deps.settings.serverSettings).toMatchObject({ logLevel: 4, sortingPrefixes: ['zz'] })
   logs.warn.mockClear()
   logger.warn('below the level')
@@ -625,7 +629,7 @@ test('apply 1, settings: reloaded before anything a request could come between',
     const row = s.deps.sqlite.query<{ language: string }, []>("SELECT json_extract(value, '$.language') AS language FROM settings WHERE key = 'server-settings'").get()!
     if (row.language === 'restored') seen ??= s.deps.settings.serverSettings.language
   }, 0)
-  await s.service.apply('r')
+  await s.service.apply('r', 'asker')
   await Bun.sleep(5)
   clearInterval(poll)
   expect(seen).toBe('restored')
@@ -641,7 +645,7 @@ test('apply 2, start-up cleanup: expired sessions, short playback sessions and o
       db.run("INSERT INTO series (id, name, libraryId, createdAt, updatedAt) VALUES ('empty', 'No books', ?, ?, ?)", [library, DATE, DATE])
     }
   })
-  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
   const has = (table: string, id: string) => !!s.deps.sqlite.query(`SELECT 1 FROM ${table} WHERE id = ?`).get(id)
   expect([has('sessions', 'expired'), has('playbackSessions', 'short'), has('playbackSessions', 'long'), has('series', 'empty')]).toEqual([false, false, true, false])
 })
@@ -652,7 +656,7 @@ test('apply 3 and 4, OIDC client and item cache: reset and emptied', async () =>
   const cached = join(s.metadataPath, 'cache/covers/old.webp')
   mkdirSync(dirname(cached), { recursive: true })
   writeFileSync(cached, 'x')
-  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
   expect(reset).toHaveBeenCalledTimes(1)
   expect(existsSync(cached)).toBe(false)
   expect(existsSync(dirname(cached))).toBe(true)
@@ -662,7 +666,7 @@ test('apply 6, backup schedule: read again, from the restored settings', async (
   const s = await applySetup({ change: (db) => setSetting(db, 'backupSchedule', '1 2 * * *') })
   const seen: unknown[] = []
   spyOn(s.service, 'updateCronSchedule').mockImplementation(() => void seen.push(s.deps.settings.serverSettings.backupSchedule))
-  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
   expect(seen).toEqual(['1 2 * * *'])
 })
 
@@ -670,7 +674,7 @@ test('apply 7, watcher: every library from before is removed, every restored one
   const s = await applySetup({ change: (db) => db.run("UPDATE libraries SET name = 'restored ' || name") })
   s.deps.sqlite.run("INSERT INTO libraries (id, name, displayOrder, createdAt, updatedAt) VALUES ('live-only', 'Live', 99, ?, ?)", [DATE, DATE])
   const before = await s.deps.libraries.getAllWithFolders()
-  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
   const after = await s.deps.libraries.getAllWithFolders()
   expect(after).toHaveLength(before.length - 1)
   expect(s.calls.filter((c) => c.port === 'watcher').map((c) => [c.method, c.args[0]])).toEqual([...before.map((l) => ['removeLibrary', l]), ...after.map((l) => ['addLibrary', l])])
@@ -680,7 +684,7 @@ test('apply 8, filter data: dropped', async () => {
   const s = await applySetup()
   const { id } = (await s.deps.libraries.getAllWithFolders())[0]!
   s.deps.filterData.set(id, { tags: ['old'] } as never)
-  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
   expect(s.deps.filterData.get(id)).toBeUndefined()
 })
 
@@ -689,7 +693,7 @@ test('apply 9, shares: one the backup lacks is no longer found, one in both is h
   s.deps.sqlite.run("INSERT INTO mediaItemShares (id, mediaItemId, mediaItemType, slug, createdAt, updatedAt) VALUES ('s-live', 'm', 'book', 'live-only', ?, ?)", [DATE, DATE])
   await s.deps.shares.reload()
   expect(s.deps.shares.findBySlug('live-only')).not.toBeNull()
-  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
   expect(s.deps.shares.findBySlug('live-only')).toBeNull()
   expect(s.deps.shares.findBySlug('fixture-share')).not.toBeNull()
   expect((s.deps.shares as unknown as { openShares: unknown[] }).openShares).toHaveLength(1)
@@ -699,7 +703,7 @@ test('apply 10, crons: reloaded once, after the start-up cleanup', async () => {
   const s = await applySetup({ change: (db) => db.run("INSERT INTO books (id, title, createdAt, updatedAt) VALUES ('orphan', 'O', ?, ?)", [DATE, DATE]) })
   const orphans: unknown[] = []
   spyOn(s.ports.cron, 'reload').mockImplementation(async () => void orphans.push(s.deps.sqlite.query("SELECT id FROM books WHERE id = 'orphan'").all()))
-  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
   expect(orphans).toEqual([[]])
 })
 
@@ -708,7 +712,7 @@ test('apply 11, kept as legacy: an open playback session survives the restore', 
   const { playbackSessions } = s.deps.areas.playback
   const session = { id: 'open' } as (typeof playbackSessions.sessions)[number]
   playbackSessions.sessions.push(session)
-  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
   expect(playbackSessions.sessions).toEqual([session])
 })
 
@@ -717,7 +721,7 @@ test('apply 11, kept as legacy: a token signed before the restore still verifies
   const { userId, secret } = fixtureIdentity()
   const user = (await s.deps.users.getById(userId))!
   const before = await s.deps.tokens.generateAccessToken(user)
-  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
   expect(s.deps.settings.serverSettings.tokenSecret).toBe('another secret')
   expect(await s.deps.tokens.verifyAccessToken(before)).toMatchObject({ id: userId })
   const after = await s.deps.tokens.generateAccessToken(user)
@@ -735,7 +739,7 @@ test('apply writes through no symlink in the metadata folders, and says that the
   symlinkSync(outside, join(s.metadataPath, 'items/linked'))
   symlinkSync(join(outside, 'file.txt'), join(s.metadataPath, 'items/li1/link.txt'))
   symlinkSync(outside, join(s.metadataPath, 'authors/linked'))
-  expect(await s.service.apply('r')).toEqual({ ok: false, status: 500, message: 'The backup was only partly restored. The database was restored, but this failed: metadata files (3). See the server logs.' })
+  expect(await s.service.apply('r', 'asker')).toEqual({ ok: false, status: 500, message: 'The backup was only partly restored. The database was restored, but this failed: metadata files (3). See the server logs.' })
   expect(tree(outside)).toEqual(['file.txt'])
   expect(readFileSync(join(outside, 'file.txt'), 'utf8')).toBe('mine')
   expect(readlinkSync(join(s.metadataPath, 'items/li1/link.txt'))).toBe(join(outside, 'file.txt'))
@@ -745,7 +749,8 @@ test('apply writes through no symlink in the metadata folders, and says that the
   expect(tree(s.metadataPath).filter((f) => f.endsWith('.tmp'))).toEqual([])
   expect(s.deps.settings.serverSettings.language).toBe('restored')
   expect(errorLines()).toHaveLength(3)
-  expect(s.emits()).toEqual([['emitter', 'backup_applied', undefined]])
+  await Bun.sleep(5)
+  expect(s.emits()).toEqual([['emitter', 'backup_applied', undefined, expect.any(Function)]])
 })
 
 test('the metadata folder itself may be a symlink', async () => {
@@ -753,7 +758,7 @@ test('the metadata folder itself may be a symlink', async () => {
   const elsewhere = join(s.configPath, 'elsewhere')
   renameSync(join(s.metadataPath, 'authors'), elsewhere)
   symlinkSync(elsewhere, join(s.metadataPath, 'authors'))
-  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
   expect(tree(elsewhere)).toEqual(['a1.jpg', 'a2.jpg'])
 })
 
@@ -765,7 +770,7 @@ test('a cover that cannot be unpacked keeps the one on disk', async () => {
   const [bytes] = await Promise.all([buffer(archive), archive.finalize()])
   bytes.writeUInt32LE(3, bytes.lastIndexOf('metadata-authors/a1.jpg') - 46 + 24)
   writeFileSync(s.zipPath, bytes)
-  expect(await s.service.apply('r')).toMatchObject({ ok: false, status: 500, message: expect.stringContaining('metadata files (1)') })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: false, status: 500, message: expect.stringContaining('metadata files (1)') })
   expect(readFileSync(join(s.metadataPath, 'authors/a1.jpg'), 'utf8')).toBe('jpg')
 })
 
@@ -780,9 +785,10 @@ test('resets that throw are logged, the others still run, the answer names them'
   spyOn(s.ports.cron, 'reload').mockRejectedValue(new Error('no cron'))
   const clear = spyOn(s.deps.filterData, 'clear')
   const purge = spyOn(s.deps.areas.items.cache, 'purgeAll')
-  expect(await s.service.apply('r')).toEqual({ ok: false, status: 500, message: 'The backup was only partly restored. The database was restored, but this failed: OpenID client, library watcher, scheduled tasks. See the server logs.' })
+  expect(await s.service.apply('r', 'asker')).toEqual({ ok: false, status: 500, message: 'The backup was only partly restored. The database was restored, but this failed: OpenID client, library watcher, scheduled tasks. See the server logs.' })
   expect([clear, purge].map((spy) => spy.mock.calls.length)).toEqual([1, 1])
   expect(errorLines()).toHaveLength(3)
+  await Bun.sleep(5)
   expect(s.emits()).toHaveLength(1)
 })
 
@@ -791,12 +797,13 @@ test('apply waits for a running backup, and an upload and a second apply wait fo
   const upload: UploadedFile = { name: 'u.audiobookshelf', size: 0, mimetype: '', tempFilePath: '', mv: (dest) => writeBackupZip(dest, { ...db, details: details('u') }) }
   const done: string[] = []
   const order = <T>(name: string, work: Promise<T>) => work.then(() => void done.push(name))
-  const all = [order('backup', s.service.runBackup()), order('apply', s.service.apply('r')), order('upload', s.service.upload(upload)), order('second apply', s.service.apply('r'))]
+  const all = [order('backup', s.service.runBackup()), order('apply', s.service.apply('r', 'asker')), order('upload', s.service.upload(upload)), order('second apply', s.service.apply('r', 'asker'))]
   await until(() => s.snapshots().length === 1)
   expect(s.temps()).toEqual([])
   await Promise.all(all)
   expect(done).toEqual(['backup', 'apply', 'upload', 'second apply'])
-  // The backup was made of the database before the restore, and both restores ran.
+  // Both restores ran.
+  await Bun.sleep(5)
   expect(s.emits()).toHaveLength(2)
   expect(s.temps()).toEqual([])
 })
@@ -804,10 +811,10 @@ test('apply waits for a running backup, and an upload and a second apply wait fo
 test('stop answers an apply that still waits with 500 and never runs it', async () => {
   const s = await applySetup({ change: (db) => setSetting(db, 'language', 'restored') })
   const running = s.service.runBackup()
-  const waiting = s.service.apply('r')
+  const waiting = s.service.apply('r', 'asker')
   await s.service.stop()
   expect(await waiting).toEqual({ ok: false, status: 500 })
-  expect(await s.service.apply('r')).toEqual({ ok: false, status: 500 })
+  expect(await s.service.apply('r', 'asker')).toEqual({ ok: false, status: 500 })
   await running
   expect(s.deps.settings.serverSettings.language).toBe('en-us')
   expect(s.emits()).toEqual([])
@@ -824,4 +831,116 @@ test('start removes the temporary databases an earlier process left in the confi
   await service.start()
   expect(readdirSync(configPath).sort()).toEqual([...before, ...users].sort())
   expect(readFileSync(join(configPath, 'absdatabase.sqlite')).equals(live)).toBe(true)
+})
+
+/** Applies `r` as admin through the route; `events` holds `answer` once the response is handed over, and each event with the users it reaches. */
+async function applyByRequest(s: Awaited<ReturnType<typeof applySetup>>) {
+  const session = (await (await login(s.app, 'admin', { 'x-return-tokens': 'true' })).json()) as { user: { id: string; accessToken: string } }
+  Object.assign(s.ports.backups, { list: () => s.service.list(), apply: (id: string, userId: string) => s.service.apply(id, userId) })
+  const events: unknown[] = []
+  spyOn(s.ports.realtime, 'emitter').mockImplementation((event, _data, filter) => void events.push([event, ...[session.user.id, 'other'].filter((id) => !filter || filter({ id } as never)).map((id) => (id === 'other' ? id : 'asker'))]))
+  const res = await s.app.request(`${BASE}/api/backups/r/apply`, { headers: { authorization: `Bearer ${session.user.accessToken}` } })
+  events.push('answer')
+  await Bun.sleep(10)
+  return { res, events }
+}
+
+test('backup_applied goes out after the answer, to everyone', async () => {
+  const { res, events } = await applyByRequest(await applySetup())
+  expect(res.status).toBe(200)
+  expect(events).toEqual(['answer', ['backup_applied', 'asker', 'other']])
+})
+
+test('after a partial restore the user who asked gets no backup_applied: a refresh would hide the message', async () => {
+  const s = await applySetup()
+  spyOn(s.ports.cron, 'reload').mockRejectedValue(new Error('no cron'))
+  const { res, events } = await applyByRequest(s)
+  expect([res.status, await res.text()]).toEqual([500, expect.stringContaining('only partly restored')])
+  expect(events).toEqual(['answer', ['backup_applied', 'other']])
+})
+
+const running = (title: string, isFinished = false) => ({ title, isFinished })
+
+test('apply is refused while a task runs, before anything is unpacked', async () => {
+  const s = await applySetup()
+  const tasks = spyOn(s.ports.tasks, 'tasksJSON').mockReturnValue([running('Scanning "Books"'), running('Old one', true), running('Encoding M4b')])
+  await expectNotApplied(s, { ok: false, status: 500, message: 'Backup not applied: these tasks are still running: Scanning "Books", Encoding M4b. Wait for them to finish or cancel them, then try again.' })
+  tasks.mockReturnValue([running('Old one', true)])
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
+})
+
+test('apply is refused when a task starts while the backup is unpacked', async () => {
+  const s = await applySetup()
+  spyOn(s.ports.tasks, 'tasksJSON').mockReturnValue([running('Scanning "Books"')]).mockReturnValueOnce([])
+  await expectNotApplied(s, { ok: false, status: 500, message: expect.stringContaining('Scanning "Books"') })
+})
+
+test('a damaged live database is named as the reason, with the way to recover; nothing changes', async () => {
+  const s = await applySetup()
+  // One entry less than the index has: the copy itself fails on such a file, or its last check does.
+  const page = s.deps.sqlite.query<{ page: number }, []>("SELECT (rootpage - 1) * (SELECT page_size FROM pragma_page_size) AS page FROM sqlite_master WHERE name = 'sqlite_autoindex_bookAuthors_1'").get()!.page
+  const file = join(s.configPath, 'absdatabase.sqlite')
+  const bytes = readFileSync(file)
+  bytes.fill(0xff, page, page + 100)
+  writeFileSync(file, bytes)
+  // Another connection's write makes the server's drop its cached pages.
+  const other = new Database(file)
+  other.run("UPDATE users SET lastSeen = lastSeen WHERE username = 'root'")
+  other.close()
+  const answer = await s.service.apply('r', 'asker')
+  expect(answer).toEqual({
+    ok: false,
+    status: 500,
+    message: 'Nothing was changed: the live database of this server is damaged, not the backup. To recover, stop the server, replace absdatabase.sqlite in the config folder with the absdatabase.sqlite from the backup (a zip file), and start the server.'
+  })
+  expect(s.temps()).toEqual([])
+  await Bun.sleep(5)
+  expect(s.emits()).toEqual([])
+})
+
+test.each(['cannot be made', 'is a file'])('a restored backup folder that %s is not taken over: the one in use stays, and the next start works', async (how) => {
+  let bad = ''
+  const s = await applySetup({ change: (db) => (setSetting(db, 'language', 'restored'), setSetting(db, 'backupPath', (bad = join(import.meta.dir, how === 'is a file' ? 'backup-service.test.ts' : 'backup-service.test.ts/x/backups')))) })
+  expect(await s.service.apply('r', 'asker')).toEqual({
+    ok: false,
+    status: 500,
+    message: `The backup was only partly restored. The database was restored, but this failed: backup folder ("${bad}" cannot be used here, still "${s.backupDir}"). See the server logs.`
+  })
+  expect(s.deps.settings.serverSettings).toMatchObject({ language: 'restored', backupPath: s.backupDir })
+  await s.deps.settings.load() // saved, not only in memory
+  expect(s.service.backupPath()).toBe(s.backupDir)
+  await s.service.start()
+  expect(s.ids()).toEqual(['r'])
+})
+
+test('a restored backup folder that can be made is taken over', async () => {
+  let path = ''
+  const s = await applySetup({ change: (db) => setSetting(db, 'backupPath', (path = join(dirname(db.filename), 'moved/backups'))) })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
+  expect(s.service.backupPath()).toBe(path)
+  expect(existsSync(path)).toBe(true)
+})
+
+test('with the real watcher and crons: both follow the restored libraries', async () => {
+  const s = await applySetup({ change: (db) => (db.run("DELETE FROM libraries WHERE mediaType = 'podcast'"), db.run("UPDATE libraries SET name = 'restored', settings = json_set(settings, '$.autoScanCronExpression', '1 2 3 4 *')"), db.run('UPDATE libraryFolders SET path = ?', [join(dirname(db.filename), 'media')])) })
+  const media = join(s.configPath, 'media')
+  mkdirSync(media)
+  s.deps.sqlite.run('UPDATE libraryFolders SET path = ?', [s.backupDir])
+  const ctx = { ...s.deps, ports: () => s.ports, deps: () => s.deps } as unknown as PortContext
+  const [watcher, cron] = [new WatcherService(ctx), new CronService(ctx)]
+  Object.assign(s.ports, { watcher, cron })
+  await cron.start()
+  await watcher.start()
+  try {
+    const watched = () => (watcher as unknown as { libraryWatchers: { name: string; paths: string[] }[] }).libraryWatchers.map((w) => [w.name, w.paths])
+    const scans = () => (cron as unknown as { libraryScanCrons: { expression: string }[] }).libraryScanCrons.map((c) => c.expression)
+    expect([watched().length, scans()]).toEqual([2, []])
+    expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
+    expect(watched()).toEqual([['restored', [media]]])
+    expect(scans()).toEqual(['1 2 3 4 *'])
+    expect(errorLines()).toEqual([])
+  } finally {
+    await watcher.stop()
+    await cron.stop()
+  }
 })
