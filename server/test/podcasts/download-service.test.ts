@@ -69,7 +69,7 @@ type Run = number | 'hang'
  * The service on recording ports, a fake runner scripted by `runs` (default: exit 0) and scripted `addDownloadedEpisode` answers
  * (default: true). Requests are guarded, with `fetchHooks` letting the loopback stub through.
  */
-function setup(script: { runs?: Run[]; added?: (boolean | Error | Promise<boolean>)[] } = {}) {
+function setup(script: { runs?: Run[]; added?: (boolean | Error | Promise<boolean>)[]; onExit?: () => void } = {}) {
   const { ports, calls } = recordingPorts()
   const runs: { target: string; callsBefore: number; aborted: boolean }[] = []
   const adds: { target: string; content: string }[] = []
@@ -86,6 +86,7 @@ function setup(script: { runs?: Run[]; added?: (boolean | Error | Promise<boolea
       }
       await new Response(opts.stdin).text().catch(() => '') // ffmpeg takes a broken stdin for the end of the input
       await writeFile(run.target, 'tagged')
+      script.onExit?.()
       return { code: outcome, signal: null, killed: false, stderrTail: [] }
     }
   }
@@ -481,6 +482,31 @@ describe('stop', () => {
     await until(() => t.adds.length === 1)
     setTimeout(() => adding.resolve(true), 100)
     await expectQuietStop(t)
+  })
+
+  test.each([
+    ['tagged', 0],
+    ['untagged', 1]
+  ])('a complete %s file stays when the stop cuts the adding of the episode', async (_name, code) => {
+    const adding = Promise.withResolvers<boolean>()
+    const t = setup({ runs: [code], added: [adding.promise] })
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One')])
+    await until(() => t.adds.length === 1)
+    setTimeout(() => adding.resolve(false), 50)
+    await expectQuietStop(t)
+    expect(await readdir(item.path!)).toEqual(['One.mp3'])
+  })
+
+  test('a complete tagged file stays when the stop comes as ffmpeg finishes', async () => {
+    let stopping: Promise<void> | undefined
+    const t = setup({ onExit: () => (stopping = t.service.stop()) })
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One')])
+    await until(() => stopping !== undefined)
+    await stopping
+    expect(t.adds).toEqual([])
+    expect(await readdir(item.path!)).toEqual(['One.mp3'])
   })
 
   test('an idle service starts and stops at once', async () => {

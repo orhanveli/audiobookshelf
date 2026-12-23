@@ -234,8 +234,8 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     const tagged = await downloadPodcastEpisode(dl, deps().media, net, signal)
     if (tagged.success && (await this.addOrRemove(dl))) return true
     if (tagged.isRequestError) return false // nothing was written
-    // Stopping: the abort is not a failed download, so no retry
-    if (this.stopped) return this.removeOnStop(dl)
+    // Stopping: the abort is not a failed download, so no retry; a complete file stays for the next scan
+    if (this.stopped) return tagged.success ? false : this.removeOnStop(dl)
 
     // ffmpeg or ffprobe failed: the feed may have the wrong extension or file type (legacy issue #3837), or ffmpeg wrote no streams
     logger.info('[PodcastManager] Retrying episode download without tagging')
