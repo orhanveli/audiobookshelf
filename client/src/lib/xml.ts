@@ -15,6 +15,6 @@ function fieldsOf(parent: Element): XmlJson {
  * `$xmlToJson` pattern: that backtracks exponentially, so a comic's ComicInfo.xml could hang the tab.
  */
 export function xmlToJson(xml: string): XmlJson {
-  const doc = new DOMParser().parseFromString(xml, 'text/xml')
+  const doc = new DOMParser().parseFromString(xml.trimStart(), 'text/xml')
   return doc.querySelector('parsererror') ? {} : fieldsOf(doc.documentElement)
 }

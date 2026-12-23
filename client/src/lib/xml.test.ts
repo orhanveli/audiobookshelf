@@ -24,6 +24,10 @@ test('a field with elements in it is an object; a text of several lines is kept'
   expect(xmlToJson('<a><b><c>1</c><d>2</d></b><e>x\ny</e></a>')).toEqual({ b: { c: '1', d: '2' }, e: 'x\ny' })
 })
 
+test('white space before the XML declaration does not matter', () => {
+  expect(xmlToJson('\n <?xml version="1.0"?><a><b>1</b></a>')).toEqual({ b: '1' })
+})
+
 test('something that is not XML has no fields', () => {
   for (const text of ['', 'plain text', '<a><b>1</a>']) expect(xmlToJson(text)).toEqual({})
 })
