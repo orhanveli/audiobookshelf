@@ -3,15 +3,13 @@ import { mkdir } from 'node:fs/promises'
 import { libraryItems, type LibraryFolderRow } from '../db/schema'
 import { logger } from '../lib/logger'
 import { getPodcastFeed } from '../lib/podcast-feed'
+import { untilAborted } from '../lib/until-aborted'
 import { removeEmptyCreatedDirectories, sanitizeFilename } from '../lib/upload-path'
 import type { TaskString } from '../ports'
 import type { PortContext } from '../ports/context'
 import { getFileTimestampsWithIno } from '../scanner/file-utils'
-import { untilAborted } from './until-aborted'
 
 const LOG = '[PodcastManager] createPodcastsFromFeedUrls:'
-/** Legacy sends a count as a number; `TaskString` types texts only. */
-const countSubs = (n: number) => [n] as unknown as string[]
 
 /** The rows of a podcast just created. */
 interface CreatedPodcast {
@@ -28,7 +26,7 @@ export async function importPodcastsFromFeedUrls(ctx: PortContext, urls: string[
   const task = tasks.createAndAddTask(
     'opml-import',
     { text: 'OPML import', key: 'MessageTaskOpmlImport' },
-    { text: `Creating podcasts from ${urls.length} RSS feeds`, key: 'MessageTaskOpmlImportDescription', subs: countSubs(urls.length) },
+    { text: `Creating podcasts from ${urls.length} RSS feeds`, key: 'MessageTaskOpmlImportDescription', subs: [urls.length] },
     true
   )
   let added = 0
@@ -44,7 +42,7 @@ export async function importPodcastsFromFeedUrls(ctx: PortContext, urls: string[
       logger.error(`${LOG} Failed to import "${url}"`, error)
     }
   }
-  task.setFinished({ text: `Added ${added} podcasts`, key: 'MessageTaskOpmlImportFinished', subs: countSubs(added) })
+  task.setFinished({ text: `Added ${added} podcasts`, key: 'MessageTaskOpmlImportFinished', subs: [added] })
   tasks.taskFinished(task)
   logger.info(`${LOG} Finished OPML import. Created ${added} podcasts out of ${urls.length} RSS feed URLs`)
 }
@@ -112,7 +110,9 @@ async function createPodcast(ctx: PortContext, url: string, folder: LibraryFolde
         itunesPageUrl: '',
         itunesId: '',
         itunesArtistId: '',
-        language: ''
+        language: '',
+        // Legacy drops it, which shows the podcast to users without access to explicit content (porting/podcasts.md)
+        explicit: /^\s*(yes|true)\s*$/i.test(String(metadata.explicit))
       }
     }
     return { libraryItemId: ctx.deps().areas.podcasts.create.insertPodcast(media, folder, path, folderName, folderStats), image: metadata.image }
@@ -130,10 +130,9 @@ async function announcePodcast(ctx: PortContext, { libraryItemId, image }: Creat
   if (typeof image === 'string' && image.startsWith('http')) {
     try {
       // Podcast cover will always go into library item folder
-      const result = await untilAborted(items.uploadCoverFromUrl(item, image, true), signal)
-      if (!result) return // aborted
-      if ('error' in result) logger.error(`[PodcastManager] Download cover error from "${image}": ${result.error}`)
-      else await podcasts.create.addCoverFile(item, result.cover, '[PodcastManager]')
+      const result = await items.uploadCoverFromUrl(item, image, true, signal)
+      if ('cover' in result) await podcasts.create.addCoverFile(item, result.cover, '[PodcastManager]')
+      else if (!signal.aborted) logger.error(`[PodcastManager] Download cover error from "${image}": ${result.error}`)
     } catch (error) {
       logger.error(`[PodcastManager] Download cover error from "${image}"`, error)
     }

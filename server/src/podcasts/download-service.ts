@@ -8,6 +8,7 @@ import { pathExists } from '../lib/legacy-utils'
 import { logger } from '../lib/logger'
 import type { RssPodcastEpisode } from '../lib/podcast-feed'
 import type { SafeFetchHooks } from '../lib/safe-fetch'
+import { untilAborted } from '../lib/until-aborted'
 import { probe } from '../media/prober'
 import type { DownloadQueueDetails, EpisodeDownloadJSON, PodcastDownloadPort, TaskHandle } from '../ports'
 import type { PortContext } from '../ports/context'
@@ -21,7 +22,6 @@ import type { PodcastItem } from '../services/podcasts/check-new'
 import { downloadFile, downloadPodcastEpisode, type DownloadNet } from './download-episode'
 import { PodcastEpisodeDownload } from './episode-download'
 import { importPodcastsFromFeedUrls } from './opml-import'
-import { untilAborted } from './until-aborted'
 
 // Of the 10 s all services share (`SHUTDOWN_TIMEOUT_MS`): the partial file's removal, and all of `stop()`.
 const REMOVE_ON_STOP_MS = 2000

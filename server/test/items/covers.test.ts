@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
 import type http from 'node:http'
@@ -115,6 +115,75 @@ describe('CoverService.uploadCoverFromUrl', () => {
     const result = await covers.uploadCoverFromUrl({ id: ID, path: itemPath, isFile: true }, 'http://x/c.jpg')
     expect(result).toEqual({ cover: join(metadataPath, 'items', ID, 'cover.jpg') })
   })
+})
+
+describe('an aborted cover download', () => {
+  // `/stalled` sends headers and a part of the body, `/silent` nothing
+  const over = Promise.withResolvers<void>()
+  let stub: ReturnType<typeof Bun.serve>
+  beforeAll(() => {
+    stub = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch(req) {
+        if (new URL(req.url).pathname === '/silent') return over.promise.then(() => new Response('late'))
+        const part = new ReadableStream({
+          async start(out) {
+            out.enqueue(new Uint8Array(200_000).fill(1))
+            await over.promise
+            out.close()
+          }
+        })
+        return new Response(part, { headers: { 'content-type': 'image/jpeg' } })
+      }
+    })
+  })
+  afterAll(() => {
+    over.resolve()
+    return stub.stop(true)
+  })
+
+  function setup(disabled: boolean) {
+    const dir = mkdtempSync(join(tmpdir(), 'abs-cover-abort-'))
+    const covers = new CoverService({
+      db: {} as never,
+      config: { metadataPath: dir, ssrf: { disabled, whitelist: [], expProxySupport: false } },
+      settings: { serverSettings: {} as never },
+      cache: { purgeCoverCache: async () => {} },
+      ports: {} as never,
+      fetchHooks: { isBlocked: () => false }
+    })
+    const abort = new AbortController()
+    const download = (path: string) => covers.uploadCoverFromUrl({ id: ID, path: dir, isFile: false }, new URL(path, stub.url).href, true, abort.signal)
+    return { dir, abort, download }
+  }
+
+  for (const disabled of [false, true]) {
+    const mode = `request filter ${disabled ? 'off' : 'on'}`
+    test(`in the middle of the body: ends at once and leaves no file, also later (${mode})`, async () => {
+      const { dir, abort, download } = setup(disabled)
+      const result = download('/stalled')
+      while (!existsSync(join(dir, 'cover'))) await Bun.sleep(5)
+      await Bun.sleep(50) // the part is on its way to the disk
+      const start = Date.now()
+      abort.abort()
+      expect(await result).toEqual({ error: 'Failed to download image from url' })
+      expect(Date.now() - start).toBeLessThan(1000)
+      expect(readdirSync(dir)).toEqual([])
+      await Bun.sleep(100)
+      expect(readdirSync(dir)).toEqual([])
+    })
+
+    test(`before the answer: ends at once and keeps a file named cover that was there (${mode})`, async () => {
+      const { dir, abort, download } = setup(disabled)
+      writeFileSync(join(dir, 'cover'), 'mine')
+      const result = download('/silent')
+      await Bun.sleep(30)
+      abort.abort()
+      expect(await result).toEqual({ error: 'Failed to download image from url' })
+      expect(readdirSync(dir)).toEqual(['cover'])
+    })
+  }
 })
 
 describe('CacheManager author images', () => {

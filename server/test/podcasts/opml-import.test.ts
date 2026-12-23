@@ -24,7 +24,7 @@ const rss = (title: string, extra = '') => `<?xml version="1.0"?>
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>${title}${extra}
 <item><title>One</title><enclosure url="https://feed.test/1.mp3" type="audio/mpeg"/></item></channel></rss>`
 
-// `/feed?title=…&image=…` is a feed with that title; `/hang` does not answer until the test is over
+// `/feed?title=…&image=…` is a feed with that title; `/hang` does not answer until the test is over, `/stalled.jpg` sends a part of its body
 const requests: string[] = []
 let testOver = Promise.withResolvers<void>()
 let stub: ReturnType<typeof Bun.serve>
@@ -38,7 +38,7 @@ beforeAll(() => {
       const image = url.searchParams.get('image')
       switch (url.pathname) {
         case '/feed':
-          return new Response(rss(`<title><![CDATA[${url.searchParams.get('title')}]]></title>`, image ? `<itunes:image href="${new URL(image, url).href}"/>` : ''))
+          return new Response(rss(`<title><![CDATA[${url.searchParams.get('title')}]]></title>`, `${image ? `<itunes:image href="${new URL(image, url).href}"/>` : ''}<itunes:explicit>${url.searchParams.get('explicit') ?? 'no'}</itunes:explicit>`))
         case '/untitled':
           return new Response(rss(''))
         case '/full':
@@ -49,6 +49,17 @@ beforeAll(() => {
           return new Response(COVER, { headers: { 'content-type': 'image/jpeg' } })
         case '/hang':
           return testOver.promise.then(() => new Response('late', { status: 500 }))
+        case '/stalled.jpg': {
+          const part = new ReadableStream({
+            async start(out) {
+              out.enqueue(COVER)
+              out.enqueue(new Uint8Array(200_000))
+              await testOver.promise
+              out.close()
+            }
+          })
+          return new Response(part, { headers: { 'content-type': 'image/jpeg' } })
+        }
         default:
           return new Response('nope', { status: 500 })
       }
@@ -163,13 +174,27 @@ describe('importPodcastsFromFeedUrls', () => {
       itunesId: '',
       itunesArtistId: '',
       language: '',
-      explicit: false, // legacy does not pass the feed's on
+      explicit: true,
       autoDownloadEpisodes: true,
       autoDownloadSchedule: '0 * * * *',
       maxEpisodesToKeep: 0,
       maxNewEpisodesToDownload: 3,
       podcastEpisodes: []
     })
+  })
+
+  test.each([
+    ['yes', true],
+    ['True', true],
+    [' YES ', true],
+    ['no', false],
+    ['false', false],
+    ['clean', false],
+    ['', false]
+  ])('itunes:explicit "%s" is stored as %p', async (explicit, stored) => {
+    const t = await setup()
+    await t.run([`${feedUrl('Rated')}&explicit=${encodeURIComponent(explicit)}`])
+    expect((await t.added()).map((item) => item.media.explicit)).toEqual([stored])
   })
 
   test('item_added carries the created item, and only an auto download podcast goes to the cron', async () => {
@@ -333,6 +358,38 @@ describe('createPodcastsFromFeedUrls and stop()', () => {
 
     t.service.createPodcastsFromFeedUrls([feedUrl('Late')], t.folder, false)
     expect(t.tasks('task_started')).toHaveLength(1)
+  })
+
+  test('a stop in the middle of a cover leaves the podcast without a cover and no file of it', async () => {
+    const t = await setup()
+    const folder = join(t.dir, 'Half')
+    t.service.createPodcastsFromFeedUrls([feedUrl('Half', '/stalled.jpg')], t.folder, false)
+    while (!existsSync(join(folder, 'cover'))) await Bun.sleep(5)
+    const start = Date.now()
+    await t.service.stop()
+    expect(Date.now() - start).toBeLessThan(1000)
+    expect(t.result()).toEqual(['Added 1 podcasts'])
+    await Bun.sleep(100) // nothing writes it again
+    expect(readdirSync(folder)).toEqual([])
+    expect((await t.added()).map((item) => [item.media.coverPath, item.libraryFiles])).toEqual([[null, []]])
+  })
+
+  test('a cover that is complete when the stop comes is saved with the podcast', async () => {
+    const t = await setup()
+    const { items } = t.deps.areas
+    const upload = items.uploadCoverFromUrl
+    let stopping: Promise<void> | undefined
+    spyOn(items, 'uploadCoverFromUrl').mockImplementation(async (...args) => {
+      const result = await upload(...args)
+      stopping = t.service.stop()
+      return result
+    })
+    t.service.createPodcastsFromFeedUrls([feedUrl('Whole', '/cover.jpg')], t.folder, false)
+    while (!stopping) await Bun.sleep(5)
+    await stopping
+    const cover = join(t.dir, 'Whole', 'cover.jpg')
+    expect((await t.added()).map((item) => [item.media.coverPath, item.libraryFiles!.length])).toEqual([[cover, 1]])
+    expect(t.itemCalls()).toEqual([])
   })
 
   test('a stop while the folder is created writes no rows and leaves no folder', async () => {

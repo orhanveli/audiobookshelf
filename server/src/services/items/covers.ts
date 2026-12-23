@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, open, readdir, rename, stat, unlink } from 'node:fs/promises'
+import { mkdir, open, readdir, rename, rm, stat, unlink } from 'node:fs/promises'
 import { basename, extname, join, posix } from 'node:path'
 import { eq } from 'drizzle-orm'
 import type { AppConfig } from '../../config'
@@ -12,6 +12,7 @@ import { canUpload } from '../../auth/item-access'
 import imageType from '../../lib/image-type.cjs'
 import { logger } from '../../lib/logger'
 import { safeFetchOk, type SafeFetchHooks } from '../../lib/safe-fetch'
+import { untilAborted } from '../../lib/until-aborted'
 import type { Plan3Ports } from '../../ports'
 import type { CacheManager } from '../cache-manager'
 import { isPodcastMedia, type LibraryItemExpanded } from '../library-items'
@@ -153,15 +154,15 @@ export class CoverService {
    * `downloadCoverFromUrlNew`: `<dir>/cover` from the url (`downloadImageFile`), checked, then renamed to `cover.<ext>`. `<dir>` is the
    * item folder with `storeCoverWithItem` or `forceLibraryItemFolder` (and a path), else `<METADATA>/items/<id>`.
    */
-  async downloadCoverFromUrlNew(url: string, libraryItemId: string, libraryItemPath: string | null, forceLibraryItemFolder = false): Promise<CoverResult> {
+  async downloadCoverFromUrlNew(url: string, libraryItemId: string, libraryItemPath: string | null, forceLibraryItemFolder = false, signal?: AbortSignal): Promise<CoverResult> {
     try {
       const dir = (this.deps.settings.serverSettings.storeCoverWithItem || forceLibraryItemFolder) && libraryItemPath ? libraryItemPath : posix.join(this.deps.config.metadataPath, 'items', libraryItemId)
       await mkdir(dir, { recursive: true })
       const tempPath = posix.join(dir, 'cover')
       try {
-        await this.downloadImageFile(url, tempPath)
+        await this.downloadImageFile(url, tempPath, signal)
       } catch (error) {
-        logger.error(`[CoverManager] Download image file failed for "${url}"`, error)
+        if (!signal?.aborted) logger.error(`[CoverManager] Download image file failed for "${url}"`, error)
         return { error: 'Failed to download image from url' }
       }
       const type = await this.checkFileIsValidImage(tempPath, true)
@@ -180,17 +181,25 @@ export class CoverService {
 
   /**
    * `fileUtils.downloadImageFile`: `safeFetchOk` (axios' non-2xx rejection); the content type must be `image/*`
-   * but not svg. Also used by `AuthorService.saveAuthorImage`.
+   * but not svg. Also used by `AuthorService.saveAuthorImage`. An abort of `signal` rejects and removes what was written.
    */
-  async downloadImageFile(url: string, path: string): Promise<void> {
+  async downloadImageFile(url: string, path: string, signal?: AbortSignal): Promise<void> {
     logger.debug(`[fileUtils] Downloading file to ${path}`)
-    const response = await safeFetchOk(url, { timeoutMs: 30000, headers: { 'User-Agent': USER_AGENT } }, this.deps.config.ssrf, this.deps.fetchHooks)
+    const request = safeFetchOk(url, { timeoutMs: 30000, headers: { 'User-Agent': USER_AGENT }, signal }, this.deps.config.ssrf, this.deps.fetchHooks)
+    const response = signal ? await untilAborted(request, signal) : await request // a DNS lookup cannot be aborted
+    if (!response) throw signal!.reason
     const contentType = response.headers.get('content-type')
     if (!contentType?.startsWith('image/') || contentType === 'image/svg+xml') {
       await response.body?.cancel()
       throw new Error(`Invalid content type "${contentType || ''}"`)
     }
-    await Bun.write(path, response)
+    try {
+      await Bun.write(path, response)
+      signal?.throwIfAborted()
+    } catch (error) {
+      if (signal?.aborted) await rm(path, { force: true })
+      throw error
+    }
   }
 
   /**
@@ -198,9 +207,9 @@ export class CoverService {
    * `forceLibraryItemFolder` (A6's podcast create, legacy `downloadCoverFromUrlNew(url, id, path, true)`) the item folder is used
    * whatever `storeCoverWithItem` says.
    */
-  uploadCoverFromUrl(item: Pick<LibraryItemExpanded, 'id' | 'path' | 'isFile'>, url: string, forceLibraryItemFolder = false): Promise<CoverResult> {
-    if (forceLibraryItemFolder) return this.downloadCoverFromUrlNew(url, item.id, item.path, true)
-    return this.downloadCoverFromUrlNew(url, item.id, item.isFile ? null : item.path)
+  uploadCoverFromUrl(item: Pick<LibraryItemExpanded, 'id' | 'path' | 'isFile'>, url: string, forceLibraryItemFolder = false, signal?: AbortSignal): Promise<CoverResult> {
+    if (forceLibraryItemFolder) return this.downloadCoverFromUrlNew(url, item.id, item.path, true, signal)
+    return this.downloadCoverFromUrlNew(url, item.id, item.isFile ? null : item.path, false, signal)
   }
 
   /**
