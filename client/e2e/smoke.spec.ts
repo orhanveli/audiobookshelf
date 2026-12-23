@@ -60,7 +60,12 @@ test('browse: home shelves, the book library bookshelf, an item', async ({ page 
   await expect(page.getByText('Recently Added').first()).toBeVisible()
   await page.getByRole('link', { name: 'import_contacts Library', exact: true }).click()
   await page.waitForURL(app(`/library/${BOOK_LIBRARY}/bookshelf`))
-  await page.locator('[id^="book-card-"]').filter({ hasText: 'Book Solo' }).first().click()
+  // The home shelves stay up for a moment after the URL changes: only the library bookshelf has #shelf-N rows.
+  const card = page.locator('[id^="shelf-"] [id^="book-card-"]').filter({ hasText: 'Book Solo' })
+  // Hovering shows the Play button over the card's centre, so a click there plays the book: click the title.
+  await card.hover()
+  await expect(card.getByTestId('playButton')).toBeVisible()
+  await card.getByTestId('title').click()
   await page.waitForURL(/\/item\//)
   await expect(page.getByRole('heading', { name: 'Book Solo' }).first()).toBeVisible()
 })
