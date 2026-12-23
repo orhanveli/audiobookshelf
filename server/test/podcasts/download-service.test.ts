@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { logger } from '../../src/lib/logger'
 import type { FfmpegResult, FfmpegRunOptions } from '../../src/media/ffmpeg'
 import type { PortContext } from '../../src/ports/context'
@@ -9,7 +9,7 @@ import { PodcastDownloadService } from '../../src/podcasts/download-service'
 import type { PodcastEpisodeDownload } from '../../src/podcasts/episode-download'
 import type { LibraryItemExpanded } from '../../src/services/library-items'
 import { recordingPorts } from '../helpers/recording-ports'
-import { podcastItem, rssEpisode } from './download-fixtures'
+import { brokenFeed, podcastItem, rssEpisode } from './download-fixtures'
 
 const requests: string[] = []
 let feed: ReturnType<typeof Bun.serve>
@@ -81,7 +81,7 @@ function setup(script: { runs?: Run[]; added?: (boolean | Error | Promise<boolea
         run.aborted = true
         return { code: null, signal: 'SIGKILL', killed: true, stderrTail: [] }
       }
-      await new Response(opts.stdin).text()
+      await new Response(opts.stdin).text().catch(() => '') // ffmpeg takes a broken stdin for the end of the input
       await writeFile(run.target, 'tagged')
       return { code: outcome, signal: null, killed: false, stderrTail: [] }
     }
@@ -298,6 +298,21 @@ describe('download', () => {
     expect(requests).toEqual(['/404.mp3', '/404.mp3', '/2.mp3']) // the two User-Agents, no untagged retry
     expect(t.finishedTasks()).toMatchObject([{ isFailed: true, errorKey: 'MessageTaskFailed' }, { isFailed: false }])
     expect(t.emitted('episode_download_finished')).toMatchObject([{ failed: true }, { failed: false }])
+  })
+
+  test('a download that breaks off adds no episode and fails, then the next one starts (upstream #5043)', async () => {
+    const broken = await brokenFeed()
+    try {
+      const t = setup()
+      const cut = rssEpisode({ title: 'One', enclosure: { url: broken.url('/dropped.mp3') } })
+      t.service.downloadEpisodes(await tempItem(), [cut, episode('/2.mp3', 'Two')])
+      await t.idle()
+      expect(t.adds.map((a) => basename(a.target))).toEqual(['Two.mp3'])
+      expect(t.finishedTasks()).toMatchObject([{ isFailed: true, errorKey: 'MessageTaskFailed' }, { isFailed: false }])
+      expect(t.emitted('episode_download_finished')).toMatchObject([{ failed: true }, { failed: false }])
+    } finally {
+      broken.stop()
+    }
   })
 
   test('an unexpected throw is logged, fails that download and does not block the queue', async () => {

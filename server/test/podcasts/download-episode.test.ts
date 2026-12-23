@@ -8,7 +8,7 @@ import * as safeFetchModule from '../../src/lib/safe-fetch'
 import { FfmpegRunner, parseProgress, type FfmpegResult, type FfmpegRunOptions } from '../../src/media/ffmpeg'
 import { downloadFile, downloadPodcastEpisode, episodeDownloadArgs, type DownloadNet } from '../../src/podcasts/download-episode'
 import { PodcastEpisodeDownload } from '../../src/podcasts/episode-download'
-import { podcastItem, rssEpisode } from './download-fixtures'
+import { brokenFeed, podcastItem, rssEpisode, type BrokenFeed } from './download-fixtures'
 import { legacyEpisodeDownloadArgs } from './legacy-ffmpeg-args'
 
 const UA_ITMS = 'audiobookshelf (+https://audiobookshelf.org; like iTMS)'
@@ -258,6 +258,44 @@ describe('downloadFile', () => {
       pausing.stop(true)
     }
   })
+})
+
+describe('a download that breaks off (upstream #5043, #4820)', () => {
+  let raw: BrokenFeed
+  beforeAll(async () => void (raw = await brokenFeed()))
+  afterAll(() => raw.stop())
+  /** ffmpeg takes a broken stdin for the end of the input and exits 0. */
+  const tolerant = () =>
+    ({
+      async ffmpeg(_args: string[], opts: FfmpegRunOptions): Promise<FfmpegResult> {
+        await new Response(opts.stdin).arrayBuffer().catch(() => {})
+        return { code: 0, signal: null, killed: false, stderrTail: [] }
+      }
+    }) as unknown as FfmpegRunner
+  const modes = [['guarded', GUARDED_PUBLIC], ['filter off', OPEN]] as const
+
+  for (const [mode, net] of modes) {
+    test.each(['/dropped.mp3', '/reset.mp3', '/stalled.mp3', '/chunked-dropped.mp3'])(`%s is a failed download although ffmpeg exits 0 (${mode})`, async (path) => {
+      const error = spyOn(logger, 'error').mockImplementation(() => {})
+      try {
+        const dl = download(path, { enclosure: { url: raw.url(path) } })
+        expect(await downloadPodcastEpisode(dl, tolerant(), { ...net, podcastDownloadTimeout: 300 })).toEqual({ success: false })
+        expect(error.mock.calls.map((c) => c[0])).toEqual([expect.stringMatching(/^\[FfmpegHelpers\] downloadPodcastEpisode: Error Error: Input stream error: ./)])
+      } finally {
+        error.mockRestore()
+      }
+    })
+
+    // The end of the connection is the end of such a body, so a break cannot be told from the end; a surplus is never read
+    test.each(['/no-length.mp3', '/short-length.mp3'])(`%s ends without an error: complete (${mode})`, async (path) => {
+      expect(await downloadPodcastEpisode(download(path, { enclosure: { url: raw.url(path) } }), tolerant(), net)).toEqual({ success: true })
+    })
+
+    test.each(['/dropped.mp3', '/reset.mp3', '/chunked-dropped.mp3'])(`the untagged retry rejects %s (${mode})`, async (path) => {
+      const target = join(await mkdtemp(join(tmpdir(), 'abs-dl-')), 'x.mp3')
+      expect(await downloadFile(raw.url(path), target, net).catch((e) => e)).toBeInstanceOf(Error)
+    })
+  }
 })
 
 describe('real run', () => {

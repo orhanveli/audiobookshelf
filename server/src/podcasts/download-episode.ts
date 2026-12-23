@@ -57,9 +57,28 @@ export function episodeDownloadArgs(dl: PodcastEpisodeDownload): string[] {
   return ['-i', 'pipe:0', '-y', '-loglevel', 'debug', '-c:a', 'copy', '-map', '0:a', '-metadata', 'podcast=1', ...metadata, dl.targetPath]
 }
 
+/** `body` unchanged, with `onError` told when reading it fails: ffmpeg takes a stdin that breaks off for the end of the input and exits 0. */
+function reportErrors(body: ReadableStream<Uint8Array>, onError: (error: unknown) => void): ReadableStream<Uint8Array> {
+  const reader = body.getReader()
+  return new ReadableStream<Uint8Array>({
+    async pull(out) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) out.close()
+        else out.enqueue(value)
+      } catch (error) {
+        onError(error)
+        throw error
+      }
+    },
+    cancel: (reason) => reader.cancel(reason)
+  })
+}
+
 /**
  * Legacy `ffmpegHelpers.downloadPodcastEpisode` (`:107-232`): the two User-Agents in turn (a request error on both answers
- * `isRequestError`, never retried), then ffmpeg copies the body from stdin with the tags. Never rejects.
+ * `isRequestError`, never retried), then ffmpeg copies the body from stdin with the tags. A body that breaks off or stalls is a
+ * failed download whatever ffmpeg answers. Never rejects.
  * `signal` aborts the request and the ffmpeg run (the server stopping); once aborted no further User-Agent is tried.
  */
 export async function downloadPodcastEpisode(dl: PodcastEpisodeDownload, runner: FfmpegRunner, net: DownloadNet, signal?: AbortSignal): Promise<{ success: boolean; isRequestError?: true }> {
@@ -82,10 +101,11 @@ export async function downloadPodcastEpisode(dl: PodcastEpisodeDownload, runner:
 
   const finalSizeInBytes = Number(dl.rssPodcastEpisode.enclosure?.length || 0)
   const stderrLines: string[] = []
+  let streamError: Error | undefined
   try {
     const result = await runner.ffmpeg(episodeDownloadArgs(dl), {
       signal,
-      stdin: response.body ?? undefined,
+      stdin: response.body ? reportErrors(response.body, (error) => (streamError = error as Error)) : undefined,
       onStderrLine: (line) => stderrLines.push(line),
       onStart: (cmd) => logger.debug(`[FfmpegHelpers] downloadPodcastEpisode: Cmd: ${cmd}`),
       onProgress: (progress) => {
@@ -96,11 +116,11 @@ export async function downloadPodcastEpisode(dl: PodcastEpisodeDownload, runner:
         logger.debug(`[FfmpegHelpers] downloadPodcastEpisode: Progress estimate ${progressPercent.toFixed(0)}% (${progress.targetSize || 'N/A'} KB) for "${dl.url}"`)
       }
     })
-    if (result.code === 0 && !result.killed) {
+    if (result.code === 0 && !result.killed && !streamError) {
       logger.debug(`[FfmpegHelpers] downloadPodcastEpisode: Complete`)
       return { success: true }
     }
-    logger.error(`[FfmpegHelpers] downloadPodcastEpisode: Error ${fluentError(result)}`)
+    logger.error(`[FfmpegHelpers] downloadPodcastEpisode: Error ${streamError && !result.killed ? `Error: Input stream error: ${streamError.message}` : fluentError(result)}`)
   } catch (error) {
     logger.error(`[FfmpegHelpers] downloadPodcastEpisode: Error ${error}`)
   } finally {
