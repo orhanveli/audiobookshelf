@@ -16,7 +16,7 @@ export interface DownloadNet {
 const USER_AGENTS = ['audiobookshelf (+https://audiobookshelf.org; like iTMS)', 'audiobookshelf (+https://audiobookshelf.org)']
 const MAX_TAG_LENGTH = 10000
 
-/** The ffmpeg arguments legacy's fluent command produces for this download, input `pipe:0` (`ffmpegHelpers.js:153-196`). */
+/** The ffmpeg arguments legacy's fluent command produces for this download plus `album_artist`, input `pipe:0` (`ffmpegHelpers.js:153-196`). */
 export function episodeDownloadArgs(dl: PodcastEpisodeDownload): string[] {
   const podcast = dl.libraryItem.media as PodcastExpanded
   const ep = dl.rssPodcastEpisode
@@ -25,6 +25,7 @@ export function episodeDownloadArgs(dl: PodcastEpisodeDownload): string[] {
     'album-sort': podcast.title,
     artist: podcast.author,
     'artist-sort': podcast.author,
+    album_artist: podcast.author, // not in legacy: other media servers group by it (upstream #5886)
     comment: ep.description,
     subtitle: ep.subtitle,
     disc: ep.season,

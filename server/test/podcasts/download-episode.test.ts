@@ -64,23 +64,31 @@ function fakeRunner(result: Partial<FfmpegResult> = {}, stderr: string[] = []) {
   return { runner, runs }
 }
 
-describe('episodeDownloadArgs equals legacy\'s fluent arguments', () => {
+/** Legacy's arguments with this server's one addition, `album_artist` after `artist-sort` (upstream #5886). */
+function expectedArgs(dl: PodcastEpisodeDownload): string[] {
+  const args = legacyEpisodeDownloadArgs(dl)
+  const artistSort = args.find((arg) => arg.startsWith('artist-sort='))
+  if (artistSort) args.splice(args.indexOf(artistSort) + 1, 0, '-metadata', artistSort.replace('artist-sort', 'album_artist'))
+  return args
+}
+
+describe('episodeDownloadArgs equals legacy\'s fluent arguments plus album_artist', () => {
   test('a full episode: every tag, genres joined with ;', () => {
     const dl = download('/a.mp3')
-    expect(episodeDownloadArgs(dl)).toEqual(legacyEpisodeDownloadArgs(dl))
+    expect(episodeDownloadArgs(dl)).toEqual(expectedArgs(dl))
     expect(episodeDownloadArgs(dl)).toContain('genre=A;B')
   })
   test('an episode with no optional fields: only truthy tags, in legacy\'s key order', () => {
     const bare = { title: 'T', enclosure: { url: 'https://feed.test/x.mp3' } } as never
     const dl = PodcastEpisodeDownload.create(bare, podcastItem({ author: null, genres: [], language: null, itunesId: null, podcastType: null }), false, null)
-    expect(episodeDownloadArgs(dl)).toEqual(legacyEpisodeDownloadArgs(dl))
+    expect(episodeDownloadArgs(dl)).toEqual(expectedArgs(dl))
   })
   test('a description of 10 001 characters is trimmed to 10 000 with legacy\'s warning', () => {
     const warn = spyOn(logger, 'warn').mockImplementation(() => {})
     try {
       const dl = download('/a.mp3', { description: 'x'.repeat(10001) })
       const args = episodeDownloadArgs(dl)
-      expect(args).toEqual(legacyEpisodeDownloadArgs(dl))
+      expect(args).toEqual(expectedArgs(dl))
       expect(args).toContain(`comment=${'x'.repeat(10000)}`)
       expect(warn.mock.calls).toEqual([['[ffmpegHelpers] Episode download tag "comment" is too long (10001 characters) - trimming it down']])
     } finally {
@@ -89,7 +97,7 @@ describe('episodeDownloadArgs equals legacy\'s fluent arguments', () => {
   })
   test('a title with quotes, non-ASCII, # and a dash, in a folder starting with -', () => {
     const dl = download('/a.mp3', { title: "it's ü #1 -x" }, podcastItem({}, '/podcasts/-Show'))
-    expect(episodeDownloadArgs(dl)).toEqual(legacyEpisodeDownloadArgs(dl))
+    expect(episodeDownloadArgs(dl)).toEqual(expectedArgs(dl))
     expect(episodeDownloadArgs(dl).at(-1)).toBe("/podcasts/-Show/it's ü #1 -x.mp3")
   })
 })
@@ -307,6 +315,6 @@ describe('real run', () => {
     const dl = download('/tiny.mp3', {}, podcastItem({}, dir))
     expect(await downloadPodcastEpisode(dl, runner, OPEN)).toEqual({ success: true })
     const probe = (await runner.ffprobeJson(dl.targetPath)) as { format: { tags: Record<string, string> } }
-    expect(probe.format.tags).toMatchObject({ album: 'Show', artist: 'Host', title: 'Episode 1', podcast: '1' })
+    expect(probe.format.tags).toMatchObject({ album: 'Show', artist: 'Host', album_artist: 'Host', title: 'Episode 1', podcast: '1' })
   }, 20000) // the first exec of a freshly copied ffmpeg binary on macOS (Gatekeeper scan) took over 5 s once; CI is Linux
 })
