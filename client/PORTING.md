@@ -442,6 +442,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | Where | Legacy | Here | Why |
 | --- | --- | --- | --- |
 | `components/app/BookShelfCategorized.tsx` without shelves (upstream #5818) | "Library is empty!" with the scanner buttons whenever `/personalized` returns no shelf, which for podcasts also happens once everything is older than 60 days | Only when `GET /api/libraries/:id/items?limit=1` counts no item; else a line and a button to the library (new text `MessageLibraryHomeNothingNew`) | A full library looked lost |
+| Links to other sites (`lib/external-links.ts`, upstream #4560) | Links in show notes, descriptions, the changelog and the login message open in the same tab, unless the stored HTML names a target | Every link to another origin opens in a new tab with `noopener`; time markers, app links and `mailto:` are unchanged | A click stopped playback |
 
 ## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
 
