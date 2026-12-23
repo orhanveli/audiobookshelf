@@ -13,12 +13,16 @@ async function app(opts: { env?: Record<string, string>; before?: (sqlite: impor
   const { app, deps } = await makeApp({ ports, env: opts.env })
   opts.before?.(deps.sqlite)
   const { user } = (await (await login(app, 'admin')).json()) as { user: { accessToken: string; id: string } }
-  const request = (method: string, path: string, init: { body?: unknown; form?: FormData } = {}) =>
-    app.request(`${BASE}/api${path}`, {
-      method,
-      headers: { authorization: `Bearer ${user.accessToken}`, ...(init.form ? {} : { 'content-type': 'application/json' }) },
-      body: init.form ?? (init.body === undefined ? undefined : JSON.stringify(init.body))
-    })
+  const request = (method: string, path: string, init: { body?: unknown; form?: FormData; server?: { timeout: (request: Request, seconds: number) => void } } = {}) =>
+    app.request(
+      `${BASE}/api${path}`,
+      {
+        method,
+        headers: { authorization: `Bearer ${user.accessToken}`, ...(init.form ? {} : { 'content-type': 'application/json' }) },
+        body: init.form ?? (init.body === undefined ? undefined : JSON.stringify(init.body))
+      },
+      init.server && { server: init.server }
+    )
   const itemId = (title: string) => deps.sqlite.query<{ id: string }, [string]>('SELECT li.id FROM libraryItems li JOIN books b ON b.id = li.mediaId WHERE b.title = ?').get(title)!.id
   const unhandled = () => logs.error.mock.calls.some((args) => String(args[1]).includes('Unhandled error'))
   return { deps, ports, calls, request, itemId, unhandled, adminId: user.id }
@@ -43,6 +47,28 @@ describe('backups', () => {
     expect(create).toHaveBeenCalledTimes(2)
   })
 
+  test('POST /backups lifts the idle timeout before create(): nothing is sent while a long backup runs', async () => {
+    const { ports, request } = await app()
+    const order: unknown[] = []
+    spyOn(ports.backups, 'create').mockImplementation(() => (order.push('create'), Promise.resolve({ ok: true, value: [] })))
+    const server = { timeout: (req: Request, seconds: number) => void order.push([new URL(req.url).pathname, seconds]) }
+    expect((await request('POST', '/backups', { server })).status).toBe(200)
+    expect(order).toEqual([[`${BASE}/api/backups`, 0], 'create'])
+  })
+
+  test('GET /backups/:id/apply lifts the idle timeout before apply(), and only for an admin', async () => {
+    const { ports, request, deps } = await app()
+    const order: unknown[] = []
+    spyOn(ports.backups, 'list').mockReturnValue([backup('b1', '/b/x')])
+    spyOn(ports.backups, 'apply').mockImplementation(() => (order.push('apply'), Promise.resolve({ ok: true, value: undefined })))
+    const server = { timeout: (req: Request, seconds: number) => void order.push([new URL(req.url).pathname, seconds]) }
+    expect((await request('GET', '/backups/b1/apply', { server })).status).toBe(200)
+    expect(order).toEqual([[`${BASE}/api/backups/b1/apply`, 0], 'apply'])
+    deps.sqlite.run("UPDATE users SET type = 'user' WHERE username = 'admin'")
+    expect((await request('GET', '/backups/b1/apply', { server })).status).toBe(403)
+    expect(order).toHaveLength(2)
+  })
+
   test('DELETE, download and apply find the backup in the list; download sends the file with legacy raw Content-disposition', async () => {
     const { deps, ports, request } = await app()
     const file = join(deps.config.metadataPath, 'x.audiobookshelf')
@@ -58,7 +84,7 @@ describe('backups', () => {
     expect([download.status, download.headers.get('content-disposition'), await download.text()]).toEqual([200, `attachment; filename=${entry.filename}`, 'zip'])
     const applied = await request('GET', `/backups/${entry.id}/apply`)
     expect([applied.status, await applied.text()]).toEqual([500, 'Invalid backup file. Does not include absdatabase.sqlite.'])
-    expect(apply).toHaveBeenCalledWith(entry.id)
+    expect(apply).toHaveBeenCalledWith(entry.id, expect.any(String))
     expect(await (await request('DELETE', `/backups/${entry.id}`)).json()).toEqual({ backups: [entry] })
     expect(remove).toHaveBeenCalledWith(entry.id)
   })
@@ -80,6 +106,20 @@ describe('backups', () => {
     const file = upload.mock.calls[0]![0] as UploadedFile
     expect([file.name, file.size]).toEqual(['mine.audiobookshelf', 3])
     expect(readdirSync(join(deps.config.metadataPath, 'tmp'))).toEqual([])
+  })
+
+  test('POST /backups/upload lifts the idle timeout before it reads the file, and only for an admin', async () => {
+    const { ports, request, deps } = await app()
+    const order: unknown[] = []
+    spyOn(ports.backups, 'upload').mockImplementation(() => (order.push('upload'), Promise.resolve({ ok: true, value: [] })))
+    const server = { timeout: (req: Request, seconds: number) => void order.push([new URL(req.url).pathname, seconds]) }
+    const form = new FormData()
+    form.append('file', new Blob(['zip']), 'mine.audiobookshelf')
+    expect((await request('POST', '/backups/upload', { form, server })).status).toBe(200)
+    expect(order).toEqual([[`${BASE}/api/backups/upload`, 0], 'upload'])
+    deps.sqlite.run("UPDATE users SET type = 'user' WHERE username = 'admin'")
+    expect((await request('POST', '/backups/upload', { form, server })).status).toBe(403)
+    expect(order).toHaveLength(2)
   })
 
   test('upload with two `file` parts: 500 where legacy exits (P2-R26), the port is not called, temp files removed', async () => {

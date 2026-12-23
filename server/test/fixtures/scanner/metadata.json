@@ -1,0 +1,26 @@
+{
+  "tags": ["favorite", " favorite ", "", "to-read"],
+  "chapters": [
+    { "id": 7, "start": 0, "end": 12.5, "title": "Opening" },
+    { "start": 12.5, "end": 30, "title": "Middle", "extra": true }
+  ],
+  "title": "The Example Book",
+  "subtitle": null,
+  "authors": ["Alice Author", "Alice Author", "Bob Writer"],
+  "narrators": null,
+  "series": ["Example Saga #2", "Side Stories", "", "Numbered #"],
+  "genres": "Fantasy",
+  "publishedYear": 2019,
+  "publishedDate": null,
+  "publisher": "Fixture Press",
+  "description": "<p>A <b>bold</b> story.</p><script>alert(1)</script>",
+  "isbn": "9780000000002",
+  "asin": null,
+  "language": "en",
+  "explicit": "TRUE",
+  "abridged": "nope",
+  "author": "Podcast Host",
+  "feedUrl": "https://feed.example.com/rss",
+  "itunesId": 12345,
+  "podcastType": "episodic"
+}

@@ -5,7 +5,7 @@ import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
 import { errorPage } from '../../http/not-found'
 import { qsQuery } from '../../http/query'
-import { sendFile, xAccelResponse } from '../../http/send-file'
+import { disableIdleTimeout, sendFile, xAccelResponse } from '../../http/send-file'
 import { sendStatus } from '../../http/send-status'
 import { receiveUpload, removeUploadTempFiles } from '../../http/upload'
 import type { PortResult } from '../../ports'
@@ -120,6 +120,8 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
     .post('/backups', async (c) => {
       const denied = backupAdmin(c)
       if (denied) return denied
+      // The answer comes when the backup is done, minutes later for a large library.
+      disableIdleTimeout(c)
       const result = await deps.ports.backups.create()
       return result.ok ? json(c, { backups: result.value }) : answer(c, result)
     })
@@ -138,7 +140,7 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         // Two `file` parts: legacy's `uploadBackup` reads `.name` of an array and its async throw exits the process (porting/admin.md, P2-R26).
         if (files.file.length > 1) return crash(c)
-        // CARRY Plan 3: the client's file name is passed as sent; BackupPort.upload must sanitise it (`BackupManager.js:110`, traversal guard).
+        // BackupService.upload sanitises the name (BackupManager.js:110).
         const result = await deps.ports.backups.upload(files.file[0]!)
         return result.ok ? json(c, { backups: result.value }) : answer(c, result)
       } finally {
@@ -168,7 +170,9 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
     .get('/backups/:id/apply', async (c) => {
       const backup = backupOf(c, 1)
       if (backup instanceof Response) return backup
-      return portResult(c, await deps.ports.backups.apply(backup.id))
+      // As for create: unpacking a large backup takes minutes.
+      disableIdleTimeout(c)
+      return portResult(c, await deps.ports.backups.apply(backup.id, c.get('user')!.id))
     })
     .post('/tools/item/:id/encode-m4b', async (c) => {
       const found = await toolsItem(c)
@@ -192,7 +196,7 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
       }
       const options = qsQuery(c)
       logger.info(`[ToolsController] encodeM4b: Starting audiobook merge for "${item.media.title}" with options: ${JSON.stringify(options)}`)
-      // CARRY Plan 3: the qs-parsed query is passed as legacy passes it; MediaToolsPort.encodeM4b must validate what reaches ffmpeg.
+      // Values are validated in MediaToolsService.encodeM4b (validateEncodeOptions).
       deps.ports.mediaTools.encodeM4b(c.get('user')!, item, options)
       return sendStatus(c, 200)
     })

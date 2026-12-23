@@ -1,0 +1,2688 @@
+{
+  "added": {
+    "rows": {
+      "items": [
+        {
+          "item": {
+            "id": "<item A Mixed/Two Authors>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/A Mixed/Two Authors",
+            "relPath": "A Mixed/Two Authors",
+            "mediaId": "<book A Mixed/Two Authors>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 8733,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "01.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/A Mixed/Two Authors/01.mp3",
+                  "relPath": "01.mp3",
+                  "size": 8507,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              },
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "metadata.json",
+                  "ext": ".json",
+                  "path": "<LIBRARY>/A Mixed/Two Authors/metadata.json",
+                  "relPath": "metadata.json",
+                  "size": 226,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "metadata"
+              }
+            ],
+            "extraData": {},
+            "title": "Two Authors",
+            "titleIgnorePrefix": "Two Authors",
+            "authorNamesFirstLast": "Author Two, New Writer",
+            "authorNamesLastFirst": "Two, Author, Writer, New",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book A Mixed/Two Authors>",
+            "title": "Two Authors",
+            "titleIgnorePrefix": "Two Authors",
+            "subtitle": null,
+            "publishedYear": "1987",
+            "publishedDate": null,
+            "publisher": "A Press",
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": "en",
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": null,
+            "duration": 2,
+            "narrators": [
+              "A Reader"
+            ],
+            "audioFiles": [
+              {
+                "index": 1,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "01.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/A Mixed/Two Authors/01.mp3",
+                  "relPath": "01.mp3",
+                  "size": 8507,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": 1,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": 1,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "MP2/3 (MPEG audio layer 2/3)",
+                "duration": 2,
+                "bitRate": 32000,
+                "language": null,
+                "codec": "mp3",
+                "timeBase": "1/14112000",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [],
+                "embeddedCoverArt": null,
+                "metaTags": {
+                  "tagArtist": "Fixture",
+                  "tagTitle": "Tiny",
+                  "tagTrack": "1/2"
+                },
+                "mimeType": "audio/mpeg"
+              }
+            ],
+            "ebookFile": null,
+            "chapters": [],
+            "tags": [
+              "tagged"
+            ],
+            "genres": [
+              "Fantasy"
+            ],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "New Writer",
+            "Author Two"
+          ],
+          "series": [
+            {
+              "name": "Other Series",
+              "sequence": null
+            },
+            {
+              "name": "Series A",
+              "sequence": "2"
+            }
+          ],
+          "metadataFile": {
+            "tags": [
+              "tagged"
+            ],
+            "chapters": [],
+            "title": "Two Authors",
+            "subtitle": null,
+            "authors": [
+              "New Writer",
+              "Author Two"
+            ],
+            "narrators": [
+              "A Reader"
+            ],
+            "series": [
+              "Series A #2",
+              "Other Series"
+            ],
+            "genres": [
+              "Fantasy"
+            ],
+            "publishedYear": "1987",
+            "publishedDate": null,
+            "publisher": "A Press",
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": "en",
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Author One/Series A/Book 1>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Author One/Series A/Book 1",
+            "relPath": "Author One/Series A/Book 1",
+            "mediaId": "<book Author One/Series A/Book 1>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 18898,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "01.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/Author One/Series A/Book 1/01.mp3",
+                  "relPath": "01.mp3",
+                  "size": 9449,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              },
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "02.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/Author One/Series A/Book 1/02.mp3",
+                  "relPath": "02.mp3",
+                  "size": 9449,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              }
+            ],
+            "extraData": {},
+            "title": "Book 1",
+            "titleIgnorePrefix": "Book 1",
+            "authorNamesFirstLast": "Author One",
+            "authorNamesLastFirst": "One, Author",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Author One/Series A/Book 1>",
+            "title": "Book 1",
+            "titleIgnorePrefix": "Book 1",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": null,
+            "duration": 6,
+            "narrators": [],
+            "audioFiles": [
+              {
+                "index": 1,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "01.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/Author One/Series A/Book 1/01.mp3",
+                  "relPath": "01.mp3",
+                  "size": 9449,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": 1,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": 1,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "MP2/3 (MPEG audio layer 2/3)",
+                "duration": 3,
+                "bitRate": 24000,
+                "language": null,
+                "codec": "mp3",
+                "timeBase": "1/14112000",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [],
+                "embeddedCoverArt": null,
+                "metaTags": {
+                  "tagAlbum": "Book 1",
+                  "tagArtist": "Author One",
+                  "tagTitle": "Book 1 Part 1",
+                  "tagTrack": "1"
+                },
+                "mimeType": "audio/mpeg"
+              },
+              {
+                "index": 2,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "02.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/Author One/Series A/Book 1/02.mp3",
+                  "relPath": "02.mp3",
+                  "size": 9449,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": 2,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": 2,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "MP2/3 (MPEG audio layer 2/3)",
+                "duration": 3,
+                "bitRate": 24000,
+                "language": null,
+                "codec": "mp3",
+                "timeBase": "1/14112000",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [],
+                "embeddedCoverArt": null,
+                "metaTags": {
+                  "tagAlbum": "Book 1",
+                  "tagArtist": "Author One",
+                  "tagTitle": "Book 1 Part 2",
+                  "tagTrack": "2"
+                },
+                "mimeType": "audio/mpeg"
+              }
+            ],
+            "ebookFile": null,
+            "chapters": [
+              {
+                "id": 0,
+                "start": 0,
+                "end": 3,
+                "title": "Book 1 Part 1"
+              },
+              {
+                "id": 1,
+                "start": 3,
+                "end": 6,
+                "title": "Book 1 Part 2"
+              }
+            ],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Author One"
+          ],
+          "series": [
+            {
+              "name": "Series A",
+              "sequence": "1"
+            }
+          ],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [
+              {
+                "id": 0,
+                "start": 0,
+                "end": 3,
+                "title": "Book 1 Part 1"
+              },
+              {
+                "id": 1,
+                "start": 3,
+                "end": 6,
+                "title": "Book 1 Part 2"
+              }
+            ],
+            "title": "Book 1",
+            "subtitle": null,
+            "authors": [
+              "Author One"
+            ],
+            "narrators": [],
+            "series": [
+              "Series A #1"
+            ],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Author Three/Ebook Only>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Author Three/Ebook Only",
+            "relPath": "Author Three/Ebook Only",
+            "mediaId": "<book Author Three/Ebook Only>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 1951,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.epub",
+                  "ext": ".epub",
+                  "path": "<LIBRARY>/Author Three/Ebook Only/book.epub",
+                  "relPath": "book.epub",
+                  "size": 1951,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": false,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "ebook"
+              }
+            ],
+            "extraData": {},
+            "title": "Ebook Only",
+            "titleIgnorePrefix": "Ebook Only",
+            "authorNamesFirstLast": "Author Three",
+            "authorNamesLastFirst": "Three, Author",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Author Three/Ebook Only>",
+            "title": "Ebook Only",
+            "titleIgnorePrefix": "Ebook Only",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": "en",
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": null,
+            "duration": 0,
+            "narrators": [],
+            "audioFiles": [],
+            "ebookFile": {
+              "ino": "<ino>",
+              "metadata": {
+                "filename": "book.epub",
+                "ext": ".epub",
+                "path": "<LIBRARY>/Author Three/Ebook Only/book.epub",
+                "relPath": "book.epub",
+                "size": 1951,
+                "mtimeMs": "<ms>",
+                "ctimeMs": "<ms>",
+                "birthtimeMs": "<ms>"
+              },
+              "isSupplementary": null,
+              "addedAt": "<ms>",
+              "updatedAt": "<ms>",
+              "fileType": "ebook",
+              "ebookFormat": "epub"
+            },
+            "chapters": [],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Author Three"
+          ],
+          "series": [],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [],
+            "title": "Ebook Only",
+            "subtitle": null,
+            "authors": [
+              "Author Three"
+            ],
+            "narrators": [],
+            "series": [],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": "en",
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Author Two/Book Solo>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Author Two/Book Solo",
+            "relPath": "Author Two/Book Solo",
+            "mediaId": "<book Author Two/Book Solo>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 14393,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Author Two/Book Solo/book.m4b",
+                  "relPath": "book.m4b",
+                  "size": 14145,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              },
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "cover.jpg",
+                  "ext": ".jpg",
+                  "path": "<LIBRARY>/Author Two/Book Solo/cover.jpg",
+                  "relPath": "cover.jpg",
+                  "size": 248,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "image"
+              }
+            ],
+            "extraData": {},
+            "title": "Book Solo",
+            "titleIgnorePrefix": "Book Solo",
+            "authorNamesFirstLast": "Author Two",
+            "authorNamesLastFirst": "Two, Author",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Author Two/Book Solo>",
+            "title": "Book Solo",
+            "titleIgnorePrefix": "Book Solo",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": "<LIBRARY>/Author Two/Book Solo/cover.jpg",
+            "duration": 4,
+            "narrators": [],
+            "audioFiles": [
+              {
+                "index": 1,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Author Two/Book Solo/book.m4b",
+                  "relPath": "book.m4b",
+                  "size": 14145,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": null,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": null,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "QuickTime / MOV",
+                "duration": 4,
+                "bitRate": 24272,
+                "language": "und",
+                "codec": "aac",
+                "timeBase": "1/22050",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [
+                  {
+                    "start": 0,
+                    "end": 2,
+                    "title": "Chapter One",
+                    "id": 0
+                  },
+                  {
+                    "start": 2,
+                    "end": 4,
+                    "title": "Chapter Two",
+                    "id": 1
+                  }
+                ],
+                "embeddedCoverArt": null,
+                "metaTags": {
+                  "tagAlbum": "Book Solo",
+                  "tagArtist": "Author Two",
+                  "tagTitle": "Book Solo"
+                },
+                "mimeType": "audio/mp4"
+              }
+            ],
+            "ebookFile": null,
+            "chapters": [
+              {
+                "start": 0,
+                "end": 2,
+                "title": "Chapter One",
+                "id": 0
+              },
+              {
+                "start": 2,
+                "end": 4,
+                "title": "Chapter Two",
+                "id": 1
+              }
+            ],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Author Two"
+          ],
+          "series": [],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [
+              {
+                "start": 0,
+                "end": 2,
+                "title": "Chapter One",
+                "id": 0
+              },
+              {
+                "start": 2,
+                "end": 4,
+                "title": "Chapter Two",
+                "id": 1
+              }
+            ],
+            "title": "Book Solo",
+            "subtitle": null,
+            "authors": [
+              "Author Two"
+            ],
+            "narrators": [],
+            "series": [],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Root Book.m4b>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Root Book.m4b",
+            "relPath": "Root Book.m4b",
+            "mediaId": "<book Root Book.m4b>",
+            "mediaType": "book",
+            "isFile": 1,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 10173,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "Root Book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Root Book.m4b",
+                  "relPath": "Root Book.m4b",
+                  "size": 10173,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              }
+            ],
+            "extraData": {},
+            "title": "Tiny Chapters",
+            "titleIgnorePrefix": "Tiny Chapters",
+            "authorNamesFirstLast": "Fixture",
+            "authorNamesLastFirst": "Fixture",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Root Book.m4b>",
+            "title": "Tiny Chapters",
+            "titleIgnorePrefix": "Tiny Chapters",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": "<METADATA>/items/<item Root Book.m4b>/cover.png",
+            "duration": 2,
+            "narrators": [],
+            "audioFiles": [
+              {
+                "index": 1,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "Root Book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Root Book.m4b",
+                  "relPath": "Root Book.m4b",
+                  "size": 10173,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": null,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": null,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "QuickTime / MOV",
+                "duration": 2,
+                "bitRate": 32806,
+                "language": "und",
+                "codec": "aac",
+                "timeBase": "1/22050",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [
+                  {
+                    "start": 0,
+                    "end": 1,
+                    "title": "Chapter 1",
+                    "id": 0
+                  },
+                  {
+                    "start": 1,
+                    "end": 2,
+                    "title": "Chapter 2",
+                    "id": 1
+                  }
+                ],
+                "embeddedCoverArt": "png",
+                "metaTags": {
+                  "tagArtist": "Fixture",
+                  "tagTitle": "Tiny Chapters"
+                },
+                "mimeType": "audio/mp4"
+              }
+            ],
+            "ebookFile": null,
+            "chapters": [
+              {
+                "start": 0,
+                "end": 1,
+                "title": "Chapter 1",
+                "id": 0
+              },
+              {
+                "start": 1,
+                "end": 2,
+                "title": "Chapter 2",
+                "id": 1
+              }
+            ],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Fixture"
+          ],
+          "series": [],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [
+              {
+                "start": 0,
+                "end": 1,
+                "title": "Chapter 1",
+                "id": 0
+              },
+              {
+                "start": 1,
+                "end": 2,
+                "title": "Chapter 2",
+                "id": 1
+              }
+            ],
+            "title": "Tiny Chapters",
+            "subtitle": null,
+            "authors": [
+              "Fixture"
+            ],
+            "narrators": [],
+            "series": [],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Zed/Chapters>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Zed/Chapters",
+            "relPath": "Zed/Chapters",
+            "mediaId": "<book Zed/Chapters>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 10173,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Zed/Chapters/book.m4b",
+                  "relPath": "book.m4b",
+                  "size": 10173,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              }
+            ],
+            "extraData": {},
+            "title": "Tiny Chapters",
+            "titleIgnorePrefix": "Tiny Chapters",
+            "authorNamesFirstLast": "Fixture",
+            "authorNamesLastFirst": "Fixture",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Zed/Chapters>",
+            "title": "Tiny Chapters",
+            "titleIgnorePrefix": "Tiny Chapters",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": "<METADATA>/items/<item Zed/Chapters>/cover.png",
+            "duration": 2,
+            "narrators": [],
+            "audioFiles": [
+              {
+                "index": 1,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Zed/Chapters/book.m4b",
+                  "relPath": "book.m4b",
+                  "size": 10173,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": null,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": null,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "QuickTime / MOV",
+                "duration": 2,
+                "bitRate": 32806,
+                "language": "und",
+                "codec": "aac",
+                "timeBase": "1/22050",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [
+                  {
+                    "start": 0,
+                    "end": 1,
+                    "title": "Chapter 1",
+                    "id": 0
+                  },
+                  {
+                    "start": 1,
+                    "end": 2,
+                    "title": "Chapter 2",
+                    "id": 1
+                  }
+                ],
+                "embeddedCoverArt": "png",
+                "metaTags": {
+                  "tagArtist": "Fixture",
+                  "tagTitle": "Tiny Chapters"
+                },
+                "mimeType": "audio/mp4"
+              }
+            ],
+            "ebookFile": null,
+            "chapters": [
+              {
+                "start": 0,
+                "end": 1,
+                "title": "Chapter 1",
+                "id": 0
+              },
+              {
+                "start": 1,
+                "end": 2,
+                "title": "Chapter 2",
+                "id": 1
+              }
+            ],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Fixture"
+          ],
+          "series": [],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [
+              {
+                "start": 0,
+                "end": 1,
+                "title": "Chapter 1",
+                "id": 0
+              },
+              {
+                "start": 1,
+                "end": 2,
+                "title": "Chapter 2",
+                "id": 1
+              }
+            ],
+            "title": "Tiny Chapters",
+            "subtitle": null,
+            "authors": [
+              "Fixture"
+            ],
+            "narrators": [],
+            "series": [],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Zed/Epub>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Zed/Epub",
+            "relPath": "Zed/Epub",
+            "mediaId": "<book Zed/Epub>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 745,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "a.pdf",
+                  "ext": ".pdf",
+                  "path": "<LIBRARY>/Zed/Epub/a.pdf",
+                  "relPath": "a.pdf",
+                  "size": 3,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": true,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "ebook"
+              },
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.epub",
+                  "ext": ".epub",
+                  "path": "<LIBRARY>/Zed/Epub/book.epub",
+                  "relPath": "book.epub",
+                  "size": 742,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": false,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "ebook"
+              }
+            ],
+            "extraData": {},
+            "title": "The Epub",
+            "titleIgnorePrefix": "Epub",
+            "authorNamesFirstLast": "Zed",
+            "authorNamesLastFirst": "Zed",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Zed/Epub>",
+            "title": "The Epub",
+            "titleIgnorePrefix": "Epub",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": "Text",
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": "<METADATA>/items/<item Zed/Epub>/cover.jpg",
+            "duration": 0,
+            "narrators": [],
+            "audioFiles": [],
+            "ebookFile": {
+              "ino": "<ino>",
+              "metadata": {
+                "filename": "book.epub",
+                "ext": ".epub",
+                "path": "<LIBRARY>/Zed/Epub/book.epub",
+                "relPath": "book.epub",
+                "size": 742,
+                "mtimeMs": "<ms>",
+                "ctimeMs": "<ms>",
+                "birthtimeMs": "<ms>"
+              },
+              "isSupplementary": null,
+              "addedAt": "<ms>",
+              "updatedAt": "<ms>",
+              "fileType": "ebook",
+              "ebookFormat": "epub"
+            },
+            "chapters": [],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Zed"
+          ],
+          "series": [],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [],
+            "title": "The Epub",
+            "subtitle": null,
+            "authors": [
+              "Zed"
+            ],
+            "narrators": [],
+            "series": [],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": "Text",
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": false,
+            "abridged": false
+          }
+        }
+      ],
+      "authors": [
+        {
+          "id": "<author Author One>",
+          "name": "Author One",
+          "lastFirst": "One, Author",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<author Author Three>",
+          "name": "Author Three",
+          "lastFirst": "Three, Author",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<author Author Two>",
+          "name": "Author Two",
+          "lastFirst": "Two, Author",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<author Fixture>",
+          "name": "Fixture",
+          "lastFirst": "Fixture",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<author New Writer>",
+          "name": "New Writer",
+          "lastFirst": "Writer, New",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<author Zed>",
+          "name": "Zed",
+          "lastFirst": "Zed",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        }
+      ],
+      "series": [
+        {
+          "id": "<series Other Series>",
+          "name": "Other Series",
+          "nameIgnorePrefix": "Other Series",
+          "description": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<series Series A>",
+          "name": "Series A",
+          "nameIgnorePrefix": "Series A",
+          "description": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        }
+      ]
+    },
+    "events": [
+      {
+        "event": "author_added",
+        "data": {
+          "id": "<author Fixture>",
+          "name": "Fixture",
+          "libraryId": "<library>",
+          "addedAt": "<ms>",
+          "updatedAt": "<ms>"
+        }
+      },
+      {
+        "event": "author_added",
+        "data": {
+          "id": "<author Zed>",
+          "name": "Zed",
+          "libraryId": "<library>",
+          "addedAt": "<ms>",
+          "updatedAt": "<ms>"
+        }
+      },
+      {
+        "event": "author_added",
+        "data": {
+          "id": "<author Author Two>",
+          "name": "Author Two",
+          "libraryId": "<library>",
+          "addedAt": "<ms>",
+          "updatedAt": "<ms>"
+        }
+      },
+      {
+        "event": "author_added",
+        "data": {
+          "id": "<author Author Three>",
+          "name": "Author Three",
+          "libraryId": "<library>",
+          "addedAt": "<ms>",
+          "updatedAt": "<ms>"
+        }
+      },
+      {
+        "event": "author_added",
+        "data": {
+          "id": "<author New Writer>",
+          "name": "New Writer",
+          "libraryId": "<library>",
+          "addedAt": "<ms>",
+          "updatedAt": "<ms>"
+        }
+      },
+      {
+        "event": "author_added",
+        "data": {
+          "id": "<author Author One>",
+          "name": "Author One",
+          "libraryId": "<library>",
+          "addedAt": "<ms>",
+          "updatedAt": "<ms>"
+        }
+      },
+      {
+        "event": "authors_num_books_updated",
+        "data": {
+          "libraryId": "<library>",
+          "authors": [
+            {
+              "id": "<author Author Two>",
+              "numBooks": 2
+            },
+            {
+              "id": "<author Fixture>",
+              "numBooks": 2
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "updated": {
+    "rows": {
+      "items": [
+        {
+          "item": {
+            "id": "<item A Mixed/Two Authors>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/A Mixed/Two Authors",
+            "relPath": "A Mixed/Two Authors",
+            "mediaId": "<book A Mixed/Two Authors>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 8769,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "01.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/A Mixed/Two Authors/01.mp3",
+                  "relPath": "01.mp3",
+                  "size": 8507,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              },
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "metadata.json",
+                  "ext": ".json",
+                  "path": "<LIBRARY>/A Mixed/Two Authors/metadata.json",
+                  "relPath": "metadata.json",
+                  "size": 262,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "metadata"
+              }
+            ],
+            "extraData": {},
+            "title": "Two Authors",
+            "titleIgnorePrefix": "Two Authors",
+            "authorNamesFirstLast": "Author Two, Renamed Writer",
+            "authorNamesLastFirst": "Two, Author, Writer, Renamed",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book A Mixed/Two Authors>",
+            "title": "Two Authors",
+            "titleIgnorePrefix": "Two Authors",
+            "subtitle": "Changed",
+            "publishedYear": "1987",
+            "publishedDate": null,
+            "publisher": "A Press",
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": "en",
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": null,
+            "duration": 2,
+            "narrators": [
+              "A Reader"
+            ],
+            "audioFiles": [
+              {
+                "index": 1,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "01.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/A Mixed/Two Authors/01.mp3",
+                  "relPath": "01.mp3",
+                  "size": 8507,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": 1,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": 1,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "MP2/3 (MPEG audio layer 2/3)",
+                "duration": 2,
+                "bitRate": 32000,
+                "language": null,
+                "codec": "mp3",
+                "timeBase": "1/14112000",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [],
+                "embeddedCoverArt": null,
+                "metaTags": {
+                  "tagArtist": "Fixture",
+                  "tagTitle": "Tiny",
+                  "tagTrack": "1/2"
+                },
+                "mimeType": "audio/mpeg"
+              }
+            ],
+            "ebookFile": null,
+            "chapters": [],
+            "tags": [
+              "tagged"
+            ],
+            "genres": [
+              "Fantasy",
+              "Humor"
+            ],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Author Two",
+            "Renamed Writer"
+          ],
+          "series": [
+            {
+              "name": "Series A",
+              "sequence": "3"
+            },
+            {
+              "name": "Third Series",
+              "sequence": "1"
+            }
+          ],
+          "metadataFile": {
+            "tags": [
+              "tagged"
+            ],
+            "chapters": [],
+            "title": "Two Authors",
+            "subtitle": "Changed",
+            "authors": [
+              "Author Two",
+              "Renamed Writer"
+            ],
+            "narrators": [
+              "A Reader"
+            ],
+            "series": [
+              "Series A #3",
+              "Third Series #1"
+            ],
+            "genres": [
+              "Fantasy",
+              "Humor"
+            ],
+            "publishedYear": "1987",
+            "publishedDate": null,
+            "publisher": "A Press",
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": "en",
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Author One/Series A/Book 1>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Author One/Series A/Book 1",
+            "relPath": "Author One/Series A/Book 1",
+            "mediaId": "<book Author One/Series A/Book 1>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 9449,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "01.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/Author One/Series A/Book 1/01.mp3",
+                  "relPath": "01.mp3",
+                  "size": 9449,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              }
+            ],
+            "extraData": {},
+            "title": "Book 1",
+            "titleIgnorePrefix": "Book 1",
+            "authorNamesFirstLast": "Author One",
+            "authorNamesLastFirst": "One, Author",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Author One/Series A/Book 1>",
+            "title": "Book 1",
+            "titleIgnorePrefix": "Book 1",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": null,
+            "duration": 3,
+            "narrators": [],
+            "audioFiles": [
+              {
+                "index": 1,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "01.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/Author One/Series A/Book 1/01.mp3",
+                  "relPath": "01.mp3",
+                  "size": 9449,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": 1,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": 1,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "MP2/3 (MPEG audio layer 2/3)",
+                "duration": 3,
+                "bitRate": 24000,
+                "language": null,
+                "codec": "mp3",
+                "timeBase": "1/14112000",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [],
+                "embeddedCoverArt": null,
+                "metaTags": {
+                  "tagAlbum": "Book 1",
+                  "tagArtist": "Author One",
+                  "tagTitle": "Book 1 Part 1",
+                  "tagTrack": "1"
+                },
+                "mimeType": "audio/mpeg"
+              }
+            ],
+            "ebookFile": null,
+            "chapters": [
+              {
+                "id": 0,
+                "start": 0,
+                "end": 3,
+                "title": "Book 1 Part 1"
+              },
+              {
+                "id": 1,
+                "start": 3,
+                "end": 6,
+                "title": "Book 1 Part 2"
+              }
+            ],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Author One"
+          ],
+          "series": [
+            {
+              "name": "Series A",
+              "sequence": "1"
+            }
+          ],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [
+              {
+                "id": 0,
+                "start": 0,
+                "end": 3,
+                "title": "Book 1 Part 1"
+              },
+              {
+                "id": 1,
+                "start": 3,
+                "end": 6,
+                "title": "Book 1 Part 2"
+              }
+            ],
+            "title": "Book 1",
+            "subtitle": null,
+            "authors": [
+              "Author One"
+            ],
+            "narrators": [],
+            "series": [
+              "Series A #1"
+            ],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Author Three/Ebook Only>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Author Three/Ebook Only",
+            "relPath": "Author Three/Ebook Only",
+            "mediaId": "<book Author Three/Ebook Only>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 1955,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.epub",
+                  "ext": ".epub",
+                  "path": "<LIBRARY>/Author Three/Ebook Only/book.epub",
+                  "relPath": "book.epub",
+                  "size": 1951,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": false,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "ebook"
+              },
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.mobi",
+                  "ext": ".mobi",
+                  "path": "<LIBRARY>/Author Three/Ebook Only/book.mobi",
+                  "relPath": "book.mobi",
+                  "size": 4,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": true,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "ebook"
+              }
+            ],
+            "extraData": {},
+            "title": "Ebook Only",
+            "titleIgnorePrefix": "Ebook Only",
+            "authorNamesFirstLast": "Author Three",
+            "authorNamesLastFirst": "Three, Author",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Author Three/Ebook Only>",
+            "title": "Ebook Only",
+            "titleIgnorePrefix": "Ebook Only",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": "en",
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": null,
+            "duration": 0,
+            "narrators": [],
+            "audioFiles": [],
+            "ebookFile": {
+              "ino": "<ino>",
+              "metadata": {
+                "filename": "book.epub",
+                "ext": ".epub",
+                "path": "<LIBRARY>/Author Three/Ebook Only/book.epub",
+                "relPath": "book.epub",
+                "size": 1951,
+                "mtimeMs": "<ms>",
+                "ctimeMs": "<ms>",
+                "birthtimeMs": "<ms>"
+              },
+              "isSupplementary": null,
+              "addedAt": "<ms>",
+              "updatedAt": "<ms>",
+              "fileType": "ebook",
+              "ebookFormat": "epub"
+            },
+            "chapters": [],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Author Three"
+          ],
+          "series": [],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [],
+            "title": "Ebook Only",
+            "subtitle": null,
+            "authors": [
+              "Author Three"
+            ],
+            "narrators": [],
+            "series": [],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": "en",
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Author Two/Book Solo>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Author Two/Book Solo",
+            "relPath": "Author Two/Book Solo",
+            "mediaId": "<book Author Two/Book Solo>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 14145,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Author Two/Book Solo/book.m4b",
+                  "relPath": "book.m4b",
+                  "size": 14145,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              }
+            ],
+            "extraData": {},
+            "title": "Book Solo",
+            "titleIgnorePrefix": "Book Solo",
+            "authorNamesFirstLast": "Author Two",
+            "authorNamesLastFirst": "Two, Author",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Author Two/Book Solo>",
+            "title": "Book Solo",
+            "titleIgnorePrefix": "Book Solo",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": null,
+            "duration": 4,
+            "narrators": [],
+            "audioFiles": [
+              {
+                "index": 1,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Author Two/Book Solo/book.m4b",
+                  "relPath": "book.m4b",
+                  "size": 14145,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": null,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": null,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "QuickTime / MOV",
+                "duration": 4,
+                "bitRate": 24272,
+                "language": "und",
+                "codec": "aac",
+                "timeBase": "1/22050",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [
+                  {
+                    "start": 0,
+                    "end": 2,
+                    "title": "Chapter One",
+                    "id": 0
+                  },
+                  {
+                    "start": 2,
+                    "end": 4,
+                    "title": "Chapter Two",
+                    "id": 1
+                  }
+                ],
+                "embeddedCoverArt": null,
+                "metaTags": {
+                  "tagAlbum": "Book Solo",
+                  "tagArtist": "Author Two",
+                  "tagTitle": "Book Solo"
+                },
+                "mimeType": "audio/mp4"
+              }
+            ],
+            "ebookFile": null,
+            "chapters": [
+              {
+                "start": 0,
+                "end": 2,
+                "title": "Chapter One",
+                "id": 0
+              },
+              {
+                "start": 2,
+                "end": 4,
+                "title": "Chapter Two",
+                "id": 1
+              }
+            ],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Author Two"
+          ],
+          "series": [],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [
+              {
+                "start": 0,
+                "end": 2,
+                "title": "Chapter One",
+                "id": 0
+              },
+              {
+                "start": 2,
+                "end": 4,
+                "title": "Chapter Two",
+                "id": 1
+              }
+            ],
+            "title": "Book Solo",
+            "subtitle": null,
+            "authors": [
+              "Author Two"
+            ],
+            "narrators": [],
+            "series": [],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Root Book.m4b>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Root Book.m4b",
+            "relPath": "Root Book.m4b",
+            "mediaId": "<book Root Book.m4b>",
+            "mediaType": "book",
+            "isFile": 1,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 10173,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "Root Book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Root Book.m4b",
+                  "relPath": "Root Book.m4b",
+                  "size": 10173,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              }
+            ],
+            "extraData": {},
+            "title": "Tiny Chapters",
+            "titleIgnorePrefix": "Tiny Chapters",
+            "authorNamesFirstLast": "Fixture",
+            "authorNamesLastFirst": "Fixture",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Root Book.m4b>",
+            "title": "Tiny Chapters",
+            "titleIgnorePrefix": "Tiny Chapters",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": "<METADATA>/items/<item Root Book.m4b>/cover.png",
+            "duration": 2,
+            "narrators": [],
+            "audioFiles": [
+              {
+                "index": 1,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "Root Book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Root Book.m4b",
+                  "relPath": "Root Book.m4b",
+                  "size": 10173,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": null,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": null,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "QuickTime / MOV",
+                "duration": 2,
+                "bitRate": 32806,
+                "language": "und",
+                "codec": "aac",
+                "timeBase": "1/22050",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [
+                  {
+                    "start": 0,
+                    "end": 1,
+                    "title": "Chapter 1",
+                    "id": 0
+                  },
+                  {
+                    "start": 1,
+                    "end": 2,
+                    "title": "Chapter 2",
+                    "id": 1
+                  }
+                ],
+                "embeddedCoverArt": "png",
+                "metaTags": {
+                  "tagArtist": "Fixture",
+                  "tagTitle": "Tiny Chapters"
+                },
+                "mimeType": "audio/mp4"
+              }
+            ],
+            "ebookFile": null,
+            "chapters": [
+              {
+                "start": 0,
+                "end": 1,
+                "title": "Chapter 1",
+                "id": 0
+              },
+              {
+                "start": 1,
+                "end": 2,
+                "title": "Chapter 2",
+                "id": 1
+              }
+            ],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Fixture"
+          ],
+          "series": [],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [
+              {
+                "start": 0,
+                "end": 1,
+                "title": "Chapter 1",
+                "id": 0
+              },
+              {
+                "start": 1,
+                "end": 2,
+                "title": "Chapter 2",
+                "id": 1
+              }
+            ],
+            "title": "Tiny Chapters",
+            "subtitle": null,
+            "authors": [
+              "Fixture"
+            ],
+            "narrators": [],
+            "series": [],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Zed/Chapters>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Zed/Chapters",
+            "relPath": "Zed/Chapters",
+            "mediaId": "<book Zed/Chapters>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 10173,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Zed/Chapters/book.m4b",
+                  "relPath": "book.m4b",
+                  "size": 10173,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              }
+            ],
+            "extraData": {},
+            "title": "Tiny Chapters",
+            "titleIgnorePrefix": "Tiny Chapters",
+            "authorNamesFirstLast": "Fixture",
+            "authorNamesLastFirst": "Fixture",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Zed/Chapters>",
+            "title": "Tiny Chapters",
+            "titleIgnorePrefix": "Tiny Chapters",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": "<METADATA>/items/<item Zed/Chapters>/cover.png",
+            "duration": 2,
+            "narrators": [],
+            "audioFiles": [
+              {
+                "index": 1,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.m4b",
+                  "ext": ".m4b",
+                  "path": "<LIBRARY>/Zed/Chapters/book.m4b",
+                  "relPath": "book.m4b",
+                  "size": 10173,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": null,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": null,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "QuickTime / MOV",
+                "duration": 2,
+                "bitRate": 32806,
+                "language": "und",
+                "codec": "aac",
+                "timeBase": "1/22050",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [
+                  {
+                    "start": 0,
+                    "end": 1,
+                    "title": "Chapter 1",
+                    "id": 0
+                  },
+                  {
+                    "start": 1,
+                    "end": 2,
+                    "title": "Chapter 2",
+                    "id": 1
+                  }
+                ],
+                "embeddedCoverArt": "png",
+                "metaTags": {
+                  "tagArtist": "Fixture",
+                  "tagTitle": "Tiny Chapters"
+                },
+                "mimeType": "audio/mp4"
+              }
+            ],
+            "ebookFile": null,
+            "chapters": [
+              {
+                "start": 0,
+                "end": 1,
+                "title": "Chapter 1",
+                "id": 0
+              },
+              {
+                "start": 1,
+                "end": 2,
+                "title": "Chapter 2",
+                "id": 1
+              }
+            ],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Fixture"
+          ],
+          "series": [],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [
+              {
+                "start": 0,
+                "end": 1,
+                "title": "Chapter 1",
+                "id": 0
+              },
+              {
+                "start": 1,
+                "end": 2,
+                "title": "Chapter 2",
+                "id": 1
+              }
+            ],
+            "title": "Tiny Chapters",
+            "subtitle": null,
+            "authors": [
+              "Fixture"
+            ],
+            "narrators": [],
+            "series": [],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": null,
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": false,
+            "abridged": false
+          }
+        },
+        {
+          "item": {
+            "id": "<item Zed/Epub>",
+            "ino": "<ino>",
+            "path": "<LIBRARY>/Zed/Epub",
+            "relPath": "Zed/Epub",
+            "mediaId": "<book Zed/Epub>",
+            "mediaType": "book",
+            "isFile": 0,
+            "isMissing": 0,
+            "isInvalid": 0,
+            "mtime": "<date>",
+            "ctime": "<date>",
+            "birthtime": "<date>",
+            "size": 9252,
+            "lastScan": "<date>",
+            "lastScanVersion": "<version>",
+            "libraryFiles": [
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "a.pdf",
+                  "ext": ".pdf",
+                  "path": "<LIBRARY>/Zed/Epub/a.pdf",
+                  "relPath": "a.pdf",
+                  "size": 3,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": true,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "ebook"
+              },
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "book.epub",
+                  "ext": ".epub",
+                  "path": "<LIBRARY>/Zed/Epub/book.epub",
+                  "relPath": "book.epub",
+                  "size": 742,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": false,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "ebook"
+              },
+              {
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "01.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/Zed/Epub/01.mp3",
+                  "relPath": "01.mp3",
+                  "size": 8507,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "isSupplementary": null,
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "fileType": "audio"
+              }
+            ],
+            "extraData": {},
+            "title": "The Epub",
+            "titleIgnorePrefix": "Epub",
+            "authorNamesFirstLast": "Zed",
+            "authorNamesLastFirst": "Zed",
+            "createdAt": "<date>",
+            "updatedAt": "<date>",
+            "libraryId": "<library>",
+            "libraryFolderId": "<folder>"
+          },
+          "book": {
+            "id": "<book Zed/Epub>",
+            "title": "The Epub",
+            "titleIgnorePrefix": "Epub",
+            "subtitle": null,
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": "Text",
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": 0,
+            "abridged": 0,
+            "coverPath": "<METADATA>/items/<item Zed/Epub>/cover.jpg",
+            "duration": 2,
+            "narrators": [],
+            "audioFiles": [
+              {
+                "index": 1,
+                "ino": "<ino>",
+                "metadata": {
+                  "filename": "01.mp3",
+                  "ext": ".mp3",
+                  "path": "<LIBRARY>/Zed/Epub/01.mp3",
+                  "relPath": "01.mp3",
+                  "size": 8507,
+                  "mtimeMs": "<ms>",
+                  "ctimeMs": "<ms>",
+                  "birthtimeMs": "<ms>"
+                },
+                "addedAt": "<ms>",
+                "updatedAt": "<ms>",
+                "trackNumFromMeta": 1,
+                "discNumFromMeta": null,
+                "trackNumFromFilename": 1,
+                "discNumFromFilename": null,
+                "manuallyVerified": false,
+                "exclude": false,
+                "error": null,
+                "format": "MP2/3 (MPEG audio layer 2/3)",
+                "duration": 2,
+                "bitRate": 32000,
+                "language": null,
+                "codec": "mp3",
+                "timeBase": "1/14112000",
+                "channels": 1,
+                "channelLayout": "mono",
+                "chapters": [],
+                "embeddedCoverArt": null,
+                "metaTags": {
+                  "tagArtist": "Fixture",
+                  "tagTitle": "Tiny",
+                  "tagTrack": "1/2"
+                },
+                "mimeType": "audio/mpeg"
+              }
+            ],
+            "ebookFile": {
+              "ino": "<ino>",
+              "metadata": {
+                "filename": "book.epub",
+                "ext": ".epub",
+                "path": "<LIBRARY>/Zed/Epub/book.epub",
+                "relPath": "book.epub",
+                "size": 742,
+                "mtimeMs": "<ms>",
+                "ctimeMs": "<ms>",
+                "birthtimeMs": "<ms>"
+              },
+              "isSupplementary": null,
+              "addedAt": "<ms>",
+              "updatedAt": "<ms>",
+              "fileType": "ebook",
+              "ebookFormat": "epub"
+            },
+            "chapters": [],
+            "tags": [],
+            "genres": [],
+            "createdAt": "<date>",
+            "updatedAt": "<date>"
+          },
+          "authors": [
+            "Zed"
+          ],
+          "series": [],
+          "metadataFile": {
+            "tags": [],
+            "chapters": [],
+            "title": "The Epub",
+            "subtitle": null,
+            "authors": [
+              "Zed"
+            ],
+            "narrators": [],
+            "series": [],
+            "genres": [],
+            "publishedYear": null,
+            "publishedDate": null,
+            "publisher": null,
+            "description": "Text",
+            "isbn": null,
+            "asin": null,
+            "language": null,
+            "explicit": false,
+            "abridged": false
+          }
+        }
+      ],
+      "authors": [
+        {
+          "id": "<author Author One>",
+          "name": "Author One",
+          "lastFirst": "One, Author",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<author Author Three>",
+          "name": "Author Three",
+          "lastFirst": "Three, Author",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<author Author Two>",
+          "name": "Author Two",
+          "lastFirst": "Two, Author",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<author Fixture>",
+          "name": "Fixture",
+          "lastFirst": "Fixture",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<author Renamed Writer>",
+          "name": "Renamed Writer",
+          "lastFirst": "Writer, Renamed",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<author Zed>",
+          "name": "Zed",
+          "lastFirst": "Zed",
+          "asin": null,
+          "description": null,
+          "imagePath": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        }
+      ],
+      "series": [
+        {
+          "id": "<series Series A>",
+          "name": "Series A",
+          "nameIgnorePrefix": "Series A",
+          "description": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        },
+        {
+          "id": "<series Third Series>",
+          "name": "Third Series",
+          "nameIgnorePrefix": "Third Series",
+          "description": null,
+          "createdAt": "<date>",
+          "updatedAt": "<date>",
+          "libraryId": "<library>"
+        }
+      ]
+    },
+    "events": [
+      {
+        "event": "author_added",
+        "data": {
+          "id": "<author Renamed Writer>",
+          "name": "Renamed Writer",
+          "libraryId": "<library>",
+          "addedAt": "<ms>",
+          "updatedAt": "<ms>"
+        }
+      },
+      {
+        "event": "author_removed",
+        "data": {
+          "id": "<author New Writer>",
+          "libraryId": "<library>"
+        }
+      },
+      {
+        "event": "series_removed",
+        "data": {
+          "id": "<series Other Series>",
+          "libraryId": "<library>"
+        }
+      }
+    ]
+  }
+}
