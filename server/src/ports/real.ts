@@ -3,6 +3,7 @@ import { FfmpegRunner } from '../media/ffmpeg'
 import type { Plan3Ports } from '../ports'
 import { SocketService } from '../realtime/socket-service'
 import { TaskService } from '../realtime/task-service'
+import { WatcherService } from '../watcher-cron/watcher-service'
 import type { PortContext } from './context'
 import { noopPorts } from './noop'
 
@@ -11,6 +12,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
   const noop = noopPorts(ctx.config, ctx.settings)
   const sockets = new SocketService(ctx)
   const binaries = new FfmpegRunner(ctx)
+  const watcher = new WatcherService(ctx)
   const ports: Plan3Ports = {
     realtime: sockets,
     // realtime: SH2
@@ -18,7 +20,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // tasks: SH1
     scan: noop.scan,
     // scan: SC replaces
-    watcher: noop.watcher,
+    watcher,
     // watcher: WC replaces
     cron: noop.cron,
     // cron: WC replaces
@@ -44,7 +46,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // backups: BN replaces
     cron: idleService,
     // cron: WC replaces
-    watcher: idleService,
+    watcher,
     // watcher: WC replaces
     sockets,
     // sockets: SH2
