@@ -4,18 +4,29 @@ import { createWriteStream } from 'node:fs'
 import { access, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import type { BackgroundService } from '../background'
+import { runStartupCleanup } from '../db/startup-cleanup'
 import type { UploadedFile } from '../lib/http-types'
 import { logger } from '../lib/logger'
+import StreamZip from '../lib/node-stream-zip.cjs'
 import { sanitizeFilename } from '../lib/upload-path'
-import { type BackupPort, PortNotReadyError, type PortResult } from '../ports'
+import type { BackupPort, PortResult } from '../ports'
 import type { PortContext } from '../ports/context'
+import type { LibraryWithFolders } from '../services/libraries'
+import { SERVER_VERSION } from '../version'
 import { type BackupJSON, backupFromDetails, detailsString, newBackup } from './backup'
 import { readBackupZip } from './backup-zip'
 import { snapshotDb } from './db-snapshot'
+import { restoreDbFrom } from './restore-db'
+import { extractFolder } from './restore-metadata'
 
 const EXTENSION = '.audiobookshelf'
 /** The temporary names of `upload` and `runBackupNow`: `upload-<uuid>.tmp` and `<id>.audiobookshelf.tmp`. */
 const TEMP_FILE = /^(upload-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{4}-\d{2}-\d{2}T\d{4}\.audiobookshelf)\.tmp$/
+/** The temporary databases of `runBackupNow` and `applyNow` in the config folder, with SQLite's own files beside them. */
+const TEMP_DB = /^absdatabase(\.\d{4}-\d{2}-\d{2}T\d{4}|-restore-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})\.sqlite(-wal|-shm|-journal)?$/
+const SQLITE_SUFFIXES = ['', '-wal', '-shm', '-journal']
+
+const STOPPED = { ok: false, status: 500 } as const
 
 /** Size (0 when the file cannot be read, legacy `fileUtils.getFileSize`) and time (then now: never taken for the oldest). */
 const getFileInfo = (path: string): Promise<{ size: number; mtimeMs: number }> => stat(path).catch(() => ({ size: 0, mtimeMs: Date.now() }))
@@ -23,7 +34,7 @@ const getFileInfo = (path: string): Promise<{ size: number; mtimeMs: number }> =
 /** Legacy `BackupManager` (`managers/BackupManager.js`). */
 export class BackupService implements BackupPort, BackgroundService {
   private backups: BackupJSON[] = []
-  /** The last run, settled or not: runs go one after the other (same minute, same file names). */
+  /** The last backup, upload or apply, settled or not: they go one after the other. */
   private lastRun: Promise<unknown> = Promise.resolve()
   /** Resolved by `stop()`, for the `create()` calls still waiting. */
   private stopped = Promise.withResolvers<false>()
@@ -54,7 +65,9 @@ export class BackupService implements BackupPort, BackgroundService {
       logger.error(`[BackupManager] Failed to ensure backup directory at "${path}": ${(error as Error).message}`)
       throw new Error(`[BackupManager] Failed to ensure backup directory at "${path}"`, { cause: error })
     }
-    await this.removeLeftovers(path)
+    await this.lastRun // started again after `stop()`: that run still uses its files
+    await this.removeLeftovers(path, TEMP_FILE)
+    await this.removeLeftovers(this.ctx.config.configPath, TEMP_DB)
     await this.loadBackups()
   }
 
@@ -93,12 +106,117 @@ export class BackupService implements BackupPort, BackgroundService {
     if (backup) await this.removeBackup(backup)
   }
 
-  apply(_id: string): Promise<PortResult> {
-    return Promise.reject(new PortNotReadyError('backups', 'apply'))
+  /** Legacy `requestApplyBackup`. A failure after the database was replaced does not undo it: the answer says what failed. */
+  apply(id: string): Promise<PortResult> {
+    return this.exclusive(() => this.applyNow(id))
+  }
+
+  private async applyNow(id: string): Promise<PortResult> {
+    const backup = this.backups.find((b) => b.id === id)
+    if (!backup) return { ok: false, status: 404 }
+    logger.info(`[BackupManager] Applying backup at "${backup.fullPath}"`)
+    const refuse = (message: string, ...error: unknown[]): PortResult => {
+      logger.error(`[BackupManager] Backup not applied: ${message}`, ...error)
+      return { ok: false, status: 500, message }
+    }
+
+    const zip = new StreamZip.async({ file: backup.fullPath })
+    try {
+      let hasDatabase: boolean
+      try {
+        hasDatabase = 'absdatabase.sqlite' in (await zip.entries())
+      } catch (error) {
+        return refuse('Failed to read backup file - backup might not be a valid .zip file', error)
+      }
+      if (!hasDatabase) return refuse('Invalid backup file. Does not include absdatabase.sqlite. This might be from an older Audiobookshelf server.')
+
+      let failed: string[]
+      const tempPath = join(this.ctx.config.configPath, `absdatabase-restore-${randomUUID()}.sqlite`)
+      try {
+        try {
+          await zip.extract('absdatabase.sqlite', tempPath)
+          await access(tempPath)
+        } catch (error) {
+          return refuse('Failed to extract sqlite db from backup', error)
+        }
+        if (this.isStopped) return STOPPED
+        let oldLibraries: LibraryWithFolders[]
+        try {
+          oldLibraries = await this.ctx.libraries.getAllWithFolders()
+          restoreDbFrom(this.ctx.deps().sqlite, tempPath, SERVER_VERSION)
+        } catch (error) {
+          return refuse((error as Error).message, error)
+        }
+        // At once: until then a request that saves the settings would write the old ones over the restored ones.
+        failed = await this.resetAfterRestore(oldLibraries)
+      } finally {
+        await this.removeFiles(SQLITE_SUFFIXES.map((suffix) => tempPath + suffix))
+      }
+      logger.info('[BackupManager] Restored the database')
+
+      const { metadataPath } = this.ctx.config
+      const step = this.restoreStep(failed)
+      let failedFiles = 0
+      await step('metadata items folder', async () => void (failedFiles += await extractFolder(zip, 'metadata-items/', join(metadataPath, 'items'))))
+      await step('metadata authors folder', async () => void (failedFiles += await extractFolder(zip, 'metadata-authors/', this.authorsPath())))
+      if (failedFiles) failed.push(`metadata files (${failedFiles})`)
+      // After the covers: a request in between would cache an old one again.
+      await step('image cache', () => this.ctx.deps().areas.items.cache.purgeAll())
+      // Browsers refresh, also after a partial restore: the database is another one.
+      await step('refresh of the browsers', () => this.ctx.ports().realtime.emitter('backup_applied', undefined))
+
+      if (!failed.length) return { ok: true, value: undefined }
+      return { ok: false, status: 500, message: `The backup was only partly restored. The database was restored, but this failed: ${failed.join(', ')}. See the server logs.` }
+    } finally {
+      await zip.close().catch(() => {})
+    }
+  }
+
+  /** Runs one step after the database was replaced; a failure is logged and its name added to `failed`, and the next steps run. */
+  private restoreStep(failed: string[]) {
+    return async (name: string, run: () => unknown): Promise<void> => {
+      try {
+        await run()
+      } catch (error) {
+        logger.error(`[BackupManager] Backup applied, but this failed: ${name}`, error)
+        failed.push(name)
+      }
+    }
+  }
+
+  /**
+   * Resets everything in memory that came from the old database (P3-R9 (b); legacy reconnects, which covers the first two).
+   * Kept, as legacy keeps them until they end or the server restarts: open playback and share sessions, streams, the download and
+   * notification queues, and the JWT secret (P3-R22). Answers the names of the resets that failed.
+   */
+  private async resetAfterRestore(oldLibraries: LibraryWithFolders[]): Promise<string[]> {
+    const { ctx } = this
+    const { areas, shares, sqlite } = ctx.deps()
+    const { watcher, cron } = ctx.ports()
+    const failed: string[] = []
+    const step = this.restoreStep(failed)
+    await step('settings', () => ctx.settings.load())
+    await step('database cleanup', () => runStartupCleanup(ctx.db))
+    await step('playback session cleanup', () => areas.playback.playbackSessions.removeShortSessions())
+    await step('database statistics', () => sqlite.run('ANALYZE'))
+    await step('OpenID client', () => areas.usersAuth.oidc.reset())
+    await step('backup schedule', () => this.updateCronSchedule())
+    await step('library watcher', async () => {
+      for (const library of oldLibraries) watcher.removeLibrary(library)
+      for (const library of await ctx.libraries.getAllWithFolders()) watcher.addLibrary(library)
+    })
+    await step('filter data', () => ctx.filterData.clear())
+    await step('shares', () => shares.reload())
+    await step('scheduled tasks', () => cron.reload())
+    return failed
   }
 
   /** Legacy `uploadBackup`. Checked under a temporary name, so a rejected upload never touches a backup of the same name. */
-  async upload(file: UploadedFile): Promise<PortResult<BackupJSON[]>> {
+  upload(file: UploadedFile): Promise<PortResult<BackupJSON[]>> {
+    return this.exclusive(() => this.uploadNow(file))
+  }
+
+  private async uploadNow(file: UploadedFile): Promise<PortResult<BackupJSON[]>> {
     if (extname(file.name) !== EXTENSION) {
       logger.error(`[BackupManager] Invalid backup file uploaded "${file.name}"`)
       return { ok: false, status: 500, message: 'Invalid backup file' }
@@ -183,6 +301,26 @@ export class BackupService implements BackupPort, BackgroundService {
     return run
   }
 
+  /**
+   * Runs `job` after the backup, upload or apply before it. Stopped while it waits: 500 now, as `create()`, and it never runs.
+   * Once begun it is waited for: the answer must say what happened.
+   */
+  private exclusive<T>(job: () => Promise<PortResult<T>>): Promise<PortResult<T>> {
+    let state: 'waiting' | 'begun' | 'given up' = 'waiting'
+    const run = this.lastRun.then((): Promise<PortResult<T>> | PortResult<T> => {
+      if (this.isStopped || state === 'given up') return STOPPED
+      state = 'begun'
+      return job()
+    })
+    this.lastRun = run.catch(() => {})
+    const stopped = this.stopped.promise.then((): Promise<PortResult<T>> | PortResult<T> => {
+      if (state === 'begun') return run
+      state = 'given up'
+      return STOPPED
+    })
+    return Promise.race([run, stopped])
+  }
+
   /** Never rejects: a failure is logged, sent as `onBackupFailed`, and leaves neither a partial file nor a changed older backup. */
   private async runBackupNow(): Promise<boolean> {
     if (this.isStopped) return false
@@ -203,9 +341,7 @@ export class BackupService implements BackupPort, BackgroundService {
       this.notify((n) => n.onBackupFailed((error as Error).message || 'Unknown Error'))
       return false
     } finally {
-      for (const path of [snapshotPath, partPath]) {
-        await rm(path, { force: true }).catch((error) => logger.error(`[BackupManager] Failed to remove "${path}"`, error))
-      }
+      await this.removeFiles([snapshotPath, partPath])
     }
 
     logger.info(`[BackupManager] Backup successful ${backup.id}`)
@@ -280,13 +416,16 @@ export class BackupService implements BackupPort, BackgroundService {
     }
   }
 
-  /** Temporary files of a process that ended during a backup or an upload. */
-  private async removeLeftovers(backupPath: string): Promise<void> {
-    await this.lastRun // started again after `stop()`: that backup still writes its file
+  private async removeFiles(paths: string[]): Promise<void> {
+    for (const path of paths) await rm(path, { force: true }).catch((error) => logger.error(`[BackupManager] Failed to remove "${path}"`, error))
+  }
+
+  /** Temporary files of a process that ended during a backup, an upload or an apply: the files in `folder` named exactly like ours. */
+  private async removeLeftovers(folder: string, ours: RegExp): Promise<void> {
     try {
-      for (const entry of await readdir(backupPath, { withFileTypes: true })) {
-        if (!entry.isFile() || !TEMP_FILE.test(entry.name)) continue
-        const path = join(backupPath, entry.name)
+      for (const entry of await readdir(folder, { withFileTypes: true })) {
+        if (!entry.isFile() || !ours.test(entry.name)) continue
+        const path = join(folder, entry.name)
         await rm(path, { force: true })
         logger.info(`[BackupManager] Removed leftover temporary file "${path}"`)
       }

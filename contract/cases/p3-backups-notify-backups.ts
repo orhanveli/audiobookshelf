@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ContractCase, ContractRequest } from '../src/types'
@@ -11,6 +12,9 @@ const name = { 'content-disposition': '\\d{4}-\\d{2}-\\d{2}T\\d{4}' }
 // A real, small backup: details `2020-01-01T0000`, `sqlite`, `1577836800000`, `2.38.0`, and an empty absdatabase.sqlite.
 const tiny = readFileSync(join(import.meta.dir, '../fixtures/backups/tiny.audiobookshelf')).toString('base64')
 const upload = { method: 'POST', path: '/api/backups/upload', as: 'admin' } as const
+const fixture = new Database(join(import.meta.dir, '../fixtures/data/config/absdatabase.sqlite'), { readonly: true })
+const everyTable = fixture.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name)
+fixture.close()
 const modified = { 'last-modified': '.+' } // creation time
 
 export const cases: ContractCase[] = [
@@ -46,5 +50,22 @@ export const cases: ContractCase[] = [
     multipart: { files: [{ field: 'file', filename: '../../x.audiobookshelf', contentBase64: tiny }] },
     mutates: true,
     files: ['<METADATA>/backups/....x.audiobookshelf']
+  },
+  {
+    name: 'backups: apply as admin',
+    method: 'GET',
+    path: '/api/backups/{{setup.0.backups.0.id}}/apply',
+    as: 'admin',
+    setup: [create],
+    mutates: true,
+    dbTables: everyTable,
+    dbMasks: {
+      // The actors logged in on each server before the backup: random ids and tokens, login times.
+      sessions: ['^[0-9a-f-]{36}$', '^eyJ.*', '^\\d{4}-.*'],
+      // Each server's own version, saved at startup and again after the restore.
+      settings: ['"version":"[^"]*"']
+    },
+    // Each server stamps its own version: legacy 2.38.0, this one 2.39.0, which also saves the fixture's settings row at startup.
+    allow: ['/migrationsMeta/0/value', '/migrationsMeta/1/value', '/settings/0/updatedAt']
   }
 ]

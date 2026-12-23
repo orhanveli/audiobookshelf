@@ -56,6 +56,19 @@ describe('backups', () => {
     expect(order).toEqual([[`${BASE}/api/backups`, 0], 'create'])
   })
 
+  test('GET /backups/:id/apply lifts the idle timeout before apply(), and only for an admin', async () => {
+    const { ports, request, deps } = await app()
+    const order: unknown[] = []
+    spyOn(ports.backups, 'list').mockReturnValue([backup('b1', '/b/x')])
+    spyOn(ports.backups, 'apply').mockImplementation(() => (order.push('apply'), Promise.resolve({ ok: true, value: undefined })))
+    const server = { timeout: (req: Request, seconds: number) => void order.push([new URL(req.url).pathname, seconds]) }
+    expect((await request('GET', '/backups/b1/apply', { server })).status).toBe(200)
+    expect(order).toEqual([[`${BASE}/api/backups/b1/apply`, 0], 'apply'])
+    deps.sqlite.run("UPDATE users SET type = 'user' WHERE username = 'admin'")
+    expect((await request('GET', '/backups/b1/apply', { server })).status).toBe(403)
+    expect(order).toHaveLength(2)
+  })
+
   test('DELETE, download and apply find the backup in the list; download sends the file with legacy raw Content-disposition', async () => {
     const { deps, ports, request } = await app()
     const file = join(deps.config.metadataPath, 'x.audiobookshelf')

@@ -1,7 +1,8 @@
 import { Database } from 'bun:sqlite'
 import { expect, spyOn, test } from 'bun:test'
 import { ZipArchive } from 'archiver'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { jwtVerify } from 'jose'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { buffer } from 'node:stream/consumers'
 import type { BackupJSON } from '../../src/backups-notify/backup'
@@ -9,10 +10,12 @@ import { BackupService } from '../../src/backups-notify/backup-service'
 import { snapshotDb } from '../../src/backups-notify/db-snapshot'
 import StreamZip from '../../src/lib/node-stream-zip.cjs'
 import type { UploadedFile } from '../../src/lib/http-types'
+import { logger } from '../../src/lib/logger'
 import { sanitizeFilename } from '../../src/lib/upload-path'
 import type { PortContext } from '../../src/ports/context'
-import { FIXTURE_DB, logs, makeApp, useTempDir } from '../auth/helpers'
+import { FIXTURE_DB, fixtureIdentity, logs, makeApp, useTempDir } from '../auth/helpers'
 import { writeBackupZip, zip64WithBadDirectory } from '../helpers/backup-zip'
+import { dumpDb } from '../helpers/dump-db'
 import { recordingPorts } from '../helpers/recording-ports'
 
 useTempDir()
@@ -37,6 +40,8 @@ async function setup(opts: { now?: () => Date; env?: Record<string, string>; dbP
   return {
     deps,
     service,
+    ports,
+    calls,
     configPath,
     metadataPath,
     backupDir,
@@ -489,4 +494,334 @@ test('start removes the temporary files an earlier process left, and nothing els
   expect(readdirSync(backupDir).sort()).toEqual([...users, folder].sort())
   const removed = logs.info.mock.calls.map((c) => String(c[1])).filter((line) => line.includes('leftover'))
   expect(removed.sort()).toEqual(ours.map((name) => `[BackupManager] Removed leftover temporary file "${join(backupDir, name)}"`).sort())
+})
+
+const DATE = '2026-12-23 10:00:00.000 +00:00'
+const APPLY_TEMP = /^absdatabase-restore-/
+const setSetting = (db: Database, key: string, value: unknown) => db.run(`UPDATE settings SET value = json_set(value, '$.${key}', json(?)) WHERE key = 'server-settings'`, [JSON.stringify(value)])
+
+/** A started service with one backup, `r`: the fixture DB after `change`, and `entries`. */
+async function applySetup(opts: { change?: (db: Database) => void; entries?: Record<string, string | Uint8Array>; env?: Record<string, string> } = {}) {
+  const s = await setup({ env: opts.env })
+  const source = join(s.configPath, 'source.sqlite')
+  copyFileSync(FIXTURE_DB, source)
+  const db = new Database(source)
+  opts.change?.(db)
+  db.close()
+  mkdirSync(s.backupDir, { recursive: true })
+  const zipPath = join(s.backupDir, 'r.audiobookshelf')
+  await writeBackupZip(zipPath, { 'absdatabase.sqlite': readFileSync(source), details: details('r'), ...opts.entries })
+  await s.service.start()
+  return {
+    ...s,
+    zipPath,
+    live: () => dumpDb(s.deps.sqlite),
+    emits: () => s.calls.filter((c) => c.port === 'realtime').map((c) => [c.method, ...c.args]),
+    /** Temporary databases left in the config folder. */
+    temps: () => readdirSync(s.configPath).filter((f) => APPLY_TEMP.test(f))
+  }
+}
+
+/** The answer is `answer`, and nothing was touched, left behind or announced. */
+async function expectNotApplied(s: Awaited<ReturnType<typeof applySetup>>, answer: unknown) {
+  const [before, files] = [s.live(), tree(s.configPath)]
+  expect(await s.service.apply('r')).toEqual(answer as never)
+  expect(s.live()).toEqual(before)
+  expect(tree(s.configPath)).toEqual(files)
+  expect(s.calls.filter((c) => ['realtime', 'watcher', 'cron'].includes(c.port))).toEqual([])
+}
+
+test('apply restores, extracts metadata and emits backup_applied', async () => {
+  const s = await setup()
+  await s.service.start()
+  expect(await s.service.create()).toMatchObject({ ok: true })
+  const before = dumpDb(s.deps.sqlite)
+  s.deps.settings.serverSettings.language = 'xx'
+  await s.deps.settings.save()
+  s.deps.sqlite.run('DELETE FROM playlists')
+  writeFileSync(join(s.metadataPath, 'items/li1/metadata.json'), 'changed')
+  rmSync(join(s.metadataPath, 'authors'), { recursive: true })
+  writeFileSync(join(s.metadataPath, 'items/li1/later.jpg'), 'kept')
+  s.calls.length = 0
+
+  expect(await s.service.apply(ID)).toEqual({ ok: true, value: undefined })
+  // What the start-up cleanup removes was gone before the backup was made.
+  expect(dumpDb(s.deps.sqlite)).toEqual(before)
+  expect(s.deps.settings.serverSettings.language).toBe('en-us')
+  expect(readFileSync(join(s.metadataPath, 'items/li1/metadata.json'), 'utf8')).toBe('{"title":"T"}')
+  expect(readFileSync(join(s.metadataPath, 'authors/a1.jpg'), 'utf8')).toBe('jpg')
+  expect(tree(join(s.metadataPath, 'items'))).toEqual(['li1', 'li1/later.jpg', 'li1/metadata.json'])
+  expect(s.calls.at(-1)).toEqual({ port: 'realtime', method: 'emitter', args: ['backup_applied', undefined] })
+  expect(s.calls.filter((c) => c.port === 'realtime')).toHaveLength(1)
+  expect(readdirSync(s.configPath).filter((f) => APPLY_TEMP.test(f))).toEqual([])
+  expect(errorLines()).toEqual([])
+})
+
+test('apply of a zip without absdatabase.sqlite → 500 text', async () => {
+  const s = await applySetup()
+  await writeBackupZip(s.zipPath, { details: details('r') })
+  await expectNotApplied(s, { ok: false, status: 500, message: 'Invalid backup file. Does not include absdatabase.sqlite. This might be from an older Audiobookshelf server.' })
+})
+
+test('apply of a pre-2.35 backup → 500 with the SchemaVersionError text, DB dump untouched, temp file removed', async () => {
+  const s = await applySetup({ change: (db) => db.run("UPDATE migrationsMeta SET value = '2.30.0' WHERE key = 'version'") })
+  await expectNotApplied(s, { ok: false, status: 500, message: expect.stringContaining('older than the minimum supported 2.35.0') })
+})
+
+test('apply of an unreadable zip, of one with a ../ entry and of a missing file → 500, nothing touched', async () => {
+  const s = await applySetup()
+  const unreadable = { ok: false, status: 500, message: 'Failed to read backup file - backup might not be a valid .zip file' }
+  await writeBackupZip(s.zipPath, { 'absdatabase.sqlite': readFileSync(FIXTURE_DB), details: details('r'), 'metadata-items/../../escape.txt': 'x' })
+  await expectNotApplied(s, unreadable)
+  writeFileSync(s.zipPath, 'not a zip')
+  await expectNotApplied(s, unreadable)
+  rmSync(s.zipPath)
+  await expectNotApplied(s, unreadable)
+  expect(await s.service.apply('nope')).toEqual({ ok: false, status: 404 })
+})
+
+test('apply of a backup whose database cannot be unpacked or is none → 500, nothing touched', async () => {
+  const s = await applySetup()
+  // The directory states 10 bytes for the database: the reader never unpacks more.
+  const archive = new ZipArchive({ zlib: { level: 9 } })
+  archive.append(readFileSync(FIXTURE_DB), { name: 'absdatabase.sqlite' })
+  const [bytes] = await Promise.all([buffer(archive), archive.finalize()])
+  bytes.writeUInt32LE(10, bytes.lastIndexOf('absdatabase.sqlite') - 46 + 24)
+  writeFileSync(s.zipPath, bytes)
+  await expectNotApplied(s, { ok: false, status: 500, message: 'Failed to extract sqlite db from backup' })
+  await writeBackupZip(s.zipPath, { 'absdatabase.sqlite': 'x'.repeat(5000), details: details('r') })
+  await expectNotApplied(s, { ok: false, status: 500, message: 'file is not a database' })
+  // The contract suite's tiny backup has such a database.
+  await writeBackupZip(s.zipPath, { 'absdatabase.sqlite': '', details: details('r') })
+  await expectNotApplied(s, { ok: false, status: 500, message: 'The backup database is empty.' })
+})
+
+test('apply whose copy fails → 500 with the message, rolled back', async () => {
+  const s = await applySetup({
+    change: (db) => {
+      db.run('CREATE TABLE copy AS SELECT key, value, updatedAt FROM settings')
+      db.run('DROP TABLE settings')
+      db.run('ALTER TABLE copy RENAME TO settings')
+    }
+  })
+  await expectNotApplied(s, { ok: false, status: 500, message: 'NOT NULL constraint failed: settings.createdAt' })
+})
+
+// Below: one test per holder of DB-derived state (brief, step 5).
+test('apply 1, settings: they and the log level come from the backup', async () => {
+  const s = await applySetup({ change: (db) => (setSetting(db, 'logLevel', 4), setSetting(db, 'sortingPrefixes', ['zz'])) })
+  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(s.deps.settings.serverSettings).toMatchObject({ logLevel: 4, sortingPrefixes: ['zz'] })
+  logs.warn.mockClear()
+  logger.warn('below the level')
+  expect(logs.warn).not.toHaveBeenCalled()
+})
+
+test('apply 1, settings: reloaded before anything a request could come between', async () => {
+  const s = await applySetup({ change: (db) => setSetting(db, 'language', 'restored'), entries: { 'metadata-items/li9/cover.jpg': 'x' } })
+  // The first macrotask that sees the restored rows must see the restored settings too.
+  let seen: string | undefined
+  const poll = setInterval(() => {
+    const row = s.deps.sqlite.query<{ language: string }, []>("SELECT json_extract(value, '$.language') AS language FROM settings WHERE key = 'server-settings'").get()!
+    if (row.language === 'restored') seen ??= s.deps.settings.serverSettings.language
+  }, 0)
+  await s.service.apply('r')
+  await Bun.sleep(5)
+  clearInterval(poll)
+  expect(seen).toBe('restored')
+})
+
+test('apply 2, start-up cleanup: expired sessions, short playback sessions and orphans of the backup are gone', async () => {
+  const s = await applySetup({
+    change: (db) => {
+      const user = db.query<{ id: string }, []>('SELECT id FROM users LIMIT 1').get()!.id
+      const library = db.query<{ id: string }, []>('SELECT id FROM libraries LIMIT 1').get()!.id
+      db.run("INSERT INTO sessions (id, refreshToken, expiresAt, userId, createdAt, updatedAt) VALUES ('expired', 't', '2020-01-01 00:00:00.000 +00:00', ?, ?, ?)", [user, DATE, DATE])
+      db.run("INSERT INTO playbackSessions (id, timeListening, userId, createdAt, updatedAt) VALUES ('short', 2, ?, ?, ?), ('long', 200, ?, ?, ?)", [user, DATE, DATE, user, DATE, DATE])
+      db.run("INSERT INTO series (id, name, libraryId, createdAt, updatedAt) VALUES ('empty', 'No books', ?, ?, ?)", [library, DATE, DATE])
+    }
+  })
+  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  const has = (table: string, id: string) => !!s.deps.sqlite.query(`SELECT 1 FROM ${table} WHERE id = ?`).get(id)
+  expect([has('sessions', 'expired'), has('playbackSessions', 'short'), has('playbackSessions', 'long'), has('series', 'empty')]).toEqual([false, false, true, false])
+})
+
+test('apply 3 and 4, OIDC client and item cache: reset and emptied', async () => {
+  const s = await applySetup()
+  const reset = spyOn(s.deps.areas.usersAuth.oidc, 'reset')
+  const cached = join(s.metadataPath, 'cache/covers/old.webp')
+  mkdirSync(dirname(cached), { recursive: true })
+  writeFileSync(cached, 'x')
+  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(reset).toHaveBeenCalledTimes(1)
+  expect(existsSync(cached)).toBe(false)
+  expect(existsSync(dirname(cached))).toBe(true)
+})
+
+test('apply 6, backup schedule: read again, from the restored settings', async () => {
+  const s = await applySetup({ change: (db) => setSetting(db, 'backupSchedule', '1 2 * * *') })
+  const seen: unknown[] = []
+  spyOn(s.service, 'updateCronSchedule').mockImplementation(() => void seen.push(s.deps.settings.serverSettings.backupSchedule))
+  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(seen).toEqual(['1 2 * * *'])
+})
+
+test('apply 7, watcher: every library from before is removed, every restored one added', async () => {
+  const s = await applySetup({ change: (db) => db.run("UPDATE libraries SET name = 'restored ' || name") })
+  s.deps.sqlite.run("INSERT INTO libraries (id, name, displayOrder, createdAt, updatedAt) VALUES ('live-only', 'Live', 99, ?, ?)", [DATE, DATE])
+  const before = await s.deps.libraries.getAllWithFolders()
+  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  const after = await s.deps.libraries.getAllWithFolders()
+  expect(after).toHaveLength(before.length - 1)
+  expect(s.calls.filter((c) => c.port === 'watcher').map((c) => [c.method, c.args[0]])).toEqual([...before.map((l) => ['removeLibrary', l]), ...after.map((l) => ['addLibrary', l])])
+})
+
+test('apply 8, filter data: dropped', async () => {
+  const s = await applySetup()
+  const { id } = (await s.deps.libraries.getAllWithFolders())[0]!
+  s.deps.filterData.set(id, { tags: ['old'] } as never)
+  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(s.deps.filterData.get(id)).toBeUndefined()
+})
+
+test('apply 9, shares: one the backup lacks is no longer found, one in both is held once', async () => {
+  const s = await applySetup()
+  s.deps.sqlite.run("INSERT INTO mediaItemShares (id, mediaItemId, mediaItemType, slug, createdAt, updatedAt) VALUES ('s-live', 'm', 'book', 'live-only', ?, ?)", [DATE, DATE])
+  await s.deps.shares.reload()
+  expect(s.deps.shares.findBySlug('live-only')).not.toBeNull()
+  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(s.deps.shares.findBySlug('live-only')).toBeNull()
+  expect(s.deps.shares.findBySlug('fixture-share')).not.toBeNull()
+  expect((s.deps.shares as unknown as { openShares: unknown[] }).openShares).toHaveLength(1)
+})
+
+test('apply 10, crons: reloaded once, after the start-up cleanup', async () => {
+  const s = await applySetup({ change: (db) => db.run("INSERT INTO books (id, title, createdAt, updatedAt) VALUES ('orphan', 'O', ?, ?)", [DATE, DATE]) })
+  const orphans: unknown[] = []
+  spyOn(s.ports.cron, 'reload').mockImplementation(async () => void orphans.push(s.deps.sqlite.query("SELECT id FROM books WHERE id = 'orphan'").all()))
+  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(orphans).toEqual([[]])
+})
+
+test('apply 11, kept as legacy: an open playback session survives the restore', async () => {
+  const s = await applySetup()
+  const { playbackSessions } = s.deps.areas.playback
+  const session = { id: 'open' } as (typeof playbackSessions.sessions)[number]
+  playbackSessions.sessions.push(session)
+  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(playbackSessions.sessions).toEqual([session])
+})
+
+test('apply 11, kept as legacy: a token signed before the restore still verifies after it', async () => {
+  const s = await applySetup({ change: (db) => setSetting(db, 'tokenSecret', 'another secret') })
+  const { userId, secret } = fixtureIdentity()
+  const user = (await s.deps.users.getById(userId))!
+  const before = await s.deps.tokens.generateAccessToken(user)
+  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(s.deps.settings.serverSettings.tokenSecret).toBe('another secret')
+  expect(await s.deps.tokens.verifyAccessToken(before)).toMatchObject({ id: userId })
+  const after = await s.deps.tokens.generateAccessToken(user)
+  await jwtVerify(after, new TextEncoder().encode(secret))
+})
+
+test('apply writes through no symlink in the metadata folders, and says that the restore is partial', async () => {
+  const s = await applySetup({
+    change: (db) => setSetting(db, 'language', 'restored'),
+    entries: { 'metadata-items/linked/a.txt': 'evil', 'metadata-items/li1/link.txt': 'evil', 'metadata-items/li1/new/b.txt': 'good', 'metadata-authors/linked/sub/c.txt': 'evil', 'metadata-authors/a2.jpg': 'good' }
+  })
+  const outside = join(s.configPath, 'outside')
+  mkdirSync(outside)
+  writeFileSync(join(outside, 'file.txt'), 'mine')
+  symlinkSync(outside, join(s.metadataPath, 'items/linked'))
+  symlinkSync(join(outside, 'file.txt'), join(s.metadataPath, 'items/li1/link.txt'))
+  symlinkSync(outside, join(s.metadataPath, 'authors/linked'))
+  expect(await s.service.apply('r')).toEqual({ ok: false, status: 500, message: 'The backup was only partly restored. The database was restored, but this failed: metadata files (3). See the server logs.' })
+  expect(tree(outside)).toEqual(['file.txt'])
+  expect(readFileSync(join(outside, 'file.txt'), 'utf8')).toBe('mine')
+  expect(readlinkSync(join(s.metadataPath, 'items/li1/link.txt'))).toBe(join(outside, 'file.txt'))
+  // Everything else is restored, no temporary file stays, and browsers refresh: the database did change.
+  expect(readFileSync(join(s.metadataPath, 'items/li1/new/b.txt'), 'utf8')).toBe('good')
+  expect(readFileSync(join(s.metadataPath, 'authors/a2.jpg'), 'utf8')).toBe('good')
+  expect(tree(s.metadataPath).filter((f) => f.endsWith('.tmp'))).toEqual([])
+  expect(s.deps.settings.serverSettings.language).toBe('restored')
+  expect(errorLines()).toHaveLength(3)
+  expect(s.emits()).toEqual([['emitter', 'backup_applied', undefined]])
+})
+
+test('the metadata folder itself may be a symlink', async () => {
+  const s = await applySetup({ entries: { 'metadata-authors/a2.jpg': 'good' } })
+  const elsewhere = join(s.configPath, 'elsewhere')
+  renameSync(join(s.metadataPath, 'authors'), elsewhere)
+  symlinkSync(elsewhere, join(s.metadataPath, 'authors'))
+  expect(await s.service.apply('r')).toMatchObject({ ok: true })
+  expect(tree(elsewhere)).toEqual(['a1.jpg', 'a2.jpg'])
+})
+
+test('a cover that cannot be unpacked keeps the one on disk', async () => {
+  const s = await applySetup()
+  const archive = new ZipArchive({ zlib: { level: 9 } })
+  archive.append(readFileSync(FIXTURE_DB), { name: 'absdatabase.sqlite' })
+  archive.append('a longer picture', { name: 'metadata-authors/a1.jpg' })
+  const [bytes] = await Promise.all([buffer(archive), archive.finalize()])
+  bytes.writeUInt32LE(3, bytes.lastIndexOf('metadata-authors/a1.jpg') - 46 + 24)
+  writeFileSync(s.zipPath, bytes)
+  expect(await s.service.apply('r')).toMatchObject({ ok: false, status: 500, message: expect.stringContaining('metadata files (1)') })
+  expect(readFileSync(join(s.metadataPath, 'authors/a1.jpg'), 'utf8')).toBe('jpg')
+})
+
+test('resets that throw are logged, the others still run, the answer names them', async () => {
+  const s = await applySetup()
+  spyOn(s.deps.areas.usersAuth.oidc, 'reset').mockImplementation(() => {
+    throw new Error('no oidc')
+  })
+  spyOn(s.ports.watcher, 'addLibrary').mockImplementation(() => {
+    throw new Error('no watcher')
+  })
+  spyOn(s.ports.cron, 'reload').mockRejectedValue(new Error('no cron'))
+  const clear = spyOn(s.deps.filterData, 'clear')
+  const purge = spyOn(s.deps.areas.items.cache, 'purgeAll')
+  expect(await s.service.apply('r')).toEqual({ ok: false, status: 500, message: 'The backup was only partly restored. The database was restored, but this failed: OpenID client, library watcher, scheduled tasks. See the server logs.' })
+  expect([clear, purge].map((spy) => spy.mock.calls.length)).toEqual([1, 1])
+  expect(errorLines()).toHaveLength(3)
+  expect(s.emits()).toHaveLength(1)
+})
+
+test('apply waits for a running backup, and an upload and a second apply wait for it', async () => {
+  const s = await applySetup()
+  const upload: UploadedFile = { name: 'u.audiobookshelf', size: 0, mimetype: '', tempFilePath: '', mv: (dest) => writeBackupZip(dest, { ...db, details: details('u') }) }
+  const done: string[] = []
+  const order = <T>(name: string, work: Promise<T>) => work.then(() => void done.push(name))
+  const all = [order('backup', s.service.runBackup()), order('apply', s.service.apply('r')), order('upload', s.service.upload(upload)), order('second apply', s.service.apply('r'))]
+  await until(() => s.snapshots().length === 1)
+  expect(s.temps()).toEqual([])
+  await Promise.all(all)
+  expect(done).toEqual(['backup', 'apply', 'upload', 'second apply'])
+  // The backup was made of the database before the restore, and both restores ran.
+  expect(s.emits()).toHaveLength(2)
+  expect(s.temps()).toEqual([])
+})
+
+test('stop answers an apply that still waits with 500 and never runs it', async () => {
+  const s = await applySetup({ change: (db) => setSetting(db, 'language', 'restored') })
+  const running = s.service.runBackup()
+  const waiting = s.service.apply('r')
+  await s.service.stop()
+  expect(await waiting).toEqual({ ok: false, status: 500 })
+  expect(await s.service.apply('r')).toEqual({ ok: false, status: 500 })
+  await running
+  expect(s.deps.settings.serverSettings.language).toBe('en-us')
+  expect(s.emits()).toEqual([])
+})
+
+test('start removes the temporary databases an earlier process left in the config folder, and nothing else', async () => {
+  const { service, configPath } = await setup()
+  const uuid = '0b8f1c9e-3a57-4d21-9c44-1f2e3d4c5b6a'
+  const ours = [`absdatabase.${ID}.sqlite`, `absdatabase.${ID}.sqlite-journal`, `absdatabase-restore-${uuid}.sqlite`, `absdatabase-restore-${uuid}.sqlite-wal`, `absdatabase-restore-${uuid}.sqlite-shm`]
+  const users = ['absdatabase.sqlite-old', 'absdatabase.old.sqlite', 'absdatabase-temp.sqlite', `absdatabase.${ID}.sqlite.bak`, `my-absdatabase.${ID}.sqlite`, 'absdatabase-restore-1.sqlite', `absdatabase-restore-${uuid}.sqlite.bak`]
+  const before = readdirSync(configPath)
+  const live = readFileSync(join(configPath, 'absdatabase.sqlite'))
+  for (const name of [...ours, ...users]) writeFileSync(join(configPath, name), 'x')
+  await service.start()
+  expect(readdirSync(configPath).sort()).toEqual([...before, ...users].sort())
+  expect(readFileSync(join(configPath, 'absdatabase.sqlite')).equals(live)).toBe(true)
 })

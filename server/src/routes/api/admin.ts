@@ -170,6 +170,8 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
     .get('/backups/:id/apply', async (c) => {
       const backup = backupOf(c, 1)
       if (backup instanceof Response) return backup
+      // As for create: unpacking a large backup takes minutes.
+      disableIdleTimeout(c)
       return portResult(c, await deps.ports.backups.apply(backup.id))
     })
     .post('/tools/item/:id/encode-m4b', async (c) => {
