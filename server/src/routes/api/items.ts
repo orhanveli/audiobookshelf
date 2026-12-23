@@ -148,8 +148,15 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         // Legacy answers 200 first, then scans one item after the other and recounts the library's issues.
         void (async () => {
           for (const item of items) {
-            if (item.isFile) logger.warn(`[LibraryItemController] Re-scanning file library items not yet supported`)
-            else await deps.ports.scan.scanLibraryItem(item.id)
+            if (item.isFile) {
+              logger.warn(`[LibraryItemController] Re-scanning file library items not yet supported`)
+              continue
+            }
+            try {
+              await deps.ports.scan.scanLibraryItem(item.id)
+            } catch (error) {
+              logger.error(`[LibraryItemController] Batch scan failed for library item "${item.id}"`, error)
+            }
           }
           await deps.filterData.resetLibraryIssuesFilterData(items[0]!.libraryId!)
         })().catch((error) => logger.error(`[LibraryItemController] Batch scan failed`, error))

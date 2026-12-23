@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { books, podcasts, series, users } from '../../src/db/schema'
 import type { Plan3Ports } from '../../src/ports'
 import type { BookExpanded } from '../../src/services/library-items'
-import { useTempDir } from '../auth/helpers'
+import { logPrefix, logs, useTempDir } from '../auth/helpers'
 import { recordingPorts, type PortCall } from '../helpers/recording-ports'
 import { signedInApp, type Who } from './helpers'
 
@@ -18,6 +18,18 @@ async function setup(ports?: Plan3Ports) {
 const named = (calls: PortCall[], method: string, event?: string) => calls.filter((c) => c.method === method && (event === undefined || c.args[0] === event))
 
 describe('item writes (legacy LibraryItemController)', () => {
+  test('batch scan: an item whose scan fails is logged and the next one is scanned', async () => {
+    const { ports, calls } = recordingPorts()
+    const { send, ids, deps } = await setup(ports)
+    const { promise: recounted, resolve } = Promise.withResolvers<string>()
+    spyOn(deps.filterData, 'resetLibraryIssuesFilterData').mockImplementation(async (libraryId) => resolve(libraryId))
+    // The recording port rejects every scan.
+    expect((await send('admin', 'POST', '/items/batch/scan', { libraryItemIds: [ids.solo, ids.book1] })).status).toBe(200)
+    await recounted
+    expect(named(calls, 'scanLibraryItem').map((c) => c.args[0] as string).sort()).toEqual([ids.solo, ids.book1].sort())
+    for (const id of [ids.solo, ids.book1]) expect(logs.error).toHaveBeenCalledWith(logPrefix('ERROR'), `[LibraryItemController] Batch scan failed for library item "${id}"`, expect.any(Error))
+  })
+
   test('updateMedia emits item_updated with the item and checks the podcast cron when auto download changes', async () => {
     const { ports, calls } = recordingPorts()
     const { send, ids } = await setup(ports)

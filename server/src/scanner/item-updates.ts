@@ -13,6 +13,8 @@ import type { ScanLog } from './scan-log'
 export interface RescanResult {
   libraryItem: LibraryItemExpanded
   wasUpdated: boolean
+  /** The folder could not be read completely, so nothing was changed or saved. */
+  leftAlone?: true
 }
 
 /** The parts of a library item that writing its metadata.json reads and changes. */

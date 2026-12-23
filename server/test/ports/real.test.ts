@@ -1,5 +1,4 @@
 import { afterEach, expect, spyOn, test } from 'bun:test'
-import { idleService } from '../../src/background'
 import { BackupService } from '../../src/backups-notify/backup-service'
 import { EmailService } from '../../src/backups-notify/email-service'
 import { NotificationService } from '../../src/backups-notify/notification-service'
@@ -13,6 +12,7 @@ import * as noop from '../../src/ports/noop'
 import * as real from '../../src/ports/real'
 import { SocketService } from '../../src/realtime/socket-service'
 import { TaskService } from '../../src/realtime/task-service'
+import { ScanService } from '../../src/scanner/scan-service'
 import { CronService } from '../../src/watcher-cron/cron-service'
 import { WatcherService } from '../../src/watcher-cron/watcher-service'
 import { makeApp, useTempDir } from '../auth/helpers'
@@ -50,8 +50,8 @@ async function composeObserved() {
   return { deps, ...seen }
 }
 
-test('createPorts answers the SocketService as realtime, the TaskService as tasks, each area\'s service as its port and the no-op entries for the ports no area has replaced yet', async () => {
-  const { deps, created, noop } = await composeObserved()
+test('createPorts answers the SocketService as realtime, the TaskService as tasks, and each area\'s service as its port', async () => {
+  const { deps, created } = await composeObserved()
   const { ports, sockets } = created!
   expect(sockets).toBeInstanceOf(SocketService)
   expect(ports.realtime).toBe(sockets)
@@ -64,17 +64,16 @@ test('createPorts answers the SocketService as realtime, the TaskService as task
   expect(ports.backups).toBeInstanceOf(BackupService)
   expect(ports.mediaTools).toBeInstanceOf(MediaToolsService)
   expect(ports.transcode).toBeInstanceOf(TranscodeService)
+  expect(ports.scan).toBeInstanceOf(ScanService)
   const queued = [{ libraryItemId: 'x' }]
   spies.push(spyOn(ports.mediaTools as MediaToolsService, 'queuedTaskData').mockReturnValue(queued))
   expect(ports.tasks.queuedEmbedMetadata()).toBe(queued)
-  const others = ['scan'] as const
-  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', 'watcher', 'cron', 'podcastDownloads', 'notifications', 'email', 'backups', 'mediaTools', 'transcode', ...others].sort())
-  for (const port of others) expect(ports[port]).toBe(noop![port])
+  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', 'watcher', 'cron', 'podcastDownloads', 'notifications', 'email', 'backups', 'mediaTools', 'transcode', 'scan'].sort())
   // No `opts.ports`: the composed deps carry the real ports.
   expect(deps.ports).toBe(ports)
 })
 
-test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService, watcher, cron, downloads, notifications and backups with their ports, streams with the orphan clean-up, mediaTools with the stop of its services and every other slot with idleService', async () => {
+test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService, watcher, cron, downloads, notifications and backups with their ports, streams with the orphan clean-up, mediaTools and scan with the stop of their services', async () => {
   const { deps, created } = await composeObserved()
   const { background, ports, sockets } = created!
   expect(background.binaries).toBeInstanceOf(FfmpegRunner)
@@ -92,9 +91,11 @@ test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketS
   spies.push(...stops)
   await background.mediaTools.stop()
   for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1)
-  const idle = ['scan'] as const
-  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', 'watcher', 'cron', 'downloads', 'streams', 'mediaTools', 'notifications', 'backups', ...idle].sort())
-  for (const slot of idle) expect(background[slot]).toBe(idleService)
+  const stopScans = spyOn(ports.scan as ScanService, 'stop')
+  spies.push(stopScans)
+  await background.scan.stop()
+  expect(stopScans).toHaveBeenCalledTimes(1)
+  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', 'watcher', 'cron', 'downloads', 'streams', 'mediaTools', 'notifications', 'backups', 'scan'].sort())
   expect(deps.background).toBe(background)
   expect<unknown>(deps.media).toBe(background.binaries)
 })

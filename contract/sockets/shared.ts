@@ -104,7 +104,7 @@ export const socketCases: SocketCase[] = [
   },
   {
     // Pins only that a user's cancel_scan emits nothing. With no scan running an admin's emits nothing either, so the admin gate
-    // itself is pinned by the parked case in contract/cases/pending/plan3/shared-needs-scanner.ts (SC2 takes it live).
+    // itself is pinned by `sockets: cancel_scan: from a user does not cancel a running scan` (scanner.ts).
     name: 'sockets: cancel_scan: from a user, nothing emitted',
     clients: { c: { as: 'user' } },
     steps: [{ connect: 'c' }, { client: 'c', waitFor: 'init' }, { client: 'c', emit: 'cancel_scan', args: ['00000000-0000-4000-8000-000000000000'] }, { sleep: 500 }]
