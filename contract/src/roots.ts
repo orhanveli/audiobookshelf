@@ -6,7 +6,7 @@ const segments = (s: string) => s.split('/').map(encodeURIComponent).join('/')
 
 const encoders: ((s: string) => string)[] = [
   (s) => s, // as is
-  (s) => s.replace(/\//g, '\\/'), // JSON-escaped slashes (`\/`), as some serializers write them
+  (s) => JSON.stringify(s).slice(1, -1).replace(/\//g, '\\/'), // JSON-escaped slashes (`\/`), as some serializers write them
   encodeURI, // URL path: slashes stay, spaces and non-ASCII become %XX
   encodeURIComponent, // inside a query value: `%2Fx%2Fconfig`
   segments, // path built per segment: slashes stay, `& + , : ; = @ $` are escaped too (`/x/my%26dir`)

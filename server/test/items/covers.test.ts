@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
 import type http from 'node:http'
 import { tmpdir } from 'node:os'
@@ -15,6 +15,7 @@ useTempDir()
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
+const JPG = join(import.meta.dir, '../../../contract/fixtures/media/books/Author Two/Book Solo/cover.jpg')
 
 async function setup() {
   const metadataPath = mkdtempSync(join(tmpdir(), 'abs-covers-'))
@@ -75,8 +76,6 @@ describe('CacheManager covers', () => {
 })
 
 describe('CoverService.uploadCoverFromUrl', () => {
-  const JPG = join(import.meta.dir, '../../../contract/fixtures/media/books/Author Two/Book Solo/cover.jpg')
-
   function coverService(storeCoverWithItem: boolean) {
     const root = mkdtempSync(join(tmpdir(), 'abs-cover-url-'))
     const metadataPath = join(root, 'metadata')
@@ -133,8 +132,6 @@ describe('CacheManager author images', () => {
 })
 
 describe('cover writes through the app', () => {
-  const JPG = join(import.meta.dir, '../../../contract/fixtures/media/books/Author Two/Book Solo/cover.jpg')
-
   async function app() {
     const signed = await signedInApp()
     const purged = spyOn(signed.deps.areas.items.cache, 'purgeCoverCache')
@@ -249,4 +246,57 @@ describe('P2-R40: a guarded cover or author image download fails on a redirect t
       expect(existsSync(join(metadataPath, 'authors', `${ID}.jpg`))).toBe(false)
     })
   }
+})
+
+describe('upstream #4805: an image sent without a content type is judged by its bytes', () => {
+  const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')
+
+  function services(headers: Record<string, string>, body: Buffer) {
+    const metadataPath = mkdtempSync(join(tmpdir(), 'abs-4805-'))
+    const request = ((_url: URL, _options: http.RequestOptions, callback: (res: http.IncomingMessage) => void) => {
+      const res = Object.assign(new PassThrough(), { statusCode: 200, statusMessage: '', headers })
+      return Object.assign(new EventEmitter(), { end: () => (callback(res as never), res.end(body)) })
+    }) as never
+    const covers = new CoverService({
+      db: {} as never,
+      config: { metadataPath, ssrf: { disabled: false, whitelist: [], expProxySupport: false } },
+      settings: { serverSettings: { storeCoverWithItem: false } as never },
+      cache: { purgeCoverCache: async () => {} },
+      ports: {} as never,
+      fetchHooks: { lookup: async () => [{ address: '8.8.8.8', family: 4 }], request }
+    })
+    const authors = new AuthorService({ db: {} as never, config: { metadataPath }, libraryItems: {} as never, filterData: {} as never, cache: {} as never, covers, ports: {} as never })
+    return { covers, authors, itemDir: join(metadataPath, 'items', ID), authorDir: join(metadataPath, 'authors') }
+  }
+  const url = 'http://pub.test/a.jpg'
+
+  test('an image is accepted, as a cover and as an author image', async () => {
+    const jpg = readFileSync(JPG)
+    const { covers, authors, itemDir, authorDir } = services({}, jpg)
+    expect(await covers.downloadCoverFromUrlNew(url, ID, null)).toEqual({ cover: join(itemDir, 'cover.jpg') })
+    expect(await authors.saveAuthorImage({ id: ID }, url)).toEqual({ path: join(authorDir, `${ID}.jpg`) })
+    expect([readFileSync(join(itemDir, 'cover.jpg')).equals(jpg), readFileSync(join(authorDir, `${ID}.jpg`)).equals(jpg)]).toEqual([true, true])
+    expect([readdirSync(itemDir), readdirSync(authorDir)]).toEqual([['cover.jpg'], [`${ID}.jpg`]])
+  })
+
+  test('anything else is refused, and the author image already there stays', async () => {
+    for (const body of [SVG, Buffer.from('<html></html>'), Buffer.alloc(0)]) {
+      const { covers, authors, itemDir, authorDir } = services({}, body)
+      mkdirSync(authorDir, { recursive: true })
+      writeFileSync(join(authorDir, `${ID}.jpg`), 'the old image')
+      expect(await covers.downloadCoverFromUrlNew(url, ID, null)).toEqual({ error: 'Failed to download image from url' })
+      expect(await authors.saveAuthorImage({ id: ID }, url)).toEqual({ error: 'Invalid content type ""' })
+      expect([readdirSync(itemDir), readdirSync(authorDir)]).toEqual([[], [`${ID}.jpg`]])
+      expect(readFileSync(join(authorDir, `${ID}.jpg`), 'utf8')).toBe('the old image')
+    }
+  })
+
+  test('a wrong content type is still refused, whatever the bytes are', async () => {
+    for (const type of ['text/html', 'application/octet-stream', 'image/svg+xml']) {
+      const { covers, authors, itemDir, authorDir } = services({ 'content-type': type }, readFileSync(JPG))
+      expect(await covers.downloadCoverFromUrlNew(url, ID, null)).toEqual({ error: 'Failed to download image from url' })
+      expect(await authors.saveAuthorImage({ id: ID }, url)).toEqual({ error: `Invalid content type "${type}"` })
+      expect([readdirSync(itemDir), readdirSync(authorDir)]).toEqual([[], []])
+    }
+  })
 })

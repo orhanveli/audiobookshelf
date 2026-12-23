@@ -128,9 +128,9 @@ export function collectionsFeedsRoutes(deps: AppDeps): Hono<AppEnv> {
    * Legacy `openFeedFor*`, then its 500 when nothing was created. `getFeedOptionsFromReqOptions` assigns `preventIndexing` on a truthy
    * primitive `metadataDetails`, which throws in strict mode and exits the process (P2-R26): the request fails here, nothing written.
    */
-  const openedFeed = (c: Context<AppEnv>, reqBody: Record<string, any>, open: () => ReturnType<typeof feedService.openFeedForItem>, what: string) => {
+  const openedFeed = async (c: Context<AppEnv>, reqBody: Record<string, any>, open: () => ReturnType<typeof feedService.openFeedForItem>, what: string) => {
     if (reqBody.metadataDetails && typeof reqBody.metadataDetails !== 'object') return crash(c)
-    const feed = open()
+    const feed = await open()
     if (!feed) {
       logger.error(`[RSSFeedController] Failed to open RSS feed for ${what}`)
       return text(c, 'Failed to open RSS feed', 500)

@@ -64,7 +64,8 @@ export const cases: ContractCase[] = [
   patch('patch with a bad mobile redirect URI', { authOpenIDMobileRedirectURIs: ['not a uri'] }),
   patch('patch with * and another mobile redirect URI', { authOpenIDMobileRedirectURIs: ['*', 'abs://callback'] }),
   patch('patch with mobile redirect URIs that are not an array', { authOpenIDMobileRedirectURIs: 'abs://callback' }),
-  patch('patch with valid mobile redirect URIs', { authOpenIDMobileRedirectURIs: ['abs://callback', 'my-app://host.example/path/x'] }),
+  // `my-app://host` and `com.example.app:/path` differ on purpose (upstream #5717): server/test/users-auth/auth-settings.test.ts
+  patch('patch with valid mobile redirect URIs', { authOpenIDMobileRedirectURIs: ['abs://callback', 'https://host.example/path/x'] }),
   patch('patch with * alone', { authOpenIDMobileRedirectURIs: ['*'] }),
   patch('patch with booleans', { authOpenIDAutoLaunch: true, authOpenIDAutoRegister: true }),
   patch('patch with an array body', [1, 2]),

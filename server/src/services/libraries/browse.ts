@@ -19,9 +19,9 @@ import { getFilteredSeries } from '../queries/series-filters'
 export class LibraryBrowseService {
   private readonly db: Db
   private readonly settings: SettingsService
-  private readonly feeds: Pick<FeedCore, 'findFeedForEntityId'>
+  private readonly feeds: Pick<FeedCore, 'findFeedForUser'>
 
-  constructor({ db, settings, feeds }: { db: Db; settings: SettingsService; feeds: Pick<FeedCore, 'findFeedForEntityId'> }) {
+  constructor({ db, settings, feeds }: { db: Db; settings: SettingsService; feeds: Pick<FeedCore, 'findFeedForUser'> }) {
     this.db = db
     this.settings = settings
     this.feeds = feeds
@@ -50,7 +50,7 @@ export class LibraryBrowseService {
       json.progress = { libraryItemIds: items.map((li) => li.id), libraryItemIdsFinished: finished.map((li) => li.id), isFinished: finished.length >= items.length }
     }
     if (include.includes('rssfeed')) {
-      const feed = await this.feeds.findFeedForEntityId(found.id)
+      const feed = await this.feeds.findFeedForUser(found.id, user)
       json.rssFeed = feed ? feedToOldJSONMinified(feed) : null
     }
     return json

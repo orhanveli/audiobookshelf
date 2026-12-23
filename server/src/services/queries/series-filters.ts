@@ -8,6 +8,7 @@ import { feedToOldJSONMinified } from '../../serializers/feed'
 import { libraryItemToOldJSONMinified } from '../../serializers/library-item'
 import { seriesToOldJSON } from '../../serializers/series'
 import { userPermissionBookWhere } from '../permission-filters'
+import { feedAccess } from '../feed-access'
 import { decode } from './library-filters'
 import { assembleItems } from './library-item-filters'
 import type { FilterSettings } from './library-items-book-filters'
@@ -44,7 +45,8 @@ function paged<T extends { limit(n: number): T; offset(n: number): T }>(query: T
   return limit === null ? query : query.limit(limit).offset(offset ?? 0)
 }
 
-async function firstFeeds(db: Db, seriesIds: string[]) {
+/** The first feed of each series that the user may learn of (`feedAccess`). */
+async function firstFeeds(db: Db, seriesIds: string[], user: UserRow) {
   const result = new Map<string, ReturnType<typeof feedToOldJSONMinified>>()
   if (!seriesIds.length) return result
   const rows = await db
@@ -52,7 +54,8 @@ async function firstFeeds(db: Db, seriesIds: string[]) {
     .from(feeds)
     .where(and(inArray(feeds.entityId, seriesIds), eq(feeds.entityType, 'series')))
     .orderBy(sql`${feeds}.rowid`)
-  for (const feed of rows) if (!result.has(feed.entityId!)) result.set(feed.entityId!, feedToOldJSONMinified(feed))
+  const mayLearn = await feedAccess(db, rows)
+  for (const feed of rows) if (!result.has(feed.entityId!) && mayLearn(feed, user)) result.set(feed.entityId!, feedToOldJSONMinified(feed))
   return result
 }
 
@@ -167,7 +170,7 @@ export async function getFilteredSeries(
   const [counted] = await db.select({ n: sql<number>`count(distinct ${series.id})` }).from(series).where(and(...where))
 
   const ids = rows.map((r) => r.series.id)
-  const feedBySeries = include.includes('rssfeed') ? await firstFeeds(db, ids) : new Map()
+  const feedBySeries = include.includes('rssfeed') ? await firstFeeds(db, ids, user) : new Map()
   const booksBySeries = await loadSeriesBooks(db, ids, user, false)
   return {
     series: rows.map(({ series: s, totalDuration: duration }) => {
@@ -189,7 +192,7 @@ export async function getSeriesMostRecentlyAdded(db: Db, library: SeriesLibrary,
   const rows: SeriesRow[] = await db.select().from(series).where(and(...where)).orderBy(sql`series.createdAt DESC`, rowid).limit(limit)
   const [counted] = await db.select({ n: sql<number>`count(distinct ${series.id})` }).from(series).where(and(...where))
   const ids = rows.map((r) => r.id)
-  const feedBySeries = include.includes('rssfeed') ? await firstFeeds(db, ids) : new Map()
+  const feedBySeries = include.includes('rssfeed') ? await firstFeeds(db, ids, user) : new Map()
   const booksBySeries = await loadSeriesBooks(db, ids, user, true)
   return {
     series: rows.map((s) => {

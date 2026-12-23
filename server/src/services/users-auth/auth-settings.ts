@@ -30,10 +30,11 @@ function sampleAbsPermissions(): string {
 }
 
 /**
- * Legacy mobile redirect URI check (`MiscController.js:726`: `/^\w+:\/\/[\w.-]+(\/[\w./-]*)*$/i`). Its `(\/[\w./-]*)*` backtracks
- * exponentially on a run of slashes; `?` accepts the same strings, since the inner class holds `/` (porting/users-auth.md).
+ * What may go on the mobile redirect list: `scheme://host[/path]` as in legacy (`MiscController.js:726`), and the private-use form
+ * `com.example.app:/path` of RFC 8252 (upstream #5717). Schemes that run script or read local data are refused, and http(s) without
+ * a host. No nested `*`: legacy's backtracks exponentially (porting/users-auth.md). Same pattern: client/src/lib/redirect-uri.ts.
  */
-export const REDIRECT_URI_PATTERN = /^\w+:\/\/[\w.-]+(\/[\w./-]*)?$/i
+export const REDIRECT_URI_PATTERN = /^(?!(?:javascript|vbscript|data|file|blob|about|filesystem|view-source|jar):|https?:\/(?!\/))\w[\w+.-]*:(?:\/\/[\w.-]+(?:\/[\w./-]*)?|\/[\w.-][\w./-]*)$/i
 const isValidRedirectURI = (uri: unknown) => typeof uri === 'string' && REDIRECT_URI_PATTERN.test(uri)
 
 export class AuthSettingsService {

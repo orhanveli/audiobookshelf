@@ -8,6 +8,7 @@ import { logger } from '../../lib/logger'
 import type { Plan3Ports } from '../../ports'
 import { bookAuthorName, bookIncludedAudioFiles, bookTracklist } from '../../serializers/book'
 import { feedToOldJSONMinified } from '../../serializers/feed'
+import { feedAccess } from '../feed-access'
 import type { FeedCore, FeedWithEpisodes } from '../feed-core'
 import { isPodcastMedia, type BookExpanded, type LibraryItemExpanded, type LibraryItemService, type PodcastExpanded } from '../library-items'
 import { sequenceNumber } from '../queries/library-item-filters'
@@ -291,29 +292,31 @@ export class FeedService {
     }
   }
 
-  private opened(feed: FeedWithEpisodes | null, libraryId: string | null): FeedWithEpisodes | null {
+  /** Tells the users who may access the entity's library and learn of the feed (`feedAccess`; legacy: the library only). */
+  private async opened(feed: FeedWithEpisodes | null, libraryId: string | null): Promise<FeedWithEpisodes | null> {
     if (feed) {
       logger.info(`[RssFeedManager] Opened RSS feed "${feed.feedURL}"`)
-      this.realtime.emitter('rss_feed_open', feedToOldJSONMinified(feed), (user) => canAccessLibrary(user, libraryId!))
+      const mayLearn = await feedAccess(this.db, [feed])
+      this.realtime.emitter('rss_feed_open', feedToOldJSONMinified(feed), (user) => canAccessLibrary(user, libraryId!) && mayLearn(feed, user))
     }
     return feed
   }
 
   /** Legacy `RssFeedManager.openFeedForItem`. */
-  openFeedForItem(userId: string, item: LibraryItemExpanded, options: FeedOptions): FeedWithEpisodes | null {
+  async openFeedForItem(userId: string, item: LibraryItemExpanded, options: FeedOptions): Promise<FeedWithEpisodes | null> {
     logger.info(`[RssFeedManager] Creating RSS feed for item ${item.id} "${item.media.title}"`)
     return this.opened(this.createFeed(this.feedObjForLibraryItem(userId, item, options.slug, options.serverAddress), { item }, options), item.libraryId)
   }
 
   /** Legacy `RssFeedManager.openFeedForCollection`. */
-  openFeedForCollection(userId: string, entity: { collection: { id: string; name: string | null; description: string | null; updatedAt: Date; libraryId: string | null }; items: BookItem[] }, options: FeedOptions): FeedWithEpisodes | null {
+  async openFeedForCollection(userId: string, entity: { collection: { id: string; name: string | null; description: string | null; updatedAt: Date; libraryId: string | null }; items: BookItem[] }, options: FeedOptions): Promise<FeedWithEpisodes | null> {
     logger.info(`[RssFeedManager] Creating RSS feed for collection "${entity.collection.name}"`)
     const { feedObj, booksWithTracks } = this.feedObjForCollection(userId, entity.collection, entity.items, options.slug, options.serverAddress)
     return this.opened(this.createFeed(feedObj, { books: booksWithTracks }, options), entity.collection.libraryId)
   }
 
   /** Legacy `RssFeedManager.openFeedForSeries`. */
-  openFeedForSeries(userId: string, entity: { series: SeriesRow; items: BookItem[] }, options: FeedOptions): FeedWithEpisodes | null {
+  async openFeedForSeries(userId: string, entity: { series: SeriesRow; items: BookItem[] }, options: FeedOptions): Promise<FeedWithEpisodes | null> {
     logger.info(`[RssFeedManager] Creating RSS feed for series "${entity.series.name}"`)
     const { feedObj, booksWithTracks } = this.feedObjForSeries(userId, entity.series, entity.items, options.slug, options.serverAddress)
     return this.opened(this.createFeed(feedObj, { books: booksWithTracks }, options), entity.series.libraryId)
@@ -342,18 +345,19 @@ export class FeedService {
   }
 
   /**
-   * P2-R42: whether a collection or series feed's episode file belongs to a book the feed's owner may not open (every book when the
-   * owner is gone). The book is found by its library item path, which holds the file (or is the file, for a single-file item), so a
-   * range request does not load the entity. False for an item feed, and when no book holds the file (legacy serves it).
+   * P2-R42: whether a collection or series feed's episode or cover file belongs to a book the feed's owner may not open (every book
+   * when the owner is gone). The book is found by its library item path, which holds the file (or is the file, for a single-file item),
+   * or by its cover path, so a range request does not load the entity. False for an item feed, and when no book holds the file (legacy
+   * serves it).
    */
-  async episodeHidden(feed: FeedRow, filePath: string): Promise<boolean> {
+  async fileHidden(feed: FeedRow, filePath: string): Promise<boolean> {
     if (feed.entityType !== 'collection' && feed.entityType !== 'series') return false
     const owner = await this.feedOwner(feed)
     const holders = await this.db
       .select({ libraryId: libraryItems.libraryId, explicit: books.explicit, tags: books.tags })
       .from(libraryItems)
       .innerJoin(books, eq(books.id, libraryItems.mediaId))
-      .where(and(eq(libraryItems.mediaType, 'book'), sql`(${libraryItems.path} = ${filePath} OR substr(${filePath}, 1, length(${libraryItems.path}) + 1) = ${libraryItems.path} || '/')`))
+      .where(and(eq(libraryItems.mediaType, 'book'), sql`(${libraryItems.path} = ${filePath} OR substr(${filePath}, 1, length(${libraryItems.path}) + 1) = ${libraryItems.path} || '/' OR ${books.coverPath} = ${filePath})`))
     return holders.some(({ libraryId, explicit, tags }) => !owner || !checkCanAccessLibraryItem(owner, { libraryId, media: { explicit, tags } }))
   }
 

@@ -14,7 +14,7 @@ export class SsrfBlockedError extends Error {
   }
 }
 
-// Everything ssrf-req-filter@1.1.0 refuses: `ipaddr.js@1.9.1` `range()` other than 'unicast' (lib/ipaddr.js SpecialRanges).
+// What ssrf-req-filter@1.1.0 refuses, but for NAT64: `ipaddr.js@1.9.1` `range()` other than 'unicast' (lib/ipaddr.js SpecialRanges).
 // Two lists: BlockList reads an IPv4 address as IPv4-mapped IPv6 too, so the ::ffff:0:0/96 rule would swallow every IPv4 address.
 const BLOCKED_V4 = new BlockList()
 const BLOCKED_V6 = new BlockList()
@@ -27,7 +27,11 @@ for (const [network, prefix] of [
   ['100.64.0.0', 10], // carrier-grade NAT
   ['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], // private
   ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['198.51.100.0', 24], ['203.0.113.0', 24], ['240.0.0.0', 4] // reserved
-] as const) BLOCKED_V4.addSubnet(network, prefix, 'ipv4')
+] as const) {
+  BLOCKED_V4.addSubnet(network, prefix, 'ipv4')
+  // rfc6052 (NAT64): the last 32 bits are the IPv4 address reached, so the IPv4 rules apply to them; legacy blocks the whole range (upstream #5288)
+  BLOCKED_V6.addSubnet(`64:ff9b::${network}`, 96 + prefix, 'ipv6')
+}
 for (const [network, prefix] of [
   ['::', 128], // unspecified
   ['fe80::', 10], // link local
@@ -36,7 +40,7 @@ for (const [network, prefix] of [
   ['fc00::', 7], // unique local
   ['::ffff:0:0', 96], // IPv4-mapped
   ['::ffff:0:0:0', 96], // rfc6145
-  ['64:ff9b::', 96], // rfc6052
+  ['64:ff9b:1::', 48], // rfc8215, local-use NAT64: the gateway's operator decides where it leads; legacy lets it through
   ['2002::', 16], // 6to4
   ['2001::', 32], // teredo
   ['2001:db8::', 32] // reserved
@@ -64,7 +68,8 @@ export class ProtocolChangeError extends Error {
   }
 }
 
-type Lookup = (hostname: string, options: { all: true }) => Promise<Array<{ address: string; family: number }>>
+type Address = { address: string; family: number }
+type Lookup = (hostname: string, options: { all: true }) => Promise<Address[]>
 
 /** Test seams: the DNS resolver, the HTTP client and the address check (so a loopback test server can stand in for a public host). */
 export interface SafeFetchHooks {
@@ -78,19 +83,34 @@ const REDIRECT_STATUSES = [301, 302, 303, 307, 308]
 
 const toHeaders = (init: RequestInit): Record<string, string> => Object.fromEntries(new Headers(init.headers))
 
-/** One request to an address that has already been vetted: node's `http(s).request` with a `lookup` that answers it, so there is no second resolution; `Host` and SNI stay the URL's. */
-function request(url: URL, init: RequestInit, method: string, body: Uint8Array | null, address: { address: string; family: number } | null, signal: AbortSignal | undefined, hooks: SafeFetchHooks): Promise<Response> {
+// How long one address may take to connect before the next is tried. The default (500 ms) gives up on a slow IPv4 connection
+// and then fails on the IPv6 addresses (upstream #5827); this leaves room for one lost SYN (sent again after 1 s).
+const CONNECT_ATTEMPT_MS = 2500
+
+/** The first address of the other family moves up to second place (RFC 8305), so a network without that family costs one attempt. */
+function interleave(addresses: Address[]): Address[] {
+  const other = addresses.find((a) => a.family !== addresses[0]!.family)
+  return other ? [addresses[0]!, other, ...addresses.slice(1).filter((a) => a !== other)] : addresses
+}
+
+/**
+ * One request to addresses that have all been vetted: node's `http(s).request` with a `lookup` that answers them, so there is no second
+ * resolution, and node tries them in order until one connects; `Host` and SNI stay the URL's. `agent: false`: a pooled connection
+ * skips `lookup`, so it could lead to an address nobody vetted for this request.
+ */
+function request(url: URL, init: RequestInit, method: string, body: Uint8Array | null, addresses: Address[] | null, signal: AbortSignal | undefined, hooks: SafeFetchHooks): Promise<Response> {
   const client = hooks.request ?? (url.protocol === 'https:' ? https.request : http.request)
   const headers = toHeaders(init)
   if (body && !('content-length' in headers)) headers['content-length'] = String(body.length)
   return new Promise<Response>((resolve, reject) => {
-    // answers node's own resolution with the vetted address, in the shape it asked for
-    const pinned: net.LookupFunction | undefined = address
-      ? (_host, options, callback) => (options.all ? (callback as (e: null, a: unknown) => void)(null, [address]) : callback(null, address.address, address.family))
+    // answers node's own resolution with the vetted addresses, in the shape it asked for
+    const pinned: net.LookupFunction | undefined = addresses
+      ? (_host, options, callback) => (options.all ? (callback as (e: null, a: unknown) => void)(null, addresses) : callback(null, addresses[0]!.address, addresses[0]!.family))
       : undefined
+    const connect = { agent: false, lookup: pinned, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS }
     const req = client(
       url,
-      { method, headers, signal, lookup: pinned },
+      { method, headers, signal, ...connect },
       (incoming) => {
         const encoding = String(incoming.headers['content-encoding'] ?? '').toLowerCase()
         const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : null
@@ -107,7 +127,11 @@ function request(url: URL, init: RequestInit, method: string, body: Uint8Array |
         resolve(new Response(noBody ? null : (Readable.toWeb(stream) as unknown as ReadableStream), { status, statusText: incoming.statusMessage, headers: out }))
       }
     )
-    req.on('error', reject)
+    req.on('error', (error) => {
+      // every address failed: node's AggregateError has an empty message, and callers log or answer only that
+      if (error instanceof AggregateError && !error.message) error.message = error.errors.map((e: Error) => e.message).join(', ')
+      reject(error)
+    })
     req.end(body)
   })
 }
@@ -174,7 +198,7 @@ async function bodyBytes(body: RequestInit['body']): Promise<Uint8Array | null> 
 /**
  * Legacy's guarded outbound request (axios with `ssrf-req-filter`) for cover and author image downloads, podcast feeds and episodes.
  * The host is resolved here (all addresses); if any is private, loopback, link-local, unspecified, multicast or otherwise not public
- * unicast the call throws `SsrfBlockedError`, else the connection goes to that checked address. Redirects are followed by hand
+ * unicast the call throws `SsrfBlockedError`, else the connection goes to one of those checked addresses, tried in order. Redirects are followed by hand
  * (up to 21, as axios) and every hop is checked again. `cfg` is `AppConfig['ssrf']`:
  * - `disabled` (DISABLE_SSRF_REQUEST_FILTER=1) and `whitelist` (the first URL's hostname is listed; legacy decides once per request, redirects
  *   included): plain `fetch`, no check.
@@ -204,16 +228,17 @@ export async function safeFetch(url: string | URL, init: RequestInit & { timeout
         response = await fetch(current, { ...headers, method, body: body ? new Blob([body as BlobPart]) : null, redirect: 'manual', signal })
       } else {
         const host = current.hostname.replace(/^\[|\]$/g, '')
-        let address: { address: string; family: number } | null = null
+        let addresses: Address[] | null = null
         if (isIP(host)) {
           if (isBlocked(host)) throw new SsrfBlockedError(host)
         } else {
-          const addresses = await lookup(host, { all: true })
+          addresses = await lookup(host, { all: true })
+          if (!addresses.length) throw new Error(`getaddrinfo ENOTFOUND ${host}`)
           const blocked = addresses.find((a) => isBlocked(a.address))
           if (blocked) throw new SsrfBlockedError(blocked.address)
-          address = addresses[0] ?? null
+          addresses = interleave(addresses)
         }
-        response = await request(current, headers, method, body, address, signal, hooks)
+        response = await request(current, headers, method, body, addresses, signal, hooks)
       }
 
       idle.touch()

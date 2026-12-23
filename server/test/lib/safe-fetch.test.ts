@@ -16,6 +16,7 @@ const ipaddr = (await import('../../../legacy/node_modules/ipaddr.js')).default 
 
 const GUARDED: AppConfig['ssrf'] = { disabled: false, whitelist: [], expProxySupport: false }
 type Seen = { url: string; address?: string; method?: string; headers?: Record<string, unknown> }
+type Address = { address: string; family: number }
 type Canned = { status: number; headers?: Record<string, string>; body?: string }
 
 /** A stand-in for http.request: records the vetted address node would connect to, answers canned responses in order. */
@@ -51,14 +52,23 @@ describe('isBlockedAddress agrees with legacy ssrf-req-filter (ipaddr.js range()
     '126.255.255.255', '127.0.0.1', '127.255.255.255', '128.0.0.0', '169.253.255.255', '169.254.0.0', '169.254.169.254', '169.255.0.0', '172.15.255.255', '172.16.0.0', '172.31.255.255', '172.32.0.0',
     '191.255.255.255', '192.0.0.1', '192.0.1.1', '192.0.2.1', '192.88.99.1', '192.167.255.255', '192.168.0.1', '192.169.0.0', '198.18.0.1', '198.51.100.1', '203.0.113.1', '223.255.255.255',
     '224.0.0.1', '239.255.255.255', '240.0.0.1', '255.255.255.254', '255.255.255.255',
-    '::', '::1', '::2', 'fe80::1', 'febf::1', 'fec0::1', 'fc00::1', 'fd00::1', 'fdff::1', 'fe00::1', 'ff02::1', '::ffff:8.8.8.8', '::ffff:127.0.0.1', '::ffff:0:8.8.8.8', '64:ff9b::808:808', '2002::1',
+    '::', '::1', '::2', 'fe80::1', 'febf::1', 'fec0::1', 'fc00::1', 'fd00::1', 'fdff::1', 'fe00::1', 'ff02::1', '::ffff:8.8.8.8', '::ffff:127.0.0.1', '::ffff:0:8.8.8.8', '2002::1',
     '2001::1', '2001:db8::1', '2001:db9::1', '2606:4700::1111', '2a00:1450:4001::', '2001:4860:4860::8888', '100::1', 'not an ip', 'example.com', ''
   ]
   test.each(samples)('%j', (ip) => expect(isBlockedAddress(ip)).toBe(legacyBlocked(ip)))
+
+  // Upstream #5288: DNS64 writes a public IPv4 address as 64:ff9b::<address>; legacy refuses the whole range
+  test.each(samples.filter((ip) => /^[\d.]+$/.test(ip)))('64:ff9b::%s is judged by the IPv4 address in it', (ip) => {
+    expect(isBlockedAddress(`64:ff9b::${ip}`)).toBe(isBlockedAddress(ip))
+    const [a, b, c, d] = ip.split('.').map(Number) as [number, number, number, number]
+    const words = `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
+    for (const written of [`64:ff9b::${words}`, `64:ff9b:0:0:0:0:${words}`, `0064:FF9B::${words}`]) expect([written, isBlockedAddress(written)]).toEqual([written, isBlockedAddress(ip)])
+  })
+  test.each(['64:ff9b:1::1', '64:ff9b:1::808:808', '64:ff9b:1:ffff:ffff:ffff:808:808'])('%s (local-use NAT64, RFC 8215) is blocked whatever is in it', (ip) => expect(isBlockedAddress(ip)).toBe(true))
 })
 
 describe('safeFetch with the filter on', () => {
-  test.each(['http://10.0.0.1/', 'http://127.0.0.1/', 'http://169.254.169.254/latest/meta-data', 'http://[::1]/', 'http://[fd00::1]/', 'http://0.0.0.0:8080/', 'http://[::ffff:127.0.0.1]/'])('%s is blocked before any request', async (url) => {
+  test.each(['http://10.0.0.1/', 'http://127.0.0.1/', 'http://169.254.169.254/latest/meta-data', 'http://[::1]/', 'http://[fd00::1]/', 'http://0.0.0.0:8080/', 'http://[::ffff:127.0.0.1]/', 'http://[64:ff9b::7f00:1]/', 'http://[64:ff9b::10.0.0.1]/', 'http://[64:ff9b:1::808:808]/'])('%s is blocked before any request', async (url) => {
     const seen: Seen[] = []
     const error = await safeFetch(url, {}, GUARDED, { request: fakeHttp([{ status: 200 }], seen) }).catch((e) => e)
     expect(error).toBeInstanceOf(SsrfBlockedError)
@@ -73,7 +83,8 @@ describe('safeFetch with the filter on', () => {
     ['loopback via name', { 'priv.test': ['127.0.0.1'] }],
     ['IPv6 loopback via name', { 'priv.test': ['::1'] }],
     ['a public and a private address (any one blocks)', { 'priv.test': ['8.8.8.8', '10.0.0.1'] }],
-    ['the private one first', { 'priv.test': ['192.168.1.1', '8.8.8.8'] }]
+    ['the private one first', { 'priv.test': ['192.168.1.1', '8.8.8.8'] }],
+    ['a NAT64 address around a private one', { 'priv.test': ['8.8.8.8', '64:ff9b::a9fe:a9fe'] }]
   ])('a name resolving to %s is blocked', async (_name, table) => {
     const seen: Seen[] = []
     const error = await safeFetch('http://priv.test/x', {}, GUARDED, { lookup: resolver(table), request: fakeHttp([{ status: 200 }], seen) }).catch((e) => e)
@@ -91,6 +102,26 @@ describe('safeFetch with the filter on', () => {
     expect([res.status, await res.text()]).toEqual([200, 'ok'])
     expect(seen).toEqual([{ url: 'http://pub.test:8080/feed.xml', address: '8.8.8.8', method: 'GET', headers: { 'user-agent': 'abs' } }])
     expect(lookups).toBe(1)
+  })
+  // Upstream #5827, #5431: only the first address was tried
+  test('every checked address goes to the client, the second family right after the first address, with time for a slow connect', async () => {
+    const offered: Address[][] = []
+    let options: http.RequestOptions & { autoSelectFamilyAttemptTimeout?: number } = {}
+    const respond = fakeHttp([{ status: 200 }], [])
+    const request = ((url: URL, o: http.RequestOptions, cb: never) => {
+      options = o
+      o.lookup!(url.hostname, { all: true }, ((_e: null, list: Address[]) => offered.push(list)) as never)
+      return respond(url, o, cb)
+    }) as never
+    const addresses = ['2606:4700::1', '2606:4700::2', '2606:4700::3', '8.8.8.8', '1.1.1.1']
+    await safeFetch('http://pub.test/', {}, GUARDED, { lookup: resolver({ 'pub.test': addresses }), request })
+    expect(offered.map((list) => list.map((a) => a.address))).toEqual([['2606:4700::1', '8.8.8.8', '2606:4700::2', '2606:4700::3', '1.1.1.1']])
+    expect(options.autoSelectFamilyAttemptTimeout).toBe(2500)
+  })
+  test('a name without any address is an error, never a second resolution by the client', async () => {
+    const seen: Seen[] = []
+    const error = await safeFetch('http://none.test/', {}, GUARDED, { lookup: resolver({}), request: fakeHttp([{ status: 200 }], seen) }).catch((e) => e)
+    expect([error.message, seen]).toEqual(['getaddrinfo ENOTFOUND none.test', []])
   })
   test('a redirect to http://127.0.0.1/ is blocked on that hop', async () => {
     const seen: Seen[] = []
@@ -183,6 +214,20 @@ describe('safeFetch connecting for real', () => {
     expect([res.status, res.headers.get('x-method'), await res.text()]).toEqual([200, 'POST', 'hello'])
     expect(res.headers.getSetCookie()).toEqual(['a=1', 'b=2'])
     expect(seenHosts.at(-1)).toBe(`pub.test:${port}`)
+  })
+  test('an address that refuses the connection is skipped for the next checked one; the request is sent once', async () => {
+    const before = seenHosts.length
+    const res = await safeFetch(`http://two.test:${port}/echo`, { method: 'POST', body: 'hello' }, GUARDED, { ...hooks(), lookup: resolver({ 'two.test': ['::1', '127.0.0.1'] }) })
+    expect([await res.text(), seenHosts.length - before]).toEqual(['hello', 1])
+  })
+  test('when every address fails the error names them all and keeps its code (node leaves the message empty)', async () => {
+    const error = await safeFetch('http://two.test:9/', {}, GUARDED, { ...hooks(), lookup: resolver({ 'two.test': ['127.0.0.1', '::1'] }) }).catch((e) => e)
+    expect([error.message, error.code]).toEqual(['connect ECONNREFUSED 127.0.0.1:9, connect ECONNREFUSED ::1:9', 'ECONNREFUSED'])
+  })
+  test('no connection is reused: each request goes to an address checked for it', async () => {
+    const get = (address: string) => safeFetch(`http://pub.test:${port}/final`, {}, GUARDED, { ...hooks(), lookup: resolver({ 'pub.test': [address] }) })
+    expect(await (await get('127.0.0.1')).text()).toBe('final GET')
+    expect((await get('::1').catch((e) => e)).code).toBe('ECONNREFUSED')
   })
   test('decodes a gzip body (axios does)', async () => {
     const res = await safeFetch(`http://pub.test:${port}/gzip`, {}, GUARDED, hooks())
@@ -311,20 +356,21 @@ describe('safeFetch over https keeps the hostname as SNI (pinned lookup)', () =>
     const pub = makeCert('pub.test')
     ca = readFileSync(join(dir, 'pub.test.crt'), 'utf8')
     server = Bun.serve({ port: 0, hostname: '127.0.0.1', tls: [fallback, pub], fetch: (req) => new Response(`hello ${req.headers.get('host')}`) })
-    https.globalAgent.options.ca = ca // trust only the pub.test certificate; verification stays on
   })
   afterAll(() => {
-    delete https.globalAgent.options.ca
     void server.stop(true)
     rmSync(dir, { recursive: true, force: true })
   })
 
+  // trust only the pub.test certificate; verification stays on
+  const request = ((url: URL, options: https.RequestOptions, cb: never) => https.request(url, { ...options, ca }, cb)) as never
+
   test('connects to the vetted address and the handshake is for pub.test (SNI sent, certificate verified for that name)', async () => {
-    const res = await safeFetch(`https://pub.test:${server.port}/`, {}, GUARDED, { lookup: resolver({ 'pub.test': ['127.0.0.1'] }), isBlocked: () => false })
+    const res = await safeFetch(`https://pub.test:${server.port}/`, {}, GUARDED, { lookup: resolver({ 'pub.test': ['127.0.0.1'] }), isBlocked: () => false, request })
     expect([res.status, await res.text()]).toEqual([200, `hello pub.test:${server.port}`])
   })
   test('control: a name the server has no certificate for gets the fallback certificate and fails verification', async () => {
-    const error = await safeFetch(`https://nomatch.test:${server.port}/`, {}, GUARDED, { lookup: resolver({ 'nomatch.test': ['127.0.0.1'] }), isBlocked: () => false }).catch((e) => e)
+    const error = await safeFetch(`https://nomatch.test:${server.port}/`, {}, GUARDED, { lookup: resolver({ 'nomatch.test': ['127.0.0.1'] }), isBlocked: () => false, request }).catch((e) => e)
     expect(error).toBeInstanceOf(Error)
   })
 })

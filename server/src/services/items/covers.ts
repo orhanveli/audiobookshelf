@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, open, readdir, rename, stat, unlink } from 'node:fs/promises'
+import { mkdir, open, readdir, rename, rm, stat, unlink } from 'node:fs/promises'
 import { basename, extname, join, posix } from 'node:path'
 import { eq } from 'drizzle-orm'
 import type { AppConfig } from '../../config'
@@ -180,17 +180,28 @@ export class CoverService {
 
   /**
    * `fileUtils.downloadImageFile`: `safeFetchOk` (axios' non-2xx rejection, P2-R40 protocol text); the content type must be `image/*`
-   * but not svg. Also used by `AuthorService.saveAuthorImage`.
+   * but not svg. Without a content type (upstream #4805) the bytes decide, before anything at `path` is replaced. Also used by
+   * `AuthorService.saveAuthorImage`, which does not check the bytes itself.
    */
   async downloadImageFile(url: string, path: string): Promise<void> {
     logger.debug(`[fileUtils] Downloading file to ${path}`)
     const response = await safeFetchOk(url, { timeoutMs: 30000, headers: { 'User-Agent': USER_AGENT } }, this.deps.config.ssrf, this.deps.fetchHooks)
     const contentType = response.headers.get('content-type')
-    if (!contentType?.startsWith('image/') || contentType === 'image/svg+xml') {
+    if (contentType && (!contentType.startsWith('image/') || contentType === 'image/svg+xml')) {
       await response.body?.cancel()
-      throw new Error(`Invalid content type "${contentType || ''}"`)
+      throw new Error(`Invalid content type "${contentType}"`)
     }
-    await Bun.write(path, response)
+    if (contentType) return void (await Bun.write(path, response))
+
+    const tempPath = `${path}.download`
+    try {
+      await Bun.write(tempPath, response)
+      if ('error' in (await this.checkFileIsValidImage(tempPath))) throw new Error('Invalid content type ""')
+      await rename(tempPath, path)
+    } catch (error) {
+      await rm(tempPath, { force: true })
+      throw error
+    }
   }
 
   /**

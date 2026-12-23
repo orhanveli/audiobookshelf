@@ -1,6 +1,6 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import type { AppEnv } from '../../app'
-import { canDelete, canUpdate, isAdminOrUp } from '../../auth/item-access'
+import { canDelete, canUpdate, checkCanAccessLibraryItem, isAdminOrUp } from '../../auth/item-access'
 import type { AppDeps } from '../../deps'
 import { clientOf } from '../auth'
 import { json } from '../../http/json'
@@ -172,11 +172,11 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
     return json(c, await sessions().syncLocalSessions(user, (body.sessions as Array<Record<string, unknown>>) || [], deviceInfo))
   })
 
-  // Legacy `SessionController.getOpenSession`.
+  // Legacy `SessionController.getOpenSession`; an item the user may no longer open is null, like one that is gone.
   router.get('/session/:id', openSessionMiddleware, async (c) => {
     const session = c.get('playbackSession')!
     const item = await deps.libraryItems.getExpandedById(session.libraryItemId!)
-    return json(c, playbackSessionToJSONForClient(session, item ?? undefined))
+    return json(c, playbackSessionToJSONForClient(session, item && checkCanAccessLibraryItem(c.get('user')!, item) ? item : undefined))
   })
 
   // Legacy `SessionController.sync` -> `syncSessionRequest`.
