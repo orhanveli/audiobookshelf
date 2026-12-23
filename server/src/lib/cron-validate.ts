@@ -62,10 +62,12 @@ export function convertExpression(expression: string): string {
   let fields = expression.replace(/\s{2,}/g, ' ').trim().split(' ')
   if (fields.length === 5) fields = ['0', ...fields]
   fields[4] = replaceNames(replaceNames(fields[4]!, MONTHS, 1), SHORT_MONTHS, 1)
-  fields[5] = replaceNames(replaceNames(fields[5]!.replace('7', '0'), WEEK_DAYS, 0), SHORT_WEEK_DAYS, 0)
+  fields[5] = replaceNames(replaceNames(fields[5]!, WEEK_DAYS, 0), SHORT_WEEK_DAYS, 0)
   ASTERISK_RANGES.forEach((range, i) => (fields[i] = fields[i]!.includes('*') ? fields[i]!.replace('*', range) : fields[i]!))
   return fields
     .map(convertRange)
+    // Week day 7 is Sunday. Third deviation (upstream #5453): legacy replaces it before the ranges are expanded (`1-7` is `1-0`).
+    .map((field, i) => (i === 5 ? field.replace(/(?<![\d/])0*7(?!\d)/g, '0') : field))
     .map(convertStep)
     .map((field) => field.split(',').map((n) => parseInt(n)).join(','))
     .join(' ')

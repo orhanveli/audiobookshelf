@@ -36,11 +36,17 @@ describe('cronValidate', () => {
     '* * * * *', '* * * * * *', '0 0 * * 0', '0 0 * * 7', '0 0 * * 8', '0 0 1 1 *', '0 0 0 * *', '0 0 32 * *', '0 0 * 13 *', '0 24 * * *', '60 * * * *',
     '0 0 * jan *', '0 0 * January,Sep *', '0 0 * * mon', '0 0 * * Monday,Sat', '0 0 * * fri-sun', '0 0 * foo *', '1-5 * * * *', '5-1 * * * *',
     '*/0 * * * *', '*/a * * * *', '1,2,3 * * * *', '1,,3 * * * *', '1/5 * * * *', '10-20/5 * * * *', '1-5/0 * * * *', '1-5/a * * * *', '1-5/2b * * * *', '*/15 */2 * * *', '  0   0 * * *  ', '0 0 * * * * *',
-    '', ' ', 'abc', '@daily', '- - - - -', '-1 * * * *', '1.5 * * * *', '0 0 * * 1-5,0', '0 0 1-31/2 * *', '0 0 * 1-12 *', '0 0 * 0-12 *', '0 0 * * 0-7',
+    '', ' ', 'abc', '@daily', '- - - - -', '-1 * * * *', '1.5 * * * *', '0 0 * * 1-5,0', '0 0 1-31/2 * *', '0 0 * 1-12 *', '0 0 * 0-12 *', '0 0 * * 0-7', '0 0 * * 1-7', '0 0 * * 7/2', '0 0 * * 1,7/2', '0 0 * * 07', '0 0 * * 17', '0 0 * * 7,7',
     '* * * * * 1', '99 99 99 99 99 99', '0 0,12 * * *', '0 */6 * * *', 'a b c d e'
   ])('same answer as legacy node-cron: %j', (expression) => {
     expect(cronValidate(expression)).toBe(legacy.validate(expression))
   })
+})
+
+// Upstream #5453: such a step leaves the start of the range; in the week-day field legacy also turns a step of 7 into 0.
+test.each(['10-20/30 * * * *', '* * * * 1-5/7', '* * * * */7'])('a step larger than its range: legacy invalid, port valid: %j', (expression) => {
+  expect(legacy.validate(expression)).toBe(false)
+  expect(cronValidate(expression)).toBe(true)
 })
 
 // Documented deviation (porting/foundation.md): legacy lets a step filter out-of-range values after expanding the range; the port rejects the endpoint.

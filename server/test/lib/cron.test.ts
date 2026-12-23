@@ -41,7 +41,18 @@ describe('cronMatches', () => {
     ['1-59/30 * * * *', '0 1,31 * * * *'],
     ['0 0 */2 * *', '0 0 0 1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31 * *'],
     ['0 0 1 */3 *', '0 0 0 1 1,4,7,10 *'],
-    ['*/15 */6 * * *', '0 0,15,30,45 0,6,12,18 * * *']
+    ['*/15 */6 * * *', '0 0,15,30,45 0,6,12,18 * * *'],
+    ['10-20/30 * * * *', '0 10 * * * *'],
+    ['0 0 * * 1-7/2', '0 0 0 * * 0,1,3,5'],
+    ['0 0 * * 1-5/7', '0 0 0 * * 1'],
+    ['0 0 * * */7', '0 0 0 * * 0'],
+    // 7 is Sunday after the range is expanded; legacy reads `1-7` as `1-0` (Sunday and Monday) and `5-7` as `5-0` (Sunday to Friday)
+    ['0 0 * * 1-7', '0 0 0 * * 0,1,2,3,4,5,6'],
+    ['0 0 * * 5-7', '0 0 0 * * 0,5,6'],
+    ['0 0 * * 0-7', '0 0 0 * * 0,1,2,3,4,5,6'],
+    ['0 0 * * 7', '0 0 0 * * 0'],
+    ['0 0 * * 07', '0 0 0 * * 0'],
+    ['0 0 * * 3,7', '0 0 0 * * 0,3']
   ])('a step counts from the start of its range: %s', (expression, listed) => {
     const legacy = new LegacyMatcher(listed)
     expect(dates.map((date) => cronMatches(expression, date))).toEqual(dates.map((date) => legacy.match(date)))
