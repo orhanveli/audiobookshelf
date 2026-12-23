@@ -9,6 +9,8 @@ import { apiKeys, books, bookSeries, collectionBooks, libraryItems, mediaProgres
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 type OrphanTable = typeof podcasts | typeof books | typeof libraryItems | typeof playlistMediaItems | typeof collectionBooks | typeof series
 
+// Legacy's `Book` and `Podcast` `afterDestroy` hooks clear the `libraryItemsBookFilters` / `libraryItemsPodcastFilters` count
+// caches (`models/Book.js:198-199`, `models/Podcast.js:165-166`); nothing ports them yet. Whoever ports the cache must clear it here.
 // Legacy `findAll` then `instance.destroy()` per row with a warn line before each; child rows go by the schema's
 // `ON DELETE CASCADE` (foreign keys are on, as Sequelize sets them).
 async function removeEach<R extends { id: string }>(db: Db, table: OrphanTable, find: (tx: Tx) => R[], message: (row: R) => string): Promise<number> {
