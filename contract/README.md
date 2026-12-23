@@ -102,7 +102,7 @@ Fields:
 
 The transcript per client is `{ event, args }[]` in arrival order, with the same root placeholders as responses (`<ORIGIN>`, `<CONFIG>`, `<METADATA>`, `<MEDIA>`), compared parsed (key order counts). A `waitFor` that times out on the new server is a diff of kind `socket`; on legacy it fails the run, because the case expects something legacy never sends.
 
-An area adds its cases in `contract/sockets/<area>.ts`. A socket case that waits on another area's code is parked in `contract/cases/pending/plan3/<consumer>-needs-<producer>.ts` exporting `socketCases` (a header comment names the producer task; P3-R6) and is never loaded; the Plan 3 task C moves it into `contract/sockets/<consumer>.ts`.
+An area adds its cases in `contract/sockets/<area>.ts`.
 
 A case that shows "nothing arrives" proves only what it can tell apart: `sockets: cancel_scan: from a user, nothing emitted` cannot tell the admin gate from no gate (with no scan running an admin's cancel emits nothing too), so the gate itself is pinned by `sockets: cancel_scan: from a user does not cancel a running scan`, with the same cancel from an admin beside it. Pair such a case with a positive control where one exists (`set_log_listener: valid level gets the log line` next to `invalid level ignored`).
 
