@@ -293,6 +293,29 @@ describe('AudioMetadata', () => {
       expect(readFileSync(join(cache, '02.mp3'), 'utf8')).toBe('older backup')
     })
 
+    test.each(['with hard links', 'on a mount without hard links'])('a file that takes the name during the copy (an encode of the same book) is not replaced, %s', async (mount) => {
+      const { embed, finished, twoFiles } = await setup()
+      const { item, cache } = twoFiles(['01.mp3'])
+      const copyFile = fsPromises.copyFile
+      const spies = [
+        spyOn(fsPromises, 'copyFile').mockImplementation(async (src, dest) => {
+          await copyFile(src, dest)
+          writeFileSync(join(cache, '01.mp3'), "an encode's backup")
+        }),
+        ...(mount === 'with hard links' ? [] : [spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('EPERM'), { code: 'EPERM' }))])
+      ]
+      try {
+        embed.updateMetadataForItem('user-1', item, { backup: true })
+        await until(() => finished().length === 1)
+      } finally {
+        for (const spy of spies) spy.mockRestore()
+      }
+      expect(finished()).toMatchObject([{ isFailed: false }])
+      expect(readdirSync(cache).sort()).toEqual(['01 (2).mp3', '01.mp3', 'ffmetadata.txt'])
+      expect(readFileSync(join(cache, '01.mp3'), 'utf8')).toBe("an encode's backup")
+      expect(trackIn(join(cache, '01 (2).mp3'))).toBe(0)
+    })
+
     test('a second embed keeps the untouched originals of the first', async () => {
       const { embed, finished, twoFiles } = await setup()
       const { item, cache } = twoFiles(['01.mp3'])

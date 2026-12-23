@@ -1,5 +1,4 @@
 // Legacy managers/AbMergeManager.js: merges a book's audio files into one m4b, embeds the metadata, backs the originals up to the item cache.
-import { existsSync } from 'node:fs'
 import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { copyToExisting, isWritable } from '../lib/file-ops'
@@ -11,7 +10,7 @@ import type { BookExpanded, LibraryItemExpanded } from '../services/library-item
 import { validateEncodeOptions } from './encode-options'
 import { ffMetadataObject, writeFFMetadataFile } from './ffmetadata'
 import { embedFile, mergeAudioFiles } from './ffmpeg-helpers'
-import { copyBackup, freePath, samePath, withSuffix } from './original-files'
+import { copyBackup, type PlaceBackup, placeBackup, samePath, withSuffix } from './original-files'
 import { TrackProgressMonitor } from './track-progress'
 
 interface PendingMerge {
@@ -27,14 +26,15 @@ const ENCODE_FRACTION = 0.95
 const EMBED_FRACTION = 1 - ENCODE_FRACTION
 
 /** Legacy `fs.move(src, dest, { overwrite: true })`: the item cache is often on another volume than the library; some mounts answer EPERM. */
-async function move(src: string, dest: string): Promise<void> {
+async function moveBackup(src: string, itemCachePath: string, place: PlaceBackup): Promise<string> {
   try {
-    await rename(src, dest)
+    return await place(src)
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException
     if (code !== 'EXDEV' && code !== 'EPERM') throw error
-    await copyBackup(src, dest, '[AbMergeManager]')
+    const backupPath = await copyBackup(src, itemCachePath, place, '[AbMergeManager]')
     await rm(src)
+    return backupPath
   }
 }
 
@@ -54,22 +54,21 @@ async function hasOtherFileAtTarget({ originalTrackPaths, targetFilepath }: Merg
 }
 
 /**
- * Where each file goes in the item cache. Legacy's name (the file's own, or `<base>.backup<ext>` when that is the merged file's) for the
- * first track that wants it; any other file gets the first of that name, `<name> (2)<ext>`, ... that no track wants and no file has.
- * Names are compared without case (`samePath`).
+ * How each file gets its name in the item cache, chosen when it is moved there. Legacy's name (the file's own, or `<base>.backup<ext>`
+ * when that is the merged file's) for the first track that wants it, replacing a backup from before this encode as legacy does; any other
+ * file gets the first of that name, `<name> (2)<ext>`, ... that no track wants and no file has. Names are compared without case (`samePath`).
  */
-function backupPaths(files: string[], { originalTrackPaths, itemCachePath, tempFilepath }: MergeData): string[] {
+async function backupPlaces(files: string[], { originalTrackPaths, itemCachePath, tempFilepath }: MergeData): Promise<PlaceBackup[]> {
+  const olderBackups = await readdir(itemCachePath).catch((): string[] => [])
   const wanted = files.map((file) => {
     const path = join(itemCachePath, basename(file))
     return samePath(path, tempFilepath) ? withSuffix(path, '.backup') : path
   })
-  const trackCount = originalTrackPaths.length
-  const taken = new Set([...wanted.slice(0, trackCount), tempFilepath].map((path) => path.toLowerCase()))
+  const reserved = new Set([...wanted.slice(0, originalTrackPaths.length), tempFilepath].map((path) => path.toLowerCase()))
   return wanted.map((path, index) => {
-    if (index < trackCount && wanted.findIndex((other) => samePath(other, path)) === index) return path
-    const free = freePath(path, (candidate) => taken.has(candidate.toLowerCase()) || existsSync(candidate))
-    taken.add(free.toLowerCase())
-    return free
+    const isFirst = index < originalTrackPaths.length && wanted.findIndex((other) => samePath(other, path)) === index
+    if (isFirst && olderBackups.includes(basename(path))) return (file) => rename(file, path).then(() => path)
+    return (file) => placeBackup(file, path, (candidate) => reserved.has(candidate.toLowerCase()) && !(isFirst && candidate === path))
   })
 }
 
@@ -104,7 +103,7 @@ export class AbMerge {
     void this.runAudiobookMerge(item, task, data).catch((error) => logger.error(`[AbMergeManager] Task ${task.id} failed`, error))
   }
 
-  /** Shutdown: kills the running ffmpeg and waits for it; from here on nothing is emitted and no file is removed. */
+  /** Shutdown: kills the running ffmpeg and waits for it; from here on nothing is emitted and only an embed's unfinished file is removed. */
   async stop(): Promise<void> {
     this.stopped = true
     for (const { controller } of this.pending) controller.abort()
@@ -209,15 +208,15 @@ export class AbMerge {
     // Back up the library item's tracks to the cache. The first one is copied: the m4b takes its place, then its new name. A file that
     // already has that name is replaced too, so it goes next: if either backup fails, nothing has left the library yet.
     const files = (await hasOtherFileAtTarget(data)) ? [...data.originalTrackPaths, data.targetFilepath] : data.originalTrackPaths
-    const backups = backupPaths(files, data)
+    const places = await backupPlaces(files, data)
     const tracks = files.map((trackPath, index) => ({ trackPath, index, replaced: index === 0 || samePath(trackPath, data.targetFilepath) }))
     for (const { trackPath, index, replaced } of [...tracks.filter((t) => t.replaced), ...tracks.filter((t) => !t.replaced)]) {
-      const backupPath = backups[index]!
-      logger.debug(`[AbMergeManager] Backing up original track "${trackPath}" to ${backupPath}`)
+      const place = places[index]!
       try {
-        await (index === 0 ? copyBackup(trackPath, backupPath, '[AbMergeManager]') : move(trackPath, backupPath))
+        const backupPath = await (index === 0 ? copyBackup(trackPath, data.itemCachePath, place, '[AbMergeManager]') : moveBackup(trackPath, data.itemCachePath, place))
+        logger.debug(`[AbMergeManager] Backing up original track "${trackPath}" to ${backupPath}`)
       } catch (err) {
-        logger.error(`[AbMergeManager] Failed to ${index === 0 ? 'copy' : 'move'} track "${trackPath}" to "${backupPath}"`, err)
+        logger.error(`[AbMergeManager] Failed to ${index === 0 ? 'copy' : 'move'} track "${trackPath}" to "${data.itemCachePath}"`, err)
         if (!replaced) continue // it stays in the library, as in legacy
         const filename = basename(trackPath)
         task.setFailed({ text: `Failed to backup audio file "${filename}"`, key: 'MessageTaskFailedToBackupAudioFile', subs: [filename] })

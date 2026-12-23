@@ -1,6 +1,6 @@
 // Legacy managers/AudioMetadataManager.js: embeds a book's metadata, cover and chapters into its audio files, one book at a time.
 import { constants, existsSync } from 'node:fs'
-import { access, mkdir, readdir, rm, rmdir } from 'node:fs/promises'
+import { access, mkdir, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { isWritable } from '../lib/file-ops'
 import { logger } from '../lib/logger'
@@ -10,7 +10,7 @@ import { bookIncludedAudioFiles } from '../serializers/book'
 import type { BookExpanded, LibraryItemExpanded } from '../services/library-items'
 import { ffMetadataObject, writeFFMetadataFile } from './ffmetadata'
 import { embedFile } from './ffmpeg-helpers'
-import { copyBackup, freePath } from './original-files'
+import { copyBackup, placeBackup } from './original-files'
 
 type EmbedData = ReturnType<AudioMetadata['taskData']>
 interface EmbedTask {
@@ -19,14 +19,6 @@ interface EmbedTask {
 }
 
 const MAX_CONCURRENT_TASKS = 1
-
-/** Copies `path` to the item cache under a name no file there has, compared without case (`samePath`). */
-async function backUp(path: string, itemCachePath: string): Promise<string> {
-  const names = new Set((await readdir(itemCachePath)).map((name) => name.toLowerCase()))
-  const backupPath = freePath(join(itemCachePath, basename(path)), (candidate) => names.has(basename(candidate).toLowerCase()))
-  await copyBackup(path, backupPath, '[AudioMetadataManager]')
-  return backupPath
-}
 
 export class AudioMetadata {
   private running: EmbedTask[] = []
@@ -183,7 +175,7 @@ export class AudioMetadata {
     // Backup audio file
     if (data.options.backupFiles) {
       try {
-        const backupFilePath = await backUp(af.path, data.itemCachePath)
+        const backupFilePath = await copyBackup(af.path, data.itemCachePath, (file) => placeBackup(file, join(data.itemCachePath, name)), '[AudioMetadataManager]')
         logger.debug(`[AudioMetadataManager] Backed up audio file at "${backupFilePath}"`)
       } catch (err) {
         logger.error(`[AudioMetadataManager] Failed to backup audio file "${af.path}"`, err)

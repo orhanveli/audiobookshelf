@@ -348,6 +348,29 @@ describe('AbMerge', () => {
     expect(readFileSync(join(itemCachePath, '01 (3).mp3'), 'utf8')).toBe('kept')
   })
 
+  test.each(['with hard links', 'on a mount without hard links'])('files that take the names during the first copy (an embed of the same book) are not replaced, %s', async (mount) => {
+    const { merge, item, finished, itemCachePath } = await setup(realRunner, ['CD1/01.mp3', 'CD2/01.mp3', '02.mp3'])
+    const copyFile = fsPromises.copyFile
+    const embedBackups = ['01.mp3', '01 (2).mp3', '02.mp3']
+    const spies = [
+      spyOn(fsPromises, 'copyFile').mockImplementation(async (src, dest) => {
+        await copyFile(src, dest)
+        for (const name of embedBackups) writeFileSync(join(itemCachePath, name), 'kept')
+      }),
+      ...(mount === 'with hard links' ? [] : [spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('EPERM'), { code: 'EPERM' }))])
+    ]
+    try {
+      await merge.startAudiobookMerge('user-1', item, {})
+      await until(() => finished().length > 0)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+    expect(finished()).toMatchObject([{ isFailed: false }])
+    expect(embedBackups.map((name) => readFileSync(join(itemCachePath, name), 'utf8'))).toEqual(['kept', 'kept', 'kept'])
+    expect(['01 (3).mp3', '01 (4).mp3', '02 (2).mp3'].map((name) => trackIn(join(itemCachePath, name)))).toEqual([0, 1, 2])
+    expect(readdirSync(itemCachePath)).toHaveLength(6)
+  })
+
   test('tracks named like the output: backed up as <base>.backup.m4b, without hitting a track of that name', async () => {
     const { merge, item, finished, itemCachePath, libraryItemDir, target } = await setup(realRunner, ["It's ü #1.m4b", "CD2/It's ü #1.m4b", "CD3/It's ü #1.backup.m4b"])
     await merge.startAudiobookMerge('user-1', item, {})
@@ -430,11 +453,13 @@ describe('AbMerge', () => {
       if (from === target) throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
       return rename(from, to)
     })
+    const linkSpy = spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }))
     try {
       await merge.startAudiobookMerge('user-1', item, {})
       await until(() => finished().length > 0)
     } finally {
       spy.mockRestore()
+      linkSpy.mockRestore()
     }
     expect(finished()).toMatchObject([{ isFailed: true, errorKey: 'MessageTaskFailedToBackupAudioFile', errorSubs: [basename(target)] }])
     expect(readdirSync(libraryItemDir).sort()).toEqual(['01.mp3', '02.mp3', basename(target)])
@@ -462,7 +487,7 @@ describe('AbMerge', () => {
   test.each(['EXDEV', 'EPERM'])('an item cache that refuses a rename with %s gets copies', async (code) => {
     const { merge, item, finished, itemCachePath, libraryItemDir } = await setup()
     const refused: string[] = []
-    const refuse = (method: 'rename' | 'copyFile') => {
+    const refuse = (method: 'rename' | 'copyFile' | 'link') => {
       const original = fsPromises[method] as (from: string, to: string) => Promise<void>
       return spyOn(fsPromises, method).mockImplementation((async (from: string, to: string) => {
         if (entersCache(itemCachePath, from, to)) {
@@ -473,7 +498,7 @@ describe('AbMerge', () => {
       }) as never)
     }
     // A mount that answers EPERM refuses copyFile too: the bytes are streamed.
-    const spies = [refuse('rename'), ...(code === 'EPERM' ? [refuse('copyFile')] : [])]
+    const spies = [refuse('rename'), refuse('link'), ...(code === 'EPERM' ? [refuse('copyFile')] : [])]
     try {
       await merge.startAudiobookMerge('user-1', item, {})
       await until(() => finished().length > 0)
@@ -488,7 +513,7 @@ describe('AbMerge', () => {
 
   test('an item cache that refuses chmod: the backups are complete, so the task finishes', async () => {
     const { merge, item, finished, itemCachePath, libraryItemDir } = await setup()
-    const { chmod, rename } = fsPromises
+    const { chmod, link, rename } = fsPromises
     const refuse = (syscall: string, code: string) => Object.assign(new Error(`${code}: ${syscall}`), { code, syscall })
     const spies = [
       spyOn(fsPromises, 'chmod').mockImplementation(async (path, mode) => {
@@ -499,6 +524,10 @@ describe('AbMerge', () => {
       spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
         if (entersCache(itemCachePath, from, to)) throw refuse('rename', 'EXDEV')
         return rename(from, to)
+      }),
+      spyOn(fsPromises, 'link').mockImplementation(async (from, to) => {
+        if (entersCache(itemCachePath, from, to)) throw refuse('link', 'EXDEV')
+        return link(from, to)
       })
     ]
     try {
