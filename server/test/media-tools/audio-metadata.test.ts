@@ -24,13 +24,14 @@ const TINY_M4B = join(import.meta.dir, '../fixtures/media/tiny-chapters.m4b')
 const realRunner = new FfmpegRunner({ config: loadConfig({ FFMPEG_PATH: process.env.FFMPEG_PATH, FFPROBE_PATH: process.env.FFPROBE_PATH }) })
 const isRoot = process.getuid?.() === 0
 
-/** A runner whose child only ends when the caller aborts it. */
+/** A runner whose child writes half a file and then only ends when the caller aborts it. */
 function hangingRunner() {
   let started!: () => void
   const running = new Promise<void>((resolve) => (started = resolve))
   const runner = {
-    ffmpeg: (_args: string[], opts: FfmpegRunOptions = {}) =>
+    ffmpeg: (args: string[], opts: FfmpegRunOptions = {}) =>
       new Promise<FfmpegResult>((resolve) => {
+        writeFileSync(args.at(-1)!, 'half')
         opts.signal?.addEventListener('abort', () => {
           opts.onProgress?.({ timemark: '00:00:01', seconds: 1, targetSize: 0 }) // a last line still in the pipe
           resolve({ code: null, killed: true, signal: 'SIGKILL', stderrTail: [] })
@@ -227,6 +228,34 @@ describe('AudioMetadata', () => {
     expect(readdirSync(cache)).toEqual(['other.txt'])
   })
 
+  test('a clean-up that fails is logged and the task finishes', async () => {
+    const { embed, finished, twoFiles } = await setup()
+    const { item, cache } = twoFiles()
+    const rm = fsPromises.rm
+    const spy = spyOn(fsPromises, 'rm').mockImplementation(async (path, options) => {
+      if (path === join(cache, 'ffmetadata.txt')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+      return rm(path, options)
+    })
+    try {
+      embed.updateMetadataForItem('user-1', item, {})
+      await until(() => finished().length === 1)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(finished()).toMatchObject([{ isFailed: false }])
+    expect(readdirSync(cache)).toEqual(['ffmetadata.txt'])
+  })
+
+  test('a book whose chapters are NULL is embedded without chapters', async () => {
+    const { embed, finished, oneFile } = await setup()
+    const { item, media, paths } = oneFile()
+    media.chapters = null as never
+    embed.updateMetadataForItem('user-1', item, {})
+    await until(() => finished().length === 1)
+    expect(finished()).toMatchObject([{ isFailed: false, data: { chapters: [] } }])
+    expect(await chaptersOf(paths[0]!)).toEqual([])
+  })
+
   test('a file that came into a cache dir it created stays (the backups of an encode of the same book)', async () => {
     const { embed, finished, calls, twoFiles } = await setup()
     const { item, cache } = twoFiles()
@@ -296,6 +325,26 @@ describe('AudioMetadata', () => {
       expect(readFileSync(paths[0]!).equals(original)).toBe(true)
       expect(readdirSync(cache)).toEqual(['ffmetadata.txt'])
     })
+  })
+
+  test('a stop, or a crash, during a backup leaves no file that looks like a complete backup', async () => {
+    const { embed, twoFiles } = await setup()
+    const { item, paths, cache } = twoFiles()
+    let copying = false
+    const copyFile = spyOn(fsPromises, 'copyFile').mockImplementation((_src, dest) => {
+      writeFileSync(dest as string, 'half')
+      copying = true
+      return new Promise(() => {}) // the process ends before the copy does
+    })
+    try {
+      embed.updateMetadataForItem('user-1', item, { backup: true })
+      await until(() => copying)
+      await embed.stop()
+    } finally {
+      copyFile.mockRestore()
+    }
+    expect(readdirSync(cache).filter((name) => name !== 'ffmetadata.txt')).toEqual([expect.stringMatching(/\.partial$/)])
+    expect(paths.map(trackIn)).toEqual([0, 1])
   })
 
   describe('failures end the task and start the next one', () => {
@@ -374,7 +423,8 @@ describe('AudioMetadata', () => {
     expect(calls.slice(before)).toEqual([])
     expect(embed.queuedTaskData()).toEqual([])
     expect(book.paths.map(trackIn)).toEqual([0, 1])
-    expect(readdirSync(book.cache)).toEqual(['ffmetadata.txt']) // stop removes no output
+    expect(readdirSync(book.cache)).toEqual(['ffmetadata.txt'])
+    expect(readdirSync(book.dir).sort()).toEqual(['01.mp3', '02.mp3']) // a scan would add half a file to the book
   })
 
   test('stop while a file is being replaced waits for that file, then ends without starting the next one', async () => {

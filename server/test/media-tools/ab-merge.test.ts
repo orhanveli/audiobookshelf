@@ -1,6 +1,6 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import * as fsPromises from 'node:fs/promises'
-import { appendFileSync, chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { loadConfig } from '../../src/config'
 import type { AudioFileObject } from '../../src/db/json-types'
@@ -286,6 +286,27 @@ describe('AbMerge', () => {
     expect(trackIn(join(libraryItemDir, '01.mp3'))).toBe(0)
   })
 
+  test('a cancel while the metadata is being embedded leaves no temp file in the item cache', async () => {
+    const { merge, item, finished, libraryItemDir, itemCachePath } = await setup()
+    const realFfmpeg = realRunner.ffmpeg.bind(realRunner)
+    const { runner, running } = hangingRunner()
+    const spy = spyOn(realRunner, 'ffmpeg').mockImplementation((args, opts) => {
+      if (!args.includes('-map_metadata')) return realFfmpeg(args, opts)
+      writeFileSync(args.at(-1)!, 'half')
+      return runner.ffmpeg(args, opts)
+    })
+    try {
+      await merge.startAudiobookMerge('user-1', item, {})
+      await running
+      await merge.cancelEncode(merge.pendingTaskFor(item.id)!)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(finished()).toMatchObject([{ isFailed: true, error: 'Task canceled by user' }])
+    expect(readdirSync(itemCachePath)).toEqual([])
+    expect(readdirSync(libraryItemDir).sort()).toEqual(['01.mp3', '02.mp3'])
+  })
+
   test('a cancel while the files are being moved is ignored: the task finishes, isEncoding stays true until then', async () => {
     const { ctx, item, calls, finished, libraryItemDir, itemCachePath, target } = await setup()
     const tools = new MediaToolsService(ctx)
@@ -432,12 +453,22 @@ describe('AbMerge', () => {
     expect(trackIn(join(libraryItemDir, '02.mp3'))).toBe(1)
   })
 
+  /** A file goes into the item cache from another folder, as from another volume. Real paths: the embed renames to one, and a temp folder may be a symlink. */
+  const entersCache = (itemCachePath: string, from: unknown, to: unknown) => {
+    const [source, dest] = [from, to].map((path) => realpathSync(dirname(String(path))))
+    return dest === realpathSync(itemCachePath) && source !== dest
+  }
+
   test.each(['EXDEV', 'EPERM'])('an item cache that refuses a rename with %s gets copies', async (code) => {
     const { merge, item, finished, itemCachePath, libraryItemDir } = await setup()
+    const refused: string[] = []
     const refuse = (method: 'rename' | 'copyFile') => {
       const original = fsPromises[method] as (from: string, to: string) => Promise<void>
       return spyOn(fsPromises, method).mockImplementation((async (from: string, to: string) => {
-        if (to.startsWith(itemCachePath)) throw Object.assign(new Error(code), { code })
+        if (entersCache(itemCachePath, from, to)) {
+          refused.push(method)
+          throw Object.assign(new Error(code), { code })
+        }
         return original(from, to)
       }) as never)
     }
@@ -446,7 +477,7 @@ describe('AbMerge', () => {
     try {
       await merge.startAudiobookMerge('user-1', item, {})
       await until(() => finished().length > 0)
-      expect(spies[0]!.mock.calls.some(([, to]) => String(to).startsWith(itemCachePath))).toBe(true)
+      expect(refused).toContain('rename')
     } finally {
       for (const spy of spies) spy.mockRestore()
     }
@@ -461,19 +492,19 @@ describe('AbMerge', () => {
     const refuse = (syscall: string, code: string) => Object.assign(new Error(`${code}: ${syscall}`), { code, syscall })
     const spies = [
       spyOn(fsPromises, 'chmod').mockImplementation(async (path, mode) => {
-        if (String(path).startsWith(itemCachePath)) throw refuse('chmod', 'EPERM')
+        if (realpathSync(dirname(String(path))) === realpathSync(itemCachePath)) throw refuse('chmod', 'EPERM')
         return chmod(path, mode)
       }),
       // Another volume, so the second track is copied too.
       spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
-        if (String(to).startsWith(itemCachePath)) throw refuse('rename', 'EXDEV')
+        if (entersCache(itemCachePath, from, to)) throw refuse('rename', 'EXDEV')
         return rename(from, to)
       })
     ]
     try {
       await merge.startAudiobookMerge('user-1', item, {})
       await until(() => finished().length > 0)
-      expect(spies[0]!.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining(['01.mp3', '02.mp3'].map((name) => join(itemCachePath, name))))
+      expect(spies[0]!.mock.calls).toHaveLength(3) // the embedded file and both backups
     } finally {
       for (const spy of spies) spy.mockRestore()
     }

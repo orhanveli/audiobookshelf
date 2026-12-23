@@ -106,8 +106,8 @@ async function runWithStderr(runner: FfmpegRunner, args: string[], opts: Omit<Ff
   return { result, stderr }
 }
 
-// ffmpeg 5 exits with code 0 when the disk fills up while it finishes the output: only these stderr lines tell that the file is cut off.
-const WRITE_FAILED = /^(Error writing trailer of |Error closing file |av_interleaved_write_frame\(\): )/
+// ffmpeg 5 and 6.0 (which adds a `[out#0/mp4 @ 0x...] ` prefix) exit with code 0 when the disk fills up while it finishes the output: only these stderr lines tell that the file is cut off.
+const WRITE_FAILED = /^(\[[^\]]*\] )?(Error writing trailer|Error closing file|av_interleaved_write_frame\(\): )/
 
 /**
  * Legacy `addCoverAndMetadataToFile`: write a temp file next to the original, then put it in the original's place. The original is only ever
@@ -132,12 +132,14 @@ export async function embedFile(runner: FfmpegRunner, input: EmbedInput, duratio
   } catch (error) {
     // fluent's 'error' for a spawn failure
     logger.error('Error adding cover image and metadata:', error)
+    await removeTemp(tempFilePath)
     throw error
   }
 
   const message = fluentErrorMessage(result, stderr) ?? stderr.find((line) => WRITE_FAILED.test(line))
   if (result.killed) {
     logger.info(`[ffmpegHelpers] addCoverAndMetadataToFile Killed by User`)
+    await removeTemp(tempFilePath)
     throw new Error('FFMPEG_CANCELED')
   }
   if (message) {

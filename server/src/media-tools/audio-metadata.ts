@@ -20,16 +20,11 @@ interface EmbedTask {
 
 const MAX_CONCURRENT_TASKS = 1
 
-/** Copies `path` to the item cache under a name no file there has, compared without case (`samePath`). A failed copy leaves nothing. */
+/** Copies `path` to the item cache under a name no file there has, compared without case (`samePath`). */
 async function backUp(path: string, itemCachePath: string): Promise<string> {
   const names = new Set((await readdir(itemCachePath)).map((name) => name.toLowerCase()))
   const backupPath = freePath(join(itemCachePath, basename(path)), (candidate) => names.has(basename(candidate).toLowerCase()))
-  try {
-    await copyBackup(path, backupPath, '[AudioMetadataManager]')
-  } catch (error) {
-    await rm(backupPath, { force: true }).catch(() => {}) // half a file must not look like a backup
-    throw error
-  }
+  await copyBackup(path, backupPath, '[AudioMetadataManager]')
   return backupPath
 }
 
@@ -71,7 +66,7 @@ export class AudioMetadata {
     }
   }
 
-  /** Shutdown: drops the queue, kills the running ffmpeg and waits for it, or for a finished file to take its original's place. Emits nothing, removes no file. */
+  /** Shutdown: drops the queue, kills the running ffmpeg and waits for it, or for a finished file to take its original's place. Emits nothing and removes only ffmpeg's unfinished file. */
   async stop(): Promise<void> {
     this.queued = []
     this.controller.abort()

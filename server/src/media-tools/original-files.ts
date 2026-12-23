@@ -18,13 +18,21 @@ export function freePath(path: string, isTaken: (path: string) => boolean = exis
   return free
 }
 
-/** Copies an original to the item cache. A mount that refuses the final chmod has the whole file already, so that is only logged. */
+/**
+ * Copies an original to the item cache as `<uuid>.partial`, renamed to `dest` once complete: a stop or a crash never leaves half a file
+ * that looks like a backup. A mount that refuses the final chmod has the whole file already, so that is only logged.
+ */
 export async function copyBackup(src: string, dest: string, logPrefix: string): Promise<void> {
+  const partial = join(dirname(dest), `${crypto.randomUUID()}.partial`)
   try {
-    await copyFileOver(src, dest)
+    await copyFileOver(src, partial).catch((error: NodeJS.ErrnoException) => {
+      if (error.syscall !== 'chmod') throw error
+      logger.error(`${logPrefix} Failed to set the mode of "${dest}"`, error)
+    })
+    await rename(partial, dest)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).syscall !== 'chmod') throw error
-    logger.error(`${logPrefix} Failed to set the mode of "${dest}"`, error)
+    await rm(partial, { force: true }).catch(() => {})
+    throw error
   }
 }
 
@@ -32,7 +40,12 @@ export async function copyBackup(src: string, dest: string, logPrefix: string): 
 async function takePlaceOf(target: string, file: string): Promise<void> {
   const [old, own] = await Promise.all([stat(target), stat(file)])
   const refused = (error: unknown) => logger.warn(`[ffmpegHelpers] Failed to keep the owner or mode of "${target}"`, error)
-  if (old.uid !== own.uid || old.gid !== own.gid) await chown(file, old.uid, old.gid).catch(refused)
+  if (old.uid !== own.uid || old.gid !== own.gid) {
+    // Only root may give a file away; anyone may hand it to a group of theirs.
+    await chown(file, old.uid, old.gid)
+      .catch(() => chown(file, own.uid, old.gid))
+      .catch(refused)
+  }
   await chmod(file, old.mode & 0o7777).catch(refused)
   await rename(file, target)
 }

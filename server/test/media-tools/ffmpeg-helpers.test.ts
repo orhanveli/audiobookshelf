@@ -203,7 +203,7 @@ describe('embedFile (real ffmpeg)', () => {
   test('a full disk that ffmpeg reports with exit code 0 leaves the original whole', async () => {
     const input = await prepare()
     const before = readFileSync(input.audioFilePath)
-    for (const line of ["Error writing trailer of /books/x.tmp.mp3: No space left on device", 'Error closing file /books/x.tmp.mp3: No space left on device', 'av_interleaved_write_frame(): No space left on device']) {
+    for (const line of ["Error writing trailer of /books/x.tmp.mp3: No space left on device", 'Error closing file /books/x.tmp.mp3: No space left on device', 'av_interleaved_write_frame(): No space left on device', '[out#0/mp4 @ 0x5581] Error writing trailer: No space left on device', '[out#0/mp4 @ 0x5581] Error closing file: No space left on device']) {
       const fake = {
         ffmpeg: async (args: string[], opts: FfmpegRunOptions = {}) => {
           writeFileSync(args.at(-1)!, 'half')
@@ -217,6 +217,41 @@ describe('embedFile (real ffmpeg)', () => {
       expect(readFileSync(input.audioFilePath).equals(before)).toBe(true)
       expect(readdirSync(dir)).toHaveLength(3)
     }
+  })
+
+  test.each([
+    ['a server that may not give files away keeps the group', false],
+    ['root keeps owner and group', true]
+  ])('%s, and sets the mode after them', async (_label, isRoot) => {
+    const input = await prepare()
+    chmodSync(input.audioFilePath, 0o660)
+    const own = statSync(input.audioFilePath)
+    const foreignUid = own.uid + 1
+    const foreignGid = own.gid + 1
+    const target = realpathSync(input.audioFilePath)
+    const { stat, chmod } = fsPromises
+    const calls: unknown[][] = []
+    const spies = [
+      spyOn(fsPromises, 'stat').mockImplementation((async (path: string) => {
+        const stats = await stat(path)
+        return path === target ? Object.assign(stats, { uid: foreignUid, gid: foreignGid }) : stats
+      }) as never),
+      spyOn(fsPromises, 'chown').mockImplementation(async (_path, uid, gid) => {
+        calls.push(['chown', uid, gid])
+        if (!isRoot && uid !== own.uid) throw Object.assign(new Error('EPERM'), { code: 'EPERM', syscall: 'chown' })
+      }),
+      spyOn(fsPromises, 'chmod').mockImplementation(async (path, mode) => {
+        calls.push(['chmod', mode])
+        return chmod(path, mode)
+      })
+    ]
+    try {
+      await embedFile(runner, input, 2, null)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+    expect(calls).toEqual([['chown', foreignUid, foreignGid], ...(isRoot ? [] : [['chown', own.uid, foreignGid]]), ['chmod', 0o660]])
+    expect(statSync(input.audioFilePath).mode & 0o777).toBe(0o660)
   })
 
   test('a library file that has the name of the temp file is not touched', async () => {
