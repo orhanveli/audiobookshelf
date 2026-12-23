@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import { eq } from 'drizzle-orm'
-import { series, users } from '../../src/db/schema'
+import { books, podcasts, series, users } from '../../src/db/schema'
 import type { Plan3Ports } from '../../src/ports'
 import type { BookExpanded } from '../../src/services/library-items'
 import { useTempDir } from '../auth/helpers'
@@ -90,15 +90,21 @@ describe('item writes (legacy LibraryItemController)', () => {
   })
 
   // Upstream #5423: legacy checks only the admin role here.
-  test('batch scan and batch quick match refuse an admin who cannot see one of the items (403), before starting anything', async () => {
+  test.each([
+    ['library', (podcastLibrary: string) => ({ accessAllLibraries: false, librariesAccessible: [podcastLibrary] })],
+    ['tag', () => ({ accessAllTags: false, itemTagsSelected: ['hidden'], selectedTagsNotAccessible: true })],
+    ['explicit content', () => ({ accessExplicitContent: false })]
+  ] as Array<[string, (podcastLibrary: string) => object]>)('batch scan and batch quick match refuse an admin who cannot see one of the items (403), before starting anything: %s', async (_name, limits) => {
     const { ports, calls } = recordingPorts()
     const { send, ids, deps } = await setup(ports)
     const match = spyOn(deps.areas.metadata, 'quickMatchLibraryItem').mockResolvedValue({ warning: 'none' })
     const podcastLibrary = (await deps.libraryItems.getExpandedById(ids.podcast))!.libraryId!
+    await deps.db.update(podcasts).set({ explicit: false, tags: [] })
+    await deps.db.update(books).set({ explicit: true, tags: ['hidden'] }).where(eq(books.id, (await deps.libraryItems.getExpandedById(ids.solo))!.mediaId!))
     const admin = (await deps.db.select().from(users).where(eq(users.username, 'admin')))[0]!
     await deps.db
       .update(users)
-      .set({ permissions: { ...admin.permissions!, accessAllLibraries: false, librariesAccessible: [podcastLibrary] } })
+      .set({ permissions: { ...admin.permissions!, ...limits(podcastLibrary) } })
       .where(eq(users.id, admin.id))
     const scanned = () => calls.filter((c) => c.method === 'scanLibraryItem').map((c) => c.args[0])
     for (const path of ['/items/batch/scan', '/items/batch/quickmatch']) {
