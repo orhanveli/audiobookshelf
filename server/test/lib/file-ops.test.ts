@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import * as fs from 'node:fs'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { shouldIgnoreFile } from '../../src/lib/file-ignore'
 import { copyFileOver, copyToExisting, isWritable } from '../../src/lib/file-ops'
 
 // @ts-expect-error legacy CommonJS, no types
@@ -31,7 +32,17 @@ describe('isWritable', () => {
   test('a writable directory: true, as legacy, and the test file is gone', async () => {
     expect(await isWritable(dir)).toBe(await legacy.isWritable(dir))
     expect(await isWritable(dir)).toBe(true)
-    expect(() => statSync(join(dir, 'accessTest'))).toThrow()
+    expect(readdirSync(dir)).toEqual([])
+  })
+
+  test('the test file is one that scans ignore', async () => {
+    const write = spyOn(fsPromises, 'writeFile')
+    try {
+      await isWritable(dir)
+      expect(write.mock.calls.map(([path]) => shouldIgnoreFile(String(path)))).toEqual(['dotfile'])
+    } finally {
+      write.mockRestore()
+    }
   })
 
   test.skipIf(process.getuid?.() === 0)('a 0o555 directory: false, as legacy', async () => {

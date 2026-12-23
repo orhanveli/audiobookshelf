@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { logger } from './logger'
 
-/** Writes and removes `<directory>/accessTest`; legacy's way because `fs.access(W_OK)` fails on Windows. */
+/** Writes and removes `<directory>/.accessTest` (legacy without the dot, which keeps scans off it); legacy's way because `fs.access(W_OK)` fails on Windows. */
 export async function isWritable(directory: string): Promise<boolean> {
   try {
-    const accessTestFile = join(directory, 'accessTest')
+    const accessTestFile = join(directory, '.accessTest')
     await writeFile(accessTestFile, '')
     await rm(accessTestFile, { force: true })
     return true

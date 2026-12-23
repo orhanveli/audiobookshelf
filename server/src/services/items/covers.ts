@@ -151,18 +151,21 @@ export class CoverService {
   }
 
   /**
-   * `downloadCoverFromUrlNew`: `<dir>/cover` from the url (`downloadImageFile`), checked, then renamed to `cover.<ext>`. `<dir>` is the
+   * `downloadCoverFromUrlNew`: `<dir>/.cover` (legacy `cover`, which a scan would list) from the url (`downloadImageFile`), checked, then renamed to `cover.<ext>`. `<dir>` is the
    * item folder with `storeCoverWithItem` or `forceLibraryItemFolder` (and a path), else `<METADATA>/items/<id>`.
    */
   async downloadCoverFromUrlNew(url: string, libraryItemId: string, libraryItemPath: string | null, forceLibraryItemFolder = false, signal?: AbortSignal): Promise<CoverResult> {
     try {
       const dir = (this.deps.settings.serverSettings.storeCoverWithItem || forceLibraryItemFolder) && libraryItemPath ? libraryItemPath : posix.join(this.deps.config.metadataPath, 'items', libraryItemId)
       await mkdir(dir, { recursive: true })
-      const tempPath = posix.join(dir, 'cover')
+      const tempPath = posix.join(dir, '.cover')
       try {
         await this.downloadImageFile(url, tempPath, signal)
       } catch (error) {
-        if (!signal?.aborted) logger.error(`[CoverManager] Download image file failed for "${url}"`, error)
+        if (!signal?.aborted) {
+          logger.error(`[CoverManager] Download image file failed for "${url}"`, error)
+          await rm(tempPath, { force: true })
+        }
         return { error: 'Failed to download image from url' }
       }
       const type = await this.checkFileIsValidImage(tempPath, true)

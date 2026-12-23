@@ -160,7 +160,7 @@ describe('an aborted cover download', () => {
 
   for (const disabled of [false, true]) {
     const mode = `request filter ${disabled ? 'off' : 'on'}`
-    for (const [path, file] of [['/stalled', 'cover'], ['/untyped', 'cover.download']] as const) {
+    for (const [path, file] of [['/stalled', '.cover'], ['/untyped', '.cover.download']] as const) {
       test(`in the middle of the body: ends at once and leaves no file, also later (${path}, ${mode})`, async () => {
         const { dir, abort, download } = setup(disabled)
         const result = download(path)

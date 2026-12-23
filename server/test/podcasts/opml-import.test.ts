@@ -364,7 +364,7 @@ describe('createPodcastsFromFeedUrls and stop()', () => {
     const t = await setup()
     const folder = join(t.dir, 'Half')
     t.service.createPodcastsFromFeedUrls([feedUrl('Half', '/stalled.jpg')], t.folder, false)
-    while (!existsSync(join(folder, 'cover'))) await Bun.sleep(5)
+    while (!existsSync(join(folder, '.cover'))) await Bun.sleep(5)
     const start = Date.now()
     await t.service.stop()
     expect(Date.now() - start).toBeLessThan(1000)

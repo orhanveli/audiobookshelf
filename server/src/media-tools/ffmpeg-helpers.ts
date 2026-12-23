@@ -4,6 +4,7 @@ import { rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { logger } from '../lib/logger'
 import { AUDIO_MIME_TYPES } from '../lib/mime'
+import { fitFilename } from '../lib/upload-path'
 import { extractError, type FfmpegResult, type FfmpegRunner, type FfmpegRunOptions } from '../media/ffmpeg'
 import type { EncodeOptions } from './encode-options'
 import { freePath, replaceOriginal } from './original-files'
@@ -65,10 +66,10 @@ export interface EmbedInput {
 /** The Nero chapter list counts in one byte. */
 const MAX_NERO_CHAPTERS = 255
 
-/** `<dir>/<base>.tmp<ext>` (legacy `tempFilePath`). */
+/** `<dir>/.<base>.tmp<ext>` (legacy `tempFilePath`, without the dot): scans and the watcher ignore dot files. */
 export function embedTempPath(audioFilePath: string): string {
   const ext = extname(audioFilePath)
-  return join(dirname(audioFilePath), `${basename(audioFilePath, ext)}.tmp${ext}`)
+  return join(dirname(audioFilePath), fitFilename(`.${basename(audioFilePath, ext)}`, `.tmp${ext}`))
 }
 
 /** The arguments legacy's `addCoverAndMetadataToFile` fluent command runs, but for `chapterCount`. */
@@ -181,7 +182,7 @@ export async function embedFile(runner: FfmpegRunner, input: EmbedInput, duratio
   }
 }
 
-/** The next embed would not reuse a leftover (`freePath`), and a scan would add it to the book as a track. */
+/** The next embed would not reuse a leftover (`freePath`), so they would pile up. */
 const removeTemp = (path: string) => rm(path, { force: true }).catch((error) => logger.error(`[ffmpegHelpers] Failed to remove temp file "${path}"`, error))
 
 export type MergeTrack = ConcatTrack & { metadata: { path: string; ext: string } }

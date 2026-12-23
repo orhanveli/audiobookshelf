@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { loadConfig } from '../../src/config'
+import { shouldIgnoreFile } from '../../src/lib/file-ignore'
 import { type FfmpegResult, FfmpegRunner, type FfmpegRunOptions } from '../../src/media/ffmpeg'
 import { rawProbe } from '../../src/media/prober'
 import { writeFFMetadataFile } from '../../src/media-tools/ffmetadata'
@@ -78,9 +79,11 @@ describe('embedArgs', () => {
     ['track 0, mimeType null', { audioFilePath: '/books/noext', coverFilePath: '/c.png', metadataFilePath: '/cache/ffmetadata.txt', track: 0, mimeType: null }]
   ]
   for (const [label, input] of cases) {
-    test(`${label}: equals legacy addCoverAndMetadataToFile's fluent arguments`, async () => {
+    test(`${label}: equals legacy addCoverAndMetadataToFile's fluent arguments but for the dot of the temp file`, async () => {
       const recorded = await recordLegacyFfmpeg(() => legacy.addCoverAndMetadataToFile(input.audioFilePath, input.coverFilePath, input.metadataFilePath, input.track, input.mimeType, null, undefined, async () => {}))
-      expect(recorded).toEqual([embedArgs(input)])
+      const name = basename(recorded[0]!.at(-1)!)
+      expect(recorded).toEqual([[...embedArgs(input).slice(0, -1), join('/books', name)]])
+      expect(embedArgs(input).at(-1)).toBe(`/books/.${name}`)
     })
   }
 
@@ -94,9 +97,13 @@ describe('embedArgs', () => {
     expect(args.filter((arg) => arg !== '-movflags' && arg !== 'disable_chpl')).toEqual(embedArgs(input))
   })
 
-  test('embedTempPath is <dir>/<base>.tmp<ext>', () => {
-    expect(embedTempPath("/books/-it's ü #1.m4b")).toBe("/books/-it's ü #1.tmp.m4b")
-    expect(embedTempPath('/books/noext')).toBe('/books/noext.tmp')
+  test('embedTempPath is <dir>/.<base>.tmp<ext>: a file that scans ignore, also for the longest name', () => {
+    expect(embedTempPath("/books/-it's ü #1.m4b")).toBe("/books/.-it's ü #1.tmp.m4b")
+    expect(embedTempPath('/books/noext')).toBe('/books/.noext.tmp')
+    const long = basename(embedTempPath(`/books/${'x'.repeat(251)}.mp3`))
+    expect(long).toMatch(/^\.x+\.tmp\.mp3$/)
+    expect(long.length).toBeLessThanOrEqual(255)
+    expect(shouldIgnoreFile(embedTempPath('/books/01.mp3'))).toBe('dotfile')
   })
 })
 
@@ -233,7 +240,7 @@ describe('embedFile (real ffmpeg)', () => {
     } finally {
       spy.mockRestore()
     }
-    expect(readdirSync(dir)).toContain("-it's ü #1.tmp.mp3")
+    expect(readdirSync(dir)).toContain(".-it's ü #1.tmp.mp3")
   })
 
   test('a full disk that ffmpeg reports with exit code 0 leaves the original whole', async () => {
