@@ -178,6 +178,33 @@ describe('PersonalizedService (legacy getPersonalizedShelves)', () => {
       await link(await mediaIdOf(ids.ebook), '4')
       expect(await next()).toEqual([ids.ebook])
     })
+
+    // Upstream #5008
+    test.each(['', ' ', null])('onlyShowLaterBooksInContinueSeries: a finished book with a blank sequence (%j) has no later book', async (blank) => {
+      const { deps, ids, library, shelves, mediaIdOf, progress, link, seriesA } = await setup()
+      await deps.db.delete(mediaProgresses)
+      await deps.db.update(bookSeries).set({ sequence: blank }).where(eq(bookSeries.seriesId, seriesA.id))
+      await link(await mediaIdOf(ids.solo), '1')
+      await progress('user', await mediaIdOf(ids.book1), { isFinished: true, currentTime: 100 })
+      await deps.db.update(libraries).set({ settings: { ...(await library('book')).settings, onlyShowLaterBooksInContinueSeries: true } }).where(eq(libraries.mediaType, 'book'))
+      const next = async () => (await shelves('book', 'user')).find((s) => s.id === 'continue-series')?.entities.map((e) => e.id)
+      expect(await next()).toBeUndefined()
+      // a numbered finished book beside it decides
+      await progress('user', await mediaIdOf(ids.solo), { isFinished: true, currentTime: 100 })
+      await link(await mediaIdOf(ids.ebook), '2')
+      expect(await next()).toEqual([ids.ebook])
+    })
+  })
+})
+
+describe('series books (browse)', () => {
+  // Upstream #5008
+  test.each(['', ' ', null])('a book with a blank sequence (%j) comes last', async (blank) => {
+    const { deps, ids, library, mediaIdOf, seriesA, link } = await setup()
+    await deps.db.update(bookSeries).set({ sequence: blank }).where(eq(bookSeries.seriesId, seriesA.id))
+    await link(await mediaIdOf(ids.solo), '1')
+    const { series: found } = await deps.areas.libraries.browse.getSeries(await library('book'), await fixtureUser(deps, 'user'), { sortDesc: false, include: [], limit: 10, offset: 0 })
+    expect((found[0] as { books: Array<{ id: string }> }).books.map((b) => b.id)).toEqual([ids.solo, ids.book1])
   })
 })
 

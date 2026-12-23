@@ -10,6 +10,7 @@ import { bookAuthorName, bookIncludedAudioFiles, bookTracklist } from '../../ser
 import { feedToOldJSONMinified } from '../../serializers/feed'
 import type { FeedCore, FeedWithEpisodes } from '../feed-core'
 import { isPodcastMedia, type BookExpanded, type LibraryItemExpanded, type LibraryItemService, type PodcastExpanded } from '../library-items'
+import { sequenceNumber } from '../queries/library-item-filters'
 import type { CollectionRow, CollectionService } from './collections'
 
 /** A book item of a collection or series feed: the book is `item.media`. */
@@ -164,7 +165,7 @@ export class FeedService {
       .from(bookSeries)
       .innerJoin(libraryItems, eq(libraryItems.mediaId, bookSeries.bookId))
       .where(eq(bookSeries.seriesId, seriesId))
-      .orderBy(sql`CAST(${bookSeries.sequence} AS FLOAT) ASC NULLS LAST`, asc(sql`${bookSeries}.rowid`))
+      .orderBy(sql`${sequenceNumber} ASC NULLS LAST`, asc(sql`${bookSeries}.rowid`))
     const loaded = await this.libraryItems.findAllExpandedWhere({ ids: links.map((l) => l.itemId) })
     const items = links.map((l) => loaded.find((item) => item.id === l.itemId)).filter((item): item is BookItem => !!item && !isPodcastMedia(item.media))
     return { series: row, items }

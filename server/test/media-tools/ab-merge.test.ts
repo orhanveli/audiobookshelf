@@ -116,6 +116,16 @@ describe('AbMerge', () => {
     ])
   })
 
+  // Upstream #4505
+  test('a book with more than 255 chapters gets no Nero chapter list', async () => {
+    const { merge, item, media, finished, target } = await setup()
+    media.chapters = Array.from({ length: 256 }, (_, id) => ({ id, start: id / 100, end: (id + 1) / 100, title: `C${id}` }))
+    await merge.startAudiobookMerge('user-1', item, {})
+    await until(() => finished().length > 0)
+    expect(((await rawProbe(realRunner, target)) as { chapters: unknown[] }).chapters).toHaveLength(256)
+    expect(readFileSync(target).includes('chpl')).toBe(false)
+  })
+
   test('events in legacy order', async () => {
     const { merge, item, media, calls, finished, adminEvents, libraryItemDir, itemCachePath, target, temp } = await setup()
     await merge.startAudiobookMerge('user-1', item, { bitrate: '64k', other: 'x' })

@@ -84,6 +84,7 @@ export function metadataRoutes(deps: AppDeps): Hono<AppEnv> {
         if (!idList) return sendStatus(c, 400)
         const libraryItems = await deps.libraryItems.findAllExpandedWhere({ ids: idList })
         if (!libraryItems.length) return sendStatus(c, 400)
+        if (libraryItems.some((item) => !checkCanAccessLibraryItem(user, item))) return sendStatus(c, 403)
 
         const reqBodyOptions = (body.options || {}) as Record<string, unknown>
         const options: QuickMatchOptions = {}

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { authors, bookAuthors, bookSeries, libraries, series, users } from '../../src/db/schema'
 import { useTempDir } from '../auth/helpers'
 import { recordingPorts } from '../helpers/recording-ports'
@@ -120,6 +120,12 @@ describe('authors (legacy AuthorController)', () => {
       [ids.book1, '10'],
       [ids.ebook, null]
     ])
+    // Upstream #5008: a blank sequence in a legacy database is no sequence
+    for (const blank of ['', ' ']) {
+      await deps.db.update(bookSeries).set({ sequence: blank }).where(and(eq(bookSeries.bookId, ebook), eq(bookSeries.seriesId, seriesA.id)))
+      const again = await (await get('root', `/authors/${one.id}?include=items,series`)).json()
+      expect(again.series.find((s: { name: string }) => s.name === 'Series A').items.map((li: { id: string }) => li.id)).toEqual([ids.solo, ids.book1, ids.ebook])
+    }
     // A tie keeps the order of the author's items
     expect(bySeries['Series B']).toEqual(itemOrder.filter((id: string) => id !== ids.book1).map((id: string) => [id, '1']))
   })

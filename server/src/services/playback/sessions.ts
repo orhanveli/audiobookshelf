@@ -335,10 +335,11 @@ export class PlaybackSessionService {
     const updateResponse = await createUpdateMediaProgress(this.deps.db, user, {
       libraryItemId: item.id,
       episodeId: session.episodeId,
-      // duration no longer required (v2.15.1) but used if available
-      duration: syncData.duration || session.duration || 0,
+      // The client's duration only when the session has none (upstream #5471).
+      duration: session.duration || syncData.duration || 0,
       currentTime: syncData.currentTime,
-      progress: sessionProgress(session),
+      // Without a session duration it would be 0: left out, so it is computed from the client's duration.
+      progress: session.duration ? sessionProgress(session) : undefined,
       markAsFinishedTimeRemaining: library.settings?.markAsFinishedTimeRemaining,
       markAsFinishedPercentComplete: library.settings?.markAsFinishedPercentComplete
     })

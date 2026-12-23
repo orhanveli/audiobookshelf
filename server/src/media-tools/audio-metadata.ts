@@ -185,7 +185,7 @@ export class AudioMetadata {
     }
 
     try {
-      const input = { audioFilePath: af.path, coverFilePath: data.coverPath, metadataFilePath: ffmetadataPath, track: af.index, mimeType: data.mimeType }
+      const input = { audioFilePath: af.path, coverFilePath: data.coverPath, metadataFilePath: ffmetadataPath, track: af.index, mimeType: data.mimeType, chapterCount: data.chapters?.length }
       const onPercent = (progress: number) => {
         this.adminEmitter('task_progress', { libraryItemId, progress: cummulativeProgress + progress * (af.duration / data.duration!) })
         this.adminEmitter('track_progress', { libraryItemId, ino: af.ino, progress })

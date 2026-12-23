@@ -7,7 +7,7 @@ import { podcastEpisodeToOldJSON, podcastEpisodeToOldJSONExpanded, podcastToOldJ
 import { logger } from '../../lib/logger'
 import { loadMedia } from '../library-items'
 import { userPermissionPodcastWhere } from '../permission-filters'
-import { NO_LIMIT, assembleItems, chunks, loadFirstFeeds, type FilteredLibraryItem, type TextSearch } from './library-item-filters'
+import { NO_LIMIT, assembleItems, chunks, contains, loadFirstFeeds, type FilteredLibraryItem, type TextSearch } from './library-item-filters'
 import type { FilterSettings } from './library-items-book-filters'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -134,13 +134,12 @@ export async function getLongestPodcasts(db: Db, libraryId: string, limit: numbe
 
 /** Legacy `libraryItemsPodcastFilters.search`: podcasts (title, author, iTunes ids), their episodes (title), tags and genres matching `query`. */
 export async function searchPodcasts(db: Db, library: { id: string }, user: UserRow, query: string, limit: number, offset: number, text: TextSearch) {
-  const like = `%${query}%`
   const permission = userPermissionPodcastWhere(user)
   const ids = await db
     .select({ id: libraryItems.id })
     .from(podcasts)
     .innerJoin(libraryItems, and(eq(podcasts.id, libraryItems.mediaId), eq(libraryItems.libraryId, library.id), eq(libraryItems.mediaType, 'podcast')))
-    .where(and(or(text.match(podcasts.title), text.match(podcasts.author), sql`${podcasts.itunesId} LIKE ${like}`, sql`${podcasts.itunesArtistId} LIKE ${like}`), permission))
+    .where(and(or(text.match(podcasts.title), text.match(podcasts.author), contains(podcasts.itunesId, query), contains(podcasts.itunesArtistId, query)), permission))
     .orderBy(sql`${podcasts}.rowid`)
     .limit(limit)
     .offset(offset)

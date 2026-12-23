@@ -3,7 +3,8 @@ import { extname, join } from 'node:path'
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AppEnv } from '../../app'
-import { canDownload, isAdminOrUp } from '../../auth/item-access'
+import { canDownload, checkCanAccessLibraryItem, isAdminOrUp } from '../../auth/item-access'
+import { canAccessLibrary } from '../../auth/library-access'
 import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
 import { requireAuthor } from '../../http/author'
@@ -141,6 +142,9 @@ export function itemRoutes(deps: AppDeps): Hono<AppEnv> {
         const items = await deps.areas.items.read.batchScanItems(libraryItemIds)
         if (items === 'crash') return errorPage(c, 500, 'Internal Server Error')
         if (!items.length) return sendStatus(c, 400)
+        // The library is checked on its own too: an item whose media row is missing is not in the expanded list.
+        const expanded = await deps.libraryItems.findAllExpandedWhere({ ids: items.map((item) => item.id) })
+        if (items.some((item) => !canAccessLibrary(user, item.libraryId!)) || expanded.some((item) => !checkCanAccessLibraryItem(user, item))) return sendStatus(c, 403)
         // Legacy answers 200 first, then scans one item after the other and recounts the library's issues.
         void (async () => {
           for (const item of items) {

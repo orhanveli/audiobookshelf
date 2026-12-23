@@ -410,6 +410,12 @@ function write(file: string, recording: Recording): void {
 }
 
 export const readRecording = (file: string): Recording => JSON.parse(readFileSync(join(FIXTURES, file), 'utf8'))
+/** The recording as the new modules replay it: their Open Library searches ask for 10 results, legacy's for all (`porting/metadata.md`). */
+export function readRecordingForPort(file: string): Recording {
+  const recording = readRecording(file)
+  for (const request of recording.requests) if (request.url.startsWith('https://openlibrary.org//search.json?')) request.url += '&limit=10'
+  return recording
+}
 export const recordingFiles = (dir: string): string[] =>
   existsSync(join(FIXTURES, dir))
     ? readdirSync(join(FIXTURES, dir))
