@@ -141,7 +141,7 @@ async function* zipBytes(entries: ZipEntry[], written: { bytes: number }): Async
       name: nameBytes,
       flags: flagsUtf8,
       version: MIN_VERSION_INITIAL,
-      time: dosTime(stats.mtime),
+      time: dosTime(new Date(Math.round(stats.mtimeMs))), // Node's `mtime` is rounded to the millisecond, Bun's is cut off
       crc: 0,
       size: 0,
       mode,

@@ -124,6 +124,16 @@ describe('zipResponse', () => {
     expect(byName(central(Buffer.from(await res.arrayBuffer())))).toEqual(byName(central(expected)))
   })
 
+  // Node rounds `stats.mtime` to the nearest millisecond, Bun cuts it off: 0.3 ms before an even second legacy's DOS time is already the next one.
+  test('a file changed just before a full second gets the same time as in legacy', async () => {
+    const edge = join(dir, 'edge')
+    mkdirSync(edge)
+    writeFileSync(join(edge, 'edge.txt'), 'edge')
+    utimesSync(join(edge, 'edge.txt'), 1_700_000_001.9997, 1_700_000_001.9997)
+    const bytes = Buffer.from(await (await mine('edge.zip', [{ dir: edge, name: '' }])).arrayBuffer())
+    expect(central(bytes)).toEqual(central(await legacyZip(edge)))
+  })
+
   test('a missing file is skipped, the rest is intact', async () => {
     const res = await mine('x.zip', [{ path: join(dir, 'gone.txt'), name: 'gone.txt' }, { path: join(book, 'zero.bin'), name: 'zero.bin' }])
     expect(central(Buffer.from(await res.arrayBuffer())).map((e) => e.name)).toEqual(['zero.bin'])
