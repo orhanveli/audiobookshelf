@@ -7,7 +7,7 @@ import type { Fetch } from '../../src/services/metadata/http'
 import { Audnexus } from '../../src/services/metadata/providers/audnexus'
 import type { LibraryItemExpanded } from '../../src/services/library-items'
 import { BASE, logs, makeApp, PASSWORDS, useTempDir } from '../auth/helpers'
-import { CUSTOM_PROVIDER, normalizeUrl, readRecording, recordingFiles, replay } from './record'
+import { CUSTOM_PROVIDER, normalizeUrl, readRecording, readRecordingForPort, recordingFiles, replay } from './record'
 
 useTempDir()
 
@@ -26,7 +26,7 @@ describe('BookFinder on scripted provider answers equals legacy (output and requ
   for (const file of [...recordingFiles('book-finder'), ...recordingFiles('custom')]) {
     test(file, async () => {
       const { deps } = await appWithCustomProvider()
-      const { call, requests, legacyOutput } = readRecording(file)
+      const { call, requests, legacyOutput } = readRecordingForPort(file)
       const { fetch, urls } = replay(requests)
       const finder = finderFor(deps, fetch) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
       const output = await finder[call.method]!(...call.args)

@@ -1,6 +1,9 @@
 import { logger } from '../../../lib/logger'
 import { httpGet, messageOf, type Fetch, type Raw } from '../http'
 
+/** Every result costs one more request, all sent at once: legacy's unlimited search gets 429 answers (upstream #5048). */
+const SEARCH_LIMIT = 10
+
 /** Legacy `providers/OpenLibrary.js`. */
 export class OpenLibrary {
   readonly #responseTimeout = 10000
@@ -65,13 +68,13 @@ export class OpenLibrary {
     const queryString = Object.keys(query)
       .map((key) => key + '=' + query[key])
       .join('&')
-    const lookupData = await this.get(`/search.json?${queryString}`)
+    const lookupData = await this.get(`/search.json?${queryString}&limit=${SEARCH_LIMIT}`)
     if (!lookupData) return { errorCode: 404 }
     return Promise.all(lookupData.docs.map((d: Raw) => this.cleanSearchDoc(d)))
   }
 
   async searchTitle(title: string, timeout: number = this.#responseTimeout): Promise<Raw> {
-    const lookupData = await this.get(`/search.json?title=${encodeURIComponent(title)}`, timeout)
+    const lookupData = await this.get(`/search.json?title=${encodeURIComponent(title)}&limit=${SEARCH_LIMIT}`, timeout)
     if (!lookupData) return { errorCode: 404 }
     return Promise.all(lookupData.docs.map((d: Raw) => this.cleanSearchDoc(d)))
   }
