@@ -58,7 +58,12 @@ export interface EmbedInput {
   metadataFilePath: string
   track: number | null
   mimeType: string | null
+  /** Chapters in the metadata file. */
+  chapterCount?: number
 }
+
+/** The Nero chapter list counts in one byte. */
+const MAX_NERO_CHAPTERS = 255
 
 /** `<dir>/<base>.tmp<ext>` (legacy `tempFilePath`). */
 export function embedTempPath(audioFilePath: string): string {
@@ -66,15 +71,18 @@ export function embedTempPath(audioFilePath: string): string {
   return join(dirname(audioFilePath), `${basename(audioFilePath, ext)}.tmp${ext}`)
 }
 
-/** The arguments legacy's `addCoverAndMetadataToFile` fluent command runs. */
+/** The arguments legacy's `addCoverAndMetadataToFile` fluent command runs, but for `chapterCount`. */
 export function embedArgs(input: EmbedInput, tempFilePath = embedTempPath(input.audioFilePath)): string[] {
   const { audioFilePath, coverFilePath, metadataFilePath, track, mimeType } = input
   const args = ['-i', audioFilePath, '-i', metadataFilePath]
   if (coverFilePath) args.push('-i', coverFilePath)
   args.push('-y', '-map', '0:a', '-map_metadata', '1', '-map_metadata', '0', '-map_chapters', '1', '-c', 'copy')
   if (track && !Number.isNaN(track)) args.push('-metadata', `track=${track}`)
-  if (mimeType === 'audio/mp4') args.push('-f', 'mp4')
-  else if (mimeType === 'audio/mpeg') args.push('-id3v2_version', '3')
+  if (mimeType === 'audio/mp4') {
+    args.push('-f', 'mp4')
+    // Players that find a Nero list ignore the QuickTime one, which has every chapter (upstream #4505).
+    if ((input.chapterCount ?? 0) > MAX_NERO_CHAPTERS) args.push('-movflags', 'disable_chpl')
+  } else if (mimeType === 'audio/mpeg') args.push('-id3v2_version', '3')
   if (coverFilePath) {
     args.push('-map', '2:v', '-disposition:v:0', 'attached_pic', '-metadata:s:v', 'title=Cover', '-metadata:s:v', 'comment=Cover')
     if (extname(coverFilePath).toLowerCase() === '.webp') args.push('-c:v', 'mjpeg') // convert webp images to jpeg
