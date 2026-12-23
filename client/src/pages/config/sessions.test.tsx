@@ -7,13 +7,13 @@ import { apiPath, server } from '@/test/msw'
 import { renderWithProviders } from '@/test/render'
 import { Page } from './sessions'
 
-const s = (id: string, title: string, extra: object = {}) => ({ id, displayTitle: title, displayAuthor: 'Au', libraryItemId: 'li-' + id, episodeId: null, currentTime: 90, timeListening: 30, updatedAt: 1000, playMethod: 0, deviceInfo: null, user: { id: 'u1', username: 'bob' }, ...extra })
+const s = (id: string, title: string, extra: object = {}) => ({ id, userId: 'u1', displayTitle: title, displayAuthor: 'Au', libraryItemId: 'li-' + id, episodeId: null, currentTime: 90, timeListening: 30, updatedAt: 1000, playMethod: 0, deviceInfo: null, user: { id: 'u1', username: 'bob' }, ...extra })
 
 function setup(first = [s('a', 'Alpha'), s('b', 'Beta')]) {
   const searches: string[] = []
   server.use(
     http.get(apiPath('/api/users'), () => HttpResponse.json({ users: [{ id: 'u1', username: 'bob', createdAt: 1 }] })),
-    http.get(apiPath('/api/sessions/open'), () => HttpResponse.json({ sessions: [s('o', 'Open Book')], shareSessions: [s('sh', 'Shared Book', { mediaPlayer: 'web-share' })] })),
+    http.get(apiPath('/api/sessions/open'), () => HttpResponse.json({ sessions: [s('o', 'Open Book')], shareSessions: [s('sh', 'Shared Book', { mediaPlayer: 'web-share', userId: null, user: null })] })),
     http.get(apiPath('/api/sessions'), ({ request }) => {
       const u = new URL(request.url)
       searches.push(u.search)
@@ -49,6 +49,33 @@ describe('config/sessions', () => {
     await user.click(screen.getByRole('button', { name: /Filter by User/ }))
     await user.click(await screen.findByRole('menuitem', { name: 'bob' }))
     await waitFor(() => expect(searches).toContain('?page=0&itemsPerPage=10&sort=updatedAt&desc=1&user=u1'))
+  })
+
+  it('the user filter also applies to the open sessions and hides share sessions, which have no user', async () => {
+    const { user } = setup()
+    server.use(
+      http.get(apiPath('/api/users'), () =>
+        HttpResponse.json({
+          users: [
+            { id: 'u1', username: 'bob', createdAt: 1 },
+            { id: 'u2', username: 'eve', createdAt: 1 }
+          ]
+        })
+      )
+    )
+    const pick = async (name: string) => {
+      await user.click(screen.getByRole('button', { name: /Filter by User/ }))
+      await user.click(await screen.findByRole('menuitem', { name }))
+    }
+    expect(await screen.findByText('Open Book')).toBeInTheDocument()
+    await pick('eve')
+    await waitFor(() => expect(screen.queryByText('Open Book')).toBeNull())
+    expect(screen.queryByText('Shared Book')).toBeNull()
+    await pick('bob')
+    expect(await screen.findByText('Open Book')).toBeInTheDocument()
+    expect(screen.queryByText('Shared Book')).toBeNull()
+    await pick('All Users')
+    expect(await screen.findByText('Shared Book')).toBeInTheDocument()
   })
 
   it('batch delete: select, confirm, POST /api/sessions/batch/delete, drop the rows', async () => {

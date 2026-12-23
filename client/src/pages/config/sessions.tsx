@@ -76,6 +76,10 @@ export function Page() {
   const isAllSelected = numSelected === listeningSessions.length
   const filteredUserUsername = userFilter ? users.find((u) => u.id === userFilter)?.username || null : null
 
+  // `/api/sessions/open` has no user filter. Share sessions belong to no user (upstream #5766).
+  const shownOpenSessions = userFilter ? openListeningSessions.filter((s) => s.userId === userFilter) : openListeningSessions
+  const shownShareSessions = userFilter ? [] : openShareListeningSessions
+
   // `overrides` carry values the legacy code had already assigned to `this` before calling `loadSessions`.
   const loadSessions = async (page: number, overrides: { itemsPerPage?: number; sortBy?: string; sortDesc?: boolean; selectedUser?: string } = {}) => {
     setLoading(true)
@@ -308,7 +312,7 @@ export function Page() {
           <p className="text-white/50">{strings.MessageNoListeningSessions}</p>
         )}
 
-        {openListeningSessions.length > 0 && (
+        {shownOpenSessions.length > 0 && (
           <>
             <div className="w-full my-8 h-px bg-white/10" />
 
@@ -327,7 +331,7 @@ export function Page() {
                     <th className="grow hidden sm:table-cell">{strings.LabelLastUpdate}</th>
                   </tr>
 
-                  {openListeningSessions.map((session) => (
+                  {shownOpenSessions.map((session) => (
                     <tr key={`open-${session.id}`} className="cursor-pointer" onClick={() => showSession(session)}>
                       <td className="py-1 max-w-48">
                         <p className="text-xs text-gray-200 truncate">{session.displayTitle}</p>
@@ -355,7 +359,7 @@ export function Page() {
           </>
         )}
 
-        {openShareListeningSessions.length > 0 && (
+        {shownShareSessions.length > 0 && (
           <>
             <div className="w-full my-8 h-px bg-white/10" />
 
@@ -373,7 +377,7 @@ export function Page() {
                     <th className="grow hidden sm:table-cell">{strings.LabelLastUpdate}</th>
                   </tr>
 
-                  {openShareListeningSessions.map((session) => (
+                  {shownShareSessions.map((session) => (
                     <tr key={`open-${session.id}`} className="cursor-pointer" onClick={() => showSession(session)}>
                       <td className="py-1 max-w-48">
                         <p className="text-xs text-gray-200 truncate">{session.displayTitle}</p>
