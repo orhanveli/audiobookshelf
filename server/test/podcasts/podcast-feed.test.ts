@@ -56,6 +56,24 @@ describe('parsePodcastRssFeedXml (legacy utils/podcastUtils.js)', () => {
     expect(await parsePodcastRssFeedXml('')).toBeNull()
   })
 
+  test('a feed with a bare & is parsed, everything else in it unchanged (upstream #4803)', async () => {
+    const xml = (title: string) => `<rss><channel><title>${title}</title><description><![CDATA[<p>Q&A &amp; more</p>]]></description>
+      <item><title>R&amp;B &#38; &lt;x&gt;</title><enclosure url="https://a.test/e.mp3?a=1&b=2&amp;c=3"/></item></channel></rss>`
+    const { podcast } = (await parsePodcastRssFeedXml(xml('Crash & Smile &nbsp;')))!
+    expect(podcast.metadata.title).toBe('Crash & Smile &nbsp;')
+    expect(podcast.metadata.description).toBe('<p>Q&amp;A &amp; more</p>')
+    expect(podcast.episodes!.map((e) => [e.title, e.enclosure.url])).toEqual([['R&B & <x>', 'https://a.test/e.mp3?a=1&b=2&c=3']])
+  })
+
+  test('a broken feed without a bare & is parsed once, a hostile one is given up quickly', async () => {
+    expect(await parsePodcastRssFeedXml('<rss><channel>&amp;')).toBeNull()
+    expect(errors.mock.calls.filter((c) => c[1] === '[xmlToJSON] Error')).toHaveLength(1)
+    const start = Date.now()
+    expect(await parsePodcastRssFeedXml(`<rss>&${'<![CDATA['.repeat(200_000)}`)).toBeNull()
+    expect(await parsePodcastRssFeedXml(`<rss>${'&a'.repeat(200_000)}`)).toBeNull()
+    expect(Date.now() - start).toBeLessThan(4000)
+  })
+
   test('a channel without items is null', async () => {
     expect(await parsePodcastRssFeedXml('<rss><channel><title>x</title></channel></rss>')).toBeNull()
     expect(errors.mock.calls.some((c) => c[1] === '[podcastUtil] Invalid podcast no episodes')).toBe(true)

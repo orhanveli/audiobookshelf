@@ -291,10 +291,20 @@ function cleanPodcastJson(rssJson: XmlNode, excludeEpisodeMetadata: boolean): Po
   return podcast
 }
 
-/** Legacy `parsePodcastRssFeedXml(xml, excludeEpisodeMetadata)` (the `includeRaw` variant has no caller here). */
+/** Every `&` outside CDATA that does not start one of XML's own references becomes `&amp;`. An unclosed CDATA runs to the end, so the scan stays linear. */
+const escapeBareAmpersands = (xml: string) => xml.replace(/<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/gi, (match) => (match === '&' ? '&amp;' : match))
+
+/** Legacy `parsePodcastRssFeedXml(xml, excludeEpisodeMetadata)` (the `includeRaw` variant has no caller here). A feed that does not parse gets a second try with bare `&` escaped (upstream #4803). */
 export async function parsePodcastRssFeedXml(xml: string, excludeEpisodeMetadata = false): Promise<{ podcast: PodcastFeed } | null> {
   if (!xml) return null
-  const json = await xmlToJSON(xml)
+  let json = await xmlToJSON(xml)
+  if (!json) {
+    const escaped = escapeBareAmpersands(xml)
+    if (escaped !== xml) {
+      logger.warn('[podcastUtils] Parsing the feed again with its unescaped "&" escaped')
+      json = await xmlToJSON(escaped)
+    }
+  }
   if (!json?.rss) {
     logger.error('[podcastUtils] Invalid XML or RSS feed')
     return null
