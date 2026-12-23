@@ -8,6 +8,8 @@ import * as noop from '../../src/ports/noop'
 import * as real from '../../src/ports/real'
 import { SocketService } from '../../src/realtime/socket-service'
 import { TaskService } from '../../src/realtime/task-service'
+import { CronService } from '../../src/watcher-cron/cron-service'
+import { WatcherService } from '../../src/watcher-cron/watcher-service'
 import { makeApp, useTempDir } from '../auth/helpers'
 
 useTempDir()
@@ -43,32 +45,34 @@ async function composeObserved() {
   return { deps, ...seen }
 }
 
-test('createPorts answers the SocketService as realtime, the TaskService as tasks and the no-op entries for the ports no area has replaced yet', async () => {
+test('createPorts answers the SocketService as realtime, the TaskService as tasks, each area\'s service as its port and the no-op entries for the ports no area has replaced yet', async () => {
   const { deps, created, noop } = await composeObserved()
   const { ports, sockets } = created!
   expect(sockets).toBeInstanceOf(SocketService)
   expect(ports.realtime).toBe(sockets)
   expect(ports.tasks).toBeInstanceOf(TaskService)
-  const others = ['scan', 'watcher', 'cron', 'podcastDownloads', 'transcode', 'mediaTools', 'backups', 'notifications', 'email'] as const
-  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', ...others].sort())
-  // Areas that replaced their port (`ports/real.ts`) are checked by type below.
-  const replaced = new Set<string>(['mediaTools'])
-  for (const port of others) if (!replaced.has(port)) expect(ports[port]).toBe(noop![port])
+  expect(ports.watcher).toBeInstanceOf(WatcherService)
+  expect(ports.cron).toBeInstanceOf(CronService)
   expect(ports.mediaTools).toBeInstanceOf(MediaToolsService)
   const queued = [{ libraryItemId: 'x' }]
   spies.push(spyOn(ports.mediaTools as MediaToolsService, 'queuedTaskData').mockReturnValue(queued))
   expect(ports.tasks.queuedEmbedMetadata()).toBe(queued)
+  const others = ['scan', 'podcastDownloads', 'transcode', 'backups', 'notifications', 'email'] as const
+  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', 'watcher', 'cron', 'mediaTools', ...others].sort())
+  for (const port of others) expect(ports[port]).toBe(noop![port])
   // No `opts.ports`: the composed deps carry the real ports.
   expect(deps.ports).toBe(ports)
 })
 
-test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService and every other slot with idleService', async () => {
+test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService, watcher and cron with their ports and every other slot with idleService', async () => {
   const { deps, created } = await composeObserved()
-  const { background, sockets } = created!
+  const { background, ports, sockets } = created!
   expect(background.binaries).toBeInstanceOf(FfmpegRunner)
   expect(background.sockets).toBe(sockets)
-  const idle = ['streams', 'backups', 'cron', 'watcher', 'scan', 'downloads', 'mediaTools', 'notifications'] as const
-  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', ...idle].sort())
+  expect<unknown>(background.watcher).toBe(ports.watcher)
+  expect<unknown>(background.cron).toBe(ports.cron)
+  const idle = ['streams', 'backups', 'scan', 'downloads', 'mediaTools', 'notifications'] as const
+  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', 'watcher', 'cron', ...idle].sort())
   for (const slot of idle) expect(background[slot]).toBe(idleService)
   expect(deps.background).toBe(background)
   expect<unknown>(deps.media).toBe(background.binaries)
