@@ -182,7 +182,7 @@ test('a damaged backup is refused', () => {
 
 test('a damaged live database is named only when the backup passed its own checks', () => {
   damageIndex(join(dir, 'live.sqlite'))
-  expectRefused(/the live database of this server is damaged, not the backup/)
+  expectRefused(/the live database of this server is damaged, not the backup.* absdatabase\.sqlite-journal, /)
   damageIndex(backupPath)
   expectRefused(/^(?!.*live database)/)
   inBackup((db) => db.run("UPDATE migrationsMeta SET value = '2.30.0' WHERE key = 'version'"))

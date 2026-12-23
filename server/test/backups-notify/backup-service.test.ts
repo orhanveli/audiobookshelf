@@ -884,7 +884,7 @@ test('apply is refused when a task starts while the backup is unpacked', async (
 })
 
 const LIVE_DAMAGED =
-  'Nothing was changed: the live database of this server is damaged, not the backup. To recover, stop the server and rename absdatabase.sqlite in the config folder, and absdatabase.sqlite-wal and absdatabase.sqlite-shm if they are there. Keep the renamed files. Then put the absdatabase.sqlite from the backup (a zip file) in the config folder and start the server.'
+  'Nothing was changed: the live database of this server is damaged, not the backup. To recover, stop the server and rename absdatabase.sqlite in the config folder, and absdatabase.sqlite-journal, absdatabase.sqlite-wal and absdatabase.sqlite-shm if they are there. Keep the renamed files. Then put the absdatabase.sqlite from the backup (a zip file) in the config folder and start the server.'
 
 // Only a backup that passed its own checks may be recommended in place of the live database.
 test.each([
