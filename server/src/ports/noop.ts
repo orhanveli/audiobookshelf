@@ -42,6 +42,7 @@ export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports
       isScanning: () => false,
       scanLibraryItem: notReady('scan', 'scanLibraryItem'),
       isScanningLibraryItem: () => false,
+      withLibraryItem: (_libraryItemId, run) => run(),
       addScanning: nothing,
       isScanCanceled: () => false,
       removeScanning: nothing,

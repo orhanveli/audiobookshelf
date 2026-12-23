@@ -68,7 +68,11 @@ export class ScanService implements LibraryScanPort {
     })
   }
 
-  /** Also true while one waits, and while a library scan is at a known item. */
+  withLibraryItem<T>(libraryItemId: string, run: () => Promise<T>): Promise<T> {
+    return this.itemTurns.run(libraryItemId, run)
+  }
+
+  /** Also true while one waits, while a library scan is at a known item, and in `withLibraryItem`. */
   isScanningLibraryItem(): boolean {
     return this.itemTurns.last.size > 0
   }

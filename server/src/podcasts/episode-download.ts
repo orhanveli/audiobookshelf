@@ -13,6 +13,8 @@ export class PodcastEpisodeDownload {
   failed = false
   appendRandomId = false
   targetFilename: string
+  /** Of the file while it downloads: scans and the watcher ignore dot files. The same for the same title, so the next download replaces one that a crash left. */
+  readonly tempFilename: string
   startedAt: number | null = null
   readonly createdAt = Date.now()
   finishedAt: number | null = null
@@ -26,6 +28,8 @@ export class PodcastEpisodeDownload {
     readonly isAutoDownload: boolean
   ) {
     this.targetFilename = this.sanitizedFilename()
+    const suffix = `.${this.fileExtension}` // last: ffmpeg takes the format from it
+    this.tempFilename = fitFilename(`.${this.targetFilename.slice(0, -suffix.length)}`, `.download${suffix}`)
   }
 
   /** Legacy `setData`; throws like legacy when the URL cannot be decoded (`URIError`) or there is no `enclosure.url` (`TypeError`). */
@@ -45,6 +49,9 @@ export class PodcastEpisodeDownload {
   }
   get targetPath(): string {
     return posix.join(this.libraryItem.path!, this.targetFilename) // a podcast item is always a folder
+  }
+  get tempPath(): string {
+    return posix.join(this.libraryItem.path!, this.tempFilename)
   }
   get targetRelPath(): string {
     return this.targetFilename

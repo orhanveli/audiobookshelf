@@ -99,6 +99,8 @@ export interface LibraryScanPort {
   scanLibraryItem(libraryItemId: string): Promise<number>
   /** True while a `scanLibraryItem` runs or waits (P3-R25). It has no task, as in legacy, so a restore has to ask. */
   isScanningLibraryItem(): boolean
+  /** Runs `run` when no scan is at the item, and holds scans of it back until it has ended: a file and its row then appear at once for a scan. No legacy equivalent. */
+  withLibraryItem<T>(libraryItemId: string, run: () => Promise<T>): Promise<T>
   /** `LibraryScanner.librariesScanning.push(libraryId)`: a match-all (`Scanner.matchLibraryItems`) marks its library as scanning. */
   addScanning(libraryId: string): void
   /** `LibraryScanner.cancelLibraryScan[libraryId]`: the user canceled the library's scan or match-all. */

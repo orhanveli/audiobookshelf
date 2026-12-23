@@ -73,7 +73,10 @@ export class PodcastScanner {
     }
     const kept = podcast.podcastEpisodes.filter((episode) => !removed.includes(episode))
     const { updated, unmatched } = await this.updateEpisodes(kept, data, log)
-    const added = [...unmatched, ...(await this.scan(data, data.audioLibraryFilesAdded))].map((audioFile) => this.newEpisode(audioFile, log))
+    // The item's file list can lack a file that an episode has.
+    const usedPaths = new Set(kept.map((episode) => episode.audioFile?.metadata.path))
+    const newFiles = data.audioLibraryFilesAdded.filter((file) => !usedPaths.has(file.metadata.path))
+    const added = [...unmatched, ...(await this.scan(data, newFiles))].map((audioFile) => this.newEpisode(audioFile, log))
     for (const { title } of added) info(log, `New Podcast episode "${title}" added`)
 
     const audioFiles = [...kept, ...added].map((episode) => episode.audioFile).filter((audioFile) => audioFile !== null)

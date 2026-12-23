@@ -76,6 +76,19 @@ describe('PodcastEpisodeDownload', () => {
     expect(targetFilename).toBe(`${'时事大家谈'.repeat(30).slice(0, 83)}.mp3`)
   })
 
+  test('tempFilename is a dot file with the extension, fits 255 bytes and does not change with the random id', () => {
+    const create = (title: string) => PodcastEpisodeDownload.create(rssEpisode({ title }), podcastItem(), false, null)
+    const dl = create('One')
+    dl.setAppendRandomId(true)
+    expect(dl.tempPath).toBe('/podcasts/Show/.One.download.mp3')
+    expect(create('').tempFilename).toBe('..download.mp3')
+    for (const title of ['x'.repeat(300), '长'.repeat(200), '😀'.repeat(140)]) {
+      const { tempFilename } = create(title)
+      expect(tempFilename).toMatch(/^\..+\.download\.mp3$/u)
+      expect(Buffer.byteLength(tempFilename)).toBeLessThanOrEqual(255)
+    }
+  })
+
   test('pubYear is the local-time year of publishedAt, or null', () => {
     const at = Date.parse('2024-12-31T23:30:00Z')
     expect(PodcastEpisodeDownload.create(rssEpisode({ publishedAt: at }), podcastItem(), false, null).pubYear).toBe(new Date(at).getFullYear())

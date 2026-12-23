@@ -22,7 +22,7 @@ function isoDate(pubDate: string): string {
   return isNaN(date.valueOf()) ? pubDate : date.toISOString().replace('.000Z', 'Z')
 }
 
-/** The ffmpeg arguments legacy's fluent command produces for this download plus `album_artist` and with ISO dates, input `pipe:0` (`ffmpegHelpers.js:153-196`). */
+/** The ffmpeg arguments legacy's fluent command produces for this download plus `album_artist` and with ISO dates, input `pipe:0` (`ffmpegHelpers.js:153-196`), written to `tempPath`. */
 export function episodeDownloadArgs(dl: PodcastEpisodeDownload): string[] {
   const podcast = dl.libraryItem.media as PodcastExpanded
   const ep = dl.rssPodcastEpisode
@@ -61,7 +61,7 @@ export function episodeDownloadArgs(dl: PodcastEpisodeDownload): string[] {
     metadata.push('-metadata', `${tag}=${text}`)
   }
   // fluent's layout: input, `-y` (file output), output options in the order added, output path
-  return ['-i', 'pipe:0', '-y', '-loglevel', 'debug', '-c:a', 'copy', '-map', '0:a', '-metadata', 'podcast=1', ...metadata, dl.targetPath]
+  return ['-i', 'pipe:0', '-y', '-loglevel', 'debug', '-c:a', 'copy', '-map', '0:a', '-metadata', 'podcast=1', ...metadata, dl.tempPath]
 }
 
 /** `body` unchanged, with `onError` told when reading it fails: ffmpeg takes a stdin that breaks off for the end of the input and exits 0. */

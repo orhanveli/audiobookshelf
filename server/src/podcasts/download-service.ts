@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { lstat, mkdir, rm } from 'node:fs/promises'
+import { lstat, mkdir, rename, rm } from 'node:fs/promises'
 import { checkCanAccessLibraryItem } from '../auth/item-access'
 import type { BackgroundService } from '../background'
 import type { AudioFileObject, LibraryFileObject } from '../db/json-types'
@@ -9,6 +9,7 @@ import { logger } from '../lib/logger'
 import type { RssPodcastEpisode } from '../lib/podcast-feed'
 import type { SafeFetchHooks } from '../lib/safe-fetch'
 import { untilAborted } from '../lib/until-aborted'
+import type { MediaProbeData } from '../media/media-probe-data'
 import { probe } from '../media/prober'
 import type { DownloadQueueDetails, EpisodeDownloadJSON, PodcastDownloadPort, TaskHandle } from '../ports'
 import type { PortContext } from '../ports/context'
@@ -26,6 +27,9 @@ import { importPodcastsFromFeedUrls } from './opml-import'
 // Inside the shutdown's limit (`SHUTDOWN_TIMEOUT_MS`): the partial file's removal, and all of `stop()`.
 const REMOVE_ON_STOP_MS = 2000
 const STOP_MS = 3000
+
+/** Only ENOENT means free: a storage error does not. */
+const isFree = (path: string): Promise<boolean> => lstat(path).then(() => false, (error) => error.code === 'ENOENT')
 
 /** Legacy `fileUtils.removeFile` (fs-extra remove: no error for a missing path). */
 async function removeFile(path: string): Promise<boolean> {
@@ -225,39 +229,60 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
   }
 
   /**
-   * Legacy `scanAddPodcastEpisodeAudioFile`: true when the episode was added. False (logged) when the file is no audio file or the item is
-   * gone. Throws when the rows cannot be written; then none was, and the caller keeps the file.
+   * Legacy `scanAddPodcastEpisodeAudioFile`: gives the file at `tempPath` its name and adds the episode, while no scan is at the podcast: a
+   * scan would add the file as an episode of its own, or write the file list it had read before over the new one. True when the
+   * episode was added. False (logged) when the file is no audio file or the item is gone; then nothing has the final name. Throws when
+   * the rows cannot be written; then none was, and the complete file has its name.
    */
   protected async addDownloadedEpisode(dl: PodcastEpisodeDownload): Promise<boolean> {
-    const { db, deps, ports, libraryItems: items } = this.ctx
-    const read = await untilAborted(Promise.all([libraryFileFromPath(dl.targetPath, dl.targetRelPath), probe(deps().media, dl.targetPath)]), this.abort.signal)
-    if (this.stopped || !read) return false
-    const [libraryFile, probeData] = read
+    const { deps, ports } = this.ctx
+    const { signal } = this.abort
+    const probeData = await untilAborted(probe(deps().media, dl.tempPath), signal)
+    if (this.stopped || !probeData) return false
     if ('error' in probeData) {
-      logger.error(`[PodcastManager] Podcast Episode downloaded but failed to probe "${dl.targetPath}"`, probeData.error)
+      logger.error(`[PodcastManager] Podcast Episode downloaded but failed to probe "${dl.tempPath}"`, probeData.error)
       return false
     }
-    if (!libraryFile.ino) return false // the file is gone (logged)
-    const audioFile = { ...audioFileFromProbe(libraryFile, probeData), index: 1 }
+    let hasStarted = false
+    const turn = ports().scan.withLibraryItem(dl.libraryItem.id, async () => {
+      if (this.stopped) return false
+      hasStarted = true
+      return this.placeAndAdd(dl, probeData)
+    })
+    // A stop does not wait for the scan that is at the podcast, but for the rows being written.
+    return (await untilAborted(turn, signal)) ?? (hasStarted ? turn : false)
+  }
 
-    const item = (await items.getExpandedById(dl.libraryItem.id)) as PodcastItem | null
+  private async placeAndAdd(dl: PodcastEpisodeDownload, probeData: MediaProbeData): Promise<boolean> {
+    const { db, ports, libraryItems: items } = this.ctx
+    if (!(await this.hasItem(dl))) return false
+    await this.place(dl)
+    const libraryFile = await libraryFileFromPath(dl.targetPath, dl.targetRelPath)
+    const item = libraryFile.ino ? ((await items.getExpandedById(dl.libraryItem.id)) as PodcastItem | null) : null
+    if (this.stopped) return false
     if (!item) {
-      logger.error(`[PodcastManager] Podcast Episode finished but library item was not found ${dl.libraryItem.id}`)
+      // The file is gone (logged), or the podcast since the look above
+      await rm(dl.targetPath, { force: true })
       return false
     }
-    if (this.stopped) return false
 
     const { media } = item
     const now = new Date()
+    const audioFile = { ...audioFileFromProbe(libraryFile, probeData), index: 1 }
     const episode = episodeFromRss(dl.rssPodcastEpisode, media.id, audioFile, now)
+    // An episode whose file was deleted, and which no scan has removed yet: two episodes must not share the file
+    const known = media.podcastEpisodes.find((ep) => ep.audioFile?.metadata.path === dl.targetPath)
+    if (known) Object.assign(episode, { id: known.id, index: known.index, createdAt: known.createdAt })
     // The path was free, so an entry that has it is that of a deleted file
     const libraryFiles = [...(item.libraryFiles ?? []).filter((file) => file.metadata.path !== dl.targetPath), libraryFile]
     // Legacy: the size was not kept up to date for podcasts in v2.20.0 and below
     const size = totalSize(libraryFiles)
-    const numEpisodes = media.podcastEpisodes.length + 1
+    const episodes = known ? media.podcastEpisodes.map((ep) => (ep === known ? episode : ep)) : [...media.podcastEpisodes, episode]
+    const numEpisodes = episodes.length
     db.transaction(
       (tx) => {
-        tx.insert(podcastEpisodes).values(episode).run()
+        if (known) tx.update(podcastEpisodes).set(episode).where(eq(podcastEpisodes.id, known.id)).run()
+        else tx.insert(podcastEpisodes).values(episode).run()
         tx.update(libraryItems).set({ libraryFiles, size, updatedAt: now }).where(eq(libraryItems.id, item.id)).run()
         if (media.numEpisodes !== numEpisodes) tx.update(podcasts).set({ numEpisodes, updatedAt: now }).where(eq(podcasts.id, media.id)).run()
       },
@@ -266,7 +291,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     // Legacy clears `libraryItemsPodcastFilters` countCache here (`models/PodcastEpisode.js` afterCreate); nothing ports it yet.
     // Whoever ports the cache must clear it here.
     Object.assign(item, { libraryFiles, size, updatedAt: now })
-    Object.assign(media, { numEpisodes, podcastEpisodes: [...media.podcastEpisodes, episode] })
+    Object.assign(media, { numEpisodes, podcastEpisodes: episodes })
 
     if (dl.isAutoDownload) {
       await this.removeOldestEpisode(item, episode.id).catch((error) => logger.error(`[PodcastManager] Failed to remove the oldest episode of podcast "${media.title}"`, error))
@@ -395,9 +420,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
   /** Downloads and adds the episode: tagged by ffmpeg first, then untagged unless the request itself failed. */
   private async download(dl: PodcastEpisodeDownload): Promise<boolean> {
     // e.g. "/tagesschau 20 Uhr.mp3" becomes "/tagesschau 20 Uhr (<id>).mp3": podcasts where every title is the same (legacy issue #1802)
-    // Only ENOENT means free (a storage error does not), so the path is this download's own: it may be written and, on failure, removed
-    const isFree = await lstat(dl.targetPath).then(() => false, (error) => error.code === 'ENOENT')
-    if (!isFree) dl.setAppendRandomId(true)
+    if (!(await isFree(dl.targetPath))) dl.setAppendRandomId(true)
 
     const { config, deps, ports } = this.ctx
     const { watcher } = ports()
@@ -414,34 +437,63 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     const tagged = await downloadPodcastEpisode(dl, deps().media, net, signal)
     if (tagged.success && (await this.addOrRemove(dl))) return true
     if (tagged.isRequestError) return false // nothing was written
-    // Stopping: the abort is not a failed download, so no retry; a complete file stays for the next scan
+    // Stopping: the abort is not a failed download, so no retry; `addOrRemove` kept a complete file
     if (this.stopped) return tagged.success ? false : this.removeOnStop(dl)
+    if (!(await this.hasItem(dl))) {
+      await rm(dl.tempPath, { force: true })
+      return false
+    }
 
     // ffmpeg or ffprobe failed: the feed may have the wrong extension or file type (legacy issue #3837), or ffmpeg wrote no streams
     logger.info('[PodcastManager] Retrying episode download without tagging')
     try {
-      await downloadFile(dl.url, dl.targetPath, net, signal)
+      await downloadFile(dl.url, dl.tempPath, net, signal)
     } catch (error) {
       if (this.stopped) return this.removeOnStop(dl)
       logger.error('[PodcastManager] Podcast Episode download failed', error)
-      await rm(dl.targetPath, { force: true })
+      await rm(dl.tempPath, { force: true })
       return false
     }
     return this.addOrRemove(dl)
   }
 
-  /** Removes the partial file, which a later scan would add as an episode; storage that hangs must not use up the shutdown's time. */
+  private async hasItem(dl: PodcastEpisodeDownload): Promise<boolean> {
+    if (await this.ctx.libraryItems.getExpandedById(dl.libraryItem.id)) return true
+    logger.error(`[PodcastManager] Podcast episode download: library item was not found ${dl.libraryItem.id}`)
+    return false
+  }
+
+  /** Gives the complete file its name, another one when the name was taken since the download began. */
+  private async place(dl: PodcastEpisodeDownload): Promise<void> {
+    if (!(await isFree(dl.targetPath))) {
+      const { watcher } = this.ctx.ports()
+      watcher.unignoreDownloadingPath(dl.targetPath)
+      dl.setAppendRandomId(true)
+      watcher.ignoreDownloadingPath(dl.targetPath)
+    }
+    await rename(dl.tempPath, dl.targetPath)
+  }
+
+  /** Removes the partial file; storage that hangs must not use up the shutdown's time. */
   private async removeOnStop(dl: PodcastEpisodeDownload): Promise<false> {
-    await Promise.race([rm(dl.targetPath, { force: true }), Bun.sleep(REMOVE_ON_STOP_MS)])
+    await Promise.race([rm(dl.tempPath, { force: true }), Bun.sleep(REMOVE_ON_STOP_MS)])
     return false
   }
 
   private async addOrRemove(dl: PodcastEpisodeDownload): Promise<boolean> {
-    if (this.stopped) return false // the file is complete: it stays for the next scan
-    if (await this.addDownloadedEpisode(dl)) return true
-    if (this.stopped) return false
+    try {
+      if (!this.stopped && (await this.addDownloadedEpisode(dl))) return true
+    } catch (error) {
+      await rm(dl.tempPath, { force: true }) // it is still there when the file could not get its name
+      throw error
+    }
+    if (this.stopped) {
+      // The file is complete: the next scan adds it. It has its name already when the stop came after that
+      if (!(await isFree(dl.tempPath))) await this.place(dl)
+      return false
+    }
     logger.error('[PodcastManager] Failed to scan and add podcast episode audio file - removing file')
-    await rm(dl.targetPath, { force: true })
+    await rm(dl.tempPath, { force: true })
     return false
   }
 }

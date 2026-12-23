@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test, type Mock } from 'bun:test'
 import { eq } from 'drizzle-orm'
-import { copyFile, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -75,10 +75,10 @@ async function setup() {
     two: two!,
     setEpisode: (id: string, values: Partial<PodcastEpisodeRow>) => db.update(podcastEpisodes).set(values).where(eq(podcastEpisodes.id, id)),
     setPodcast: (values: Partial<typeof podcasts.$inferInsert>) => db.update(podcasts).set(values).where(eq(podcasts.id, row.mediaId!)),
-    /** A finished download: `tiny.mp3` at its target path. */
+    /** A finished download: `tiny.mp3` at its temporary path. */
     async downloaded(ep: Partial<RssPodcastEpisode> = {}, isAutoDownload = false) {
       const dl = PodcastEpisodeDownload.create(rssEpisode({ title: 'New', ...ep }), await item(), isAutoDownload, row.libraryId)
-      await copyFile(TINY, dl.targetPath)
+      await copyFile(TINY, dl.tempPath)
       return dl
     },
     events: () => rec.calls.filter((c) => c.port === 'realtime').map((c) => (c.method === 'clientEmitter' ? c.args[1] : c.args[0])),
@@ -128,7 +128,7 @@ describe('addDownloadedEpisode', () => {
   test("the audio file's own chapters win over the feed's", async () => {
     const t = await setup()
     const dl = await t.downloaded({ chapters: CHAPTERS })
-    await copyFile(join(import.meta.dir, '../fixtures/media/tiny-chapters.m4b'), dl.targetPath)
+    await copyFile(join(import.meta.dir, '../fixtures/media/tiny-chapters.m4b'), dl.tempPath)
     expect(await t.service.add(dl)).toBe(true)
     const row = (await t.db.select().from(podcastEpisodes).where(eq(podcastEpisodes.title, 'New')))[0]!
     expect(row.chapters!.length).toBeGreaterThan(0)
@@ -182,20 +182,37 @@ describe('addDownloadedEpisode', () => {
     expect((await t.item()).media.updatedAt).toEqual(updatedAt)
   })
 
-  test('a stale entry of a deleted file at the same path is replaced', async () => {
+  test('a stale entry of a deleted file at the same path is replaced; its episode becomes the new one and keeps id and progress', async () => {
     const t = await setup()
-    await rm(join(t.folder, 'ep2.mp3'))
-    expect(await t.service.add(await t.downloaded({ title: 'ep2' }))).toBe(true)
-    expect(files(await t.item())).toEqual(['ep1.mp3', 'ep2.mp3'])
+    await rm(join(t.folder, 'ep1.mp3'))
+    expect(await t.service.add(await t.downloaded({ title: 'ep1' }))).toBe(true)
+    const item = await t.item()
+    expect(files(item).sort()).toEqual(['ep1.mp3', 'ep2.mp3'])
+    expect(titles(item).sort()).toEqual(['Episode Two', 'ep1'])
+    expect(item.media.numEpisodes).toBe(2)
+    const ino = String((await stat(join(t.folder, 'ep1.mp3'), { bigint: true })).ino)
+    expect(item.media.podcastEpisodes.find((ep) => ep.id === t.one.id)).toMatchObject({ title: 'ep1', createdAt: t.one.createdAt, enclosureURL: 'https://feed.test/ep1.mp3', audioFile: { ino } })
+    expect(await t.db.select().from(mediaProgresses).where(eq(mediaProgresses.mediaItemId, t.one.id))).toHaveLength(1)
+  })
+
+  test('a name that was taken while the episode downloaded: the file there stays, the download gets another name', async () => {
+    const t = await setup()
+    const dl = await t.downloaded()
+    const taken = dl.targetPath
+    await writeFile(taken, 'mine')
+    expect(await t.service.add(dl)).toBe(true)
+    expect(await readFile(taken, 'utf8')).toBe('mine')
+    expect(files(await t.item()).at(-1)).toBe(`New (${dl.id}).mp3`)
+    expect(await readdir(t.folder)).not.toContain(dl.tempFilename)
   })
 
   test('a file that cannot be probed answers false and changes nothing', async () => {
     const t = await setup()
     const dl = await t.downloaded()
-    await writeFile(dl.targetPath, 'no audio')
+    await writeFile(dl.tempPath, 'no audio')
     const before = await t.rows()
     expect(await t.service.add(dl)).toBe(false)
-    expect(lines('error')).toEqual([`[PodcastManager] Podcast Episode downloaded but failed to probe "${dl.targetPath}"`])
+    expect(lines('error')).toEqual([`[PodcastManager] Podcast Episode downloaded but failed to probe "${dl.tempPath}"`])
     expect(await t.rows()).toEqual(before)
     expect(t.events()).toEqual([])
   })
@@ -203,12 +220,13 @@ describe('addDownloadedEpisode', () => {
   test('a file that is gone gets no row, whatever the probe says', async () => {
     const t = await setup()
     const dl = await t.downloaded()
-    await rm(dl.targetPath)
+    const rename = spyOn(fsPromises, 'rename').mockImplementation((from) => rm(from)) // deleted right after it got its name
     const json = await t.deps.media.ffprobeJson(TINY)
     const probe = spyOn(t.deps.media, 'ffprobeJson').mockResolvedValue(json)
     const before = await t.rows()
     expect(await t.service.add(dl)).toBe(false)
     probe.mockRestore()
+    rename.mockRestore()
     expect(await t.rows()).toEqual(before)
   })
 
@@ -217,7 +235,7 @@ describe('addDownloadedEpisode', () => {
     const dl = await t.downloaded()
     await t.db.delete(libraryItems).where(eq(libraryItems.id, dl.libraryItem.id))
     expect(await t.service.add(dl)).toBe(false)
-    expect(lines('error')).toContain(`[PodcastManager] Podcast Episode finished but library item was not found ${dl.libraryItem.id}`)
+    expect(lines('error')).toContain(`[PodcastManager] Podcast episode download: library item was not found ${dl.libraryItem.id}`)
     expect(await t.db.select().from(podcastEpisodes).where(eq(podcastEpisodes.title, 'New'))).toEqual([])
   })
 
@@ -330,21 +348,18 @@ describe('maxEpisodesToKeep', () => {
     expect(await readdir(t.folder)).toContain('ep1.mp3')
   })
 
-  test.each([
-    ['at the path', 'ep1', false],
-    ['with the inode', 'New', true]
-  ])('the downloaded file stays when it is %s of the oldest episode, whose own file is gone', async (_name, title, sameIno) => {
+  test('the downloaded file stays when it has the inode of the oldest episode, whose own file is gone', async () => {
     const t = await setup()
     await t.setPodcast({ maxEpisodesToKeep: 1 })
     await rm(join(t.folder, 'ep1.mp3'))
-    const dl = await t.downloaded({ title }, true)
+    const dl = await t.downloaded({}, true)
     const audioFile = (await t.item()).media.podcastEpisodes[0]!.audioFile as AudioFileObject
-    const ino = sameIno ? String((await stat(dl.targetPath, { bigint: true })).ino) : audioFile.ino
+    const ino = String((await stat(dl.tempPath, { bigint: true })).ino)
     await t.setEpisode(t.one.id, { publishedAt: day(1), audioFile: { ...audioFile, ino } })
     expect(await t.service.add(dl)).toBe(true)
-    expect(titles(await t.item())).toEqual(['Episode Two', title])
-    expect(files(await t.item())).toEqual(['ep2.mp3', `${title}.mp3`])
-    expect(await readdir(t.folder)).toContain(`${title}.mp3`)
+    expect(titles(await t.item())).toEqual(['Episode Two', 'New'])
+    expect(files(await t.item())).toEqual(['ep2.mp3', 'New.mp3'])
+    expect(await readdir(t.folder)).toContain('New.mp3')
   })
 
   test('an error while the oldest episode is removed does not fail the download', async () => {

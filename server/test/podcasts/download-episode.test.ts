@@ -64,10 +64,11 @@ function fakeRunner(result: Partial<FfmpegResult> = {}, stderr: string[] = []) {
   return { runner, runs }
 }
 
-/** Legacy's arguments with this server's differences: `album_artist` after `artist-sort` (upstream #5886), the fixture's date as ISO 8601 (upstream #4453). */
+/** Legacy's arguments with this server's differences: `album_artist` after `artist-sort` (upstream #5886), the fixture's date as ISO 8601 (upstream #4453), the temporary name. */
 function expectedArgs(dl: PodcastEpisodeDownload): string[] {
   const args = legacyEpisodeDownloadArgs(dl).map((arg) => arg.replace(/^((?:release)?date)=Tue, 01 Oct 2024 10:00:00 GMT$/, '$1=2024-10-01T10:00:00Z'))
   const artistSort = args.find((arg) => arg.startsWith('artist-sort='))
+  args[args.length - 1] = dl.tempPath // legacy writes to the final name
   if (artistSort) args.splice(args.indexOf(artistSort) + 1, 0, '-metadata', artistSort.replace('artist-sort', 'album_artist'))
   return args
 }
@@ -110,7 +111,7 @@ describe('episodeDownloadArgs equals legacy\'s fluent arguments plus album_artis
   test('a title with quotes, non-ASCII, # and a dash, in a folder starting with -', () => {
     const dl = download('/a.mp3', { title: "it's ü #1 -x" }, podcastItem({}, '/podcasts/-Show'))
     expect(episodeDownloadArgs(dl)).toEqual(expectedArgs(dl))
-    expect(episodeDownloadArgs(dl).at(-1)).toBe("/podcasts/-Show/it's ü #1 -x.mp3")
+    expect(episodeDownloadArgs(dl).at(-1)).toBe("/podcasts/-Show/.it's ü #1 -x.download.mp3")
   })
 })
 
@@ -326,7 +327,7 @@ describe('real run', () => {
     const dir = await mkdtemp(join(tmpdir(), 'abs-dl-'))
     const dl = download('/tiny.mp3', {}, podcastItem({}, dir))
     expect(await downloadPodcastEpisode(dl, runner, OPEN)).toEqual({ success: true })
-    const probe = (await runner.ffprobeJson(dl.targetPath)) as { format: { tags: Record<string, string> } }
+    const probe = (await runner.ffprobeJson(dl.tempPath)) as { format: { tags: Record<string, string> } }
     expect(probe.format.tags).toMatchObject({ album: 'Show', artist: 'Host', album_artist: 'Host', date: '2024-10-01T10:00:00Z', title: 'Episode 1', podcast: '1' })
   }, 20000) // the first exec of a freshly copied ffmpeg binary on macOS (Gatekeeper scan) took over 5 s once; CI is Linux
 })

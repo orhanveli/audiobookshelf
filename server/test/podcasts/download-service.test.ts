@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test'
-import { mkdtemp, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -97,7 +97,8 @@ function setup(script: { runs?: Run[]; added?: (boolean | Error | Promise<boolea
   class TestService extends PodcastDownloadService {
     protected override async addDownloadedEpisode(dl: PodcastEpisodeDownload): Promise<boolean> {
       const answer = script.added?.[adds.length] ?? true
-      adds.push({ target: dl.targetPath, content: await readFile(dl.targetPath, 'utf8') })
+      adds.push({ target: dl.targetPath, content: await readFile(dl.tempPath, 'utf8') })
+      if (answer !== false && !(answer instanceof Promise)) await rename(dl.tempPath, dl.targetPath)
       if (answer instanceof Error) throw answer
       return answer
     }
