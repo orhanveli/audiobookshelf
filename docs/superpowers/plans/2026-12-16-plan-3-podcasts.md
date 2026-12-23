@@ -14,7 +14,7 @@
 
 ## Area constraints (on top of the index's Global Constraints)
 
-- Carried and bound here: P2-R40 (every episode download fetch passes `stopOnProtocolChange: true`, no http→https retry); A6.3 ruling (a) (`runEpisodeCheck` calls `deps.areas.podcasts.checkNew.checkPodcastForNewEpisodes(item, dateToCheckForEpisodesAfter, item.media.maxNewEpisodesToDownload)`); A6.3 ruling (b) and the roadmap's queue-wide check (`clearDownloadQueue` returns when the whole queue is empty, emits `episode_download_queue_cleared` with the item id only when given an id); pending cases `podcasts: opml create as admin`, `podcasts: download episodes as admin`.
+- Carried and bound here: P2-R40 (every episode download fetch passes `stopOnProtocolChange: true`, no http→https retry; **reversed 2026-12-23, upstream #5230:** episode, cover and author image downloads follow such redirects, every hop's address checked, so every mention of P2-R40, `stopOnProtocolChange` and the protocol text for `safeFetchOk` below is out of date); A6.3 ruling (a) (`runEpisodeCheck` calls `deps.areas.podcasts.checkNew.checkPodcastForNewEpisodes(item, dateToCheckForEpisodesAfter, item.media.maxNewEpisodesToDownload)`); A6.3 ruling (b) and the roadmap's queue-wide check (`clearDownloadQueue` returns when the whole queue is empty, emits `episode_download_queue_cleared` with the item id only when given an id); pending cases `podcasts: opml create as admin`, `podcasts: download episodes as admin`.
 - Log lines keep legacy's text and prefixes (`[PodcastManager]`, `[FfmpegHelpers]`, `[ffmpegHelpers]`, `[fileUtils]`); levels as legacy.
 - Every outbound request goes through `safeFetch` (`lib/safe-fetch.ts`) with `ctx.config.ssrf`; tests inject `SafeFetchHooks` through the service's second constructor argument (as `services/items/covers.ts` does).
 - Port methods that legacy calls without `await` (`downloadEpisodes`, `createPodcastsFromFeedUrls`) return at once; their async work never rejects unhandled: an unexpected throw is logged with `logger.error` and the server keeps running (P2-R26 rule; one row in `server/porting/podcasts.md`, PD2).
@@ -23,7 +23,7 @@
 
 - **Two episodes with the same title** (daily news feeds). Expected: the second file gets ` (<download id>)` before the extension (`appendRandomId`), both episodes are added. Test in PD2.
 - **An enclosure URL legacy cannot decode** (a lone `%`, as in `100%.mp3`) or without `enclosure.url`, from the cron or the download route. Legacy's `decodeURIComponent` throws inside an un-awaited async call and the process exits (a hostile feed stops the server on the next cron run). Expected: that episode and the ones after it in the batch are not queued (legacy's loop stops there), the error is logged, the server keeps running. Security fix with a porting row; test in PD1 and PD2.
-- **The server stops (`docker stop`) during a download.** Expected: the fetch and the ffmpeg child are aborted, no untagged retry starts, nothing else is dequeued, no event after `stop()`, the partial file is left as a killed legacy process leaves it; `stop()` resolves well inside 10 s. Test in PD2.
+- **The server stops (`docker stop`) during a download.** Expected: the fetch and the ffmpeg child are aborted, no untagged retry starts, nothing else is dequeued, no event after `stop()`, the partial file is left as a killed legacy process leaves it (**reversed 2026-12-23, upstream #1977:** the partial file is removed, a complete one stays); `stop()` resolves well inside 10 s. Test in PD2.
 - **A feed whose enclosure is not what its extension says** (ffmpeg fails, or writes a file with no audio stream). Expected: the tagged file is removed, the episode is fetched again untagged (`downloadFile`) and added if ffprobe accepts it; a request error (DNS, 4xx/5xx, SSRF block, protocol change) is never retried. Tests in PD1 and PD2.
 - **Auto-download with `maxEpisodesToKeep`** when episodes lack `publishedAt` or the oldest episode's file is already gone. Expected: only episodes with a `publishedAt` count and are candidates; the just-downloaded episode is never removed; a failed file removal keeps the episode row. Test in PD3.
 
@@ -56,7 +56,7 @@ One worker, in this order: PD1 → PD2 → PD4, then, once SC1 has merged into `
    *  `ProtocolChangeError` to legacy's follow-redirects text (P2-R40). `services/items/covers.ts#downloadImageFile` uses it too. */
   export function safeFetchOk(url: string, init: RequestInit & { timeoutMs?: number }, cfg: AppConfig['ssrf'], hooks?: SafeFetchHooks): Promise<Response>
   ```
-  (always `stopOnProtocolChange: true`; the mapping is moved from `covers.ts:189-195`, not copied).
+  (always `stopOnProtocolChange: true`; the mapping is moved from `covers.ts:189-195`, not copied). **Reversed by upstream #5230:** neither the flag nor the mapping exists any more; redirects between http and https are followed.
 - Produces (`podcasts/episode-download.ts`):
   ```ts
   /** Legacy `objects/PodcastEpisodeDownload`. */
@@ -183,7 +183,7 @@ One worker, in this order: PD1 → PD2 → PD4, then, once SC1 has merged into `
 
 **Interfaces:**
 - Consumes: `deps.areas.podcasts.checkNew.checkPodcastForNewEpisodes` (A6.3 (a)); `ctx.ports().notifications.onRSSFeedFailed` / `onRSSFeedDisabled` (P3-R1).
-- Produces: `AppConfig.maxFailedEpisodeChecks: number` (`toNumber(env.MAX_FAILED_EPISODE_CHECKS, 24)`, legacy `Server.js:119`: unset or `abc` → 24, `0` and `''` → 0 = never disable); `PodcastCheckNewService.finishEpisodeCheck(item: PodcastItem): Promise<void>` — the two saves and the `item_updated` emit that end `checkAndDownloadNewEpisodes` today, moved there (podcast: `lastEpisodeCheck`, `autoDownloadEpisodes`, `updatedAt`; then the item's `updatedAt`), used by both; `PodcastDownloadService.runEpisodeCheck(item): Promise<boolean>`.
+- Produces: `AppConfig.maxFailedEpisodeChecks: number` (`toNumber(env.MAX_FAILED_EPISODE_CHECKS, 24)`, legacy `Server.js:119`: unset or `abc` → 24, `0` and `''` → 0 = never disable); `PodcastCheckNewService.finishEpisodeCheck(item: PodcastItem): Promise<void>` — the two saves and the `item_updated` emit that end `checkAndDownloadNewEpisodes` today, moved there (podcast: `lastEpisodeCheck`, `autoDownloadEpisodes`, `updatedAt`; then the item's `updatedAt`), used by both; `PodcastDownloadService.runEpisodeCheck(item): Promise<boolean>`. *Note (PD4, legacy wins):* `autoDownloadEpisodes` is not saved on every check but only when the check turned it off (`finishEpisodeCheck(item, { autoDownloadEpisodes: false })`): Sequelize saves changed fields only, and writing the item's older value would undo a change a user made while the feed was fetched.
 
 - [ ] **Step 1: `shared:` commit.** Failing config test for the four `MAX_FAILED_EPISODE_CHECKS` values above → implement → PASS → commit `shared: config MAX_FAILED_EPISODE_CHECKS (legacy Server.js:119)`.
 - [ ] **Step 2: Write the failing tests** in `server/test/podcasts/episode-check.test.ts` (`checkNew` replaced by a fake on `deps().areas.podcasts`):

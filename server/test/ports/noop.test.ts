@@ -29,7 +29,7 @@ test('no-op ports answer legacy idle values and reject awaited work with PortNot
   await expect(ports.scan.scan({} as never, false)).resolves.toBeUndefined()
   expect(ports.podcastDownloads.getEpisodeDownloadsInQueue('i1')).toEqual([])
   expect(ports.podcastDownloads.currentDownload()).toBeNull()
-  expect(JSON.stringify(ports.podcastDownloads.getDownloadQueueDetails('L1'))).toBe('{"queue":[]}')
+  expect(JSON.stringify(ports.podcastDownloads.getDownloadQueueDetails('L1', {} as never))).toBe('{"queue":[]}')
   expect(ports.transcode.getStream('s')).toBeNull()
   expect(ports.mediaTools.isEncoding('i')).toBe(false)
   expect(ports.mediaTools.isEmbedding('i')).toBe(false)

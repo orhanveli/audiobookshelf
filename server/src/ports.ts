@@ -19,7 +19,7 @@ export type { LibraryItemExpanded, OpenPlaybackSession }
 export type PortResult<T = void> = { ok: true; value: T } | { ok: false; status: number; message?: string }
 
 /** Legacy `@typedef TaskString` (`objects/Task.js:4-8`): the English text plus the client's i18n key and substitutions. */
-export type TaskString = { text: string; key: string; subs?: string[] }
+export type TaskString = { text: string; key: string; subs?: (string | number)[] }
 
 /** Legacy `SocketAuthority` (`SocketAuthority.js:30-150`). */
 export interface RealtimePort {
@@ -38,13 +38,13 @@ export interface TaskJSON {
   data: Record<string, unknown>
   title: string
   titleKey: string | null
-  titleSubs: string[] | null
+  titleSubs: (string | number)[] | null
   description: string | null
   descriptionKey: string | null
-  descriptionSubs: string[] | null
+  descriptionSubs: (string | number)[] | null
   error: string | null
   errorKey: string | null
-  errorSubs: string[] | null
+  errorSubs: (string | number)[] | null
   showSuccess: boolean
   isFailed: boolean
   isFinished: boolean
@@ -169,7 +169,8 @@ export interface DownloadQueueDetails {
  * Reads answer `toJSONForClient()` objects, the form every legacy caller sends.
  */
 export interface PodcastDownloadPort {
-  getDownloadQueueDetails(libraryId?: string): DownloadQueueDetails
+  /** The library's downloads of the podcasts that `user` may access (P3-R26; legacy answers all of them). */
+  getDownloadQueueDetails(libraryId: string, user: AuthedUser): DownloadQueueDetails
   /** `getEpisodeDownloadsInQueue(libraryItemId)` (`:36`): the item's queued downloads (A2 `?include=downloads`, A6 `/podcasts/:id/downloads`). */
   getEpisodeDownloadsInQueue(libraryItemId: string): EpisodeDownloadJSON[]
   /** `podcastManager.currentDownload` (A2 compares its `libraryItemId`), or null when nothing is downloading. */

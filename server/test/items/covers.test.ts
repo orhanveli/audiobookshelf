@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
 import type http from 'node:http'
@@ -116,6 +116,75 @@ describe('CoverService.uploadCoverFromUrl', () => {
   })
 })
 
+describe('an aborted cover download', () => {
+  // `/stalled` sends headers and a part of the body, `/silent` nothing
+  const over = Promise.withResolvers<void>()
+  let stub: ReturnType<typeof Bun.serve>
+  beforeAll(() => {
+    stub = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch(req) {
+        if (new URL(req.url).pathname === '/silent') return over.promise.then(() => new Response('late'))
+        const part = new ReadableStream({
+          async start(out) {
+            out.enqueue(new Uint8Array(200_000).fill(1))
+            await over.promise
+            out.close()
+          }
+        })
+        return new Response(part, { headers: { 'content-type': 'image/jpeg' } })
+      }
+    })
+  })
+  afterAll(() => {
+    over.resolve()
+    return stub.stop(true)
+  })
+
+  function setup(disabled: boolean) {
+    const dir = mkdtempSync(join(tmpdir(), 'abs-cover-abort-'))
+    const covers = new CoverService({
+      db: {} as never,
+      config: { metadataPath: dir, ssrf: { disabled, whitelist: [], expProxySupport: false } },
+      settings: { serverSettings: {} as never },
+      cache: { purgeCoverCache: async () => {} },
+      ports: {} as never,
+      fetchHooks: { isBlocked: () => false }
+    })
+    const abort = new AbortController()
+    const download = (path: string) => covers.uploadCoverFromUrl({ id: ID, path: dir, isFile: false }, new URL(path, stub.url).href, true, abort.signal)
+    return { dir, abort, download }
+  }
+
+  for (const disabled of [false, true]) {
+    const mode = `request filter ${disabled ? 'off' : 'on'}`
+    test(`in the middle of the body: ends at once and leaves no file, also later (${mode})`, async () => {
+      const { dir, abort, download } = setup(disabled)
+      const result = download('/stalled')
+      while (!existsSync(join(dir, 'cover'))) await Bun.sleep(5)
+      await Bun.sleep(50) // the part is on its way to the disk
+      const start = Date.now()
+      abort.abort()
+      expect(await result).toEqual({ error: 'Failed to download image from url' })
+      expect(Date.now() - start).toBeLessThan(1000)
+      expect(readdirSync(dir)).toEqual([])
+      await Bun.sleep(100)
+      expect(readdirSync(dir)).toEqual([])
+    })
+
+    test(`before the answer: ends at once and keeps a file named cover that was there (${mode})`, async () => {
+      const { dir, abort, download } = setup(disabled)
+      writeFileSync(join(dir, 'cover'), 'mine')
+      const result = download('/silent')
+      await Bun.sleep(30)
+      abort.abort()
+      expect(await result).toEqual({ error: 'Failed to download image from url' })
+      expect(readdirSync(dir)).toEqual(['cover'])
+    })
+  }
+})
+
 describe('CacheManager author images', () => {
   test('a cache hit answers before the author lookup (legacy handleAuthorCache order)', async () => {
     const metadataPath = mkdtempSync(join(tmpdir(), 'abs-images-'))
@@ -199,7 +268,7 @@ describe('cover writes through the app', () => {
   })
 })
 
-describe('P2-R40: a guarded cover or author image download fails on a redirect to the other protocol, as legacy', () => {
+describe('a guarded cover or author image download follows a redirect to the other protocol (upstream #5230)', () => {
   /** A stand-in for http.request answering canned responses in order (as in test/lib/safe-fetch.test.ts). */
   function fakeHttp(responses: Array<{ status: number; headers?: Record<string, string> }>, seen: string[]): typeof http.request {
     let i = 0
@@ -215,9 +284,8 @@ describe('P2-R40: a guarded cover or author image download fails on a redirect t
       return req
     }) as never
   }
-  const lookup = async () => [{ address: '8.8.8.8', family: 4 }]
 
-  function services(location: string, seen: string[]) {
+  function services(location: string, seen: string[], address = '8.8.8.8') {
     const metadataPath = mkdtempSync(join(tmpdir(), 'abs-r40-'))
     const covers = new CoverService({
       db: {} as never,
@@ -225,23 +293,33 @@ describe('P2-R40: a guarded cover or author image download fails on a redirect t
       settings: { serverSettings: { storeCoverWithItem: false } as never },
       cache: { purgeCoverCache: async () => {} },
       ports: {} as never,
-      fetchHooks: { lookup, request: fakeHttp([{ status: 302, headers: { location } }, { status: 404 }], seen) }
+      fetchHooks: {
+        lookup: async (host) => [{ address: host === 'pub.test' ? '8.8.8.8' : address, family: 4 }],
+        request: fakeHttp([{ status: 302, headers: { location } }, { status: 200, headers: { 'content-type': 'image/jpeg' } }], seen)
+      }
     })
     const authors = new AuthorService({ db: {} as never, config: { metadataPath }, libraryItems: {} as never, filterData: {} as never, cache: {} as never, covers, ports: {} as never })
     return { covers, authors, metadataPath }
   }
 
-  // Legacy probe (axios 0.27.2, follow-redirects 1.15.5, one agent for both protocols): `Redirected request failed: Protocol "https:" not supported. Expected "http:"`
-  for (const [from, to, protocol, expected] of [
-    ['http://pub.test/a.jpg', 'https://pub.test/b.jpg', 'https:', 'http:'],
-    ['https://pub.test/a.jpg', 'http://pub.test/b.jpg', 'http:', 'https:']
+  for (const [from, to] of [
+    ['http://pub.test/a.jpg', 'https://cdn.test/b.jpg'],
+    ['https://pub.test/a.jpg', 'http://cdn.test/b.jpg']
   ] as const) {
-    test(`${from.split(':')[0]} to ${protocol.slice(0, -1)}: the author image answers legacy's text, the cover legacy's fixed text; no second hop, no file`, async () => {
+    test(`${from} to ${to}`, async () => {
       const seen: string[] = []
-      const { covers, authors, metadataPath } = services(to, seen)
-      expect(await authors.saveAuthorImage({ id: ID }, from)).toEqual({ error: `Redirected request failed: Protocol "${protocol}" not supported. Expected "${expected}"` })
-      expect(seen).toEqual([from])
-      expect(await covers.downloadCoverFromUrlNew(from, ID, null)).toEqual({ error: 'Failed to download image from url' })
+      const { authors, metadataPath } = services(to, seen)
+      const path = join(metadataPath, 'authors', `${ID}.jpg`)
+      expect(await authors.saveAuthorImage({ id: ID }, from)).toEqual({ path })
+      expect(seen).toEqual([from, to])
+      expect(existsSync(path)).toBe(true)
+    })
+
+    test(`${from} to a private address behind ${to}: blocked on that hop, no file`, async () => {
+      const seen: string[] = []
+      const { authors, metadataPath } = services(to, seen, '10.0.0.1')
+      expect(await authors.saveAuthorImage({ id: ID }, from)).toEqual({ error: 'Call to 10.0.0.1 is blocked.' })
+      expect(await services(to, seen, '10.0.0.1').covers.downloadCoverFromUrlNew(from, ID, null)).toEqual({ error: 'Failed to download image from url' })
       expect(seen).toEqual([from, from])
       expect(existsSync(join(metadataPath, 'authors', `${ID}.jpg`))).toBe(false)
     })

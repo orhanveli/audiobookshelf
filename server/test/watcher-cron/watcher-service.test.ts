@@ -12,6 +12,7 @@ import type { PortContext } from '../../src/ports/context'
 import type { LibraryWithFolders } from '../../src/services/libraries'
 import { WatcherService } from '../../src/watcher-cron/watcher-service'
 import { recordingPorts } from '../helpers/recording-ports'
+import { watcherDelivers } from '../helpers/watcher-delivers'
 
 class FakeWatcher extends EventEmitter {
   closed = false
@@ -387,8 +388,10 @@ test('onFileAdded without a watcher event (POST /api/watcher/update) queues like
 // --- real watcher and stop
 
 test('with the real watcher a new file reaches the scanner and a dotfile beside it does not', async () => {
-  const { scannedPaths } = await started([library('L1', 'Books')], { realWatcher: true })
+  const existing = newFile('a', 'existing.mp3')
+  const { service, scannedPaths } = await started([library('L1', 'Books')], { realWatcher: true })
   await until(() => lines('info').includes('[Watcher] "Books" Ready'))
+  await watcherDelivers(service['libraryWatchers'][0]!.watcher, [existing])
   newFile('a', '.hidden.mp3')
   const path = newFile('a', '01.mp3')
   await until(() => scannedPaths().length > 0, 10_000)

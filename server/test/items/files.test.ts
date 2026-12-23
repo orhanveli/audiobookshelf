@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import type { Server } from 'node:http'
 import { eq } from 'drizzle-orm'
 import { libraries, libraryFolders, libraryItems, users } from '../../src/db/schema'
@@ -159,8 +159,25 @@ describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
   beforeEach(() => void (consoleDebug = spyOn(console, 'debug').mockImplementation(() => {})))
   afterEach(() => consoleDebug.mockRestore())
 
-  test.each(['a:b:c?.mp3', 'con.mp3', '...', 'tail. . ', 'tab\there  two', 'Ünïcödé.m4b', 'x'.repeat(300) + '.mp3', '😀'.repeat(140) + '.flac', 'line\nbreak', '../../evil.mp3', 'a/b.mp3', '..\\x', '/etc/passwd', '. .', 5, null])('sanitizeFilename(%p) as legacy', (name) => {
+  test.each(['a:b:c?.mp3', 'con.mp3', '...', 'tail. . ', 'tab\there  two', 'Ünïcödé.m4b', 'x'.repeat(300) + '.mp3', '😀'.repeat(140) + '.flac', 'line\nbreak', '../../evil.mp3', 'a/b.mp3', '..\\x', '/etc/passwd', '. .', `Vol. 1 ${'x'.repeat(90)}`, `Vol. 1 ${'x'.repeat(200)}`, `Vol. 1 ${'x'.repeat(251)}`, 5, null])('sanitizeFilename(%p) as legacy', (name) => {
     expect(sanitizeFilename(name)).toBe(legacyFileUtils.sanitizeFilename(name))
+  })
+
+  test.each(['長'.repeat(100) + '.mp3', `Ep 12 ${'한국어 '.repeat(40)}.m4a`, 'ü長😀'.repeat(60) + '.mp3', '長'.repeat(100)])('sanitizeFilename(%#) fits the 255 UTF-8 bytes Linux allows, whole characters only (upstream #4121)', (name) => {
+    const sanitized = sanitizeFilename(name) as string
+    const ext = extname(name)
+    expect(sanitized).toEndWith(ext)
+    expect(name).toStartWith(sanitized.slice(0, sanitized.length - ext.length))
+    expect(Buffer.byteLength(sanitized)).toBeLessThanOrEqual(255)
+    expect(Buffer.byteLength(sanitized)).toBeGreaterThan(245)
+  })
+
+  // 84 characters make a last part of exactly 255 bytes: it fits, but nothing before it does
+  test.each([`Vol. 1 ${'長'.repeat(100)}`, `Vol. 1 ${'x'.repeat(300)}`, `Vol. 1 ${'長'.repeat(83)}ab`, ...[82, 83, 84, 85].map((n) => `Vol.1 ${'長'.repeat(n)}`)])('sanitizeFilename(%#) cuts the whole name when what follows its last dot leaves no room (upstream #4121)', (name) => {
+    const sanitized = sanitizeFilename(name) as string
+    expect(name).toStartWith(sanitized)
+    expect(sanitized).toMatch(/^Vol\. ?1 長|^Vol\. 1 x/)
+    expect(Buffer.byteLength(sanitized)).toBeLessThanOrEqual(255)
   })
 
   /** The upload service with the books library folder moved to a temp dir; `as` is a fixture user with permission overrides. */

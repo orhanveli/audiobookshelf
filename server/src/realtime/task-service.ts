@@ -8,13 +8,13 @@ export class Task implements TaskHandle {
   data: Record<string, unknown>
   private readonly title: string
   private readonly titleKey: string | null
-  private readonly titleSubs: string[] | null
+  private readonly titleSubs: (string | number)[] | null
   private description: string | null
   private descriptionKey: string | null
-  private descriptionSubs: string[] | null
+  private descriptionSubs: (string | number)[] | null
   private error: string | null = null
   private errorKey: string | null = null
-  private errorSubs: string[] | null = null
+  private errorSubs: (string | number)[] | null = null
   private isFailed = false
   private isFinished = false
   private finishedAt: number | null = null
