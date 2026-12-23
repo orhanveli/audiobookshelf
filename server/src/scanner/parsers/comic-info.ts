@@ -7,13 +7,18 @@ export interface ComicInfoMetadata {
   description: string | null
 }
 
+/** The element's text; null when it is missing, blank, or has attributes or children (an object). */
+function textOf(value: unknown): string | null {
+  return typeof value === 'string' ? value.trim() || null : null
+}
+
 /** `ComicInfo.xml` parsed by xml2js. */
 export function parseComicInfoMetadata(comicInfoJson: XmlNode | null): ComicInfoMetadata | null {
   if (!comicInfoJson?.ComicInfo) return null
 
-  const comicSeries: string | null = comicInfoJson.ComicInfo.Series?.[0]?.trim() || null
-  const comicNumber: string | null = comicInfoJson.ComicInfo.Number?.[0]?.trim() || null
-  const comicSummary: string | null = comicInfoJson.ComicInfo.Summary?.[0]?.trim() || null
+  const comicSeries = textOf(comicInfoJson.ComicInfo.Series?.[0])
+  const comicNumber = textOf(comicInfoJson.ComicInfo.Number?.[0])
+  const comicSummary = textOf(comicInfoJson.ComicInfo.Summary?.[0])
 
   let title: string | null = null
   const series: ComicInfoMetadata['series'] = []

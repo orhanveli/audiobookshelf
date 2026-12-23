@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseAbMetadataJson } from '../../src/scanner/parsers/abmetadata'
+import { parseComicInfoMetadata } from '../../src/scanner/parsers/comic-info'
 import { parseNfoMetadata } from '../../src/scanner/parsers/nfo'
 import { dedupeNames, nameToLastFirst, parse } from '../../src/scanner/parsers/name-string'
 import { parseOpfMetadataJson, parseOpfMetadataXML } from '../../src/scanner/parsers/opf'
@@ -16,6 +17,8 @@ const legacyName = (await import('../../../legacy/server/utils/parsers/parseName
 const legacySeries = (await import('../../../legacy/server/utils/parsers/parseSeriesString')).default as { parse(s: unknown): unknown }
 // @ts-expect-error legacy CommonJS, no types
 const legacyOpf = (await import('../../../legacy/server/utils/parsers/parseOpfMetadata')).default as { parseOpfMetadataXML(x: string): Promise<unknown>; parseOpfMetadataJson(j: unknown): unknown }
+// @ts-expect-error legacy CommonJS, no types
+const legacyComicInfo = (await import('../../../legacy/server/utils/parsers/parseComicInfoMetadata')).default as { parse(j: unknown): unknown }
 // @ts-expect-error legacy CommonJS, no types
 const legacyNfo = (await import('../../../legacy/server/utils/parsers/parseNfoMetadata')).default as { parseNfoMetadata(t: string): unknown }
 // @ts-expect-error legacy CommonJS, no types
@@ -91,6 +94,35 @@ describe('oracle: same results as legacy', () => {
     }
   })
 
+  test.each(['<package><metadata/></package>', '<package><metadata>text</metadata></package>', '<ns0:package><ns0:metadata/></ns0:package>'])('parseOpfMetadataXML(%s): nothing found, no throw', async (xml) => {
+    const port = await parseOpfMetadataXML(xml)
+    expect(port).toEqual((await legacyOpf.parseOpfMetadataXML(xml)) as typeof port)
+    expect(port).toMatchObject({ title: null, authors: [], series: [] })
+  })
+
+  // Security fix (porting/scanner.md): legacy throws out of the scan.
+  test.each([
+    ['"One"', []],
+    ['5', []],
+    ['{"a":1}', []],
+    ['[1, " One ", {"a":2}, null, ["x"]]', ['One']]
+  ])('calibre narrators that are not a list of names: %s', async (value, narrators) => {
+    const xml = `<package><metadata><dc:title>T</dc:title><meta name="calibre:user_metadata:#narrators" content="${`{"#value#":${value}}`.replaceAll('"', '&quot;')}"/></metadata></package>`
+    await expect(legacyOpf.parseOpfMetadataXML(xml)).rejects.toThrow(TypeError)
+    expect(await parseOpfMetadataXML(xml)).toMatchObject({ title: 'T', narrators })
+  })
+
+  // Fix (porting/scanner.md): legacy throws, and its caller drops the comic's cover too.
+  test('ComicInfo values with attributes or child elements are left out', () => {
+    const element = { $: { lang: 'en' }, _: 'X' }
+    for (const key of ['Series', 'Number', 'Summary']) {
+      const json = { ComicInfo: { Series: ['S'], Number: ['1'], Summary: ['D'], [key]: [element] } }
+      expect(() => legacyComicInfo.parse(json)).toThrow(TypeError)
+      const expected = { Series: { title: null, series: [], description: 'D' }, Number: { title: 'S', series: [{ name: 'S', sequence: null }], description: 'D' }, Summary: { title: 'S 1', series: [{ name: 'S', sequence: '1' }], description: null } }
+      expect(parseComicInfoMetadata(json)).toEqual(expected[key as keyof typeof expected])
+    }
+  })
+
   test.each(['book.nfo', 'book-html.nfo'])('parseNfoMetadata(%s)', (name) => {
     const text = fixture(name)
     const port = parseNfoMetadata(text)
@@ -118,17 +150,21 @@ describe('oracle: same results as legacy', () => {
     for (const c of cases) expect(parseOverdriveMediaMarkersAsChapters(structuredClone(c))).toEqual(legacyOverdrive.parseOverdriveMediaMarkersAsChapters(structuredClone(c)) as null)
   })
 
-  test('parseOverdriveMediaMarkersAsChapters: malformed markers throw or parse as legacy', () => {
-    const attempt = (fn: () => unknown) => {
-      try {
-        return { result: fn() }
-      } catch (e) {
-        return { thrown: String(e) }
-      }
+  // Security fix (porting/scanner.md): legacy throws out of the scan.
+  test.each(['<Marker><Name>A</Name></Marker>', '<Marker>text</Marker>', '<Marker/>', '<Marker><Name>A</Name><Time a="1">0:01</Time></Marker>', '<Marker><Name><b/></Name><Time>0:01</Time></Marker>', '<Marker a="1"><Name>A</Name><Time>0:01</Time></Marker>'])('parseOverdriveMediaMarkersAsChapters: unreadable markers (%s) are no markers', (marker) => {
+    const good = JSON.parse(fixture('overdrive-tags.json'))[0]
+    const bad = { duration: 5, metaTags: { tagOverdriveMediaMarker: `<Markers><Marker><Name>Good</Name><Time>0:00</Time></Marker>${marker}</Markers>` } }
+    for (const files of [[bad], [good, bad], [bad, good]]) {
+      expect(() => legacyOverdrive.parseOverdriveMediaMarkersAsChapters(structuredClone(files))).toThrow(TypeError)
+      expect(parseOverdriveMediaMarkersAsChapters(structuredClone(files))).toBeNull()
     }
-    for (const xml of ['<Markers><Marker>x</Marker></Markers>', '<Markers><Marker><Name>A</Name></Marker></Markers>', '<Markers><Marker><Time>1:00</Time></Marker></Markers>']) {
-      const files = [{ duration: 5, metaTags: { tagOverdriveMediaMarker: xml } }]
-      expect(attempt(() => parseOverdriveMediaMarkersAsChapters(structuredClone(files)))).toEqual(attempt(() => legacyOverdrive.parseOverdriveMediaMarkersAsChapters(structuredClone(files))))
+  })
+
+  test('parseOverdriveMediaMarkersAsChapters: odd markers legacy can read', () => {
+    // No name, a repeated name, a time that is no number, and a sub-chapter without a time (dropped before its time is read).
+    for (const marker of ['<Marker><Time>1:00</Time></Marker>', '<Marker><Name>A</Name><Name>B</Name><Time>1:00</Time></Marker>', '<Marker><Name>A</Name><Time>x</Time></Marker>', '<Marker><Name>A (continued)</Name></Marker>']) {
+      const files = [{ duration: 5, metaTags: { tagOverdriveMediaMarker: `<Markers>${marker}</Markers>` } }]
+      expect(parseOverdriveMediaMarkersAsChapters(structuredClone(files))).toEqual(legacyOverdrive.parseOverdriveMediaMarkersAsChapters(structuredClone(files)) as null)
     }
   })
 

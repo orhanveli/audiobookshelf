@@ -7,7 +7,7 @@ import { logger } from '../../lib/logger'
 type Marker = Record<string, string>
 type MarkerAudioFile = Pick<AudioFileObject, 'duration' | 'metaTags'>
 
-/** One array of `{ Name, Time }` per audio file whose marker XML parsed, with OverDrive's sub-chapters removed. */
+/** One array of `{ Name, Time }` per audio file whose marker XML parsed and holds only text, with OverDrive's sub-chapters removed. */
 function cleanOverdriveMediaMarkers(overdriveMediaMarkers: string[]): Marker[][] {
   logger.debug('[parseOverdriveMediaMarkers] Cleaning up overdrive media markers')
   const parsedOverdriveMediaMarkers: Marker[][] = []
@@ -22,8 +22,11 @@ function cleanOverdriveMediaMarkers(overdriveMediaMarkers: string[]): Marker[][]
   return removeExtraChapters(parsedOverdriveMediaMarkers)
 }
 
-function objectValuesArrayToString(arrayOfObjects: Record<string, unknown>[]): Marker[] {
+/** Null when a value is not text: an element with attributes or children is an object. */
+function objectValuesArrayToString(arrayOfObjects: Record<string, unknown>[]): Marker[] | null {
   logger.debug('[parseOverdriveMediaMarkers] Converting Marker object values from arrays to strings')
+  const isText = (value: unknown) => [value].flat().every((v) => typeof v === 'string')
+  if (!arrayOfObjects.every((item) => typeof item !== 'object' || Object.values(item).every(isText))) return null
   arrayOfObjects.forEach((item) => {
     // A text-only <Marker> parses to a string: legacy's sloppy-mode assignment to its index is a no-op
     if (typeof item !== 'object') return
@@ -72,7 +75,7 @@ function generateParsedChapters(includedAudioFiles: MarkerAudioFile[], cleanedOv
   return addChapterEndTimes(parsedChapters, length)
 }
 
-/** Legacy `parseOverdriveMediaMarkersAsChapters`: null when no file has markers or the parsed markers do not match the files one to one. */
+/** Legacy `parseOverdriveMediaMarkersAsChapters`: null when no file has markers, the parsed markers do not match the files one to one, or (legacy throws) one cannot be read. */
 export function parseOverdriveMediaMarkersAsChapters(includedAudioFiles: MarkerAudioFile[]): ChapterObject[] | null {
   const overdriveMediaMarkers = includedAudioFiles.map((af) => af.metaTags.tagOverdriveMediaMarker).filter((af): af is string => !!af)
   if (!overdriveMediaMarkers.length) return null
@@ -80,5 +83,6 @@ export function parseOverdriveMediaMarkersAsChapters(includedAudioFiles: MarkerA
   const cleanedOverdriveMediaMarkers = cleanOverdriveMediaMarkers(overdriveMediaMarkers)
   // generateParsedChapters needs one marker list per included audio file
   if (cleanedOverdriveMediaMarkers.length !== includedAudioFiles.length) return null
+  if (cleanedOverdriveMediaMarkers.flat().some((marker) => typeof marker.Time !== 'string')) return null
   return generateParsedChapters(includedAudioFiles, cleanedOverdriveMediaMarkers)
 }

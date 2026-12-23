@@ -221,7 +221,7 @@ describe('oracle: getTrackAndDiscNumberFromFilename', () => {
   const paths = ['01.mp3', 'Book 12 - 03.mp3', 'Disc 2 Track 07.mp3', 'cd3 04.mp3', 'CD1/05.mp3', 'disk 012/06.mp3', 'Disc 4/cd 2 - 08.mp3', '1999 - 09.mp3', '1999.mp3', 'My Book 7.mp3', '12345.mp3', 'no number.mp3', 'discount 5.mp3', '1999CD2.mp3', 'Author 9 - 4.mp3']
   test.each(paths)('%p', (path) => {
     const file = { metadata: { filename: basename(path), path: `/lib/My Book 7/${path}` } } as LibraryFileObject
-    for (const metadata of [{ title: 'My Book 7' }, { title: 'Book 12', publishedYear: '1999' }, { title: '' }]) {
+    for (const metadata of [{ title: 'My Book 7' }, { title: 'Book 12', publishedYear: '1999' }, { title: '' }, { title: 'x', authors: ['Author 9'], seriesName: 'Author 9' }]) {
       expect(getTrackAndDiscNumberFromFilename(metadata, file)).toEqual(legacy.getTrackAndDiscNumberFromFilename(metadata, file))
     }
   })
@@ -296,6 +296,25 @@ describe('oracle: getBookChaptersFromAudioFiles', () => {
     expect(lines).toHaveLength(1)
     bookFromTags(files)
   })
+})
+
+// Security fix (porting/scanner.md): legacy throws out of the scan.
+test.each(['<Marker><Name>A</Name></Marker>', '<Marker><Name>A</Name><Time a="1">0:01</Time></Marker>'])('OverDrive markers that cannot be read (%s): the embedded or per-file chapters are used', (marker) => {
+  const metaTags = { tagAlbum: 'Album', tagOverdriveMediaMarker: `<Markers>${marker}</Markers>` }
+  const embedded = [audioFile('a.mp3', { metaTags, chapters: [{ id: 0, start: 0, end: 10, title: 'Embedded' }] })]
+  const perFile = [audioFile('01.mp3', { metaTags }), audioFile('02.mp3', { metaTags })]
+  for (const [files, titles] of [[embedded, ['Embedded']], [perFile, ['01', '02']]] as const) {
+    const run = (side: typeof scanner | LegacyScanner) =>
+      logged((log) => {
+        const metadata = bookMetadata()
+        side.setBookMetadataFromAudioMetaTags('Folder Title', structuredClone(files) as AudioFileObject[], metadata, log)
+        return metadata
+      }).result
+    expect(() => run(legacy)).toThrow(TypeError)
+    const metadata = run(scanner)
+    expect(metadata.title).toBe('Album')
+    expect(metadata.chapters.map((c) => c.title)).toEqual([...titles])
+  }
 })
 
 test('createScanContext reads nothing from the ports or deps, and the scanners not written yet throw', () => {

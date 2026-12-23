@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { EBookFileObject } from '../../src/db/json-types'
 import { extractCoverImage, parse, type EbookScanData } from '../../src/scanner/parsers/ebook'
-import { buildEbooks, EBOOK_FIXTURES } from '../fixtures/scanner/build-ebooks'
+import { buildEbooks, EBOOK_FIXTURES, zip } from '../fixtures/scanner/build-ebooks'
 import { silenceConsole, warningsOf } from './log-lines'
 
 // @ts-expect-error legacy CommonJS, no types
@@ -70,7 +70,8 @@ async function extractBoth(data: EbookScanData, prepare: (target: string) => voi
 }
 
 describe('oracle: same results, files and log lines as legacy', () => {
-  test.each(EBOOK_FIXTURES)('%s', async (name) => {
+  // bad-info.cbz differs on purpose, see the comics below.
+  test.each(EBOOK_FIXTURES.filter((name) => name !== 'bad-info.cbz'))('%s', async (name) => {
     const { result } = await parseBoth(ebookFile(name))
     if (result) await extractBoth(result)
   })
@@ -114,6 +115,30 @@ describe('epub', () => {
   })
 })
 
+// Security fix (porting/scanner.md): legacy copies and prints the document recursively, and the stack overflow leaves the scan.
+describe('epub documents nested too deeply for a recursive copy', () => {
+  const nested = '<a>'.repeat(20_000) + '</a>'.repeat(20_000)
+  const container = '<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>'
+  const manifest = '<manifest><item id="c" href="c.jpg" media-type="image/jpeg"/></manifest>'
+  const cases: Array<[string, Record<string, string>, title: string | null]> = [
+    ['container', { 'META-INF/container.xml': `<container>${nested}</container>` }, null],
+    ['package without metadata', { 'META-INF/container.xml': container, 'c.opf': `<package>${nested}</package>` }, null],
+    ['package with metadata', { 'META-INF/container.xml': container, 'c.opf': `<package><metadata><dc:title>Deep</dc:title>${nested}</metadata>${manifest}</package>` }, 'Deep']
+  ]
+  test.each(cases)('%s', async (name, files, title) => {
+    writeFileSync(join(books, `${name}.epub`), zip(files))
+    await expect(legacy.parse(ebookFile(`${name}.epub`))).rejects.toThrow(RangeError)
+    const { result, lines } = await warningsOf(() => parse(ebookFile(`${name}.epub`), metadataPath))
+    if (title) {
+      expect(result).toMatchObject({ ebookCoverPath: 'c.jpg', metadata: { title } })
+      expect(lines).toEqual([])
+    } else {
+      expect(result).toBeNull()
+      expect(lines).toHaveLength(1)
+    }
+  })
+})
+
 describe('comics', () => {
   test.each([
     ['comic.cbz', 'Zip Series 3', 'page 2'],
@@ -130,6 +155,15 @@ describe('comics', () => {
       expect(left).not.toContain('pages')
       expect(left).not.toContain('ComicInfo.xml')
     }
+  })
+
+  // Fix (porting/scanner.md): legacy answers null for the whole comic.
+  test('a ComicInfo.xml value with an attribute does not cost the comic its cover', async () => {
+    writeFileSync(join(books, 'attribute.cbz'), zip({ 'ComicInfo.xml': '<ComicInfo><Series lang="en">S</Series><Summary>D</Summary></ComicInfo>', '1.jpg': 'page 1' }))
+    expect(await legacy.parse(ebookFile('attribute.cbz'))).toBeNull()
+    expect(await legacy.parse(ebookFile('bad-info.cbz'))).toBeNull()
+    expect(await parse(ebookFile('bad-info.cbz'), metadataPath)).toMatchObject({ ebookCoverPath: '1.webp', metadata: { title: null, series: [], description: null } })
+    expect(await parse(ebookFile('attribute.cbz'), metadataPath)).toMatchObject({ ebookCoverPath: '1.jpg', metadata: { title: null, series: [], description: 'D' } })
   })
 
   test('cbr cover replaces an existing file; other files in the temp dir stay', async () => {

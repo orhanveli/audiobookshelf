@@ -133,7 +133,8 @@ function fetchNarrators(creators: Array<Creator | false> | null, metadata: XmlNo
   if (narrators?.length) return narrators
   try {
     const narratorsJSON = JSON.parse(fetchTagString(metadata.meta, 'calibre:user_metadata:#narrators')!.replace(/&quot;/g, '"'))
-    return narratorsJSON['#value#']
+    const names: unknown = narratorsJSON['#value#']
+    return Array.isArray(names) ? names.filter((name) => typeof name === 'string') : null
   } catch {
     return null
   }
@@ -160,6 +161,7 @@ export function parseOpfMetadataJson(json: XmlNode): OpfMetadata | null {
     if (!metadata.length) return null
     metadata = metadata[0]
   }
+  if (typeof metadata !== 'object') metadata = {} // `<metadata/>` parses to a string
 
   const metadataMeta: XmlNode[] | undefined = prefix ? metadata[`${prefix}:meta`] || metadata.meta : metadata.meta
 
