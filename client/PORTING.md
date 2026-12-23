@@ -450,6 +450,15 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | `pages/config/sessions.tsx` user filter (upstream #5766) | Filters the closed sessions only | Also filters the open sessions, and hides open share sessions, which belong to no user | Other users' sessions showed under a filtered user |
 | `modals/item/tabs/Match.tsx` subtitle row (upstream #5770) | Only when the result has a subtitle | Always for books; empty and unticked when the result has none. An empty value is never sent, and this tick is not saved with the other choices | A subtitle inside the matched title could not be moved over |
 
+### Plan 3 task U3: security fixes in the client
+
+| Where | Legacy | Here | Why |
+| --- | --- | --- | --- |
+| `lib/redirect-uri.ts`, `pages/config/authentication.tsx` (upstream #5717) | The pattern refuses `com.example.app:/path` and a `.`, `+` or `-` in the scheme, accepts `javascript://x`, and backtracks exponentially | The server's pattern: accepts the private-use form, refuses schemes that run script or read local data | An administrator had to allow every address with `*` |
+| `lib/xml.ts` (ComicInfo.xml in the comic reader) | A pattern that backtracks exponentially: a file of a few dozen characters hangs the tab. XML on one line shows as one field `ComicInfo` with JSON; a text of several lines is missing; `&amp;` shows as written; broken XML shows what the pattern finds | `DOMParser`: the fields under the root element, however the file is written, with their text decoded. XML that is not well-formed shows no fields | The author of a comic writes this file |
+| `lib/sanitize.ts` `sanitizeSlug` (RSS feed slug) | `[^a-z0-9 -_]` is a range, so `?`, `#`, `%`, `&` and others stay in the slug; only the first `.` becomes `-` | Only letters, digits, `-` and `_`; every `.` becomes `-` | A feed address with `?` or `#` in the slug does not open. An open feed keeps its slug |
+| `covers/PreviewCover.tsx` open-in-new-tab link | Links to whatever a metadata provider returned as the cover | Only to `http(s)://` addresses | A `javascript:` address from a provider must not become a link (React blocks it too) |
+
 ## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
 
 | Where                                                                                                 | Credential   | Why                                                                                       | Mitigation                                                                                                                                                                       |

@@ -19,6 +19,8 @@ export function PreviewCover({ src, width = 120, showOpenNewTab, bookCoverAspect
   const sizeMultiplier = width / 120
   const invalidCoverFontSize = Math.max(sizeMultiplier * 0.8, 0.5)
   const placeholderCoverPadding = 0.8 * sizeMultiplier
+  // `src` can come from a metadata provider's search results: only a web address becomes a link
+  const isWebUrl = !!src && /^https?:\/\//i.test(src)
   const resolution = natural.width && natural.height ? `${natural.width}×${natural.height}px` : null
 
   useEffect(() => setImageFailed(false), [src])
@@ -42,7 +44,7 @@ export function PreviewCover({ src, width = 120, showOpenNewTab, bookCoverAspect
           <div className="absolute cover-bg" style={showCoverBg && src ? { backgroundImage: `url("${src}")` } : undefined} />
         </div>
         <img src={src ?? undefined} onError={imageError} onLoad={imageLoaded} className={`w-full h-full absolute top-0 left-0 ${showCoverBg ? 'object-contain' : 'object-fill'}`} />
-        {!imageFailed && showOpenNewTab && isHovering && src && (
+        {!imageFailed && showOpenNewTab && isHovering && isWebUrl && (
           <a href={src} onClick={(e) => e.stopPropagation()} target="_blank" rel="noreferrer" className="absolute bg-primary flex items-center justify-center shadow-xs rounded-full hover:scale-110 transform duration-100" style={{ top: sizeMultiplier * 0.5 + 'rem', right: sizeMultiplier * 0.5 + 'rem', width: 2.5 * sizeMultiplier + 'rem', height: 2.5 * sizeMultiplier + 'rem' }}>
             <span className="material-symbols" style={{ fontSize: sizeMultiplier * 1.75 + 'rem' }}>
               open_in_new
