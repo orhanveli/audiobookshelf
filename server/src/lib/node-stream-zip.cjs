@@ -415,11 +415,11 @@ const StreamZip = function (config) {
         } else {
           return callback(new Error('Unknown compression method: ' + entry.method));
         }
-        if (canVerifyCrc(entry)) {
-          entryStream = entryStream.pipe(
-            new EntryVerifyStream(entryStream, entry.crc, entry.size)
-          );
-        }
+        // Changed: without a CRC check (flag bit 3) the size is still a limit.
+        const verify = canVerifyCrc(entry)
+          ? new CrcVerify(entry.crc, entry.size)
+          : new SizeLimit(entry.size);
+        entryStream = entryStream.pipe(new EntryVerifyStream(entryStream, verify));
         callback(null, entryStream);
       },
       false
@@ -510,6 +510,14 @@ const StreamZip = function (config) {
         callback(err);
       } else {
         let fsStm, errThrown;
+        // Changed: the first result counts, a second error can follow it.
+        const done = callback;
+        let isDone = false;
+        callback = (err) => {
+          if (isDone) return;
+          isDone = true;
+          done(err);
+        };
         stm.on('error', (err) => {
           errThrown = err;
           if (fsStm) {
@@ -524,12 +532,19 @@ const StreamZip = function (config) {
             return callback(err);
           }
           if (errThrown) {
-            fs.close(fd, () => {
+            // Changed: was `fd`, the archive's descriptor.
+            fs.close(fdFile, () => {
               callback(errThrown);
             });
             return;
           }
           fsStm = fs.createWriteStream(outPath, { fd: fdFile });
+          // Changed: a failed write (disk full) had no listener. The stream closes its file itself.
+          fsStm.on('error', (err) => {
+            errThrown = err;
+            stm.destroy();
+            callback(err);
+          });
           fsStm.on('finish', () => {
             that.emit('extract', entry, outPath);
             if (!errThrown) {
@@ -886,11 +901,7 @@ class ZipEntry {
     if (compressedSize && compressedSize !== consts.EF_ZIP64_OR_32) {
       this.compressedSize = compressedSize;
     }
-    // uncompressed size
-    const size = data.readUInt32LE(consts.LOCLEN);
-    if (size && size !== consts.EF_ZIP64_OR_32) {
-      this.size = size;
-    }
+    // Changed: `size` stays the one in the central directory, which callers check and `stream` enforces.
     // filename length
     this.fnameLen = data.readUInt16LE(consts.LOCNAM);
     // extra field length
@@ -913,7 +924,8 @@ class ZipEntry {
   }
 
   validateName() {
-    if (/\\|^\w+:|^\/|(^|\/)\.\.(\/|$)/.test(this.name)) {
+    // Changed: a NUL byte too, fs refuses it by throwing.
+    if (/\\|^\w+:|^\/|(^|\/)\.\.(\/|$)|\0/.test(this.name)) {
       throw new Error('Malicious entry: ' + this.name);
     }
   }
@@ -995,14 +1007,19 @@ class FsRead {
       }
       this.readCallback(sync, err, err ? bytesRead : null);
     } else {
-      fs.read(
-        this.fd,
-        this.buffer,
-        this.offset + this.bytesRead,
-        this.length - this.bytesRead,
-        this.position + this.bytesRead,
-        this.readCallback.bind(this, sync)
-      );
+      // Changed: a position or length from the file that fs refuses throws here, inside a callback for `extract`.
+      try {
+        fs.read(
+          this.fd,
+          this.buffer,
+          this.offset + this.bytesRead,
+          this.length - this.bytesRead,
+          this.position + this.bytesRead,
+          this.readCallback.bind(this, sync)
+        );
+      } catch (e) {
+        this.readCallback(sync, e);
+      }
     }
   }
 
@@ -1121,11 +1138,11 @@ class EntryDataReaderStream extends stream.Readable {
 }
 
 class EntryVerifyStream extends stream.Transform {
-  constructor(baseStm, crc, size) {
+  constructor(baseStm, verify) {
     super();
-    this.verify = new CrcVerify(crc, size);
+    this.verify = verify;
     baseStm.on('error', (e) => {
-      this.emit('error', e);
+      this.destroy(e);
     });
   }
 
@@ -1137,6 +1154,19 @@ class EntryVerifyStream extends stream.Transform {
       err = e;
     }
     callback(err, data);
+  }
+}
+
+class SizeLimit {
+  constructor(size) {
+    this.left = size;
+  }
+
+  data(data) {
+    this.left -= data.length;
+    if (this.left < 0) {
+      throw new Error('Invalid size');
+    }
   }
 }
 
