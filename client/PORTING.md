@@ -446,6 +446,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | `modals/item/tabs/Match.tsx` item updates (upstream #3502) | Every update of the shown item (one per downloaded episode) closes the picked match and resets the search fields | Only another item resets the tab | Edits in the match form were lost |
 | `readers/ComicReader.tsx` page order (upstream #5011) | By the last number of the file name, folders ignored (all first pages, then all second pages); names without a number last | Natural order of the full path, folder by folder | Chapters in folders were mixed. A page number saved for such a comic, or for one with unnumbered images, can point to another page |
 | `pages/account.tsx` logout (upstream #5313) | Goes to `/login`, where OpenID auto launch logs the user in again | Goes to `/login?autoLaunch=0`. A `redirect_url` from the server (provider logout) is followed as before | Logout did not log out |
+| `components/app/Appbar.tsx` batch download (upstream #5673) | Offered to admins only, whatever their download permission | Offered to every user with the download permission, which is what the server checks | Users with the permission had no way to use it |
 
 ## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
 
