@@ -1,5 +1,5 @@
 // File steps shared by the encode and the embed: a kill, a full disk or an odd mount must never cost the user an audio file.
-import { constants, existsSync } from 'node:fs'
+import { closeSync, constants, existsSync, openSync } from 'node:fs'
 import { chmod, chown, copyFile, link, lstat, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { copyFileOver } from '../lib/file-ops'
@@ -18,6 +18,21 @@ export function freePath(path: string, isTaken: (path: string) => boolean = exis
   return free
 }
 
+/**
+ * Creates `path`, or the first `<base> (2)<ext>`, ... that no file has, as an empty file and answers it. The name is taken from then on:
+ * a backup never gets it, and a file that has it is never the caller's to replace. Synchronous, so that a task can carry the name from its start.
+ */
+export const reserveFile = (path: string): string =>
+  freePath(path, (candidate) => {
+    try {
+      closeSync(openSync(candidate, 'wx'))
+      return false
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') return true
+      throw error
+    }
+  })
+
 /** Both names are proven to be links to one file. False on any doubt (a failing stat, another file, a link count of 1). */
 async function areLinked(a: string, b: string): Promise<boolean> {
   try {
@@ -28,19 +43,16 @@ async function areLinked(a: string, b: string): Promise<boolean> {
   }
 }
 
-/** Moves the complete `file` to its place in the item cache and answers that path. */
-export type PlaceBackup = (file: string) => Promise<string>
-
 /**
- * Moves `file` to `path`, or to the first `<base> (2)<ext>`, ... that no file in the folder has (compared without case) and `isReserved`
- * does not claim. Never replaces a file, also not one that appears meanwhile (an encode and an embed of one book share the folder):
- * a hard link fails on an existing name. Only on a mount without hard links the name is checked, then renamed to.
+ * Moves `file` to `path`, or to the first `<base> (2)<ext>`, ... that no file in the folder has (compared without case), and answers that
+ * path. Never replaces a file, also not one that appears meanwhile (an encode and an embed of one book share the folder): a hard link
+ * fails on an existing name. Only on a mount without hard links the name is checked, then renamed to.
  */
-export async function placeBackup(file: string, path: string, isReserved: (path: string) => boolean = () => false): Promise<string> {
+export async function placeBackup(file: string, path: string): Promise<string> {
   const refused = new Set<string>()
   for (;;) {
     const names = new Set((await readdir(dirname(path))).map((name) => name.toLowerCase()))
-    const free = freePath(path, (candidate) => refused.has(candidate) || names.has(basename(candidate).toLowerCase()) || isReserved(candidate))
+    const free = freePath(path, (candidate) => refused.has(candidate) || names.has(basename(candidate).toLowerCase()))
     try {
       await link(file, free)
     } catch (error) {
@@ -66,17 +78,17 @@ export async function placeBackup(file: string, path: string, isReserved: (path:
 }
 
 /**
- * Copies an original to the item cache as `<uuid>.partial`, and gives it its name (`place`) once complete: a stop or a crash never leaves
+ * Copies an original to `path` in the item cache (`placeBackup`), as `<uuid>.partial` until it is complete: a stop or a crash never leaves
  * half a file that looks like a backup. A mount that refuses the final chmod has the whole file already, so that is only logged.
  */
-export async function copyBackup(src: string, itemCachePath: string, place: PlaceBackup, logPrefix: string): Promise<string> {
-  const partial = join(itemCachePath, `${crypto.randomUUID()}.partial`)
+export async function copyBackup(src: string, path: string, logPrefix: string): Promise<string> {
+  const partial = join(dirname(path), `${crypto.randomUUID()}.partial`)
   try {
     await copyFileOver(src, partial).catch((error: NodeJS.ErrnoException) => {
       if (error.syscall !== 'chmod') throw error
       logger.error(`${logPrefix} Failed to set the mode of the backup of "${src}"`, error)
     })
-    return await place(partial)
+    return await placeBackup(partial, path)
   } catch (error) {
     await rm(partial, { force: true }).catch(() => {})
     throw error

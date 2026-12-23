@@ -10,7 +10,7 @@ import { bookIncludedAudioFiles } from '../serializers/book'
 import type { BookExpanded, LibraryItemExpanded } from '../services/library-items'
 import { ffMetadataObject, writeFFMetadataFile } from './ffmetadata'
 import { embedFile } from './ffmpeg-helpers'
-import { copyBackup, placeBackup } from './original-files'
+import { copyBackup } from './original-files'
 
 type EmbedData = ReturnType<AudioMetadata['taskData']>
 interface EmbedTask {
@@ -175,7 +175,7 @@ export class AudioMetadata {
     // Backup audio file
     if (data.options.backupFiles) {
       try {
-        const backupFilePath = await copyBackup(af.path, data.itemCachePath, (file) => placeBackup(file, join(data.itemCachePath, name)), '[AudioMetadataManager]')
+        const backupFilePath = await copyBackup(af.path, join(data.itemCachePath, name), '[AudioMetadataManager]')
         logger.debug(`[AudioMetadataManager] Backed up audio file at "${backupFilePath}"`)
       } catch (err) {
         logger.error(`[AudioMetadataManager] Failed to backup audio file "${af.path}"`, err)
