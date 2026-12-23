@@ -309,17 +309,33 @@ describe('download', () => {
     expect(t.emitted('episode_download_finished')).toMatchObject([{ failed: true }, { failed: false }])
   })
 
-  test('a throw while reporting is logged and does not block the queue', async () => {
+  test.each([
+    ['tasks', 'taskFinished'],
+    ['realtime', 'emitter'],
+    ['watcher', 'removeIgnoreDir'],
+    ['watcher', 'unignoreDownloadingPath']
+  ] as const)('a throw in %s.%s after a download is logged as such; the watcher stops ignoring both paths and the next one starts', async (port, method) => {
     const boom = new Error('boom')
     const t = setup()
-    const removeIgnoreDir = spyOn(t.ports.watcher, 'removeIgnoreDir').mockImplementationOnce(() => {
+    const removeIgnoreDir = spyOn(t.ports.watcher, 'removeIgnoreDir')
+    const unignore = spyOn(t.ports.watcher, 'unignoreDownloadingPath')
+    const item = await tempItem()
+    const target = t.ports[port] as unknown as Record<string, (...args: unknown[]) => unknown>
+    const original = target[method]!
+    let thrown = false
+    target[method] = (...args) => {
+      const result = original(...args)
+      if (thrown || (method === 'emitter' && args[0] !== 'episode_download_finished')) return result
+      thrown = true
       throw boom
-    })
-    t.service.downloadEpisodes(await tempItem(), [episode('/1.mp3', 'One'), episode('/2.mp3', 'Two')])
-    await until(() => removeIgnoreDir.mock.calls.length === 2)
+    }
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One'), episode('/2.mp3', 'Two')])
+    await until(() => t.adds.length === 2)
     await t.idle()
-    expect(log.error.mock.calls).toEqual([['[PodcastManager] Podcast Episode download failed', boom]])
-    expect(t.emitted('episode_download_finished')).toMatchObject([{ episodeDisplayTitle: 'One' }, { episodeDisplayTitle: 'Two', failed: false }])
+    expect(log.error.mock.calls).toEqual([['[PodcastManager] Failed to finish up after the download of podcast episode "One"', boom]])
+    expect(removeIgnoreDir.mock.calls).toEqual([[item.path!], [item.path!]])
+    expect(unignore.mock.calls).toEqual([[join(item.path!, 'One.mp3')], [join(item.path!, 'Two.mp3')]])
+    expect(t.emitted('episode_download_finished').at(-1)).toMatchObject({ episodeDisplayTitle: 'Two', failed: false })
   })
 })
 
