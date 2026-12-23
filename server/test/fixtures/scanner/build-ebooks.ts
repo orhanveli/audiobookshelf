@@ -50,6 +50,8 @@ const FIRST = '<item id="i1" href="img/first.jpg" media-type="image/jpeg"/>'
 const COMIC_CBR = 'UmFyIRoHAM+QcwAADQAAAAAAAABliXQAgC0AdgAAAHYAAAADVlIZ6gAAIQAUMA0ApIEAAENvbWljSW5mby54bWw8P3htbCB2ZXJzaW9uPSIxLjAiPz48Q29taWNJbmZvPjxTZXJpZXM+UmFyIFNlcmllczwvU2VyaWVzPjxOdW1iZXI+NzwvTnVtYmVyPjxTdW1tYXJ5PkZyb20gYSBjYnI8L1N1bW1hcnk+PC9Db21pY0luZm8+qil04IAlAAAAAAAAAAAAAwAAAAAAACEAFDAFAO1BAABwYWdlc9KodACALAALAAAACwAAAAPbzWOAAAAhABQwDACkgQAAcGFnZXMvMTAuanBnY2JyIHBhZ2UgMTDXTXQAgCsACgAAAAoAAAADOTHJkAAAIQAUMAsApIEAAHBhZ2VzLzIuanBnY2JyIHBhZ2UgMsQ9ewBABwA='
 // ../evil.jpg "evil", a/../../evil2.jpg "evil2"
 const EVIL_CBR = 'UmFyIRoHAM+QcwAADQAAAAAAAADgZXQAgCsABAAAAAQAAAADUjH7jQAAIQAUMAsApIEAAC4uL2V2aWwuanBnZXZpbNUpdACAMQAFAAAABQAAAAPkdT2fAAAhABQwEQCkgQAAYS8uLi8uLi9ldmlsMi5qcGdldmlsMsQ9ewBABwA='
+// x/a/../b.jpg "odd": unrar writes it as b.jpg, its header name sanitizes to x/b.jpg
+const ODD_CBR = 'UmFyIRoHAM+QcwAADQAAAAAAAADM63QAgCwAAwAAAAMAAAAD7V6E9wAAIQAUMAwApIEAAHgvYS8uLi9iLmpwZ29kZMQ9ewBABwA='
 
 const FILES: Record<string, string | Buffer> = {
   // The three ways legacy finds a cover: the cover meta's id, the cover-image property, the first image.
@@ -78,6 +80,7 @@ const FILES: Record<string, string | Buffer> = {
 
   'comic.cbr': Buffer.from(COMIC_CBR, 'base64'),
   'evil.cbr': Buffer.from(EVIL_CBR, 'base64'),
+  'odd.cbr': Buffer.from(ODD_CBR, 'base64'),
   'bad-header.cbr': 'this is not a rar'
 }
 

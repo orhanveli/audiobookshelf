@@ -1,14 +1,12 @@
 // Legacy utils/parsers/parseComicMetadata.js.
 import { extname } from 'node:path'
 import type { EBookFileObject } from '../../db/json-types'
+import { SUPPORTED_IMAGE_TYPES } from '../../lib/file-types'
 import { logger } from '../../lib/logger'
 import { xmlToJSON } from '../../lib/podcast-feed'
 import { createComicBookExtractor, type ComicBookExtractor } from '../comic-extractors'
 import { parseComicInfoMetadata, type ComicInfoMetadata } from './comic-info'
 import type { EbookScanData } from './ebook'
-
-// `globals.SupportedImageTypes` (`utils/globals.js:2`)
-const SUPPORTED_IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'webp']
 
 /** Writes one image of the comic to `outputCoverPath`; false (logged) when that fails. */
 export async function extractComicCoverImage(comicPath: string, comicImageFilepath: string, outputCoverPath: string, metadataPath: string): Promise<boolean> {

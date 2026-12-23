@@ -1,10 +1,11 @@
 // Legacy utils/comicBookExtractors.js. The libarchive cbz extractor is not ported: legacy never creates it.
-import { copyFile, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises'
 import { dirname, extname, isAbsolute, join, normalize, sep } from 'node:path'
 import { createExtractorFromFile, type Extractor } from 'node-unrar-js'
 import { isWritable } from '../lib/file-ops'
 import { logger } from '../lib/logger'
 import StreamZip from '../lib/node-stream-zip.cjs'
+import { sanitizePath } from '../lib/sanitize-path'
 
 export interface ComicBookExtractor {
   open(): Promise<void>
@@ -17,23 +18,27 @@ export interface ComicBookExtractor {
 
 /** A path from an archive, made relative; throws when it still points outside the directory it is joined to. */
 function sanitizeArchivePath(filename: string): string {
-  // archiver's `sanitizePath`: backslashes are separators, no drive prefix, no leading "/" or "../"
-  const relativePath = filename.split(/[/\\]+/).join('/').replace(/^\w+:/, '').replace(/^(\.\.\/|\/)+/, '')
-  const sanitizedPath = normalize(relativePath)
+  const sanitizedPath = normalize(sanitizePath(filename))
   if (!sanitizedPath || sanitizedPath === '.' || sanitizedPath === '..' || sanitizedPath.startsWith(`..${sep}`) || isAbsolute(sanitizedPath)) {
     throw new Error(`[CbrComicBookExtractor] Unsafe archive path "${filename}"`)
   }
   return sanitizedPath
 }
 
-/** fs-extra `move` with `overwrite`: the output may be on another mount than the temp dir. */
+/** fs-extra `move` of a file with `overwrite`. `dest` is only removed once `src` is known to exist and `dest` not to be a directory. */
 async function moveFile(src: string, dest: string): Promise<void> {
-  await rm(dest, { recursive: true, force: true })
+  await lstat(src)
+  const destStat = await lstat(dest).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  if (destStat?.isDirectory()) throw new Error(`Cannot overwrite directory '${dest}' with non-directory '${src}'.`)
   await mkdir(dirname(dest), { recursive: true })
+  await rm(dest, { force: true })
   try {
     await rename(src, dest)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
+    // Another mount than the temp dir (EPERM: some filesystems answer that instead).
+    if (!['EXDEV', 'EPERM'].includes((error as NodeJS.ErrnoException).code!)) throw error
     await copyFile(src, dest)
     await rm(src)
   }

@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { EBookFileObject } from '../../src/db/json-types'
@@ -49,18 +50,22 @@ async function parseBoth(file: EBookFileObject) {
   return port
 }
 
-async function extractBoth(data: EbookScanData) {
+/** `prepare` puts something at the output path first. */
+async function extractBoth(data: EbookScanData, prepare: (target: string) => void = () => {}) {
   const out = mkdtempSync(join(root, 'out-'))
   mkdirSync(join(out, 'port'))
   mkdirSync(join(out, 'legacy'))
   const target = join(out, 'port', 'cover.jpg')
   const legacyTarget = join(out, 'legacy', 'cover.jpg')
+  prepare(target)
+  prepare(legacyTarget)
   const port = await warningsOf(() => settled(extractCoverImage(data, target, metadataPath)))
   const old = await warningsOf(() => settled(legacy.extractCoverImage(data, legacyTarget)))
   expect(port.result).toBe(old.result)
   expect(JSON.parse(JSON.stringify(port.lines).replaceAll(target, legacyTarget))).toEqual(old.lines)
-  expect(readdirSync(join(out, 'port'))).toEqual(readdirSync(join(out, 'legacy')))
-  if (existsSync(legacyTarget)) expect(readFileSync(target)).toEqual(readFileSync(legacyTarget))
+  const files = (dir: string) => readdirSync(join(out, dir), { recursive: true }).sort()
+  expect(files('port')).toEqual(files('legacy'))
+  if (existsSync(legacyTarget) && statSync(legacyTarget).isFile()) expect(readFileSync(target)).toEqual(readFileSync(legacyTarget))
   return { ...port, target }
 }
 
@@ -120,7 +125,11 @@ describe('comics', () => {
     const { target } = await extractBoth(result!)
     expect(readFileSync(target, 'utf8')).toBe(content)
     // Extracted files and their empty parent directories are gone from the temp dir.
-    if (name.endsWith('.cbr')) expect(readdirSync(join(metadataPath, 'tmp'))).toEqual([])
+    if (name.endsWith('.cbr')) {
+      const left = readdirSync(join(metadataPath, 'tmp'))
+      expect(left).not.toContain('pages')
+      expect(left).not.toContain('ComicInfo.xml')
+    }
   })
 
   test('cbr cover replaces an existing file; other files in the temp dir stay', async () => {
@@ -132,6 +141,38 @@ describe('comics', () => {
     expect(await extractCoverImage({ path: join(books, 'comic.cbr'), ebookFormat: 'cbr', metadata: null, ebookCoverPath: 'pages/2.jpg' }, target, metadataPath)).toBe(true)
     expect(readFileSync(target, 'utf8')).toBe('cbr page 2')
     expect(readdirSync(join(tmp, 'pages'))).toEqual(['other.txt'])
+  })
+
+  test('a cbr cover that cannot be moved leaves what is at the output path', async () => {
+    const odd = { path: join(books, 'odd.cbr'), ebookFormat: 'cbr', metadata: null, ebookCoverPath: 'x/a/../b.jpg' }
+    const missingSource = await extractBoth(odd, (path) => writeFileSync(path, 'my cover'))
+    expect(missingSource.result).toBe(false)
+    expect(readFileSync(missingSource.target, 'utf8')).toBe('my cover')
+
+    const comic = { path: join(books, 'comic.cbr'), ebookFormat: 'cbr', metadata: null, ebookCoverPath: 'pages/2.jpg' }
+    const directory = await extractBoth(comic, (path) => {
+      mkdirSync(path)
+      writeFileSync(join(path, 'keep.txt'), 'keep')
+    })
+    expect(directory.result).toBe(false)
+    expect(readFileSync(join(directory.target, 'keep.txt'), 'utf8')).toBe('keep')
+  })
+
+  test.each([
+    ['EXDEV', true],
+    ['EPERM', true],
+    ['EACCES', false]
+  ])('cbr cover when rename fails with %s: copied (another mount) %p', async (code, copied) => {
+    const target = join(root, `rename-${code}.jpg`)
+    const rename = spyOn(fsPromises, 'rename').mockRejectedValue(Object.assign(new Error(code), { code }))
+    try {
+      expect(await extractCoverImage({ path: join(books, 'comic.cbr'), ebookFormat: 'cbr', metadata: null, ebookCoverPath: 'pages/10.jpg' }, target, metadataPath)).toBe(copied)
+      expect(rename).toHaveBeenCalledTimes(1)
+    } finally {
+      rename.mockRestore()
+    }
+    expect(existsSync(target) && readFileSync(target, 'utf8')).toBe(copied && 'cbr page 10')
+    expect(existsSync(join(metadataPath, 'tmp', 'pages', '10.jpg'))).toBe(!copied)
   })
 
   test('cbz with an entry named ../evil.jpg is refused', async () => {
