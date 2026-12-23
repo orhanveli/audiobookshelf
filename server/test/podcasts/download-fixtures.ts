@@ -63,7 +63,11 @@ export async function brokenFeed(): Promise<BrokenFeed> {
   const server = createServer((socket) => {
     sockets.add(socket)
     socket.on('error', () => {})
-    socket.once('data', (data) => BROKEN_ANSWERS[data.toString().split(' ')[1]!]!(socket))
+    socket.once('data', (data) => {
+      const path = data.toString().split(' ')[1] ?? ''
+      if (Object.hasOwn(BROKEN_ANSWERS, path)) BROKEN_ANSWERS[path]!(socket)
+      else socket.destroy()
+    })
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   return {
