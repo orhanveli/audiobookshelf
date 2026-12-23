@@ -107,6 +107,18 @@ describe('oracle: same results as legacy', () => {
     expect(port).toMatchObject({ title: null, authors: [], series: [] })
   })
 
+  // Difference (porting/scanner.md, upstream #5728): legacy looks for the prefix of `package`, or none.
+  test.each([
+    ['package', 'opf:metadata', 'opf:meta'],
+    ['package', 'metadata', 'opf:meta'],
+    ['package', 'opf:metadata', 'meta'],
+    ['ns0:package', 'opf:metadata', 'x:meta']
+  ])('<%s> with <%s> and <%s>: found whatever the prefix', async (pkg, metadata, meta) => {
+    const xml = `<${pkg}><${metadata}><dc:title>T</dc:title><dc:creator id="c">A</dc:creator><${meta} refines="#c" property="role">aut</${meta}><${meta} name="calibre:series" content="S"/><${meta} name="calibre:series_index" content="2"/></${metadata}></${pkg}>`
+    expect((await legacyOpf.parseOpfMetadataXML(xml)) ?? {}).not.toMatchObject({ title: 'T', authors: ['A'] })
+    expect(await parseOpfMetadataXML(xml)).toMatchObject({ title: 'T', authors: ['A'], series: [{ name: 'S', sequence: '2' }] })
+  })
+
   // Security fix (porting/scanner.md): legacy throws out of the scan.
   test.each([
     ['"One"', []],

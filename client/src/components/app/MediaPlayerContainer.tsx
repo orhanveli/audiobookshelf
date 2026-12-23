@@ -182,6 +182,8 @@ export function MediaPlayerContainer() {
       })
   )
 
+  const mounted = useRef(false)
+
   const seek = (time: number) => handler.seek(time)
   const setPlaybackRate = (rate: number) => {
     live.current.currentPlaybackRate = rate
@@ -208,7 +210,7 @@ export function MediaPlayerContainer() {
       console.error('Failed to fetch full item', error)
       return null
     })
-    if (!libraryItem) return
+    if (!libraryItem || !mounted.current) return
 
     usePlayerStore.getState().setMediaPlaying({ libraryItem, episodeId, queueItems: payload.queueItems || [] })
     // Set cover aspect ratio for this item's library since the library may change
@@ -301,7 +303,20 @@ export function MediaPlayerContainer() {
     return () => offs.forEach((off) => off())
   }, [handler])
 
-  useEffect(() => () => clearInterval(live.current.sleepTimer), [])
+  // Logout, an expired login and the error screen take the layout away: the player stops with it (legacy's played on). StrictMode runs
+  // this cleanup right after the first mount, when nothing plays; the handler stays usable.
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      clearInterval(live.current.sleepTimer)
+      if (!handler.player) return
+      // Logout and an expired login remove the token: no request then.
+      if (localStorage.getItem('token') && handler.currentSessionId) handler.closePlayer()
+      else handler.resetPlayer()
+      usePlayerStore.getState().setMediaPlaying(null)
+    }
+  }, [handler])
 
   // Legacy `login.vue` `setUser` loaded the Cast SDK when the server enables it; here once per signed-in user.
   useEffect(() => {

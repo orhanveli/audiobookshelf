@@ -2,7 +2,7 @@ import { logger } from '../lib/logger'
 import type { FfmpegRunner } from './ffmpeg'
 import { MediaProbeData, type ParsedProbeData, type ProbeChapter, type ProbeStream } from './media-probe-data'
 
-// Line-for-line port of legacy `utils/prober.js`. ffprobe's JSON is loosely typed, and legacy's `isNaN` checks rely on JS coercion.
+// Line-for-line port of legacy `utils/prober.js`, but for the tags listed in porting/media.md. ffprobe's JSON is loosely typed, and legacy's `isNaN` checks rely on JS coercion.
 type Raw = Record<string, any>
 
 function tryGrabBitRate(stream: Raw, all_streams: Raw[], total_bit_rate: number | null): number | null {
@@ -169,8 +169,8 @@ function parseTags(format: Raw, verbose: boolean): Record<string, string> {
     file_tag_comment: tryGrabTags(format, 'comment', 'comm', 'com'),
     file_tag_description: tryGrabTags(format, 'description', 'desc'),
     file_tag_genre: tryGrabTags(format, 'genre', 'tcon', 'tco'),
-    file_tag_series: tryGrabTags(format, 'series', 'show', 'mvnm'),
-    file_tag_seriespart: tryGrabTags(format, 'series-part', 'episode_id', 'mvin', 'part'),
+    file_tag_series: tryGrabTags(format, 'series', 'show', 'mvnm', 'movementname'),
+    file_tag_seriespart: tryGrabTags(format, 'series-part', 'episode_id', 'mvin', 'part', 'movement'),
     file_tag_grouping: tryGrabTags(format, 'grouping', 'grp1'),
     file_tag_isbn: tryGrabTags(format, 'isbn'), // custom
     file_tag_language: tryGrabTags(format, 'language', 'lang'),
@@ -178,6 +178,9 @@ function parseTags(format: Raw, verbose: boolean): Record<string, string> {
     file_tag_itunesid: tryGrabTags(format, 'itunes-id'), // custom
     file_tag_podcasttype: tryGrabTags(format, 'podcast-type'), // custom
     file_tag_episodetype: tryGrabTags(format, 'episode-type'), // custom
+    // In mp4 files ffprobe names iTunes' own atom (rtng) "rating"; in other files that tag is a number of stars.
+    file_tag_itunesadvisory: tryGrabTags(format, 'itunesadvisory') || (format.format_name?.includes('mp4') ? format.tags.rating?.trim() : null),
+    file_tag_abridged: tryGrabTags(format, 'abridged'), // custom
     file_tag_originalyear: tryGrabTags(format, 'originalyear'),
     file_tag_releasecountry: tryGrabTags(format, 'MusicBrainz Album Release Country', 'releasecountry'),
     file_tag_releasestatus: tryGrabTags(format, 'MusicBrainz Album Status', 'releasestatus', 'musicbrainz_albumstatus'),

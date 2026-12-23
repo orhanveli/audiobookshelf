@@ -25,7 +25,7 @@ interface TagMapping<Key> {
   key: Key
 }
 
-const BOOK_TAGS: TagMapping<'narrators' | 'description' | 'publisher' | 'publishedYear' | 'subtitle' | 'title' | 'authors' | 'genres' | 'series' | 'isbn' | 'language' | 'asin'>[] = [
+const BOOK_TAGS: TagMapping<'narrators' | 'description' | 'publisher' | 'publishedYear' | 'subtitle' | 'title' | 'authors' | 'genres' | 'series' | 'isbn' | 'language' | 'asin' | 'explicit' | 'abridged'>[] = [
   { tag: 'tagComposer', key: 'narrators' },
   { tag: 'tagDescription', altTag: 'tagComment', key: 'description' },
   { tag: 'tagPublisher', key: 'publisher' },
@@ -37,8 +37,16 @@ const BOOK_TAGS: TagMapping<'narrators' | 'description' | 'publisher' | 'publish
   { tag: 'tagSeries', altTag: 'tagGrouping', key: 'series' },
   { tag: 'tagIsbn', key: 'isbn' },
   { tag: 'tagLanguage', key: 'language' },
-  { tag: 'tagASIN', key: 'asin' }
+  { tag: 'tagASIN', key: 'asin' },
+  { tag: 'tagItunesAdvisory', key: 'explicit' },
+  { tag: 'tagAbridged', key: 'abridged' }
 ]
+
+/** Any other value says nothing. ITUNESADVISORY: 0 is not rated, 2 is clean, 4 is explicit in older iTunes files. */
+const FLAG_VALUES = {
+  explicit: new Map([['1', true], ['4', true], ['0', false], ['2', false]]),
+  abridged: new Map([['1', true], ['true', true], ['yes', true], ['0', false], ['false', false], ['no', false]])
+}
 
 const PODCAST_TAGS: TagMapping<'title' | 'author' | 'genres' | 'language' | 'itunesId' | 'podcastType'>[] = [
   { tag: 'tagAlbum', altTag: 'tagSeries', key: 'title' },
@@ -180,7 +188,7 @@ export class AudioFileScanner {
   }
 
   /** Metadata from the first file's tags, and chapters from all files. */
-  setBookMetadataFromAudioMetaTags(bookTitle: string, audioFiles: AudioFileObject[], bookMetadata: BookScanMetadata, log: ScanLog): void {
+  setBookMetadataFromAudioMetaTags(audioFiles: AudioFileObject[], bookMetadata: BookScanMetadata, log: ScanLog): void {
     const { metaTags } = audioFiles[0]!
     for (const { key, isAltTag, value } of readTags(metaTags, BOOK_TAGS)) {
       if (key === 'narrators' || key === 'authors') {
@@ -190,12 +198,14 @@ export class AudioFileScanner {
       } else if (key === 'series') {
         const series = isAltTag ? seriesFromGrouping(value) : seriesFromTags(value, metaTags.tagSeriesPart, log)
         if (series.length) bookMetadata.series = series
+      } else if (key === 'explicit' || key === 'abridged') {
+        bookMetadata[key] = FLAG_VALUES[key].get(value.toLowerCase()) ?? bookMetadata[key]
       } else {
         bookMetadata[key] = value
       }
     }
 
-    const chapters = this.getBookChaptersFromAudioFiles(bookTitle, audioFiles, log)
+    const chapters = this.getBookChaptersFromAudioFiles(audioFiles, log)
     if (chapters.length) bookMetadata.chapters = chapters
   }
 
@@ -208,11 +218,13 @@ export class AudioFileScanner {
   }
 
   setPodcastEpisodeMetadataFromAudioMetaTags(episode: EpisodeScanFields, log: ScanLog): void {
-    for (const { key, tag, value } of readTags(episode.audioFile.metaTags, EPISODE_TAGS)) {
+    for (const { key, tag, value: tagValue } of readTags(episode.audioFile.metaTags, EPISODE_TAGS)) {
+      let value = tagValue
       if (key === 'pubDate') {
+        value = value.replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3') // YYYYMMDD, as yt-dlp writes it
         const publishedAt = new Date(value).valueOf()
         if (isNaN(publishedAt)) {
-          log.addLog(LogLevel.WARN, cutText(`Mapping pubDate with tag ${tag} has invalid date "${value}"`))
+          log.addLog(LogLevel.WARN, cutText(`Mapping pubDate with tag ${tag} has invalid date "${tagValue}"`))
           continue
         }
         episode.publishedAt = publishedAt
@@ -225,8 +237,8 @@ export class AudioFileScanner {
     }
   }
 
-  /** From OverDrive markers, else the chapters embedded in the files, else (with several files) one chapter for each file. */
-  getBookChaptersFromAudioFiles(bookTitle: string, audioFiles: AudioFileObject[], log: ScanLog): ChapterObject[] {
+  /** From OverDrive markers, else the chapters embedded in the files; of several files, one without any is a chapter itself. */
+  getBookChaptersFromAudioFiles(audioFiles: AudioFileObject[], log: ScanLog): ChapterObject[] {
     const overdriveChapters = parseOverdriveMediaMarkersAsChapters(audioFiles)
     if (overdriveChapters?.length) {
       log.addLog(LogLevel.DEBUG, 'Overdrive Media Markers and preference found! Using these for chapter definitions')
@@ -234,16 +246,14 @@ export class AudioFileScanner {
     }
 
     const [first, second] = audioFiles
-    if (first!.chapters?.length) {
-      const sameInSecond = () => first!.chapters.length === second!.chapters?.length && first!.chapters.every((c, i) => c.title === second!.chapters[i]!.title && c.start === second!.chapters[i]!.start)
-      if (!second || sameInSecond()) {
-        log.addLog(LogLevel.DEBUG, `setChapters: Using embedded chapters in first audio file ${first!.metadata?.path}`)
-        return first!.chapters.map((c) => ({ ...c }))
-      }
-      log.addLog(LogLevel.DEBUG, `setChapters: Using embedded chapters from all audio files ${first!.metadata?.path}`)
-      return joinEmbeddedChapters(audioFiles, log)
+    if (first!.chapters?.length && (!second || sameChapters(first!, second))) {
+      log.addLog(LogLevel.DEBUG, `setChapters: Using embedded chapters in first audio file ${first!.metadata?.path}`)
+      return first!.chapters.map((c) => ({ ...c }))
     }
-    return second ? chapterPerFile(bookTitle, audioFiles) : []
+    if (!second) return []
+    const usable = first!.chapters?.length ? audioFiles : withChaptersInsideFiles(audioFiles)
+    if (usable.some((af) => af.chapters?.length)) log.addLog(LogLevel.DEBUG, `setChapters: Using embedded chapters from all audio files ${first!.metadata?.path}`)
+    return joinChapters(usable, log)
   }
 }
 
@@ -264,38 +274,47 @@ function seriesFromTags(value: string, seriesPart: string | undefined, log: Scan
   return [{ name: value, sequence: seriesPart || null }]
 }
 
-/** Every file's chapters, moved to the file's place in the book. */
-function joinEmbeddedChapters(audioFiles: AudioFileObject[], log: ScanLog): ChapterObject[] {
+/** A file may hold the previous and next chapters with almost no duration (https://github.com/advplyr/audiobookshelf/issues/3361). */
+const isTooShort = (c: ChapterObject) => c.end - c.start < 0.1
+
+const sameChapters = (a: AudioFileObject, b: AudioFileObject) => a.chapters.length === b.chapters?.length && a.chapters.every((c, i) => c.title === b.chapters[i]!.title && c.start === b.chapters[i]!.start)
+
+/**
+ * For a book whose first file has no chapters. The first two files that have some hold the same ones, or a chapter starts after its file's
+ * end: they are the whole book's list, whose place is not known, so none are used. Else each chapter ends with its file at the latest.
+ */
+function withChaptersInsideFiles(audioFiles: AudioFileObject[]): AudioFileObject[] {
+  const [first, second] = audioFiles.filter((af) => af.chapters?.length)
+  const wholeBook = (first && second && sameChapters(first, second)) || audioFiles.some((af) => af.duration && af.chapters?.some((c) => c.start >= af.duration! && !isTooShort(c)))
+  return audioFiles.map((af) => ({ ...af, chapters: wholeBook ? [] : (af.chapters ?? []).map((c) => ({ ...c, end: Math.min(c.end, af.duration || c.end) })) }))
+}
+
+/**
+ * Every file's chapters, moved to the file's place in the book. A file without any that can be used is one chapter, titled by its title
+ * tag when every file has one and all differ, else by file name.
+ */
+function joinChapters(audioFiles: AudioFileObject[], log: ScanLog): ChapterObject[] {
+  const titleTags = new Set(audioFiles.map((af) => af.metaTags?.tagTitle).filter(Boolean))
+  const useTitleTags = titleTags.size === audioFiles.length
+
   const chapters: ChapterObject[] = []
   let startTime = 0
-  for (const file of audioFiles) {
-    if (!file.duration) continue
-    file.chapters?.forEach((c, i) => {
-      // A file may hold the previous and next chapters with almost no duration (https://github.com/advplyr/audiobookshelf/issues/3361)
-      if (c.end - c.start < 0.1) {
-        log.addLog(LogLevel.WARN, `Audio file "${file.metadata.filename}" Chapter "${c.title}" (index ${i}) has invalid duration of ${c.end - c.start} seconds. Skipping this chapter.`)
+  for (const { duration, metadata, metaTags, chapters: embedded } of audioFiles) {
+    if (!duration) continue
+    const countBefore = chapters.length
+    embedded?.forEach((c, i) => {
+      if (isTooShort(c)) {
+        log.addLog(LogLevel.WARN, `Audio file "${metadata.filename}" Chapter "${c.title}" (index ${i}) has invalid duration of ${c.end - c.start} seconds. Skipping this chapter.`)
         return
       }
       chapters.push({ ...c, id: chapters.length, start: c.start + startTime, end: c.end + startTime })
     })
-    startTime += file.duration
-  }
-  return chapters
-}
-
-/** Titled by the title tags when every file has one, all differ and none is the book's title; else by file name. */
-function chapterPerFile(bookTitle: string, audioFiles: AudioFileObject[]): ChapterObject[] {
-  const titleTags = new Set(audioFiles.map((af) => af.metaTags?.tagTitle).filter((title) => title && title !== bookTitle))
-  const useTitleTags = titleTags.size === audioFiles.length
-
-  const chapters: ChapterObject[] = []
-  let start = 0
-  for (const { duration, metadata, metaTags } of audioFiles) {
-    if (!duration) continue
-    const id = chapters.length
-    const fileTitle = metadata.filename ? basename(metadata.filename, extname(metadata.filename)) : `Chapter ${id}`
-    chapters.push({ id, start, end: start + duration, title: useTitleTags ? metaTags.tagTitle! : fileTitle })
-    start += duration
+    if (chapters.length === countBefore) {
+      const id = chapters.length
+      const fileTitle = metadata.filename ? basename(metadata.filename, extname(metadata.filename)) : `Chapter ${id}`
+      chapters.push({ id, start: startTime, end: startTime + duration, title: useTitleTags ? metaTags.tagTitle! : fileTitle })
+    }
+    startTime += duration
   }
   return chapters
 }
