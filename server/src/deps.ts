@@ -25,7 +25,7 @@ export interface AppDeps {
   /** Legacy `LibraryItem` model: expanded loads, cover path, `saveMetadataFile`. */
   libraryItems: LibraryItemService
   tokens: TokenService
-  /** The Plan 3 seam (`ports/real.ts`): each area's real port, the no-op entry until its area lands. */
+  /** The Plan 3 seam (`ports/real.ts`): each area's real port. */
   ports: Plan3Ports
   /** Long-running services, started and stopped by `index.ts` through `background.ts`. */
   background: BackgroundServices
