@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { usePersonalizedShelves, type SearchResultsBySection } from '@/api/bookshelf'
+import { useLibraryItemCount, usePersonalizedShelves, type SearchResultsBySection } from '@/api/bookshelf'
 import { useCurrentLibrary } from '@/api/libraries'
 import type { PersonalizedShelf, ShelfLibraryItem, ShelfSeries } from '@/api/types/bookshelf'
 import type { LibraryItem } from '@/api/types/library-item'
@@ -14,6 +14,7 @@ import { usePlayerStore } from '@/stores/player'
 import { useSession } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
 import { useUserSettings } from '@/stores/user-settings'
+import { Btn } from '../ui/Btn'
 import { CoverSizeWidget } from '../widgets/CoverSizeWidget'
 import { ItemSlider, type ItemSliderType } from '../widgets/ItemSlider'
 import { BookShelfRow } from './BookShelfRow'
@@ -103,6 +104,7 @@ export function BookShelfCategorized({ search = false, results }: BookShelfCateg
   const libraryName = useCurrentLibrary()?.name ?? ''
   const streamLibraryItem = usePlayerStore((s) => s.streamLibraryItem)
   const personalized = usePersonalizedShelves(search ? null : currentLibraryId)
+  const itemCount = useLibraryItemCount(currentLibraryId, !search && personalized.data?.length === 0)
   const [shelves, setShelves] = useState<PersonalizedShelf[]>([])
   const [loaded, setLoaded] = useState(false)
   const lastItemIndexSelected = useRef(-1)
@@ -237,7 +239,17 @@ export function BookShelfCategorized({ search = false, results }: BookShelfCateg
       <CoverSizeWidget className="fixed right-4 z-50" style={{ bottom: streamLibraryItem ? '181px' : '16px' }} />
 
       {loaded && !shelves.length && !search ? (
-        <EmptyLibrary libraryId={currentLibraryId} libraryName={libraryName} userIsAdminOrUp={userIsAdminOrUp} />
+        // Shelves can be empty while the library is not: podcast shelves only go back 60 days
+        itemCount.isPending ? null : itemCount.data === 0 ? (
+          <EmptyLibrary libraryId={currentLibraryId} libraryName={libraryName} userIsAdminOrUp={userIsAdminOrUp} />
+        ) : (
+          <div className="w-full flex flex-col items-center justify-center py-12">
+            <p className="text-center text-2xl mb-4 py-4">{strings.MessageLibraryHomeNothingNew}</p>
+            <Btn to={`/library/${currentLibraryId}/bookshelf`} className="w-52">
+              {strings.ButtonLibrary}
+            </Btn>
+          </div>
+        )
       ) : loaded && !shelves.length && search ? (
         <div className="w-full h-40 flex items-center justify-center">
           <p className="text-center text-xl py-4">{strings.MessageBookshelfNoResultsForQuery}</p>

@@ -32,6 +32,13 @@ function setHomeView(homeBookshelfView: number) {
   useSession.setState({ serverSettings: { ...useSession.getState().serverSettings, homeBookshelfView } as never })
 }
 
+function serveNoShelves(items: () => Response) {
+  server.use(
+    http.get(apiPath(`/api/libraries/${LIBRARY_ID}/personalized`), () => HttpResponse.json([])),
+    http.get(apiPath(`/api/libraries/${LIBRARY_ID}/items`), items)
+  )
+}
+
 describe('BookShelfCategorized', () => {
   test.each([
     [3240, '&limit=15'],
@@ -68,7 +75,7 @@ describe('BookShelfCategorized', () => {
 
   test('an empty library offers the scanner to admins', async () => {
     setupLibrary()
-    server.use(http.get(apiPath(`/api/libraries/${LIBRARY_ID}/personalized`), () => HttpResponse.json([])))
+    serveNoShelves(() => HttpResponse.json({ results: [], total: 0 }))
     const tasksRequested = vi.fn()
     server.use(
       http.get(apiPath('/api/tasks'), () => {
@@ -81,6 +88,19 @@ describe('BookShelfCategorized', () => {
     // Reads the cached tasks (legacy tasks store) without requesting them
     await new Promise((r) => setTimeout(r, 100))
     expect(tasksRequested).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['has items', () => HttpResponse.json({ results: [], total: 33 })],
+    ['cannot be counted', () => new HttpResponse(null, { status: 500 })]
+  ])('no shelves while the library %s: links to the library instead of calling it empty', async (_, items) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    setupLibrary()
+    serveNoShelves(items)
+    renderWithProviders(<BookShelfCategorized />)
+    expect(await screen.findByText('Nothing new here. Browse everything in your library.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute('href', `/library/${LIBRARY_ID}/bookshelf`)
+    expect(screen.queryByText('Scan Library')).toBeNull()
   })
 
   test('the search page builds its shelves from /search?q=', async () => {
