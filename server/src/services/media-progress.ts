@@ -103,7 +103,7 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
         changed.add('currentTime') // also when it equals the stored one: the item shows in continue listening again
       }
     }
-  } else if (!Number.isNaN(Number(payload.progress)) && payload.progress !== progressOf(mp)) {
+  } else if (!isNullOrNaN(payload.progress) && payload.progress !== progressOf(mp)) {
     // Old model stored progress on object
     extraData.progress = Math.min(1, Math.max(0, payload.progress as number))
     changed.add('extraData')
@@ -148,7 +148,7 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
   }
 
   // A new position without a percentage of the client's own (legacy ignores one next to `isFinished`): computed, so it is never stale (upstream #5468).
-  const progressSent = payload.isFinished === undefined && !Number.isNaN(Number(payload.progress))
+  const progressSent = payload.isFinished === undefined && !isNullOrNaN(payload.progress)
   if (!progressSent && changed.has('currentTime') && !isNullOrNaN(currentTime) && duration > 0 && !mp.isFinished) {
     extraData.progress = progressOf(mp)
     changed.add('extraData')
@@ -239,14 +239,14 @@ export async function createUpdateMediaProgress(db: Db, user: UserRow, progressP
   const p = progressPayload
   const isFinished = !!p.isFinished
   const now = new Date()
+  const position = { duration: isNullOrNaN(p.duration) ? 0 : Number(p.duration), currentTime: isNullOrNaN(p.currentTime) ? 0 : Number(p.currentTime) }
   const row: MediaProgressRow = {
     id: crypto.randomUUID(),
     userId: user.id,
     mediaItemId,
     podcastId,
     mediaItemType: progressPayload.episodeId ? 'podcastEpisode' : 'book',
-    duration: isNullOrNaN(p.duration) ? 0 : Number(p.duration),
-    currentTime: isNullOrNaN(p.currentTime) ? 0 : Number(p.currentTime),
+    ...position,
     isFinished,
     hideFromContinueListening: !!p.hideFromContinueListening,
     ebookLocation: (p.ebookLocation as string) || null,
@@ -254,8 +254,9 @@ export async function createUpdateMediaProgress(db: Db, user: UserRow, progressP
     finishedAt: isFinished ? (p.finishedAt ? toDate(p.finishedAt) : now) : null,
     createdAt: now, // legacy takes `createdAt` from the body (P2-R20: ignored)
     updatedAt: lastUpdateOf(p, mediaItemId) ?? now, // legacy ignores `lastUpdate` on a new row (upstream #5701)
+    // Without a `progress` legacy stores 0; here it is the position's percentage (upstream #5468).
     // `libraryItemId` undefined (an episode payload without it) is dropped by JSON, as in legacy.
-    extraData: { libraryItemId: p.libraryItemId as string, progress: isFinished ? 1 : isNullOrNaN(p.progress) ? 0 : Number(p.progress) }
+    extraData: { libraryItemId: p.libraryItemId as string, progress: isFinished ? 1 : isNullOrNaN(p.progress) ? progressOf(position) : Number(p.progress) }
   }
   // Looked up again under the write lock: a concurrent request may have created the row since the read above (upstream #3845).
   const existing = db.transaction(

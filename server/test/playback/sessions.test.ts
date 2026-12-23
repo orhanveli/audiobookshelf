@@ -69,7 +69,7 @@ describe('PlaybackSessionService (legacy PlaybackSessionManager)', () => {
     expect(await sync({ currentTime: 100, timeListened: 5, duration: 100 })).toMatchObject({ duration: 1000, currentTime: 100, isFinished: false, extraData: { progress: 0.1 } })
     expect(await sync({ currentTime: 200, timeListened: 5 })).toMatchObject({ duration: 1000, currentTime: 200, isFinished: false })
     session.duration = 0
-    expect(await sync({ currentTime: 300, timeListened: 5, duration: 2000 })).toMatchObject({ duration: 2000, currentTime: 300, isFinished: false })
+    expect(await sync({ currentTime: 300, timeListened: 5, duration: 2000 })).toMatchObject({ duration: 2000, currentTime: 300, isFinished: false, extraData: { progress: 0.15 } })
   })
 
   test('close emits user_stream_update to admins and user_session_closed to the owner, then forgets the session', async () => {

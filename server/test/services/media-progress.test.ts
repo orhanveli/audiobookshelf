@@ -42,6 +42,27 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     expect(await rows(ep2)).toHaveLength(1)
   })
 
+  test('a new row without a usable progress gets the percentage of its position (upstream #5468)', async () => {
+    const { deps, user, item, episode } = await setup()
+    const admin = await user('admin')
+    const create = async (payload: Record<string, unknown>) => {
+      await deps.db.delete(mediaProgresses).where(eq(mediaProgresses.userId, admin.id))
+      const res = await createUpdateMediaProgress(deps.db, admin, { libraryItemId: item('Book 1').id, ...payload })
+      if (!('mediaProgress' in res)) throw new Error('expected a progress')
+      return res.mediaProgress.extraData!.progress
+    }
+    expect(await create({ currentTime: 500, duration: 1000 })).toBe(0.5)
+    expect(await create({ currentTime: 500, duration: 1000, progress: null })).toBe(0.5)
+    expect(await create({ currentTime: 500, duration: 1000, isFinished: false })).toBe(0.5)
+    expect(await create({ libraryItemId: item('Fixture Podcast').id, episodeId: episode('Episode Two'), currentTime: 15, duration: 60 })).toBe(0.25)
+    // Unchanged from legacy: a sent value wins, finished is 1, no position or no duration is 0.
+    expect(await create({ currentTime: 500, duration: 1000, progress: 0.3 })).toBe(0.3)
+    expect(await create({ currentTime: 500, duration: 1000, progress: 0 })).toBe(0)
+    expect(await create({ currentTime: 500, duration: 1000, isFinished: true })).toBe(1)
+    expect(await create({ currentTime: 500 })).toBe(0)
+    expect(await create({ duration: 1000 })).toBe(0)
+  })
+
   test('an episode progress keeps the podcast id; a finished payload gets finishedAt and progress 1', async () => {
     const { deps, user, item, episode } = await setup()
     const admin = await user('admin')
@@ -127,8 +148,10 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     // Unchanged from legacy: the client's own value wins; without a position, or with a bad one, the percentage stays.
     expect(await send({ currentTime: 400, progress: 0.5 })).toBe(0.5)
     expect(await send({ ebookLocation: '3', ebookProgress: 0.9 })).toBe(0.5)
+    expect(await send({ progress: null })).toBe(0.5) // null counts as not sent
     expect(await send({ currentTime: null })).toBe(0.5)
     expect(await send({ currentTime: 500, duration: 0 })).toBe(0.5) // duration unknown
+    expect(await send({ currentTime: 600, duration: 1000, progress: null })).toBe(0.6)
     // A finished item stays at 1 while it stays finished, and gets the position's percentage when moved back.
     expect(await send({ currentTime: 995, duration: 1000 })).toBe(1)
     expect(await send({ currentTime: 996 })).toBe(1)

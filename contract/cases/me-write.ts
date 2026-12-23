@@ -64,7 +64,7 @@ export const cases: ContractCase[] = [
   // A body that moves the position also sends `progress`, and un-finishing sends no `currentTime`: without that this server differs
   // on purpose (upstream #5468, #5844; rows in server/porting/playback.md), pinned in server/test/services/media-progress.test.ts.
   progressCase('update book progress', 'PATCH', `/api/me/progress/${book1}`, { currentTime: 10, duration: 100, progress: 0.1 }),
-  progressCase('create book progress', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 5, duration: 20, ebookLocation: 'epubcfi(/6/2)', ebookProgress: 0.25 }),
+  progressCase('create book progress', 'PATCH', `/api/me/progress/${ebookOnly}`, { currentTime: 5, duration: 20, progress: 0.25, ebookLocation: 'epubcfi(/6/2)', ebookProgress: 0.25 }),
   progressCase('finish book progress', 'PATCH', `/api/me/progress/${ebookOnly}`, { isFinished: true }),
   progressCase('mark finished from time remaining', 'PATCH', `/api/me/progress/${book1}`, { currentTime: 95 }),
   progressCase('un-finish book progress resets time', 'PATCH', `/api/me/progress/${book1}`, { isFinished: false }),
@@ -72,7 +72,7 @@ export const cases: ContractCase[] = [
   progressCase('progress with string values', 'PATCH', `/api/me/progress/${book1}`, { currentTime: '20', progress: '0.2', hideFromContinueListening: 'true' }),
   progressCase('finish with a string boolean', 'PATCH', `/api/me/progress/${book1}`, { isFinished: 'true' }),
   progressCase('un-finish with a string boolean', 'PATCH', `/api/me/progress/${book1}`, { isFinished: 'false' }),
-  progressCase('create episode progress with createdAt', 'PATCH', `/api/me/progress/${podcast}/${episodeTwo}`, { currentTime: 3, duration: 60, createdAt: 1700000000000 }),
+  progressCase('create episode progress with createdAt', 'PATCH', `/api/me/progress/${podcast}/${episodeTwo}`, { currentTime: 3, duration: 60, progress: 0.05, createdAt: 1700000000000 }),
   progressCase('un-finish episode progress', 'PATCH', `/api/me/progress/${podcast}/${episodeOne}`, { isFinished: false }),
   progressCase('progress with a lastUpdate', 'PATCH', `/api/me/progress/${podcast}/${episodeOne}`, { currentTime: 1, progress: 0.1, lastUpdate: 1700000000000 }),
   progressCase('finish episode progress', 'PATCH', `/api/me/progress/${podcast}/${episodeTwo}`, { isFinished: true, finishedAt: 1700000000000 }),
