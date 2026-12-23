@@ -2,14 +2,14 @@
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { and, eq } from 'drizzle-orm'
-import type { AudioFileObject, EBookFileObject, LibrarySettings } from '../db/json-types'
+import type { AudioFileObject, EBookFileObject, LibraryFileObject, LibrarySettings } from '../db/json-types'
 import { bookAuthors, books, bookSeries, libraryItems, type BookRow, type LibraryItemRow } from '../db/schema'
 import { areEquivalent } from '../lib/equivalence'
 import { pathExists } from '../lib/legacy-utils'
 import { LogLevel } from '../lib/logger'
 import { nameToLastFirst } from '../lib/parse-full-name'
 import { getTitleIgnorePrefix } from '../lib/sorting'
-import { audioFileToJSON, ebookFileToJSON, getLibraryFileType } from '../serializers/files'
+import { audioFileToJSON, ebookFileToJSON, fileMetadataToJSON, getLibraryFileType } from '../serializers/files'
 import type { BookExpanded, LibraryItemExpanded } from '../services/library-items'
 import { announceAdded, checkAuthorsRemovedFromBooks, checkSeriesRemovedFromBooks, emitAuthorsNumBooksUpdated, insertLinks, resolveAuthors, resolveSeries, type AddedRows, type AuthorLink, type SeriesLink } from './authors-series'
 import { getBookMetadataFromScanData } from './book-metadata'
@@ -38,6 +38,16 @@ export function updateAudioFileFromScan(existing: AudioFileObject, scanned: Audi
   return audioFileToJSON({ ...scanned, addedAt, updatedAt, manuallyVerified, metadata: { ...existing.metadata, ...metadata }, metaTags: sameTags ? existing.metaTags : scanned.metaTags })
 }
 
+/**
+ * `audioFile` with the inode and times of the scanned `file` at its path, null when the file may hold something else: then it has to be
+ * probed. Some file systems number their files anew, and clients download by inode.
+ */
+export function relinkAudioFile(audioFile: AudioFileObject, file: LibraryFileObject): AudioFileObject | null {
+  const isSame = (['path', 'size', 'mtimeMs'] as const).every((key) => audioFile.metadata[key] === file.metadata[key])
+  if (!isSame) return null
+  return audioFile.ino === file.ino ? audioFile : { ...audioFile, ino: file.ino, metadata: fileMetadataToJSON(file.metadata) }
+}
+
 export class BookScanner {
   constructor(private readonly sc: ScanContext) {}
 
@@ -55,7 +65,8 @@ export class BookScanner {
       ;(book as BookRow)[key] = value
     }
 
-    if (data.hasAudioFileChanges || data.audioLibraryFiles.length !== (book.audioFiles ?? []).length) {
+    const storedAudioFiles = book.audioFiles ?? []
+    if (data.hasAudioFileChanges || data.audioLibraryFiles.length !== storedAudioFiles.length || data.hasStaleAudioFiles(storedAudioFiles)) {
       const audioFiles = await this.updateAudioFiles(existing, book, data, log)
       set('audioFiles', audioFiles)
       set('duration', totalDuration(audioFiles))
@@ -254,24 +265,52 @@ export class BookScanner {
     return checkSeriesRemovedFromBooks(this.sc.ctx, libraryId, log)
   }
 
-  /** The book's audio files after removals, changes and additions on disk, in track order. */
+  /**
+   * The book's audio files after removals, changes and additions on disk, in track order. Each file on disk has one entry: legacy adds a
+   * second one when the stored inode is old, and keeps one whose file is gone.
+   */
   private async updateAudioFiles(existing: LibraryItemRow, book: BookExpanded, data: LibraryItemScanData, log: ScanLog): Promise<AudioFileObject[]> {
-    const scan = (files: LibraryItemScanData['libraryFiles']) => this.sc.audioFiles.executeMediaFileScans('book', data, files)
-    let audioFiles = (book.audioFiles ?? []).filter((audioFile) => !data.checkAudioFileRemoved(audioFile))
+    const stored = book.audioFiles ?? []
+    const files = data.matchAudioFiles(stored)
+    // Of several entries for one file, an enabled one stays, if possible the one with its inode.
+    const rank = (audioFile: AudioFileObject, file: LibraryFileObject) => (audioFile.exclude ? 2 : 0) + (audioFile.ino === file.ino ? 0 : 1)
+    const entries = new Map<LibraryFileObject, AudioFileObject>()
+    for (const [i, file] of files.entries()) {
+      const current = file && entries.get(file)
+      if (file && (!current || rank(stored[i]!, file) < rank(current, file))) entries.set(file, stored[i]!)
+    }
+    const dropped = stored.filter((audioFile, i) => !files[i] || entries.get(files[i]) !== audioFile)
+    for (const { metadata } of dropped) debug(log, `Audio file "${metadata.relPath}" of book "${book.title}" is gone or has another entry - removing the entry`)
 
-    let modified = await scan(data.audioLibraryFilesModified.map((file) => file.new))
-    audioFiles = audioFiles.map((audioFile) => {
-      const match = modified.find((file) => file.metadata.path === audioFile.metadata.path) ?? modified.find((file) => file.ino === audioFile.ino)
-      if (!match) return audioFile
-      modified = modified.filter((file) => file !== match)
-      return updateAudioFileFromScan(audioFile, match)
-    })
-    // Those left were not on the book.
-    audioFiles.push(...modified, ...(await scan(data.audioLibraryFilesAdded)))
+    const modified = data.audioLibraryFilesModified.map((file) => file.new)
+    const samePath = (a: { metadata: { path: string } }) => (b: { metadata: { path: string } }) => a.metadata.path === b.metadata.path
+    const changed: LibraryFileObject[] = []
+    const relinked = new Map<AudioFileObject, AudioFileObject>()
+    for (const [file, audioFile] of entries) {
+      const modifiedFile = modified.find(samePath(file))
+      const same = !modifiedFile && relinkAudioFile(audioFile, file)
+      if (same) relinked.set(audioFile, same)
+      else changed.push(modifiedFile ?? file)
+    }
 
-    const unset = data.audioLibraryFiles.filter((file) => !audioFiles.some((audioFile) => audioFile.ino === file.ino))
+    const known = [...entries.keys()]
+    const isNew = (file: LibraryFileObject) => !known.some(samePath(file))
+    const added = [...modified.filter((file) => getLibraryFileType(file.metadata.ext) === 'audio'), ...data.audioLibraryFilesAdded].filter(isNew)
+    const unset = data.audioLibraryFiles.filter((file) => isNew(file) && !added.some(samePath(file)))
     for (const file of unset) debug(log, `Existing audio library file "${file.metadata.relPath}" was not set on book "${book.title}" so setting it now`)
-    audioFiles.push(...(await scan(unset)))
+
+    const newFiles = [...added, ...unset]
+    const scanned = await this.sc.audioFiles.executeMediaFileScans('book', data, [...changed, ...newFiles])
+    const audioFiles = stored
+      .filter((audioFile) => !dropped.includes(audioFile))
+      .map((audioFile) => {
+        const file = files[stored.indexOf(audioFile)]!
+        const update = scanned.find(samePath(file))
+        return relinked.get(audioFile) ?? (update ? updateAudioFileFromScan(audioFile, update) : audioFile)
+      })
+    // Only inodes were replaced: the tracks stay in the order the user gave them.
+    if (!dropped.length && !changed.length && !newFiles.length) return audioFiles
+    audioFiles.push(...scanned.filter((audioFile) => newFiles.some(samePath(audioFile))))
     return this.sc.audioFiles.runSmartTrackOrder(existing.relPath!, audioFiles)
   }
 
@@ -279,7 +318,8 @@ export class BookScanner {
     if (book.ebookFile && (audiobooksOnly || data.checkEbookFileRemoved(book.ebookFile))) set('ebookFile', null)
 
     const oldPath = book.ebookFile?.metadata.path
-    const modified = oldPath && data.ebookLibraryFilesModified.find((file) => file.old.metadata.path === oldPath)?.new
+    // Changed by this scan, or stored with an old inode.
+    const modified = oldPath && (data.ebookLibraryFilesModified.find((file) => file.old.metadata.path === oldPath)?.new ?? data.ebookLibraryFiles.find((file) => file.metadata.path === oldPath && file.ino !== book.ebookFile!.ino))
     if (modified) {
       debug(log, `Updating book ebook file "${oldPath}" => "${modified.metadata.path}" for book "${book.title}"`)
       set('ebookFile', ebookFileToJSON({ ...modified, ebookFormat: '' })) // the format is taken from the extension

@@ -53,6 +53,8 @@ export class LibraryItemScanData {
   libraryFilesRemoved: LibraryFileObject[] = []
   libraryFilesAdded: LibraryFileObject[] = []
   libraryFilesModified: LibraryFileModifiedObject[] = []
+  /** Entries dropped because another entry has their file now. */
+  libraryFilesMerged: LibraryFileObject[] = []
 
   constructor(data: LibraryItemScanDataInput) {
     this.libraryFolderId = data.libraryFolderId
@@ -90,7 +92,7 @@ export class LibraryItemScanData {
   }
 
   get hasLibraryFileChanges(): number {
-    return this.libraryFilesRemoved.length + this.libraryFilesModified.length + this.libraryFilesAdded.length
+    return this.libraryFilesRemoved.length + this.libraryFilesModified.length + this.libraryFilesAdded.length + this.libraryFilesMerged.length
   }
   get hasAudioFileChanges(): boolean {
     return this.audioLibraryFilesRemoved.length + this.audioLibraryFilesAdded.length + this.audioLibraryFilesModified.length > 0
@@ -190,7 +192,10 @@ export class LibraryItemScanData {
 
     this.libraryFilesRemoved = []
     this.libraryFilesModified = []
+    this.libraryFilesMerged = []
     let added = [...this.libraryFiles]
+    const storedPaths = new Set(existing.libraryFiles!.map((file) => file.metadata.path))
+    const taken = new Set<LibraryFileObject>()
     for (const file of existing.libraryFiles!) {
       // By path first, then by inode.
       let match = this.libraryFiles.find((lf) => lf.metadata.path === file.metadata.path)
@@ -206,6 +211,16 @@ export class LibraryItemScanData {
         this.hasChanges = true
         continue
       }
+      // The file moved over that of another entry, or is stored twice. Legacy keeps both entries for the one file.
+      if (taken.has(match) || (match.metadata.path !== file.metadata.path && storedPaths.has(match.metadata.path))) {
+        log.addLog(LogLevel.INFO, `Library file "${file.metadata.path}" of library item "${existing.relPath}" is another entry's file "${match.metadata.path}" - keeping one entry`)
+        this.libraryFilesMerged.push(file)
+        existing.libraryFiles = existing.libraryFiles!.filter((lf) => lf !== file)
+        changedColumns.add('libraryFiles')
+        this.hasChanges = true
+        continue
+      }
+      taken.add(match)
       added = added.filter((lf) => lf !== match)
       const before = structuredClone(file)
       if (this.compareUpdateLibraryFile(existing.path, file, match, log)) {
@@ -257,8 +272,42 @@ export class LibraryItemScanData {
     return hasChanges
   }
 
-  /** True when an audio file of the book is among the removed files, by path or else by inode. */
+  /**
+   * The scanned file of each of these audio files of the book or podcast, undefined when there is none: by path, else by the path a file
+   * had before this scan, else by inode. A file is matched in the last two ways only when no other entry has it.
+   */
+  matchAudioFiles(audioFiles: AudioFileObject[]): Array<LibraryFileObject | undefined> {
+    const files = this.audioLibraryFiles
+    const byPath = (path: string | undefined) => files.find((lf) => lf.metadata.path === path)
+    const matches = audioFiles.map((audioFile) => byPath(audioFile.metadata.path))
+    const taken = new Set(matches)
+    return matches.map((match, i) => {
+      if (match) return match
+      const { ino, metadata } = audioFiles[i]!
+      const moved = byPath(this.audioLibraryFilesModified.find((file) => file.old.metadata.path === metadata.path)?.new.metadata.path)
+      const found = moved && !taken.has(moved) ? moved : files.find((lf) => lf.ino === ino && !taken.has(lf))
+      if (found) taken.add(found)
+      return found
+    })
+  }
+
+  /**
+   * True when these audio files of the book or podcast do not fit the scanned files: an old path or inode, and for a book also a file that
+   * is gone or that two entries have. A rescan repairs it, also when the library item itself has not changed.
+   */
+  hasStaleAudioFiles(audioFiles: AudioFileObject[]): boolean {
+    const isBook = this.mediaType === 'book'
+    const files = this.matchAudioFiles(audioFiles)
+    return files.some((file, i) => {
+      if (!file) return isBook
+      const { ino, metadata } = audioFiles[i]!
+      return file.ino !== ino || file.metadata.path !== metadata.path || (isBook && files.indexOf(file) !== i)
+    })
+  }
+
+  /** True when the file of a podcast episode is among the removed files, by path or else by inode, and none is at its path. */
   checkAudioFileRemoved(audioFile: AudioFileObject): boolean {
+    if (this.audioLibraryFiles.some((lf) => lf.metadata.path === audioFile.metadata.path)) return false
     const removed = this.audioLibraryFilesRemoved
     return removed.some((lf) => lf.metadata.path === audioFile.metadata.path) || removed.some((lf) => lf.ino === audioFile.ino)
   }

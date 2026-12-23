@@ -9,7 +9,7 @@ import { sanitize } from '../lib/sanitize'
 import { getTitleIgnorePrefix } from '../lib/sorting'
 import type { LibraryItemExpanded, PodcastExpanded } from '../services/library-items'
 import { removeMediaItemsFromPlaylists } from '../services/playlist-core'
-import { updateAudioFileFromScan } from './book-scanner'
+import { relinkAudioFile, updateAudioFileFromScan } from './book-scanner'
 import type { ScanContext } from './context'
 import { pickCoverImage, saveEmbeddedCoverArt, updateCoverFromImages } from './covers'
 import { recurseFiles } from './file-utils'
@@ -194,15 +194,36 @@ export class PodcastScanner {
     return this.sc.audioFiles.executeMediaFileScans('podcast', data, files)
   }
 
-  /** Rescans changed audio files. `updated` holds the new values of their episodes, also set on `episodes`; `unmatched` the files that have none. */
+  /** Rescans changed audio files, and replaces old inodes. `updated` holds the new values of their episodes, also set on `episodes`; `unmatched` the files that have none. */
   private async updateEpisodes(episodes: PodcastEpisodeRow[], data: LibraryItemScanData, log: ScanLog): Promise<{ updated: Array<{ id: string; values: Partial<PodcastEpisodeRow> }>; unmatched: AudioFileObject[] }> {
-    let scanned = await this.scan(data, data.audioLibraryFilesModified.map((file) => file.new))
+    const audioFiles = episodes.map((episode) => episode.audioFile).filter((audioFile) => audioFile !== null)
+    const files = new Map(data.matchAudioFiles(audioFiles).map((file, i) => [audioFiles[i]!, file]))
+    const modified = data.audioLibraryFilesModified.map((file) => file.new)
+    const toScan = new Map(modified.map((file) => [file.metadata.path, file]))
+    const relinked = new Map<AudioFileObject, AudioFileObject>()
+    for (const [audioFile, file] of files) {
+      if (!file || toScan.has(file.metadata.path) || (file.ino === audioFile.ino && file.metadata.path === audioFile.metadata.path)) continue
+      const same = relinkAudioFile(audioFile, file)
+      if (same) relinked.set(audioFile, same)
+      else toScan.set(file.metadata.path, file)
+    }
+
+    const scanned = await this.scan(data, [...toScan.values()])
+    const matched = new Set<AudioFileObject>()
     const updated: Array<{ id: string; values: Partial<PodcastEpisodeRow> }> = []
     for (const episode of episodes) {
       const { audioFile } = episode
-      const match = audioFile && (scanned.find((file) => file.metadata.path === audioFile.metadata.path) ?? scanned.find((file) => file.ino === audioFile.ino))
+      if (!audioFile) continue
+      const same = relinked.get(audioFile)
+      if (same) {
+        episode.audioFile = same
+        updated.push({ id: episode.id, values: { audioFile: same } })
+        continue
+      }
+      const path = files.get(audioFile)?.metadata.path
+      const match = scanned.find((file) => file.metadata.path === path)
       if (!match) continue
-      scanned = scanned.filter((file) => file !== match)
+      matched.add(match)
 
       const { title, subtitle, season, episode: number, episodeType, pubDate, description } = episode
       const before = { title, subtitle, season, episode: number, episodeType, pubDate, publishedAt: episode.publishedAt?.valueOf() ?? null, description }
@@ -216,7 +237,7 @@ export class PodcastScanner {
       updated.push({ id: episode.id, values })
       info(log, `Podcast episode "${episode.title}" keys changed [${keys.join(', ')}]`)
     }
-    return { updated, unmatched: scanned }
+    return { updated, unmatched: scanned.filter((audioFile) => !matched.has(audioFile)) }
   }
 
   private newEpisode(audioFile: AudioFileObject, log: ScanLog): EpisodeScanFields {

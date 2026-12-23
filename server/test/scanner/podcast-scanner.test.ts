@@ -1,7 +1,7 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { libraryItems, mediaProgresses, playlistMediaItems, playlists, podcastEpisodes } from '../../src/db/schema'
 import { sanitize } from '../../src/lib/sanitize'
 import { LibraryItemScanData } from '../../src/scanner/library-item-scan-data'
@@ -171,6 +171,57 @@ describe('rescanExistingPodcastLibraryItem', () => {
     await s.rescan('Show', log)
     expect(await s.titles('Show')).toEqual(['B', long])
     expect(Math.max(...log.lines.map((line) => line.length))).toBeLessThanOrEqual(10_000)
+  })
+})
+
+// Upstream #5568.
+describe('episodes whose stored inode is old (not as legacy)', () => {
+  const oldInodes = async (inoOf: (title: string) => string) => {
+    const s = await podcastSetup()
+    await s.twoEpisodes()
+    const before = (await s.podcast('Show')).podcastEpisodes
+    for (const { id, title, audioFile } of before) await s.deps.db.update(podcastEpisodes).set({ audioFile: { ...audioFile!, ino: inoOf(title!) } }).where(eq(podcastEpisodes.id, id))
+    const progress = () => s.deps.db.select().from(mediaProgresses).where(inArray(mediaProgresses.mediaItemId, before.map(({ id }) => id)))
+    return { ...s, before, progress }
+  }
+
+  test('the inode is replaced without probing the file', async () => {
+    const s = await oldInodes((title) => `old ${title}`)
+    const probe = spyOn(s.deps.media, 'ffprobeJson')
+    expect((await s.rescan('Show')).wasUpdated).toBe(true)
+    expect(probe).not.toHaveBeenCalled()
+    expect((await s.podcast('Show')).podcastEpisodes.map(({ id, audioFile }) => [id, audioFile])).toEqual(s.before.map(({ id, audioFile }) => [id, audioFile]))
+    expect((await s.rescan('Show')).wasUpdated).toBe(false)
+  })
+
+  test('the folder is renamed: the episodes follow with their progress', async () => {
+    const s = await oldInodes((title) => `old ${title}`)
+    renameSync(join(s.dir, 'Show'), join(s.dir, 'Renamed'))
+    const [data] = await s.found()
+    await s.rescanWith(await s.rowAt('Show'), data!)
+    expect((await s.podcast('Renamed')).podcastEpisodes.map(({ id, audioFile }) => [id, audioFile!.metadata.path])).toEqual(s.before.map(({ id }, i) => [id, join(s.dir, ['Renamed/a.mp3', 'Renamed/Season 2/b.mp3'][i]!)]))
+    expect(await s.progress()).toHaveLength(2)
+  })
+
+  test('a deleted file had the inode an episode still holds: that episode and its progress stay', async () => {
+    const s = await podcastSetup()
+    await s.twoEpisodes()
+    const [a, b] = (await s.podcast('Show')).podcastEpisodes
+    await s.deps.db.update(podcastEpisodes).set({ audioFile: { ...a!.audioFile!, ino: b!.audioFile!.ino } }).where(eq(podcastEpisodes.id, a!.id))
+    rmSync(join(s.dir, 'Show/Season 2'), { recursive: true })
+    await s.rescan('Show')
+    expect((await s.podcast('Show')).podcastEpisodes).toMatchObject([{ id: a!.id, audioFile: { ino: a!.audioFile!.ino } }])
+    expect(await s.deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.mediaItemId, a!.id))).toHaveLength(1)
+  })
+
+  test('an episode file moved over that of another one: both episodes keep their progress', async () => {
+    const s = await podcastSetup()
+    await s.twoEpisodes()
+    const before = (await s.podcast('Show')).podcastEpisodes
+    renameSync(join(s.dir, 'Show/Season 2/b.mp3'), join(s.dir, 'Show/a.mp3'))
+    await s.rescan('Show')
+    expect((await s.podcast('Show')).podcastEpisodes.map(({ id }) => id).sort()).toEqual(before.map(({ id }) => id).sort())
+    expect(await s.deps.db.select().from(mediaProgresses).where(inArray(mediaProgresses.mediaItemId, before.map(({ id }) => id)))).toHaveLength(2)
   })
 })
 
