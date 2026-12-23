@@ -30,7 +30,7 @@ class Turns {
 
 /** Legacy `LibraryItemScanner` and `LibraryScanner` behind the port. */
 export class ScanService implements LibraryScanPort {
-  /** How long `stop()` waits for the items being scanned; with the 4 s of the media tools and the 5 s of the cron it stays under the shutdown's 10 s. A field so tests can shorten it. */
+  /** How long `stop()` waits for the items being scanned, of library scans, item scans and watcher batches. The other slots that wait stop at the same time (`background.ts`), so the limits do not add up. A field so tests can shorten it. */
   stopTimeoutMs = 800
   private readonly items: LibraryItemScanner
   private readonly libraries: LibraryScanner

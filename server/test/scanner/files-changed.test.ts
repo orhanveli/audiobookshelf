@@ -525,15 +525,18 @@ describe('batches and library scans', () => {
     expect(await s.text('A/book.pdf')).toBe('1 added')
   })
 
-  test('stop ends the tasks of the running and the waiting batch, and scans no further item', async () => {
+  test('stop ends the tasks of the running and the waiting batch, waits for the item being added, and scans no further one', async () => {
     const s = await batchSetup()
     for (const name of ['A', 'B', 'C']) s.put(`${name}/book.pdf`, 'x')
     const hold = s.holdNewBook()
     try {
       const batches = [s.batch('A/book.pdf', 'B/book.pdf'), s.batch('C/book.pdf')]
       await hold.reached
-      const stopped = s.service.stop()
+      let ended = false
+      const stopped = s.service.stop().then(() => (ended = true))
       for (const task of await Promise.all(batches)) expect(task).toMatchObject(FAILED)
+      await Bun.sleep(50)
+      expect(ended).toBe(false)
       hold.release()
       await stopped
       expect(await s.items()).toEqual(['A'])
