@@ -107,6 +107,18 @@ describe('epub', () => {
     expect(readFileSync(target, 'utf8')).toBe(content)
   })
 
+  // Difference (porting/scanner.md, upstream #5728): legacy finds neither metadata nor cover.
+  test('<opf:metadata> in a plain <package>: metadata, and the cover its <opf:meta> names', async () => {
+    const image = (id: string) => `<item id="${id}" href="${id}.jpg" media-type="image/jpeg"/>`
+    writeFileSync(join(books, 'prefixed.epub'), zip({
+      'META-INF/container.xml': '<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>',
+      'c.opf': `<package><opf:metadata><dc:title>T</dc:title><opf:meta name="cover" content="second"/></opf:metadata><manifest>${image('first')}${image('second')}</manifest></package>`
+    }))
+    const file = ebookFile('prefixed.epub')
+    expect((await warningsOf(() => legacy.parse(file))).result).toBeNull()
+    expect(await parse(file, metadataPath)).toMatchObject({ metadata: { title: 'T' }, ebookCoverPath: 'second.jpg' })
+  })
+
   test('not a zip: null, logged, no throw', async () => {
     const { result, lines } = await parseBoth(ebookFile('not-a-zip.epub'))
     expect(result).toBeNull()

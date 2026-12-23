@@ -154,8 +154,9 @@ function extractPodcastMetadata(channel: XmlNode): RssPodcastMetadata {
     metadata.feedUrl = channel['atom:link'][0]['$'].href || null
   }
 
-  if (channel['description']) {
-    const rawDescription = extractFirstArrayItemString(channel, 'description')
+  if (channel['description'] || channel['itunes:summary']) {
+    // Not in legacy: some feeds have no description but a summary (upstream #5541)
+    const rawDescription = extractFirstArrayItemString(channel, 'description').trim() || extractFirstArrayItemString(channel, 'itunes:summary')
     metadata.description = sanitize(rawDescription.trim())
     metadata.descriptionPlain = stripAllTags(rawDescription.trim())
   }
@@ -163,6 +164,7 @@ function extractPodcastMetadata(channel: XmlNode): RssPodcastMetadata {
   for (const key of ['title', 'language', 'itunes:explicit', 'itunes:author', 'pubDate', 'link', 'itunes:type']) {
     let value = extractFirstArrayItem(channel, key)
     if (value?.['_']) value = value['_']
+    if (key === 'title' && typeof value === 'string') value = value.trim() // not in legacy (upstream #4796)
     metadata[key.split(':').pop()!] = value
   }
   return metadata as RssPodcastMetadata
@@ -201,6 +203,13 @@ function extractEpisodeData(item: XmlNode): XmlNode | null {
     episode.descriptionPlain = stripAllTags(rawDescription.trim())
   }
 
+  // Not in legacy: some feeds have neither, but a summary (upstream #5541)
+  if (!episode.description && !episode.descriptionPlain && item['itunes:summary']) {
+    const rawDescription = extractFirstArrayItemString(item, 'itunes:summary').trim()
+    episode.description = sanitize(rawDescription)
+    episode.descriptionPlain = stripAllTags(rawDescription)
+  }
+
   if (item['pubDate']) {
     const pubDate = extractFirstArrayItem(item, 'pubDate')
     if (typeof pubDate === 'string') episode.pubDate = pubDate
@@ -219,6 +228,7 @@ function extractEpisodeData(item: XmlNode): XmlNode | null {
     episode[key.split(':').pop()!] = extractFirstArrayItemString(item, key)
   }
 
+  episode.title = episode.title.trim() // not in legacy (upstream #4796)
   if (episode.subtitle) episode.subtitle = sanitize(episode.subtitle.trim())
 
   episode.durationSeconds = episode.duration ? timestampToSeconds(episode.duration) : null
@@ -291,10 +301,20 @@ function cleanPodcastJson(rssJson: XmlNode, excludeEpisodeMetadata: boolean): Po
   return podcast
 }
 
-/** Legacy `parsePodcastRssFeedXml(xml, excludeEpisodeMetadata)` (the `includeRaw` variant has no caller here). */
+/** Every `&` outside CDATA that does not start one of XML's own references becomes `&amp;`. An unclosed CDATA runs to the end, so the scan stays linear. */
+const escapeBareAmpersands = (xml: string) => xml.replace(/<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/gi, (match) => (match === '&' ? '&amp;' : match))
+
+/** Legacy `parsePodcastRssFeedXml(xml, excludeEpisodeMetadata)` (the `includeRaw` variant has no caller here). A feed that does not parse gets a second try with bare `&` escaped (upstream #4803). */
 export async function parsePodcastRssFeedXml(xml: string, excludeEpisodeMetadata = false): Promise<{ podcast: PodcastFeed } | null> {
   if (!xml) return null
-  const json = await xmlToJSON(xml)
+  let json = await xmlToJSON(xml)
+  if (!json) {
+    const escaped = escapeBareAmpersands(xml)
+    if (escaped !== xml) {
+      logger.warn('[podcastUtils] Parsing the feed again with its unescaped "&" escaped')
+      json = await xmlToJSON(escaped)
+    }
+  }
   if (!json?.rss) {
     logger.error('[podcastUtils] Invalid XML or RSS feed')
     return null
@@ -317,7 +337,7 @@ export async function getPodcastFeed(feedUrl: string, cfg: Pick<AppConfig, 'ssrf
   let userAgent = 'audiobookshelf (+https://audiobookshelf.org; like iTMS)'
   // Workaround for CBC RSS feeds rejecting our user agent string
   // See: https://github.com/advplyr/audiobookshelf/issues/3322
-  if (feedUrl.startsWith('https://www.cbc.ca')) userAgent = 'audiobookshelf (+https://audiobookshelf.org; like iTMS) - CBC'
+  if (URL.parse(feedUrl)?.origin === 'https://www.cbc.ca') userAgent = 'audiobookshelf (+https://audiobookshelf.org; like iTMS) - CBC'
 
   try {
     const response = await safeFetch(
@@ -362,7 +382,8 @@ export async function getPodcastFeed(feedUrl: string, cfg: Pick<AppConfig, 'ssrf
 
 /**
  * Legacy `findMatchingEpisodesInFeed(feed, searchTitle, threshold = 0.4)`: the feed's episodes ordered by closest match (title
- * weighted 0.7, subtitle 0.3, diacritics ignored), or null for a feed without episodes.
+ * weighted 0.7, subtitle 0.3, diacritics ignored), or null for a feed without episodes. The search is trimmed as the feed's titles
+ * are: episodes stored before that may have spaces around theirs.
  */
 export function findMatchingEpisodesInFeed(feed: PodcastFeed | null | undefined, searchTitle: string, threshold = 0.4): Array<{ episode: RssPodcastEpisode }> | null {
   if (!feed?.episodes) return null
@@ -374,5 +395,5 @@ export function findMatchingEpisodesInFeed(feed: PodcastFeed | null | undefined,
       { name: 'subtitle', weight: 0.3 }
     ]
   })
-  return fuse.search(searchTitle).map((match) => ({ episode: match.item }))
+  return fuse.search(searchTitle.trim()).map((match) => ({ episode: match.item }))
 }

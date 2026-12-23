@@ -198,4 +198,22 @@ describe('LocalAudioPlayer', () => {
     player.destroy()
     expect(el.isConnected).toBe(false)
   })
+
+  it('destroyed while loading or before a stream reset: nothing plays afterwards', async () => {
+    hls.state.supported = true
+    const player = new LocalAudioPlayer()
+    const hlsTracks = [new AudioTrack({ index: 0, startOffset: 0, duration: 200, title: 't', contentUrl: '/hls/sess1/output.m3u8', mimeType: 'application/vnd.apple.mpegurl' }, 'sess1', routerBasePath)]
+    player.set(item, hlsTracks, true, 0, true)
+    const el = media.audio()
+    vi.useFakeTimers()
+    const reset = player.resetStream(5)
+    const created = hls.instances.length
+    player.destroy()
+    el.dispatchEvent(new Event('loadedmetadata'))
+    await vi.advanceTimersByTimeAsync(1000)
+    await reset
+    vi.useRealTimers()
+    expect(media.play).not.toHaveBeenCalled()
+    expect(hls.instances).toHaveLength(created)
+  })
 })

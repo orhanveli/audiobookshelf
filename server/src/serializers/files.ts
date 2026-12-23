@@ -50,8 +50,8 @@ export function libraryFileToJSON(file: LibraryFileObject) {
 /** Legacy `AudioFile.mimeType`: by the file's format, `audio/mpeg` when unknown. */
 export const audioMimeType = (file: Pick<AudioFileObject, 'metadata'>): string => AUDIO_MIME_TYPES[formatOf(file.metadata).toUpperCase()] ?? AUDIO_MIME_TYPES.MP3!
 
-// Legacy `AudioMetaTags` constructor order: `toJSON` walks the properties in this order, not the stored one.
-const META_TAG_KEYS = ['tagAlbum', 'tagAlbumSort', 'tagArtist', 'tagArtistSort', 'tagGenre', 'tagTitle', 'tagTitleSort', 'tagSeries', 'tagSeriesPart', 'tagGrouping', 'tagTrack', 'tagDisc', 'tagSubtitle', 'tagAlbumArtist', 'tagDate', 'tagComposer', 'tagPublisher', 'tagComment', 'tagDescription', 'tagEncoder', 'tagEncodedBy', 'tagIsbn', 'tagLanguage', 'tagASIN', 'tagItunesId', 'tagPodcastType', 'tagEpisodeType', 'tagOverdriveMediaMarker', 'tagOriginalYear', 'tagReleaseCountry', 'tagReleaseType', 'tagReleaseStatus', 'tagISRC', 'tagMusicBrainzTrackId', 'tagMusicBrainzAlbumId', 'tagMusicBrainzAlbumArtistId', 'tagMusicBrainzArtistId']
+// Legacy `AudioMetaTags` constructor order: `toJSON` walks the properties in this order, not the stored one. The last two are new (upstream #5250).
+const META_TAG_KEYS = ['tagAlbum', 'tagAlbumSort', 'tagArtist', 'tagArtistSort', 'tagGenre', 'tagTitle', 'tagTitleSort', 'tagSeries', 'tagSeriesPart', 'tagGrouping', 'tagTrack', 'tagDisc', 'tagSubtitle', 'tagAlbumArtist', 'tagDate', 'tagComposer', 'tagPublisher', 'tagComment', 'tagDescription', 'tagEncoder', 'tagEncodedBy', 'tagIsbn', 'tagLanguage', 'tagASIN', 'tagItunesId', 'tagPodcastType', 'tagEpisodeType', 'tagOverdriveMediaMarker', 'tagOriginalYear', 'tagReleaseCountry', 'tagReleaseType', 'tagReleaseStatus', 'tagISRC', 'tagMusicBrainzTrackId', 'tagMusicBrainzAlbumId', 'tagMusicBrainzAlbumArtistId', 'tagMusicBrainzArtistId', 'tagItunesAdvisory', 'tagAbridged']
 
 /** Legacy `new AudioMetaTags(tags).toJSON()`: only the known tags that are set. */
 const metaTagsToJSON = (tags: AudioFileObject['metaTags'] | null | undefined) => Object.fromEntries(META_TAG_KEYS.filter((key) => tags?.[key]).map((key) => [key, tags![key]]))

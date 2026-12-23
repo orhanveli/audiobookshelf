@@ -211,6 +211,13 @@ export default class PlayerHandler {
     })
     // Legacy went on with an undefined session and threw a TypeError in the console.
     if (!session) return
+    if (!this.player) {
+      // Closed while the request ran: nobody else will close this session. Logout and an expired login remove the token: no request then.
+      if (localStorage.getItem('token')) void this.postClose(session.id)
+      return
+    }
+    // Another item was loaded meanwhile; the server closes this session when the same device opens the next.
+    if (this.libraryItem !== libraryItem) return
     this.prepareSession(session)
   }
 
@@ -295,8 +302,12 @@ export default class PlayerHandler {
     }
     this.listeningTimeSinceSync = 0
     this.lastSyncTime = 0
+    return this.postClose(this.currentSessionId, syncData)
+  }
+
+  private postClose(sessionId: string | null, syncData: SessionSyncData | null = null): Promise<unknown> {
     // No body (not `null`) when there is nothing to save, like axios with `data: null`.
-    return api.post(`/api/session/${this.currentSessionId}/close`, syncData ?? undefined, { timeoutMs: 6000 }).catch((error: unknown) => {
+    return api.post(`/api/session/${sessionId}/close`, syncData ?? undefined, { timeoutMs: 6000 }).catch((error: unknown) => {
       console.error('Failed to close session', error)
     })
   }

@@ -5,6 +5,7 @@ import { NotificationService } from '../backups-notify/notification-service'
 import { FfmpegRunner } from '../media/ffmpeg'
 import { MediaToolsService } from '../media-tools/media-tools-service'
 import { TranscodeService } from '../media-tools/transcode-service'
+import { PodcastDownloadService } from '../podcasts/download-service'
 import type { Plan3Ports } from '../ports'
 import { SocketService } from '../realtime/socket-service'
 import { TaskService } from '../realtime/task-service'
@@ -23,6 +24,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
   const mediaTools = new MediaToolsService(ctx)
   tasks.useQueuedEmbedMetadata(() => mediaTools.queuedTaskData())
   const transcode = new TranscodeService(ctx)
+  const downloads = new PodcastDownloadService(ctx)
   const watcher = new WatcherService(ctx)
   const cron = new CronService(ctx)
   const scan = new ScanService(ctx)
@@ -37,8 +39,8 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // watcher: WC replaces
     cron,
     // cron: WC replaces
-    podcastDownloads: noop.podcastDownloads,
-    // podcastDownloads: PD replaces
+    podcastDownloads: downloads,
+    // podcastDownloads: PD
     transcode,
     // transcode: MT replaces
     mediaTools,
@@ -65,8 +67,8 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // sockets: SH2
     scan: { start: idleService.start, stop: () => scan.stop() },
     // scan: SC replaces
-    downloads: idleService,
-    // downloads: PD replaces
+    downloads,
+    // downloads: PD
     mediaTools: { start: idleService.start, stop: () => Promise.all([mediaTools.stop(), transcode.stop()]).then(() => {}) },
     // mediaTools: MT replaces
     notifications: ports.notifications as NotificationService

@@ -67,7 +67,7 @@ export function convertExpression(expression: string): string {
   fields[4] = replaceNames(replaceNames(fields[4]!, MONTHS, 1), SHORT_MONTHS, 1)
   fields[5] = replaceNames(replaceNames(fields[5]!, WEEK_DAYS, 0), SHORT_WEEK_DAYS, 0)
   // The first `*` as legacy, then every other list part that starts with one (`*/20,*/30`, upstream #5453); legacy leaves those.
-  ASTERISK_RANGES.forEach((range, i) => (fields[i] = fields[i]!.replace('*', range).replace(/(?<=,)\*(?=[,/]|$)/g, range)))
+  ASTERISK_RANGES.forEach((range, i) => (fields[i] = fields[i]!.replace(/(?<=^[^*]*)\*|(?<=,)\*(?=[,/]|$)/g, range)))
   return fields
     .map(convertRange)
     // Week day 7 is Sunday. Third deviation (upstream #5453): legacy replaces the first 7 before the ranges are expanded (`1-7` is `1-0`).

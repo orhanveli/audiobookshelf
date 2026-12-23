@@ -3,6 +3,7 @@ import type { Db } from '../../db'
 import { collectionBooks, collections, feeds, libraryItems, type FeedRow, type UserRow } from '../../db/schema'
 import { collectionToOldJSONExpanded, type CollectionRow } from '../../serializers/collection'
 import { feedToOldJSON } from '../../serializers/feed'
+import { feedAccess } from '../feed-access'
 import { loadMedia, type LibraryItemExpanded } from '../library-items'
 
 export type { CollectionRow }
@@ -46,7 +47,7 @@ export class CollectionService {
   async getOldJsonExpanded(collection: CollectionRow, user: UserRow | null, include: string[] = []): Promise<CollectionJsonExpanded | null> {
     const json: CollectionJsonExpanded | null = collectionToOldJSONExpanded(collection, await this.getItems(collection.id), user)
     if (json && include.includes('rssfeed')) {
-      const feed = (await this.feedsFor([collection.id]))[0]
+      const feed = (await this.feedsFor([collection.id], user))[0]
       if (feed) json.rssFeed = feedToOldJSON(feed)
     }
     return json
@@ -70,7 +71,7 @@ export class CollectionService {
       if (bookId) entry.bookIds.push(bookId)
     }
     const items = new Map((await this.itemsForBooks([...byId.values()].flatMap((e) => e.bookIds))).map((item) => [item.mediaId!, item]))
-    const feedRows = include.includes('rssfeed') ? await this.feedsFor([...byId.keys()]) : []
+    const feedRows = include.includes('rssfeed') ? await this.feedsFor([...byId.keys()], user) : []
 
     const result: CollectionJsonExpanded[] = []
     for (const { collection, bookIds } of byId.values()) {
@@ -175,9 +176,11 @@ export class CollectionService {
     return bookIds.flatMap((id) => byBookId.get(id) ?? [])
   }
 
-  /** Legacy `collection.getFeeds()` (scope `entityType: 'collection'`), without episodes. */
-  private feedsFor(collectionIds: string[]): Promise<FeedRow[]> {
-    if (!collectionIds.length) return Promise.resolve([])
-    return this.db.select().from(feeds).where(and(inArray(feeds.entityId, collectionIds), eq(feeds.entityType, 'collection')))
+  /** Legacy `collection.getFeeds()` (scope `entityType: 'collection'`), without episodes; only those the user may learn of (`feedAccess`). */
+  private async feedsFor(collectionIds: string[], user: UserRow | null): Promise<FeedRow[]> {
+    if (!collectionIds.length) return []
+    const rows = await this.db.select().from(feeds).where(and(inArray(feeds.entityId, collectionIds), eq(feeds.entityType, 'collection')))
+    const mayLearn = await feedAccess(this.db, rows)
+    return user ? rows.filter((feed) => mayLearn(feed, user)) : rows
   }
 }

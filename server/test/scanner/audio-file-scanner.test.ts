@@ -21,15 +21,20 @@ interface LegacyScanner {
   getTrackAndDiscNumberFromFilename(metadata: FilenameMetadata, file: LibraryFileObject): { trackNumber: number | null; discNumber: number | null }
   executeMediaFileScans(mediaType: string, data: LibraryItemScanData, files: LibraryFileObject[]): Promise<Array<{ toJSON(): AudioFileObject }>>
   probeAudioFile(path: string): Promise<unknown>
-  setBookMetadataFromAudioMetaTags(title: string, files: AudioFileObject[], metadata: BookScanMetadata, log: ScanLog): void
+  setBookMetadataFromAudioMetaTags(files: AudioFileObject[], metadata: BookScanMetadata, log: ScanLog): void
   setPodcastMetadataFromAudioMetaTags(file: AudioFileObject, metadata: PodcastScanMetadata, log: ScanLog): void
   setPodcastEpisodeMetadataFromAudioMetaTags(episode: EpisodeScanFields, log: ScanLog): void
-  getBookChaptersFromAudioFiles(title: string, files: AudioFileObject[], log: ScanLog): ChapterObject[]
+  getBookChaptersFromAudioFiles(files: AudioFileObject[], log: ScanLog): ChapterObject[]
   parseGenresString(genres: string): string[]
 }
 // Legacy's module is the oracle: run in-process on the same input (it reads FFPROBE_PATH, else `ffprobe` on PATH, like the runner).
 // @ts-expect-error legacy CommonJS, no types
-const legacy = (await import('../../../legacy/server/scanner/AudioFileScanner')).default as LegacyScanner
+const legacyModule = (await import('../../../legacy/server/scanner/AudioFileScanner')).default
+// Legacy takes the book's title first; the port does not need it (upstream #5639).
+const legacy: LegacyScanner = Object.assign(Object.create(legacyModule), {
+  setBookMetadataFromAudioMetaTags: (...args: unknown[]) => legacyModule.setBookMetadataFromAudioMetaTags('Folder Title', ...args),
+  getBookChaptersFromAudioFiles: (...args: unknown[]) => legacyModule.getBookChaptersFromAudioFiles('Folder Title', ...args)
+})
 
 silenceConsole()
 
@@ -106,10 +111,10 @@ const podcastMetadata = (): PodcastScanMetadata => ({
 })
 const episodeFields = (file: AudioFileObject): EpisodeScanFields => ({ title: 'File name', subtitle: null, season: null, episode: null, episodeType: null, pubDate: null, publishedAt: null, description: null, audioFile: file, chapters: [] })
 
-const bookFromTags = (files: AudioFileObject[], title = 'Folder Title') =>
+const bookFromTags = (files: AudioFileObject[]) =>
   expectSame((side, log) => {
     const metadata = bookMetadata()
-    side.setBookMetadataFromAudioMetaTags(title, structuredClone(files), metadata, log)
+    side.setBookMetadataFromAudioMetaTags(structuredClone(files), metadata, log)
     return metadata
   })
 const podcastFromTags = (file: AudioFileObject) =>
@@ -124,7 +129,7 @@ const episodeFromTags = (file: AudioFileObject) =>
     side.setPodcastEpisodeMetadataFromAudioMetaTags(episode, log)
     return episode
   })
-const chaptersOf = (files: AudioFileObject[], title = 'Folder Title') => expectSame((side, log) => side.getBookChaptersFromAudioFiles(title, structuredClone(files), log))
+const chaptersOf = (files: AudioFileObject[]) => expectSame((side, log) => side.getBookChaptersFromAudioFiles(structuredClone(files), log))
 
 /** The two sides probe a moment apart. */
 const withoutTimes = (files: AudioFileObject[]) => JSON.stringify(files.map((af) => ({ ...af, addedAt: 0, updatedAt: 0 })))
@@ -265,6 +270,37 @@ describe('oracle: metadata from tags', () => {
   })
 })
 
+// Difference (porting/scanner.md, upstream #5250): legacy reads neither tag.
+test.each<[AudioMetaTagsJson, explicit: boolean | undefined, abridged: boolean | undefined]>([
+  [{ tagItunesAdvisory: '1', tagAbridged: '1' }, true, true],
+  [{ tagItunesAdvisory: '0', tagAbridged: '0' }, false, false],
+  [{ tagItunesAdvisory: '2', tagAbridged: 'No' }, false, false],
+  [{ tagItunesAdvisory: '4' }, true, undefined],
+  [{ tagAbridged: ' TRUE ' }, undefined, true],
+  [{ tagAbridged: 'false' }, undefined, false],
+  [{ tagItunesAdvisory: 'constructor', tagAbridged: '2' }, undefined, undefined]
+])('explicit and abridged from %p', (metaTags, explicit, abridged) => {
+  const metadata = bookMetadata()
+  scanner.setBookMetadataFromAudioMetaTags([audioFile('a.m4b', { metaTags })], metadata, { addLog: () => {} } as unknown as ScanLog)
+  expect(metadata).toEqual({ ...bookMetadata(), explicit, abridged })
+})
+
+// Difference (porting/scanner.md, upstream #5192): legacy rejects this date, which yt-dlp writes. The feed parses `pubDate` again.
+test('an episode date written YYYYMMDD', () => {
+  const run = (side: typeof scanner | LegacyScanner, tagDate: string) =>
+    logged((log) => {
+      const episode = episodeFields(audioFile('a.mp3', { metaTags: { tagDate } }))
+      side.setPodcastEpisodeMetadataFromAudioMetaTags(episode, log)
+      return [episode.pubDate, episode.publishedAt]
+    })
+  expect(run(legacy, '20250115').result).toEqual([null, null])
+  expect(run(scanner, '20250115').result).toEqual(['2025-01-15', Date.UTC(2025, 0, 15)])
+  const invalid = run(scanner, '20251399')
+  expect(invalid).toEqual(run(legacy, '20251399'))
+  expect(invalid.result).toEqual([null, null])
+  for (const tagDate of ['2025', '2025-01-15', '202501151', 'Wed, 15 Jan 2025 10:00:00 GMT']) expect(run(scanner, tagDate)).toEqual(run(legacy, tagDate))
+})
+
 describe('oracle: getBookChaptersFromAudioFiles', () => {
   const chapters = (...titles: string[]): ChapterObject[] => titles.map((title, id) => ({ id, start: id * 5, end: id * 5 + 5, title }))
   const titled = (name: string, tagTitle?: string, duration = 10) => audioFile(name, { duration, metaTags: tagTitle ? { tagTitle } : {} })
@@ -273,18 +309,68 @@ describe('oracle: getBookChaptersFromAudioFiles', () => {
     ['one file with chapters', [audioFile('a.mp3', { chapters: chapters('A', 'B') })], 2],
     ['the same chapters in every file', [audioFile('a.mp3', { chapters: chapters('A', 'B') }), audioFile('b.mp3', { chapters: chapters('A', 'B') })], 2],
     ['the same chapters in the first two files only', [audioFile('a.mp3', { chapters: chapters('A') }), audioFile('b.mp3', { chapters: chapters('A') }), audioFile('c.mp3', { chapters: chapters('C') })], 1],
-    ['different chapters', [audioFile('a.mp3', { chapters: chapters('A', 'B') }), audioFile('b.mp3', { chapters: chapters('C', 'D') }), audioFile('c.mp3')], 4],
+    ['different chapters', [audioFile('a.mp3', { chapters: chapters('A', 'B') }), audioFile('b.mp3', { chapters: chapters('C', 'D') })], 4],
     ['a chapter with no duration is skipped', [audioFile('a.mp3', { chapters: chapters('A', 'B') }), audioFile('b.mp3', { chapters: [{ id: 0, start: 0, end: 0.05, title: 'B' }, { id: 1, start: 0.05, end: 9, title: 'C' }] })], 3],
     ['a file with no duration', [audioFile('a.mp3', { chapters: chapters('A') }), audioFile('b.mp3', { chapters: chapters('B'), duration: 0 }), audioFile('c.mp3', { chapters: chapters('C') })], 2],
     ['file names as titles', [titled('01 One.mp3'), titled('02 Two.mp3', 'Two')], 2],
     ['unique title tags', [titled('01.mp3', 'One'), titled('02.mp3', 'Two', 0), titled('03.mp3', 'Three', 2.5)], 2],
-    ['a title tag that is the book title', [titled('01.mp3', 'Folder Title'), titled('02.mp3', 'Two')], 2],
     ['title tags that repeat', [titled('01.mp3', 'One'), titled('02.mp3', 'One')], 2],
     ['a file without a name', [titled(''), titled('02.mp3')], 2]
   ]
   test.each(cases)('%s', (_name, files, count) => {
     expect(chaptersOf(files).result).toHaveLength(count)
     bookFromTags(files)
+  })
+
+  // Difference (porting/scanner.md, upstream #5639): legacy names every chapter by its file as soon as one title tag is the book's title.
+  test('a title tag that is the book title is a title like any other', () => {
+    const titlesOf = (side: typeof scanner | LegacyScanner, files: AudioFileObject[]) => logged((log) => side.getBookChaptersFromAudioFiles(files, log)).result.map((c) => c.title)
+    const files = [titled('01.mp3', 'Folder Title'), titled('02.mp3', 'Two')]
+    expect(titlesOf(legacy, files)).toEqual(['01', '02'])
+    expect(titlesOf(scanner, files)).toEqual(['Folder Title', 'Two'])
+    expect(titlesOf(scanner, [titled('01.mp3', 'Folder Title'), titled('02.mp3', 'Folder Title')])).toEqual(['01', '02'])
+  })
+
+  // Difference (porting/scanner.md, upstream #5847): legacy looks for embedded chapters in the first file only, and leaves a gap for a later file without any.
+  test('files with and without embedded chapters: one chapter for each file without', () => {
+    const run = (side: typeof scanner | LegacyScanner, files: AudioFileObject[]) => logged((log) => side.getBookChaptersFromAudioFiles(structuredClone(files), log)).result.map((c) => [c.id, c.start, c.end, c.title])
+    const intro = titled('00 Intro.mp3', 'Intro', 3)
+    const middle = audioFile('01.mp3', { chapters: chapters('A', 'B'), metaTags: { tagTitle: 'One' } })
+    const outro = titled('02 Outro.mp3', 'Outro', 2)
+
+    expect(run(legacy, [intro, middle, outro]).map((c) => c[3])).toEqual(['Intro', 'One', 'Outro'])
+    expect(run(scanner, [intro, middle, outro])).toEqual([[0, 0, 3, 'Intro'], [1, 3, 8, 'A'], [2, 8, 13, 'B'], [3, 13, 15, 'Outro']])
+    expect(run(legacy, [middle, outro])).toEqual([[0, 0, 5, 'A'], [1, 5, 10, 'B']])
+    expect(run(scanner, [middle, outro])).toEqual([[0, 0, 5, 'A'], [1, 5, 10, 'B'], [2, 10, 12, 'Outro']])
+    // Titles follow the same rule as when no file has chapters: by file name unless every file has its own title tag.
+    expect(run(scanner, [titled('00 Intro.mp3'), middle])[0]).toEqual([0, 0, 10, '00 Intro'])
+    // A file without a duration has no place in the book.
+    expect(run(scanner, [titled('00.mp3', 'Zero', 0), middle, outro]).map((c) => c[3])).toEqual(['A', 'B', 'Outro'])
+  })
+
+  test('an intro without chapters before files with chapters: no chapter outside the book', () => {
+    const run = (side: typeof scanner | LegacyScanner, files: AudioFileObject[]) => logged((log) => side.getBookChaptersFromAudioFiles(structuredClone(files), log)).result
+    const intro = titled('00.mp3', 'Intro', 3)
+    const embedded = (name: string, ...list: Array<[start: number, end: number, title: string]>) => audioFile(name, { chapters: list.map(([start, end, title], id) => ({ id, start, end, title })), metaTags: { tagTitle: name } })
+    const whole: Array<[number, number, string]> = [[0, 10, 'C1'], [10, 20, 'C2'], [20, 30, 'C3']]
+
+    // The book's whole list in every file, or in one: one chapter for each file, as legacy.
+    for (const files of [
+      [intro, embedded('1', ...whole), embedded('2', ...whole), embedded('3', ...whole)],
+      [intro, titled('1.mp3', 'One'), embedded('2', ...whole), embedded('3', ...whole)],
+      [intro, embedded('1', ...whole), titled('2.mp3', 'Two')]
+    ]) {
+      expect(run(scanner, files)).toEqual(run(legacy, files))
+      expect(run(scanner, files)).toHaveLength(files.length)
+      expect(run(scanner, files).at(-1)!.end).toBe(files.reduce((sum, af) => sum + af.duration!, 0))
+    }
+    // An end a little past the file's own is cut there.
+    expect(run(scanner, [intro, embedded('1', [0, 5, 'A'], [5, 10.02, 'B'])]).map((c) => [c.start, c.end, c.title])).toEqual([[0, 3, 'Intro'], [3, 8, 'A'], [8, 13, 'B']])
+    // The next chapter with almost no duration, at the file's very end, does not make it the whole book's list.
+    const split = [intro, embedded('1', [0, 4, 'C1'], [4, 10, 'C2'], [10, 10.02, 'C3']), embedded('2', [0, 0.05, 'C2'], [0.05, 10, 'C3'])]
+    expect(run(scanner, split).map((c) => [c.start, c.end, c.title])).toEqual([[0, 3, 'Intro'], [3, 7, 'C1'], [7, 13, 'C2'], [13.05, 23, 'C3']])
+    // A file whose chapters are all too short to use counts as one without any.
+    expect(run(scanner, [intro, embedded('1', [0, 0.05, 'x']), embedded('2', [0, 10, 'Real'])]).map((c) => [c.start, c.end, c.title])).toEqual([[0, 3, 'Intro'], [3, 13, '1'], [13, 23, 'Real']])
   })
 
   test('OverDrive markers win over embedded chapters', () => {
@@ -307,7 +393,7 @@ test.each(['<Marker><Name>A</Name></Marker>', '<Marker><Name>A</Name><Time a="1"
     const run = (side: typeof scanner | LegacyScanner) =>
       logged((log) => {
         const metadata = bookMetadata()
-        side.setBookMetadataFromAudioMetaTags('Folder Title', structuredClone(files) as AudioFileObject[], metadata, log)
+        side.setBookMetadataFromAudioMetaTags(structuredClone(files) as AudioFileObject[], metadata, log)
         return metadata
       }).result
     expect(() => run(legacy)).toThrow(TypeError)

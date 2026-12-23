@@ -104,8 +104,7 @@ function fetchGenres(metadata: XmlNode): string[] {
   return [...new Set<string>(metadata['dc:subject'].filter((g: unknown) => g && typeof g === 'string'))]
 }
 
-function fetchSeries(metadataMeta: XmlNode[] | undefined): Array<{ name: string; sequence: string | null }> {
-  if (!metadataMeta) return []
+function fetchSeries(metadataMeta: XmlNode[]): Array<{ name: string; sequence: string | null }> {
   const result: Array<{ name: string; sequence: string | null }> = []
   for (let i = 0; i < metadataMeta.length; i++) {
     if (metadataMeta[i]!.$?.name === 'calibre:series' && metadataMeta[i]!.$.content?.trim()) {
@@ -150,32 +149,30 @@ function stripPrefix(str: string): string {
   return str.split(':').pop()!
 }
 
+/** The child elements with this local name, whatever their prefixes: each may use another one for the same namespace. */
+export const childrenNamed = (node: XmlNode, name: string): XmlNode[] =>
+  Object.keys(node)
+    .filter((key) => stripPrefix(key) === name)
+    .flatMap((key) => node[key])
+
 /** Legacy `parseOpfMetadataJson`: `<package>` or `<ns0:package>` parsed by xml2js. Mutates `json` (`metadata.meta`), as legacy. */
 export function parseOpfMetadataJson(json: XmlNode): OpfMetadata | null {
   const packageKey = Object.keys(json).find((key) => stripPrefix(key) === 'package')
   if (!packageKey) return null
-  const prefix = packageKey.split(':').shift()
-  let metadata = prefix ? json[packageKey][`${prefix}:metadata`] || json[packageKey].metadata : json[packageKey].metadata
-  if (!metadata) return null
-  if (Array.isArray(metadata)) {
-    if (!metadata.length) return null
-    metadata = metadata[0]
-  }
+  let [metadata] = childrenNamed(json[packageKey], 'metadata')
+  if (metadata === undefined) return null
   if (typeof metadata !== 'object') metadata = {} // `<metadata/>` parses to a string
 
-  const metadataMeta: XmlNode[] | undefined = prefix ? metadata[`${prefix}:meta`] || metadata.meta : metadata.meta
-
+  const metadataMeta = childrenNamed(metadata, 'meta')
   metadata.meta = Object.create(null) // keyed by names from the file
-  if (metadataMeta?.length) {
-    metadataMeta.forEach((meta) => {
-      if (meta?.['$']?.name) {
-        metadata.meta[meta['$'].name] = [meta['$'].content || '']
-      } else if (meta?.['$']?.refines) {
-        // https://www.w3.org/TR/epub-33/#sec-meta-elem
-        if (!metadata.meta.refines) metadata.meta.refines = []
-        metadata.meta.refines.push({ value: meta._, refines: meta['$'].refines, property: meta['$'].property })
-      }
-    })
+  for (const meta of metadataMeta) {
+    if (meta?.['$']?.name) {
+      metadata.meta[meta['$'].name] = [meta['$'].content || '']
+    } else if (meta?.['$']?.refines) {
+      // https://www.w3.org/TR/epub-33/#sec-meta-elem
+      if (!metadata.meta.refines) metadata.meta.refines = []
+      metadata.meta.refines.push({ value: meta._, refines: meta['$'].refines, property: meta['$'].property })
+    }
   }
   const creators = parseCreators(metadata)
   const authors = (fetchCreators(creators, 'aut') || []).map((au) => au?.trim()).filter((au) => au)

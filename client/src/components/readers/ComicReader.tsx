@@ -20,7 +20,7 @@ const MIN_SCALE = 10
 // Legacy used the unprefixed `/libarchive/worker-bundle.js` (the server rewrote it); here under the base path.
 Archive.init({ workerUrl: routerBasePath + '/libarchive/worker-bundle.js' })
 
-/** Vue's `{{ }}`: a nested value (single-line XML) shows as indented JSON, not `[object Object]`. */
+/** Vue's `{{ }}`: a nested value shows as indented JSON, not `[object Object]`. */
 const metadataText = (v: XmlJson[string] | undefined) => (typeof v === 'object' && v ? JSON.stringify(v, null, 2) : (v ?? ''))
 
 // One fixed locale: the saved page number must mean the same page in every browser.

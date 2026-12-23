@@ -62,7 +62,7 @@ export const cases: ContractCase[] = [
   post('opml parse of empty text (400)', '/api/podcasts/opml/parse', 'admin', { opmlText: '' }),
   post('opml parse as user (403)', '/api/podcasts/opml/parse', 'user', { opmlText: OPML_TEXT }),
 
-  // --- POST /podcasts/opml/create: the checks; the admin success needs Plan 3's podcast manager (pending/plan3/podcasts.ts) ---
+  // --- POST /podcasts/opml/create: the checks; the admin success is in p3-podcasts-downloads.ts ---
   post('opml create as user (403)', '/api/podcasts/opml/create', 'user', { feeds: ['https://example.com/a.xml'], libraryId: podcastsLibrary, folderId: podcastsFolder }),
   post('opml create without feeds (400)', '/api/podcasts/opml/create', 'admin', { libraryId: podcastsLibrary, folderId: podcastsFolder }),
   post('opml create with empty feeds (400)', '/api/podcasts/opml/create', 'admin', { feeds: [], libraryId: podcastsLibrary, folderId: podcastsFolder }),

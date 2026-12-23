@@ -42,8 +42,9 @@ export interface ItemsArea extends AreaBag {
   /**
    * `CoverManager.downloadCoverFromUrlNew(url, item.id, item.isFile ? null : item.path)`; with `forceLibraryItemFolder` (A6's create)
    * `downloadCoverFromUrlNew(url, item.id, item.path, true)`: the item folder even when `storeCoverWithItem` is off.
+   * Aborting `signal` ends the download with an error and leaves no file of it.
    */
-  uploadCoverFromUrl(item: LibraryItemExpanded, url: string, forceLibraryItemFolder?: boolean): Promise<CoverResult>
+  uploadCoverFromUrl(item: LibraryItemExpanded, url: string, forceLibraryItemFolder?: boolean, signal?: AbortSignal): Promise<CoverResult>
   /** `AuthorFinder.saveAuthorImage(author.id, url)`, SSRF-guarded: the saved path or the download error text. Used by A7. */
   saveAuthorImage(author: AuthorRow, url: string): Promise<{ path: string } | { error: string }>
 }
@@ -73,7 +74,7 @@ export function createItemsArea(base: BaseDeps): ItemsArea {
     checkRemoveAuthorsWithNoBooks: (authorIds) => deleter.checkRemoveAuthorsWithNoBooks(authorIds),
     purgeCoverCache: (libraryItemId) => cache.purgeCoverCache(libraryItemId),
     purgeImageCache: (authorId) => cache.purgeImageCache(authorId),
-    uploadCoverFromUrl: (item, url, forceLibraryItemFolder = false) => covers.uploadCoverFromUrl(item, url, forceLibraryItemFolder),
+    uploadCoverFromUrl: (item, url, forceLibraryItemFolder, signal) => covers.uploadCoverFromUrl(item, url, forceLibraryItemFolder, signal),
     saveAuthorImage: (author, url) => authorService.saveAuthorImage(author, url),
     // Legacy `CacheManager.init` creates the cache folders at startup.
     init: () => cache.ensureCachePaths()

@@ -85,7 +85,10 @@ const TAG_SOURCES = [
   ['tagMusicBrainzTrackId', 'file_tag_musicbrainz_trackid'],
   ['tagMusicBrainzAlbumId', 'file_tag_musicbrainz_albumid'],
   ['tagMusicBrainzAlbumArtistId', 'file_tag_musicbrainz_albumartistid'],
-  ['tagMusicBrainzArtistId', 'file_tag_musicbrainz_artistid']
+  ['tagMusicBrainzArtistId', 'file_tag_musicbrainz_artistid'],
+  // Not in legacy (upstream #5250)
+  ['tagItunesAdvisory', 'file_tag_itunesadvisory'],
+  ['tagAbridged', 'file_tag_abridged']
 ] as const
 
 export type AudioMetaTagKey = (typeof TAG_SOURCES)[number][0]

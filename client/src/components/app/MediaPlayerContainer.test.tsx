@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LibraryItem } from '@/api/types/library-item'
 import type { PlaySession } from '@/api/types/player'
@@ -27,6 +28,7 @@ const session = (id: string, duration = 1000): PlaySession => ({ id: `sess-${id}
 
 let media: ReturnType<typeof installFakeMedia>
 let requests: string[]
+let answer: { promise: Promise<void>; resolve: () => void }
 const items = new Map<string, LibraryItem>()
 
 function Harness() {
@@ -260,6 +262,64 @@ describe('MediaPlayerContainer', () => {
     expect(mediaSession.playbackState).toBe('paused')
     vi.unstubAllGlobals()
     Reflect.deleteProperty(navigator, 'mediaSession')
+  })
+
+  describe('unmounted while playing', () => {
+    async function unmountPlaying(beforeUnmount: () => void = () => {}) {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      const { unmount } = renderWithProviders(
+        <StrictMode>
+          <Harness />
+        </StrictMode>
+      )
+      await playItem('li1')
+      const audio = media.audio()
+      expect(audio.paused).toBe(false)
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+      beforeUnmount()
+      requests = []
+      unmount()
+      const position = vi.spyOn(HTMLMediaElement.prototype, 'currentTime', 'get').mockClear() // the fake's spy
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(position).not.toHaveBeenCalled()
+      expect(audio.paused).toBe(true)
+      expect(document.getElementById('audio-player')).toBeNull()
+      expect(usePlayerStore.getState()).toMatchObject({ streamLibraryItem: null, playbackSessionId: null, isPlaying: false })
+    }
+
+    it('signed in (the error screen): stops, and closes the session once', async () => {
+      await unmountPlaying()
+      await vi.waitFor(() => expect(requests).toEqual([`POST ${apiPath('/api/session/sess-li1/close')}`]))
+    })
+
+    it('logged out or expired: stops without a request', async () => {
+      await unmountPlaying(() => localStorage.removeItem('token'))
+      expect(requests).toEqual([])
+    })
+
+    it.each([
+      ['item', http.get(apiPath('/api/items/:id'), async () => (await answer.promise, HttpResponse.json(items.get('li1'))))],
+      ['session', http.post(apiPath('/api/items/:id/play'), async () => (await answer.promise, HttpResponse.json(session('li1'))))]
+    ])('the %s that arrives later starts nothing', async (_name, handler) => {
+      let resolve = () => {}
+      answer = { promise: new Promise<void>((r) => (resolve = r)), resolve: () => resolve() }
+      const error = vi.spyOn(console, 'error')
+      server.use(handler)
+      const asked = vi.fn()
+      server.events.on('request:start', asked)
+      const { unmount } = renderWithProviders(<Harness />)
+      await screen.findByTestId('harness')
+      act(() => bus.emit('play-item', { libraryItemId: 'li1' }))
+      await waitFor(() => expect(asked).toHaveBeenCalledTimes(_name === 'item' ? 1 : 2))
+      unmount()
+      answer.resolve()
+      await new Promise((r) => setTimeout(r, 50))
+      server.events.removeAllListeners()
+      expect(document.getElementById('audio-player')).toBeNull()
+      expect(media.play).not.toHaveBeenCalled()
+      expect(usePlayerStore.getState()).toMatchObject({ streamLibraryItem: null, playbackSessionId: null })
+      expect(error).not.toHaveBeenCalled()
+    })
   })
 
   it('shows one persistent toast after 4 failed syncs', async () => {

@@ -14,7 +14,7 @@ const actors: Actor[] = ['root', 'admin', 'user', 'restricted', 'guest', 'tagged
 const get = (name: string, urlPath: string, as: Actor): ContractCase => ({ name: `podcasts: ${name}`, method: 'GET', path: urlPath, as })
 const post = (name: string, urlPath: string, as: Actor, body?: unknown): ContractCase => ({ name: `podcasts: ${name}`, method: 'POST', path: urlPath, as, ...(body === undefined ? {} : { body }) })
 
-// Success paths elsewhere: download-episodes (Plan 3's queue) in pending/plan3/podcasts.ts.
+// Success paths elsewhere: download-episodes (Plan 3's queue) in p3-podcasts-downloads.ts.
 export const cases: ContractCase[] = [
   // --- GET /podcasts/:id/checknew: the podcast middleware, admin only, then the feed URL (the fixture podcast has none: 400) ---
   ...actors.map((as) => get(`checknew without a feed URL as ${as}`, `/api/podcasts/${podcastItem}/checknew`, as)),
@@ -46,8 +46,8 @@ export const cases: ContractCase[] = [
 // Legacy hands the new episodes to its download queue (not observable over HTTP; the port call is pinned in
 // server/test/podcasts/check-new.test.ts) and writes `lastEpisodeCheck` and both `updatedAt`s at request time. The fixture podcast's
 // episodes have no guid or enclosure URL, so every dated stub episode is new; the undated one never is. `local-feed.xml` keeps the
-// enclosures on the stub, where they 404: legacy's queued downloads fail after the answer without writing to the DB, and the
-// rewrite queues nothing until Plan 3, so the snapshot is the same whenever it is taken.
+// enclosures on the stub, where they 404: the queued downloads of both servers fail after the answer without writing to the DB, so the
+// snapshot is the same whenever it is taken.
 const checkNew = (name: string, query: string): ContractCase => ({
   ...get(`checknew ${name}`, `/api/podcasts/${podcastItem}/checknew${query}`, 'admin'),
   env: { SSRF_REQUEST_FILTER_WHITELIST: '127.0.0.1' },

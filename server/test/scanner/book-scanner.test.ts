@@ -70,6 +70,27 @@ describe('scanNewBookLibraryItem', () => {
     expect(s.deps.filterData.get(s.libraryId)).toMatchObject({ authors: [{ name: 'Ann' }], series: [{ name: 'Saga' }], narrators: ['Reader'], genres: ['G'], tags: ['T'], publishers: ['P'], languages: ['en'], publishedDecades: ['1980'] })
   })
 
+  // Upstream #5250 (porting/scanner.md).
+  test.each([
+    ['the saved metadata.json wins by default', undefined, false],
+    ['the tags win when they come last', ['folderStructure', 'absMetadata', 'audioMetatags'], true]
+  ])('explicit and abridged tags: a new book has them; on a file changed later, %s', async (_name, metadataPrecedence, expected) => {
+    const s = await setup({}, metadataPrecedence && { metadataPrecedence })
+    const tagged = join(mkdtempSync(join(root, 'tagged-')), 'a.mp3')
+    expect((await s.deps.media.ffmpeg(['-i', join(MEDIA, 'tiny.mp3'), '-metadata', 'ITUNESADVISORY=1', '-metadata', 'ABRIDGED=yes', tagged])).code).toBe(0)
+    const bytes = readFileSync(tagged)
+    s.put('New/01.mp3', bytes)
+    await s.add('New')
+    expect(await s.book('New')).toMatchObject({ explicit: true, abridged: true })
+
+    s.putMedia('Old/01.mp3')
+    await s.add('Old')
+    expect(await s.book('Old')).toMatchObject({ explicit: false, abridged: false })
+    s.put('Old/01.mp3', bytes)
+    await s.rescan('Old')
+    expect(await s.book('Old')).toMatchObject({ explicit: expected, abridged: expected, audioFiles: [{ metaTags: { tagItunesAdvisory: '1', tagAbridged: 'yes' } }] })
+  })
+
   test('audiobooksOnly: an ebook alone is ignored, next to audio it is supplementary', async () => {
     const s = await setup({}, { audiobooksOnly: true })
     s.putMedia('Both/01.mp3')

@@ -28,6 +28,9 @@ test('non-string -> false', () => {
 test('sanitizeSlug', () => {
   expect(sanitizeSlug('  Héllo Wörld: A.B/C_d  ')).toBe('hello-world-a-b-c_d')
   expect(sanitizeSlug('')).toBe('')
+  // Legacy's class ` -_` is a range that lets these through, and `?`, `#` or `%` in a slug breaks the feed's address.
+  expect(sanitizeSlug('a?b#c%20d&e=f<g>"h\\i[j]')).toBe('abc20defghij')
+  expect(sanitizeSlug('v1.2.3 (new)')).toBe('v1-2-3-new')
 })
 
 // P4-R11: changelog HTML (marked output of GitHub release notes) is sanitized before it is injected.

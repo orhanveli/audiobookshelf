@@ -76,17 +76,24 @@ export const PODCAST_FEED_XML = `<?xml version="1.0" encoding="UTF-8"?>
 
 // Remote cover for `POST /api/podcasts` with `media.metadata.imageUrl` (CoverManager.downloadCoverFromUrlNew).
 const coverJpg = readFileSync(path.resolve(import.meta.dir, '../fixtures/media/books/Author Two/Book Solo/cover.jpg'))
-// Episode audio for the pending `download-episodes` success case (contract/cases/pending/plan3/podcasts.ts).
+// Episode audio for the downloads that succeed (contract/sockets/podcasts.ts, contract/cases/p3-podcasts-downloads.ts).
 const episodeMp3 = readFileSync(path.resolve(import.meta.dir, '../fixtures/media/podcasts/Fixture Podcast/ep1.mp3'))
 
 export const routes = {
   'GET /podcasts/feed.xml': () => new Response(PODCAST_FEED_XML, { headers: { 'content-type': 'application/rss+xml; charset=utf-8' } }),
   // The same feed with its enclosures on the stub (no route there: 404), for checknew, whose queued downloads must not leave the stub.
   'GET /podcasts/local-feed.xml': (req: Request) => new Response(PODCAST_FEED_XML.replaceAll('https://example.com/stub/', new URL('/podcasts/missing/', req.url).href), { headers: { 'content-type': 'application/rss+xml; charset=utf-8' } }),
+  // The same feed with its cover on the stub, for an OPML import (contract/sockets/podcasts.ts).
+  'GET /podcasts/cover-feed.xml': (req: Request) => new Response(PODCAST_FEED_XML.replace('https://example.com/stub/cover.jpg', new URL('/podcasts/cover.jpg', req.url).href), { headers: { 'content-type': 'application/rss+xml; charset=utf-8' } }),
   // A body that is not RSS: legacy parses it, finds no `rss` root and answers 404.
   'GET /podcasts/not-rss.xml': () => new Response('<html><body>Not a feed</body></html>', { headers: { 'content-type': 'text/html' } }),
   // A failed feed request: axios rejects any non-2xx status.
   'GET /podcasts/error.xml': () => new Response('boom', { status: 500 }),
   'GET /podcasts/cover.jpg': () => new Response(coverJpg, { headers: { 'content-type': 'image/jpeg' } }),
-  'GET /podcasts/episode.mp3': () => new Response(episodeMp3, { headers: { 'content-type': 'audio/mpeg' } })
+  'GET /podcasts/episode.mp3': () => new Response(episodeMp3, { headers: { 'content-type': 'audio/mpeg' } }),
+  // Keeps a download running long enough to queue another one and clear the queue (contract/sockets/podcasts.ts).
+  'GET /podcasts/slow-episode.mp3': async () => {
+    await Bun.sleep(1500)
+    return new Response(episodeMp3, { headers: { 'content-type': 'audio/mpeg' } })
+  }
 }

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { LibraryFileObject } from '../db/json-types'
 import { pathExists } from '../lib/legacy-utils'
 import { LogLevel } from '../lib/logger'
-import { readTextFile } from './file-utils'
+import { readNfoFile, readTextFile } from './file-utils'
 import type { LibraryItemScanData } from './library-item-scan-data'
 import { parseAbMetadataJson } from './parsers/abmetadata'
 import { parseNfoMetadata } from './parsers/nfo'
@@ -58,7 +58,7 @@ export async function scanBookOpfFile(opfFile: LibraryFileObject, bookMetadata: 
 }
 
 export async function scanBookNfoFile(nfoFile: LibraryFileObject, bookMetadata: BookScanMetadata): Promise<void> {
-  const nfoMetadata = parseNfoMetadata(await readTextFile(nfoFile.metadata.path))
+  const nfoMetadata = parseNfoMetadata(await readNfoFile(nfoFile.metadata.path))
   if (!nfoMetadata) return
   const { series, sequence, ...found } = nfoMetadata
   applyBookMetadata(bookMetadata, { ...found, series: series ? [{ name: series, sequence: sequence || null }] : [] })

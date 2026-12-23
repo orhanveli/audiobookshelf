@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { eq } from 'drizzle-orm'
-import { devices, mediaProgresses, playbackSessions } from '../../src/db/schema'
+import { devices, mediaProgresses, playbackSessions, users } from '../../src/db/schema'
 import { BASE, FIXTURE_DB, login, logPrefix, logs, makeApp, post, useTempDir } from '../auth/helpers'
 import { recordingPorts } from '../helpers/recording-ports'
 
@@ -43,6 +43,17 @@ describe('PlaybackSessionService (legacy PlaybackSessionManager)', () => {
     const session = await start({ ...play, deviceInfo: { deviceId: 'another-device', model: 'Pixel', sdkVersion: 34 } })
     const [row] = await deps.db.select().from(devices).where(eq(devices.id, session.deviceInfo.id))
     expect(row).toMatchObject({ deviceId: 'another-device', clientName: 'Abs Android', deviceName: 'Unknown Pixel', deviceVersion: '34', userId, extraData: { model: 'Pixel' } })
+  })
+
+  test('GET /session/:id gives the item only while the user may open it (legacy never checks)', async () => {
+    const { app, deps, auth, start } = await setup()
+    const { id } = await start()
+    const get = async () => (await (await app.request(`${BASE}/api/session/${id}`, { headers: auth })).json()) as { id: string; libraryItem: { id: string } | null }
+    const before = await get()
+    expect(before.libraryItem!.id).toBe(solo)
+    const user = (await deps.db.select().from(users).where(eq(users.id, userId)))[0]!
+    await deps.db.update(users).set({ permissions: { ...user.permissions!, accessExplicitContent: false } }).where(eq(users.id, userId)) // Book Solo is explicit
+    expect(await get()).toEqual({ ...before, libraryItem: null }) // the user's own session stays
   })
 
   test('sync saves the session and emits user_item_progress_updated to the user', async () => {

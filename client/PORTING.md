@@ -432,7 +432,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 
 | Where | Legacy | Here | Why |
 | --- | --- | --- | --- |
-| Logout while media plays (`pages/account.tsx`, `components/app/MediaPlayerContainer.tsx`) | `logout()` neither closes the player (`MediaPlayerContainer.vue` `beforeDestroy` never closes its handler) nor clears the store: on `/login` the audio keeps playing and syncing with the in-memory token, and Back re-enters the app | Same | Legacy bug kept (parity) |
+| Player when the layout goes away: logout, expired login, error screen (`components/app/MediaPlayerContainer.tsx`, `players/**`) | `logout()` neither closes the player (`MediaPlayerContainer.vue` `beforeDestroy` never closes its handler) nor clears the store: on `/login` the audio keeps playing and syncing with the in-memory token, and Back re-enters the app | The player stops and the player store is emptied. With a valid login (error screen) the playback session is closed as by the close button; after a logout or an expired login no request is sent, so up to 10 s of listening since the last sync (20 s before the first) is not saved. An item, session or stream reset that arrives later starts nothing; such a session is closed on the server while the login is valid | Fixed: the interval, the audio and the sync ran on without a player on screen |
 | Tooltip text from i18n strings (every `<Tooltip html text={strings.…}>`) | `ui/Tooltip.vue` used `innerHTML` unless `plaintext` was set (5 callers, all user or server data) | `html` on every caller whose text is an i18n string, so help texts with `<br>` break lines; titles, dates, errors and other data stay plain text (P4-R7). The quick-match tooltip escapes the provider it interpolates | Same look; no user data rendered as HTML (P4-R45) |
 | OIDC `?accessToken=` (`lib/oidc-token.ts`) | `login.vue` stored it and removed it from the URL on mount | Stored and removed in `main.tsx` before `createRoot`; the login page and route no longer read it | The documented "before anything else runs" holds (P4-R47) |
 | Login error text (`pages/login.tsx`) | `error.response.data \|\| 'Unknown Error'`, whatever its type | `apiErrorText(error, 'Unknown Error')`: a non-string body shows `Unknown Error` (it showed `[object Object]`) | One shared error-text helper (final review M2) |
@@ -449,6 +449,15 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | `components/app/Appbar.tsx` batch download (upstream #5673) | Offered to admins only, whatever their download permission | Offered to every user with the download permission, which is what the server checks | Users with the permission had no way to use it |
 | `pages/config/sessions.tsx` user filter (upstream #5766) | Filters the closed sessions only | Also filters the open sessions, and hides open share sessions, which belong to no user | Other users' sessions showed under a filtered user |
 | `modals/item/tabs/Match.tsx` subtitle row (upstream #5770) | Only when the result has a subtitle | Always for books; empty and unticked when the result has none. An empty value is never sent, and this tick is not saved with the other choices | A subtitle inside the matched title could not be moved over |
+
+### Plan 3 task U3: security fixes in the client
+
+| Where | Legacy | Here | Why |
+| --- | --- | --- | --- |
+| `lib/redirect-uri.ts`, `pages/config/authentication.tsx` (upstream #5717) | The pattern refuses `com.example.app:/path` and a `.`, `+` or `-` in the scheme, accepts `javascript://x`, and backtracks exponentially | The server's pattern: accepts the private-use form, refuses schemes that run script or read local data | An administrator had to allow every address with `*` |
+| `lib/xml.ts` (ComicInfo.xml in the comic reader) | A pattern that backtracks exponentially: a file of a few dozen characters hangs the tab. XML on one line shows as one field `ComicInfo` with JSON; a text of several lines is missing; `&amp;` shows as written; broken XML shows what the pattern finds | `DOMParser`: the fields under the root element, however the file is written, with their text decoded. XML that is not well-formed shows no fields | The author of a comic writes this file |
+| `lib/sanitize.ts` `sanitizeSlug` (RSS feed slug) | `[^a-z0-9 -_]` is a range, so `?`, `#`, `%`, `&` and others stay in the slug; only the first `.` becomes `-` | Only letters, digits, `-` and `_`; every `.` becomes `-` | A feed address with `?` or `#` in the slug does not open. An open feed keeps its slug |
+| `covers/PreviewCover.tsx` open-in-new-tab link | Links to whatever a metadata provider returned as the cover | Only to `http(s)://` addresses | A `javascript:` address from a provider must not become a link (React blocks it too) |
 
 ## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
 
