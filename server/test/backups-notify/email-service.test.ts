@@ -58,6 +58,8 @@ test('sendTest sends to testAddress, else fromAddress', async () => {
     { from: 'abs@example.com', to: ['test@example.com'] },
     { from: 'abs@example.com', to: ['abs@example.com'] }
   ])
+  // Each mail logs in twice: once for the connection check, once for the send.
+  expect(server.logins).toEqual(Array(4).fill({ user: 'u', pass: 'p' }))
   expect(server.messages[0]!.data).toContain('\r\nSubject: Test email from Audiobookshelf\r\n')
   expect(server.messages[0]!.data.split('\r\n\r\n')[1]!.trim()).toBe('Success!')
   expect(logs.info).toHaveBeenCalledWith(logPrefix('INFO'), '[EmailManager] Sending test email')

@@ -5,13 +5,27 @@ export interface SmtpMessage {
   data: string
 }
 
-type Session = { buffer: string; mode: 'command' | 'data' | 'auth-plain' | 'auth-user' | 'auth-pass'; from: string; to: string[]; lines: string[] }
+export interface SmtpLogin {
+  user: string
+  pass: string
+}
 
+type Session = { buffer: string; mode: 'command' | 'data' | 'auth-plain' | 'auth-user' | 'auth-pass'; from: string; to: string[]; lines: string[]; user: string }
+
+const decode = (base64: string) => Buffer.from(base64, 'base64').toString()
 const address = (line: string) => /<([^>]*)>/.exec(line)?.[1] ?? ''
 
-/** A plain SMTP server on 127.0.0.1: no STARTTLS, any credentials pass, accepted mails land in `messages`. `failData` refuses every mail after DATA. */
-export async function startFakeSmtp(opts: { failData?: boolean } = {}): Promise<{ port: number; messages: SmtpMessage[]; stop(): Promise<void> }> {
+/** A plain SMTP server on 127.0.0.1: no STARTTLS, any credentials pass and land decoded in `logins`, accepted mails in `messages`. `failData` refuses every mail after DATA. */
+export async function startFakeSmtp(opts: { failData?: boolean } = {}): Promise<{ port: number; messages: SmtpMessage[]; logins: SmtpLogin[]; stop(): Promise<void> }> {
   const messages: SmtpMessage[] = []
+  const logins: SmtpLogin[] = []
+
+  /** AUTH PLAIN: base64 of `<authzid>\0<user>\0<pass>`. */
+  const plain = (base64: string): string => {
+    const [, user = '', pass = ''] = decode(base64).split('\0')
+    logins.push({ user, pass })
+    return '235 Authenticated'
+  }
 
   const reply = (s: Session, line: string): string => {
     if (s.mode === 'data') {
@@ -25,12 +39,18 @@ export async function startFakeSmtp(opts: { failData?: boolean } = {}): Promise<
       return '250 OK'
     }
     if (s.mode === 'auth-user') {
+      s.user = decode(line)
       s.mode = 'auth-pass'
       return '334 UGFzc3dvcmQ6'
     }
-    if (s.mode !== 'command') {
+    if (s.mode === 'auth-pass') {
       s.mode = 'command'
+      logins.push({ user: s.user, pass: decode(line) })
       return '235 Authenticated'
+    }
+    if (s.mode === 'auth-plain') {
+      s.mode = 'command'
+      return plain(line)
     }
     const command = line.toUpperCase()
     if (command.startsWith('EHLO')) return '250-fake\r\n250 AUTH PLAIN LOGIN'
@@ -38,7 +58,7 @@ export async function startFakeSmtp(opts: { failData?: boolean } = {}): Promise<
       s.mode = 'auth-plain'
       return '334 '
     }
-    if (command.startsWith('AUTH PLAIN ')) return '235 Authenticated'
+    if (command.startsWith('AUTH PLAIN ')) return plain(line.slice('AUTH PLAIN '.length))
     if (command === 'AUTH LOGIN') {
       s.mode = 'auth-user'
       return '334 VXNlcm5hbWU6'
@@ -66,7 +86,7 @@ export async function startFakeSmtp(opts: { failData?: boolean } = {}): Promise<
     port: 0,
     socket: {
       open(socket) {
-        socket.data = { buffer: '', mode: 'command', from: '', to: [], lines: [] }
+        socket.data = { buffer: '', mode: 'command', from: '', to: [], lines: [], user: '' }
         socket.write('220 fake ESMTP\r\n')
       },
       data(socket, chunk) {
@@ -83,5 +103,5 @@ export async function startFakeSmtp(opts: { failData?: boolean } = {}): Promise<
       }
     }
   })
-  return { port: server.port, messages, stop: async () => server.stop(true) }
+  return { port: server.port, messages, logins, stop: async () => server.stop(true) }
 }
