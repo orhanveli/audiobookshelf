@@ -43,6 +43,8 @@ The index lists the restore line (legacy 2.38 backup on new, new backup on legac
 
 ### Task BN1: Notification service (`NotificationPort`)
 
+> **Plan note (after execution, 2026-12-16):** legacy won over this task's text twice. (1) The settings are read again after a send, so an admin edit made during the send survives, as with legacy's shared settings object. (2) The contract cases mask `lastFiredAt` with `dbMasks`, not with `allow`.
+
 **Files:**
 - Create: `server/src/backups-notify/notification-service.ts`, `server/test/backups-notify/notification-service.test.ts`, `contract/stubs/backups-notify.ts`, `contract/cases/p3-backups-notify-notifications.ts`, `contract/sockets/backups-notify.ts`, `server/porting/backups-notify.md`
 - Modify: `server/src/ports/real.ts` (`notifications` port line, `notifications` slot line), `contract/cases/pending/plan3/admin.ts` (remove the three `notifications: …` cases)
