@@ -72,11 +72,12 @@ describe('vendored watcher', () => {
     await until(() => seen('unlink', file))
   })
 
-  test('rename fires (from, to) for a renamed file within 2 s', async () => {
+  test('rename fires (from, to) for a renamed file, not unlink and add', async () => {
     const from = join(sub, 'existing.mp3')
     const to = join(sub, 'renamed.mp3')
     renameSync(from, to)
-    await until(() => seen('rename', from, to), 2000)
+    await until(() => seen('rename', from, to))
+    expect(events).toEqual([['rename', from, to]])
   })
 
   // Legacy passes `ignored`, which the library never reads (`porting/watcher-cron.md`).
@@ -94,7 +95,9 @@ describe('vendored watcher', () => {
   test('a folder created after start is watched', async () => {
     const dir = join(root, 'later')
     mkdirSync(dir)
-    await Bun.sleep(1000)
+    const marker = join(dir, 'marker.txt')
+    writeFileSync(marker, 'marker')
+    await watcherDelivers(watcher, [marker])
     const file = join(dir, 'new.mp3')
     writeFileSync(file, 'new')
     await until(() => seen('add', file))
@@ -103,7 +106,7 @@ describe('vendored watcher', () => {
   test('a renamed folder is still watched', async () => {
     const dir = join(root, 'renamed')
     renameSync(sub, dir)
-    await Bun.sleep(3000) // past `renameTimeout`, so the folder is re-watched under its new name
+    await watcherDelivers(watcher, [join(dir, 'existing.mp3')]) // the folder is watched again under its new name
     const file = join(dir, 'new.mp3')
     writeFileSync(file, 'new')
     await until(() => seen('add', file))
