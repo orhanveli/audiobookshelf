@@ -1,4 +1,4 @@
-// Plan 3 media tools (MT): m4b encode and metadata embed events.
+// Plan 3 media tools (MT): m4b encode, metadata embed and HLS stream events.
 import { Database } from 'bun:sqlite'
 import path from 'node:path'
 import type { ContractRequest, SocketCase } from '../src/types'
@@ -16,6 +16,10 @@ const watcherOff: ContractRequest = { method: 'PATCH', path: `/api/libraries/${l
 const taskEvents = ['task_started', 'track_started', 'track_finished', 'task_finished']
 /** The task's random uuid and its wall-clock times, at the task events' places in the transcript. */
 const taskValues = (started: number, finished: number) => [`/admin/${started}/args/0/id`, `/admin/${started}/args/0/startedAt`, `/admin/${finished}/args/0/id`, `/admin/${finished}/args/0/startedAt`, `/admin/${finished}/args/0/finishedAt`]
+
+// The session id is random; it is the stream's id and part of its paths.
+const streamId = (index: number) => [`/user/${index}/args/0/id`, `/user/${index}/args/0/playlistPath`, `/user/${index}/args/0/clientPlaylistUri`]
+const playTranscoded: ContractRequest = { method: 'POST', path: `/api/items/${bookSolo}/play`, as: 'user', body: { deviceInfo: { deviceId: 'contract-stream' }, mediaPlayer: 'html5' } }
 
 export const socketCases: SocketCase[] = [
   {
@@ -56,5 +60,22 @@ export const socketCases: SocketCase[] = [
     mutates: true,
     setup: [watcherOff],
     allow: [...taskValues(0, 6), ...taskValues(8, 11)]
+  },
+  {
+    // The second play closes the device's first session, and its stream, before it opens its own.
+    name: 'sockets: media-tools transcode stream',
+    clients: { user: { as: 'user' } },
+    steps: [
+      { connect: 'user' },
+      { client: 'user', waitFor: 'init' },
+      { http: playTranscoded },
+      { client: 'user', waitFor: 'stream_open', timeoutMs: 10_000 },
+      { http: playTranscoded },
+      { client: 'user', waitFor: 'stream_closed' },
+      { client: 'user', waitFor: 'stream_open', timeoutMs: 10_000 }
+    ],
+    record: { user: ['stream_open', 'stream_closed'] },
+    mutates: true,
+    allow: [...streamId(0), '/user/1/args/0', ...streamId(2)]
   }
 ]

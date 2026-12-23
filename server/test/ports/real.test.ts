@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from 'bun:test'
 import { idleService } from '../../src/background'
 import { FfmpegRunner } from '../../src/media/ffmpeg'
 import { MediaToolsService } from '../../src/media-tools/media-tools-service'
+import { TranscodeService } from '../../src/media-tools/transcode-service'
 import type { Plan3Ports } from '../../src/ports'
 import type { PortContext } from '../../src/ports/context'
 import * as noop from '../../src/ports/noop'
@@ -54,25 +55,30 @@ test('createPorts answers the SocketService as realtime, the TaskService as task
   expect(ports.watcher).toBeInstanceOf(WatcherService)
   expect(ports.cron).toBeInstanceOf(CronService)
   expect(ports.mediaTools).toBeInstanceOf(MediaToolsService)
+  expect(ports.transcode).toBeInstanceOf(TranscodeService)
   const queued = [{ libraryItemId: 'x' }]
   spies.push(spyOn(ports.mediaTools as MediaToolsService, 'queuedTaskData').mockReturnValue(queued))
   expect(ports.tasks.queuedEmbedMetadata()).toBe(queued)
-  const others = ['scan', 'podcastDownloads', 'transcode', 'backups', 'notifications', 'email'] as const
-  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', 'watcher', 'cron', 'mediaTools', ...others].sort())
+  const others = ['scan', 'podcastDownloads', 'backups', 'notifications', 'email'] as const
+  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', 'watcher', 'cron', 'mediaTools', 'transcode', ...others].sort())
   for (const port of others) expect(ports[port]).toBe(noop![port])
   // No `opts.ports`: the composed deps carry the real ports.
   expect(deps.ports).toBe(ports)
 })
 
-test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService, watcher and cron with their ports and every other slot with idleService', async () => {
+test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService, watcher and cron with their ports, streams with the orphan clean-up and every other slot with idleService', async () => {
   const { deps, created } = await composeObserved()
   const { background, ports, sockets } = created!
   expect(background.binaries).toBeInstanceOf(FfmpegRunner)
   expect(background.sockets).toBe(sockets)
   expect<unknown>(background.watcher).toBe(ports.watcher)
   expect<unknown>(background.cron).toBe(ports.cron)
-  const idle = ['streams', 'backups', 'scan', 'downloads', 'mediaTools', 'notifications'] as const
-  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', 'watcher', 'cron', ...idle].sort())
+  const orphans = spyOn(ports.transcode as TranscodeService, 'removeOrphanStreams').mockResolvedValue()
+  spies.push(orphans)
+  await background.streams.start()
+  expect(orphans).toHaveBeenCalledTimes(1)
+  const idle = ['backups', 'scan', 'downloads', 'mediaTools', 'notifications'] as const
+  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', 'watcher', 'cron', 'streams', ...idle].sort())
   for (const slot of idle) expect(background[slot]).toBe(idleService)
   expect(deps.background).toBe(background)
   expect<unknown>(deps.media).toBe(background.binaries)

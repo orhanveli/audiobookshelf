@@ -1,8 +1,9 @@
-// Legacy utils/ffmpegHelpers.js: `escapeSingleQuotes`, `writeConcatFile` (:10-49), `addCoverAndMetadataToFile` (:302-394), `mergeAudioFiles` (:447-520).
+// Legacy utils/ffmpegHelpers.js: `escapeSingleQuotes`, `writeConcatFile` (:10-49), `addCoverAndMetadataToFile` (:302-394), `mergeAudioFiles` (:447-520); objects/Stream.js: the arguments of `start` (:254-325).
 // fluent-ffmpeg is not ported: each argument list is the one legacy's fluent command builds (`_getArguments()`), pinned by tests.
 import { rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { logger } from '../lib/logger'
+import { AUDIO_MIME_TYPES } from '../lib/mime'
 import { extractError, type FfmpegResult, type FfmpegRunner, type FfmpegRunOptions } from '../media/ffmpeg'
 import type { EncodeOptions } from './encode-options'
 import { freePath, replaceOriginal } from './original-files'
@@ -93,14 +94,15 @@ export function fluentErrorMessage(result: FfmpegResult, stderrLines: string[]):
 
 const FLUENT_STDERR_LINES = 100 // fluent's default `stdoutLines`, which also sizes its stderr ring
 
-/** Runs ffmpeg keeping the stderr lines fluent hands to its 'end' and 'error' events. */
-async function runWithStderr(runner: FfmpegRunner, args: string[], opts: Omit<FfmpegRunOptions, 'onStderrLine'>): Promise<{ result: FfmpegResult; stderr: string[] }> {
+/** Runs ffmpeg keeping the stderr lines fluent hands to its 'end' and 'error' events; `onLine` also gets each one. */
+export async function runWithStderr(runner: FfmpegRunner, args: string[], opts: Omit<FfmpegRunOptions, 'onStderrLine'>, onLine?: (line: string) => void): Promise<{ result: FfmpegResult; stderr: string[] }> {
   const stderr: string[] = []
   const result = await runner.ffmpeg(args, {
     ...opts,
     onStderrLine: (line) => {
       stderr.push(line)
       if (stderr.length > FLUENT_STDERR_LINES) stderr.shift()
+      onLine?.(line)
     }
   })
   return { result, stderr }
@@ -108,6 +110,8 @@ async function runWithStderr(runner: FfmpegRunner, args: string[], opts: Omit<Ff
 
 // ffmpeg 5 and 6.0 (which adds a `[out#0/mp4 @ 0x...] ` prefix) exit with code 0 when the disk fills up while it finishes the output: only these stderr lines tell that the file is cut off.
 const WRITE_FAILED = /^(\[[^\]]*\] )?(Error writing trailer|Error closing file|av_interleaved_write_frame\(\): )/
+/** The stderr line that tells the output is cut off, or null. */
+export const writeFailure = (stderr: string[]): string | null => stderr.find((line) => WRITE_FAILED.test(line)) ?? null
 
 /**
  * Legacy `addCoverAndMetadataToFile`: write a temp file next to the original, then put it in the original's place. The original is only ever
@@ -136,7 +140,7 @@ export async function embedFile(runner: FfmpegRunner, input: EmbedInput, duratio
     throw error
   }
 
-  const message = fluentErrorMessage(result, stderr) ?? stderr.find((line) => WRITE_FAILED.test(line))
+  const message = fluentErrorMessage(result, stderr) ?? writeFailure(stderr)
   if (result.killed) {
     logger.info(`[ffmpegHelpers] addCoverAndMetadataToFile Killed by User`)
     await removeTemp(tempFilePath)
@@ -225,4 +229,43 @@ export async function mergeAudioFiles(runner: FfmpegRunner, tracks: MergeTrack[]
   logger.debug('[ffmpegHelpers] ffmpeg stdout:', '')
   logger.debug('[ffmpegHelpers] ffmpeg stderr:', stderr.join('\n'))
   logger.debug(`[ffmpegHelpers] Audio Files Merged Successfully`)
+}
+
+const MIME_TYPES_TO_FORCE_AAC = ['FLAC', 'OPUS', 'WMA', 'AIFF', 'WEBM', 'WEBMA', 'AWB', 'CAF'].map((format) => AUDIO_MIME_TYPES[format]!)
+const CODECS_TO_FORCE_AAC = ['alac', 'ac3', 'eac3', 'opus']
+
+/** Whether a stream's audio is copied or encoded, by its first track (legacy `Stream.mimeTypesToForceAAC`, `codecsToForceAAC`). */
+export const streamAudioCodec = (forceAAC: boolean, mimeType: string | null, codec: string | null): 'copy' | 'aac' =>
+  forceAAC || MIME_TYPES_TO_FORCE_AAC.includes(mimeType ?? '') || CODECS_TO_FORCE_AAC.includes(codec ?? '') ? 'aac' : 'copy'
+
+export interface StreamArgsInput {
+  concatFilePath: string
+  /** Where the transcode begins, seconds into the book. */
+  adjustedStartTime: number
+  /** The start time of the concat list's first track. */
+  trackStartTime: number
+  isDev: boolean
+  audioCodec: 'copy' | 'aac'
+  firstTrack: { codec: string | null; bitRate: number | null; channels: number | null } | null
+  segmentStartNumber: number
+  streamPath: string
+  finalPlaylistPath: string
+}
+
+/** The arguments legacy's `Stream.start` fluent command runs. */
+export function streamArgs(input: StreamArgsInput): string[] {
+  const { adjustedStartTime, audioCodec, firstTrack } = input
+  // seek_timestamp: `-ss` is an actual timestamp, not offset by the start time of the file (https://github.com/advplyr/audiobookshelf/issues/116)
+  const args = ['-seek_timestamp', '1', '-f', 'concat', '-safe', '0']
+  if (adjustedStartTime > 0) {
+    // Issues using exact fractional seconds i.e. 29.49814 - changing to 29.5s
+    args.push('-ss', `${Math.round((adjustedStartTime - input.trackStartTime) * 10) / 10}s`, '-noaccurate_seek')
+  }
+  args.push('-i', input.concatFilePath, '-y', '-loglevel', input.isDev ? 'warning' : 'error', '-map', '0:a', '-c:a', audioCodec)
+  // ac3/eac3 needs the bitrate and channels to avoid ffmpeg errors
+  if (firstTrack && ['ac3', 'eac3'].includes(firstTrack.codec ?? '') && firstTrack.bitRate && firstTrack.channels) args.push('-b:a', String(firstTrack.bitRate), '-ac', String(firstTrack.channels))
+  args.push('-f', 'hls', '-copyts', '-avoid_negative_ts', 'make_non_negative', '-max_delay', '5000000', '-max_muxing_queue_size', '2048')
+  args.push('-hls_time', '6', '-hls_segment_type', 'mpegts', '-start_number', String(input.segmentStartNumber), '-hls_playlist_type', 'vod', '-hls_list_size', '0', '-hls_allow_cache', '0')
+  args.push('-hls_segment_filename', join(input.streamPath, 'output-%d.ts'), input.finalPlaylistPath)
+  return args
 }

@@ -1,6 +1,7 @@
 import { type BackgroundServices, idleService } from '../background'
 import { FfmpegRunner } from '../media/ffmpeg'
 import { MediaToolsService } from '../media-tools/media-tools-service'
+import { TranscodeService } from '../media-tools/transcode-service'
 import type { Plan3Ports } from '../ports'
 import { SocketService } from '../realtime/socket-service'
 import { TaskService } from '../realtime/task-service'
@@ -17,6 +18,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
   const tasks = new TaskService(ctx)
   const mediaTools = new MediaToolsService(ctx)
   tasks.useQueuedEmbedMetadata(() => mediaTools.queuedTaskData())
+  const transcode = new TranscodeService(ctx)
   const watcher = new WatcherService(ctx)
   const cron = new CronService(ctx)
   const ports: Plan3Ports = {
@@ -32,7 +34,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // cron: WC replaces
     podcastDownloads: noop.podcastDownloads,
     // podcastDownloads: PD replaces
-    transcode: noop.transcode,
+    transcode,
     // transcode: MT replaces
     mediaTools,
     // mediaTools: MT replaces
@@ -44,7 +46,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // email: BN replaces
   }
   const background: BackgroundServices = {
-    streams: idleService,
+    streams: { start: () => transcode.removeOrphanStreams(), stop: idleService.stop },
     // streams: MT replaces
     binaries,
     // binaries: SH3
