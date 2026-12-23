@@ -206,6 +206,7 @@ export class WatcherService implements WatcherPort, BackgroundService {
 
   /** Queues a file update; false when it was not queued. */
   private addFileUpdate(libraryId: string, path: string, type: PendingFileUpdate['type']): boolean {
+    if (this.stopped) return false // no batch would ever finish the task
     if (this.isPending(path)) return false
 
     const libwatcher = this.libraryWatchers.find((lw) => lw.id === libraryId)
@@ -233,7 +234,7 @@ export class WatcherService implements WatcherPort, BackgroundService {
 
     this.pendingTask ??= this.ctx.ports().tasks.createAndAddTask(
       'watcher-scan',
-      { text: `Scanning file changes in "${libwatcher.name}"`, key: 'MessageTaskScanningFileChanges', subs: [libwatcher.name ?? ''] },
+      { text: `Scanning file changes in "${libwatcher.name}"`, key: 'MessageTaskScanningFileChanges', subs: [libwatcher.name!] },
       null,
       true,
       { libraryId, libraryName: libwatcher.name }
@@ -270,12 +271,15 @@ export class WatcherService implements WatcherPort, BackgroundService {
     }, this.pendingDelay)
   }
 
-  /** Legacy leaves a failed scan unhandled, which exits the process: file names must not be able to do that (porting/watcher-cron.md). */
+  /** Legacy leaves a failed scan unhandled, which exits the process: file names must not be able to do that. The task fails with a fixed text, the error goes to the log only (porting/watcher-cron.md). */
   private async scanFilesChanged(updates: PendingFileUpdate[], task: TaskHandle): Promise<void> {
     try {
       await this.ctx.ports().scan.scanFilesChanged(updates, task)
     } catch (error) {
       logger.error('[Watcher] Failed to scan changed files', error)
+      if (task.toJSON().isFinished) return
+      task.setFailed({ text: 'Failed', key: 'MessageTaskFailed' })
+      this.ctx.ports().tasks.taskFinished(task)
     }
   }
 

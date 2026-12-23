@@ -48,7 +48,7 @@ afterEach(async () => {
 
 const lines = (level: Level) => logs[level].mock.calls.map((args) => args.join(' '))
 
-function library(id: string, name: string, dirs = ['a', 'b'], disableWatcher = false): LibraryWithFolders {
+function library(id: string, name: string | null, dirs = ['a', 'b'], disableWatcher = false): LibraryWithFolders {
   return { id, name, settings: { disableWatcher }, folders: dirs.map((dir) => ({ id: `${id}-${dir}`, path: join(root, dir), libraryId: id })) } as unknown as LibraryWithFolders
 }
 
@@ -240,15 +240,37 @@ test('files named after Object.prototype keys are queued like any other', async 
   expect(scannedPaths()).toEqual(paths)
 })
 
-test('a failing scan is logged and the next batch still runs', async () => {
-  const { watchers, ports } = await started()
+test('a failing scan is logged, fails its task with a fixed message, and the next batch still runs', async () => {
+  const { watchers, ports, tasks } = await started()
+  const created = spyOn(ports.tasks, 'createAndAddTask')
   const error = new Error('scan failed')
   const scan = spyOn(ports.scan, 'scanFilesChanged').mockRejectedValueOnce(error)
   watchers[0]!.emit('unlink', join(root, 'a', '1.mp3'))
   await until(() => logs.error.mock.calls.length > 0)
   expect(logs.error.mock.calls).toEqual([['[Watcher] Failed to scan changed files', error]])
+  const task = created.mock.results[0]!.value as TaskHandle
+  expect(tasks('taskFinished')).toEqual([[task]])
+  expect(task.toJSON()).toMatchObject({ isFailed: true, isFinished: true, error: 'Failed', errorKey: 'MessageTaskFailed' })
   watchers[0]!.emit('unlink', join(root, 'a', '2.mp3'))
   await until(() => scan.mock.calls.length > 1)
+})
+
+test('a scan that settled its task before failing keeps that result', async () => {
+  const { watchers, ports, tasks } = await started()
+  const scan = spyOn(ports.scan, 'scanFilesChanged').mockImplementationOnce(async (_updates, task) => {
+    task.setFinished()
+    throw new Error('late')
+  })
+  watchers[0]!.emit('unlink', join(root, 'a', '1.mp3'))
+  await until(() => logs.error.mock.calls.length > 0)
+  expect(scan.mock.calls[0]![1].toJSON()).toMatchObject({ isFailed: false, isFinished: true })
+  expect(tasks('taskFinished')).toEqual([])
+})
+
+test("a library without a name gives legacy's null title sub", async () => {
+  const { service, tasks } = await started([library('L1', null)])
+  service.onFileRemoved('L1', join(root, 'a', '1.mp3'))
+  expect(tasks('createAndAddTask')[0]![1]).toMatchObject({ subs: [null] })
 })
 
 // --- files still being written
@@ -374,50 +396,62 @@ test('with the real watcher a new file reaches the scanner and a dotfile beside 
   expect(scannedPaths()).toEqual([path])
 }, 25_000)
 
-test('stop closes every watcher, logs it, and nothing is scanned or watched afterwards', async () => {
-  const { service, watchers, scans } = await started([library('L1', 'Books'), library('L2', 'Podcasts', ['c'])])
+test('stop closes every watcher, logs it, and nothing is queued, scanned or watched afterwards', async () => {
+  const { service, watchers, scans, tasks } = await started([library('L1', 'Books'), library('L2', 'Podcasts', ['c'])])
   service.onFileRemoved('L1', join(root, 'a', '1.mp3'))
+  const tasksBefore = tasks('createAndAddTask').length
   await service.stop()
   expect(watchers.map((w) => w.closed)).toEqual([true, true])
   expect(lines('info')).toContain('[Server] Watcher Closed')
   // The HTTP server is still up while the background services stop.
   service.onFileRemoved('L1', join(root, 'a', '2.mp3'))
+  service.onFileAdded('L2', newFile('c', '3.mp3'))
   service.addLibrary(library('L3', 'Late', ['c']))
   await Bun.sleep(120)
   expect(scans()).toEqual([])
+  expect(tasks('createAndAddTask')).toHaveLength(tasksBefore)
+  expect(service.checkShouldIgnoreFilePath(join(root, 'a', '2.mp3'))).toBe(false)
   expect(watchers).toHaveLength(2)
 })
 
-test('stop leaves no timer or handle: the process exits on its own', async () => {
+test('stop leaves no timer or handle: the process exits on its own, also with a rename lock pending', async () => {
   const from = (path: string) => JSON.stringify(resolve(import.meta.dir, path))
   const dir = JSON.stringify(join(root, 'a'))
-  // Legacy's own delays (10 s batch, 3 s poll, 5 s ignore removal): any timer left keeps the child alive past the kill.
+  // Legacy's own delays (10 s batch, 3 s poll, 5 s ignore removal, the library's 2 s rename lock): any timer left shows in the time to exit.
   const script = `
     import { writeFileSync } from 'node:fs'
+    import { logger } from ${from('../../src/lib/logger')}
     import { WatcherService } from ${from('../../src/watcher-cron/watcher-service')}
     import { recordingPorts } from ${from('../helpers/recording-ports')}
+    const locks = require(${from('../../src/lib/watcher/watcher_locks_resolver')}).default
     const { ports, calls } = recordingPorts()
     const library = { id: 'L1', name: 'Books', settings: {}, folders: [{ id: 'F1', path: ${dir}, libraryId: 'L1' }] }
     const service = new WatcherService({ ports: () => ports, settings: { serverSettings: {} }, libraries: { getAllWithFolders: async () => [library] } })
+    const ready = new Promise((resolve) => logger.addSink((entry) => entry.message.endsWith('Ready') && resolve()))
     await service.start()
+    await ready
     const add = (name) => {
       writeFileSync(${dir} + '/' + name, 'x')
       service.onFileAdded('L1', ${dir} + '/' + name)
     }
     add('polling.mp3')
-    await Bun.sleep(300)
+    while (!locks.fns.size) await Bun.sleep(5) // the library saw the real file event
     service.addIgnoreDir('/one')
     service.addIgnoreDir('/two')
     service.removeIgnoreDir('/one')
     add('stat-in-flight.mp3')
     await service.stop()
+    const stoppedAt = Date.now()
+    const lockPending = locks.fns.size > 0
     service.removeIgnoreDir('/two') // the downloads service stops after the watcher
-    console.log(calls.map((c) => c.method).join())
+    process.on('exit', () => console.log(JSON.stringify({ lockPending, exitMs: Date.now() - stoppedAt, calls: calls.map((c) => c.method) })))
   `
   const child = Bun.spawn([process.execPath, '-e', script], { stdout: 'pipe', stderr: 'inherit' })
-  const timer = setTimeout(() => child.kill(), 3000)
+  const timer = setTimeout(() => child.kill(), 9000)
   const code = await child.exited
   clearTimeout(timer)
   expect(code).toBe(0)
-  expect((await new Response(child.stdout).text()).trim().split('\n').at(-1)).toBe('createAndAddTask')
-})
+  const result = JSON.parse((await new Response(child.stdout).text()).trim().split('\n').at(-1)!) as { lockPending: boolean; exitMs: number; calls: string[] }
+  expect(result).toMatchObject({ lockPending: true, calls: ['createAndAddTask'] })
+  expect(result.exitMs).toBeLessThan(1000)
+}, 15_000)
