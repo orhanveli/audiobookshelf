@@ -55,6 +55,9 @@ test('createPorts answers the SocketService as realtime, the TaskService as task
   const replaced = new Set<string>(['mediaTools'])
   for (const port of others) if (!replaced.has(port)) expect(ports[port]).toBe(noop![port])
   expect(ports.mediaTools).toBeInstanceOf(MediaToolsService)
+  const queued = [{ libraryItemId: 'x' }]
+  spies.push(spyOn(ports.mediaTools as MediaToolsService, 'queuedTaskData').mockReturnValue(queued))
+  expect(ports.tasks.queuedEmbedMetadata()).toBe(queued)
   // No `opts.ports`: the composed deps carry the real ports.
   expect(deps.ports).toBe(ports)
 })

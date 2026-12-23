@@ -12,10 +12,13 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
   const noop = noopPorts(ctx.config, ctx.settings)
   const sockets = new SocketService(ctx)
   const binaries = new FfmpegRunner(ctx)
+  const tasks = new TaskService(ctx)
+  const mediaTools = new MediaToolsService(ctx)
+  tasks.useQueuedEmbedMetadata(() => mediaTools.queuedTaskData())
   const ports: Plan3Ports = {
     realtime: sockets,
     // realtime: SH2
-    tasks: new TaskService(ctx),
+    tasks,
     // tasks: SH1
     scan: noop.scan,
     // scan: SC replaces
@@ -27,7 +30,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // podcastDownloads: PD replaces
     transcode: noop.transcode,
     // transcode: MT replaces
-    mediaTools: new MediaToolsService(ctx),
+    mediaTools,
     // mediaTools: MT replaces
     backups: noop.backups,
     // backups: BN replaces

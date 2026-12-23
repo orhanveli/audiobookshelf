@@ -2,10 +2,10 @@
 // fluent-ffmpeg is not ported: each argument list is the one legacy's fluent command builds (`_getArguments()`), pinned by tests.
 import { rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
-import { copyToExisting } from '../lib/file-ops'
 import { logger } from '../lib/logger'
 import { extractError, type FfmpegResult, type FfmpegRunner, type FfmpegRunOptions } from '../media/ffmpeg'
 import type { EncodeOptions } from './encode-options'
+import { freePath, replaceOriginal } from './original-files'
 
 /** A ' within a quoted string is escaped with '\'' in ffmpeg (ffmpeg-utils "Quoting and escaping"). */
 export const escapeSingleQuotes = (path: string): string => path.replace(/'/g, "'\\''")
@@ -66,7 +66,7 @@ export function embedTempPath(audioFilePath: string): string {
 }
 
 /** The arguments legacy's `addCoverAndMetadataToFile` fluent command runs. */
-export function embedArgs(input: EmbedInput): string[] {
+export function embedArgs(input: EmbedInput, tempFilePath = embedTempPath(input.audioFilePath)): string[] {
   const { audioFilePath, coverFilePath, metadataFilePath, track, mimeType } = input
   const args = ['-i', audioFilePath, '-i', metadataFilePath]
   if (coverFilePath) args.push('-i', coverFilePath)
@@ -80,7 +80,7 @@ export function embedArgs(input: EmbedInput): string[] {
   } else {
     args.push('-map', '0:v?') // retain video stream from input file if exists
   }
-  args.push(embedTempPath(audioFilePath))
+  args.push(tempFilePath)
   return args
 }
 
@@ -106,15 +106,20 @@ async function runWithStderr(runner: FfmpegRunner, args: string[], opts: Omit<Ff
   return { result, stderr }
 }
 
+// ffmpeg 5 exits with code 0 when the disk fills up while it finishes the output: only these stderr lines tell that the file is cut off.
+const WRITE_FAILED = /^(Error writing trailer of |Error closing file |av_interleaved_write_frame\(\): )/
+
 /**
- * Legacy `addCoverAndMetadataToFile`: run, copy temp over the original, remove temp. Rejects `Error('FFMPEG_CANCELED')` when the runner killed it,
+ * Legacy `addCoverAndMetadataToFile`: write a temp file next to the original, then put it in the original's place. The original is only ever
+ * replaced by a rename of a complete file (`replaceOriginal`), and an abort no longer matters once ffmpeg has exited. Rejects `Error('FFMPEG_CANCELED')` when the runner killed it,
  * `Error(fluentErrorMessage)` on failure (also a SIGKILL from outside, `porting/media-tools.md`). `durationSeconds` turns progress seconds into the percent legacy's callback gets.
  */
 export async function embedFile(runner: FfmpegRunner, input: EmbedInput, durationSeconds: number, onPercent: ((percent: number) => void) | null, signal?: AbortSignal): Promise<void> {
+  const tempFilePath = freePath(embedTempPath(input.audioFilePath)) // a library file of that name is not ours to overwrite
   let result: FfmpegResult
   let stderr: string[]
   try {
-    ;({ result, stderr } = await runWithStderr(runner, embedArgs(input), {
+    ;({ result, stderr } = await runWithStderr(runner, embedArgs(input, tempFilePath), {
       signal,
       onStart: (commandLine) => logger.debug('[ffmpegHelpers] Spawned Ffmpeg with command: ' + commandLine),
       onProgress: (progress) => {
@@ -130,7 +135,7 @@ export async function embedFile(runner: FfmpegRunner, input: EmbedInput, duratio
     throw error
   }
 
-  const message = fluentErrorMessage(result, stderr)
+  const message = fluentErrorMessage(result, stderr) ?? stderr.find((line) => WRITE_FAILED.test(line))
   if (result.killed) {
     logger.info(`[ffmpegHelpers] addCoverAndMetadataToFile Killed by User`)
     throw new Error('FFMPEG_CANCELED')
@@ -140,21 +145,24 @@ export async function embedFile(runner: FfmpegRunner, input: EmbedInput, duratio
     logger.error('Error adding cover image and metadata:', err)
     logger.error('ffmpeg stdout:', '')
     logger.error('ffmpeg stderr:', stderr.join('\n'))
+    await removeTemp(tempFilePath)
     throw err
   }
 
-  const tempFilePath = embedTempPath(input.audioFilePath)
   logger.debug('[ffmpegHelpers] ffmpeg stdout:', '')
   logger.debug('[ffmpegHelpers] ffmpeg stderr:', stderr.join('\n'))
   logger.debug('[ffmpegHelpers] Moving temp file to audio file path:', `"${tempFilePath}"`, '->', `"${input.audioFilePath}"`)
   try {
-    await copyToExisting(tempFilePath, input.audioFilePath)
-    await rm(tempFilePath, { force: true })
+    await replaceOriginal(tempFilePath, input.audioFilePath)
   } catch (error) {
     logger.error(`[ffmpegHelpers] Failed to move temp file to audio file path: "${tempFilePath}" -> "${input.audioFilePath}"`, error)
+    await removeTemp(tempFilePath)
     throw error
   }
 }
+
+/** The next embed would not reuse a leftover (`freePath`), and a scan would add it to the book as a track. */
+const removeTemp = (path: string) => rm(path, { force: true }).catch((error) => logger.error(`[ffmpegHelpers] Failed to remove temp file "${path}"`, error))
 
 export type MergeTrack = ConcatTrack & { metadata: { path: string; ext: string } }
 

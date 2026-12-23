@@ -6,14 +6,17 @@ import { bookIncludedAudioFiles } from '../serializers/book'
 import type { BookExpanded, LibraryItemExpanded } from '../services/library-items'
 import type { AuthedUser } from '../services/tokens'
 import { AbMerge } from './ab-merge'
+import { AudioMetadata } from './audio-metadata'
 import { ffMetadataObject } from './ffmetadata'
 
 /** `MediaToolsPort`: legacy's `AbMergeManager` and `AudioMetadataManager` behind one port, plus the ffprobe and metadata-object reads. */
 export class MediaToolsService implements MediaToolsPort {
   private readonly merge: AbMerge
+  private readonly metadata: AudioMetadata
 
   constructor(private readonly ctx: PortContext) {
     this.merge = new AbMerge(ctx)
+    this.metadata = new AudioMetadata(ctx)
   }
 
   encodeM4b(user: AuthedUser, item: LibraryItemExpanded, options: Record<string, unknown>): void {
@@ -29,10 +32,18 @@ export class MediaToolsService implements MediaToolsPort {
     return this.merge.pendingTaskFor(libraryItemId) !== null
   }
 
-  // MT3 (AudioMetadata); until then the no-op port's behaviour.
-  embedMetadata(_user: AuthedUser, _items: LibraryItemExpanded[], _options: Record<string, unknown>): void {}
-  isEmbedding(_libraryItemId: string): boolean {
-    return false
+  /** Legacy `AudioMetadataManager.handleBatchEmbed`. */
+  embedMetadata(user: AuthedUser, items: LibraryItemExpanded[], options: Record<string, unknown>): void {
+    for (const item of items) this.metadata.updateMetadataForItem(user.id, item, options)
+  }
+
+  isEmbedding(libraryItemId: string): boolean {
+    return this.metadata.isQueuedOrProcessing(libraryItemId)
+  }
+
+  /** Read by `GET /api/tasks?include=queue` through `TaskPort.queuedEmbedMetadata` (`ports/real.ts`). */
+  queuedTaskData(): unknown[] {
+    return this.metadata.queuedTaskData()
   }
 
   /** Legacy `AudioFileScanner.probeAudioFile`. */

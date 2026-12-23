@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs'
 import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
-import { copyFileOver, copyToExisting, isWritable } from '../lib/file-ops'
+import { copyToExisting, isWritable } from '../lib/file-ops'
 import { logger } from '../lib/logger'
 import type { TaskHandle } from '../ports'
 import type { PortContext } from '../ports/context'
@@ -11,6 +11,7 @@ import type { BookExpanded, LibraryItemExpanded } from '../services/library-item
 import { validateEncodeOptions } from './encode-options'
 import { ffMetadataObject, writeFFMetadataFile } from './ffmetadata'
 import { embedFile, mergeAudioFiles } from './ffmpeg-helpers'
+import { copyBackup, freePath, samePath, withSuffix } from './original-files'
 import { TrackProgressMonitor } from './track-progress'
 
 interface PendingMerge {
@@ -25,19 +26,6 @@ type MergeData = ReturnType<AbMerge['taskData']>
 const ENCODE_FRACTION = 0.95
 const EMBED_FRACTION = 1 - ENCODE_FRACTION
 
-/** Library or item cache may be on a case-insensitive mount (SMB share): paths that differ only in case count as one file. */
-const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
-/** Copies an original to the item cache. A mount that refuses the final chmod has the whole file already, so that is only logged. */
-async function copyBackup(src: string, dest: string): Promise<void> {
-  try {
-    await copyFileOver(src, dest)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).syscall !== 'chmod') throw error
-    logger.error(`[AbMergeManager] Failed to set the mode of "${dest}"`, error)
-  }
-}
-
 /** Legacy `fs.move(src, dest, { overwrite: true })`: the item cache is often on another volume than the library; some mounts answer EPERM. */
 async function move(src: string, dest: string): Promise<void> {
   try {
@@ -45,7 +33,7 @@ async function move(src: string, dest: string): Promise<void> {
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException
     if (code !== 'EXDEV' && code !== 'EPERM') throw error
-    await copyBackup(src, dest)
+    await copyBackup(src, dest, '[AbMergeManager]')
     await rm(src)
   }
 }
@@ -71,17 +59,15 @@ async function hasOtherFileAtTarget({ originalTrackPaths, targetFilepath }: Merg
  * Names are compared without case (`samePath`).
  */
 function backupPaths(files: string[], { originalTrackPaths, itemCachePath, tempFilepath }: MergeData): string[] {
-  const numbered = (path: string, suffix: string) => path.slice(0, path.length - extname(path).length) + suffix + extname(path)
   const wanted = files.map((file) => {
     const path = join(itemCachePath, basename(file))
-    return samePath(path, tempFilepath) ? numbered(path, '.backup') : path
+    return samePath(path, tempFilepath) ? withSuffix(path, '.backup') : path
   })
   const trackCount = originalTrackPaths.length
   const taken = new Set([...wanted.slice(0, trackCount), tempFilepath].map((path) => path.toLowerCase()))
   return wanted.map((path, index) => {
     if (index < trackCount && wanted.findIndex((other) => samePath(other, path)) === index) return path
-    let free = path
-    for (let n = 2; taken.has(free.toLowerCase()) || existsSync(free); n++) free = numbered(path, ` (${n})`)
+    const free = freePath(path, (candidate) => taken.has(candidate.toLowerCase()) || existsSync(candidate))
     taken.add(free.toLowerCase())
     return free
   })
@@ -229,7 +215,7 @@ export class AbMerge {
       const backupPath = backups[index]!
       logger.debug(`[AbMergeManager] Backing up original track "${trackPath}" to ${backupPath}`)
       try {
-        await (index === 0 ? copyBackup(trackPath, backupPath) : move(trackPath, backupPath))
+        await (index === 0 ? copyBackup(trackPath, backupPath, '[AbMergeManager]') : move(trackPath, backupPath))
       } catch (err) {
         logger.error(`[AbMergeManager] Failed to ${index === 0 ? 'copy' : 'move'} track "${trackPath}" to "${backupPath}"`, err)
         if (!replaced) continue // it stays in the library, as in legacy

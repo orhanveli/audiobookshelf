@@ -473,7 +473,7 @@ describe('AbMerge', () => {
     try {
       await merge.startAudiobookMerge('user-1', item, {})
       await until(() => finished().length > 0)
-      expect(spies[0]!.mock.calls.filter(([path]) => String(path).startsWith(itemCachePath))).toHaveLength(2)
+      expect(spies[0]!.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining(['01.mp3', '02.mp3'].map((name) => join(itemCachePath, name))))
     } finally {
       for (const spy of spies) spy.mockRestore()
     }

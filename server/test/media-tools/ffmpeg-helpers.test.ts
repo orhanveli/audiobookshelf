@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { loadConfig } from '../../src/config'
 import { type FfmpegResult, FfmpegRunner, type FfmpegRunOptions } from '../../src/media/ffmpeg'
 import { rawProbe } from '../../src/media/prober'
@@ -147,12 +148,12 @@ describe('embedFile (real ffmpeg)', () => {
     return input
   }
 
-  test('embeds the metadata and the cover in place: same inode, no temp file left', async () => {
+  test('embeds the metadata and the cover: same mode, no temp file left', async () => {
     const input = await prepare()
-    const inode = statSync(input.audioFilePath).ino
+    chmodSync(input.audioFilePath, 0o640)
     const percents: number[] = []
     await embedFile(runner, input, 2, (p) => percents.push(p)) // tiny.mp3 lasts 2 s
-    expect(statSync(input.audioFilePath).ino).toBe(inode)
+    expect(statSync(input.audioFilePath).mode & 0o777).toBe(0o640)
     expect(readdirSync(dir).sort()).toEqual(["-it's ü #1.mp3", 'cover.jpg', 'ffmetadata.txt'])
     const probed = (await rawProbe(runner, input.audioFilePath)) as { format: { tags: Record<string, string> }; streams: Array<{ codec_type: string; disposition: { attached_pic: number } }> }
     expect(probed.format.tags.title).toBe("Embedded ü; #1 = it's")
@@ -175,6 +176,71 @@ describe('embedFile (real ffmpeg)', () => {
     const error = await embedFile(runner, { ...input, metadataFilePath: join(dir, 'missing.txt') }, 1, null).catch((e: unknown) => e)
     expect((error as Error).message).toStartWith('ffmpeg exited with code ')
     expect((error as Error).message).toContain('missing.txt')
+  })
+
+  /** `embedFile`'s error message, or null, when `rename` fails with `code` for the calls `when` picks. */
+  async function embedWithFsError(input: EmbedInput, code: string, when: (from: string, to: string) => boolean) {
+    const rename = fsPromises.rename
+    const spy = spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
+      if (when(String(from), String(to))) throw Object.assign(new Error(code), { code })
+      return rename(from, to)
+    })
+    try {
+      return await embedFile(runner, input, 2, null).then(() => null, (e: Error) => e.message)
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  test('the original is only ever replaced by a rename: when that fails it is whole, and the temp file is gone', async () => {
+    const input = await prepare()
+    const before = readFileSync(input.audioFilePath)
+    expect(await embedWithFsError(input, 'EACCES', () => true)).toBe('EACCES')
+    expect(readFileSync(input.audioFilePath).equals(before)).toBe(true)
+    expect(readdirSync(dir).sort()).toEqual(["-it's ü #1.mp3", 'cover.jpg', 'ffmetadata.txt'])
+  })
+
+  test('a full disk that ffmpeg reports with exit code 0 leaves the original whole', async () => {
+    const input = await prepare()
+    const before = readFileSync(input.audioFilePath)
+    for (const line of ["Error writing trailer of /books/x.tmp.mp3: No space left on device", 'Error closing file /books/x.tmp.mp3: No space left on device', 'av_interleaved_write_frame(): No space left on device']) {
+      const fake = {
+        ffmpeg: async (args: string[], opts: FfmpegRunOptions = {}) => {
+          writeFileSync(args.at(-1)!, 'half')
+          opts.onStderrLine?.(line)
+          opts.onStderrLine?.('size=       1kB time=00:00:02.00 bitrate=   1.0kbits/s speed=   1x')
+          return { code: 0, killed: false, signal: null, stderrTail: [] }
+        }
+      } as unknown as FfmpegRunner
+      const error = await embedFile(fake, input, 2, null).catch((e: Error) => e)
+      expect((error as Error).message).toBe(line)
+      expect(readFileSync(input.audioFilePath).equals(before)).toBe(true)
+      expect(readdirSync(dir)).toHaveLength(3)
+    }
+  })
+
+  test('a library file that has the name of the temp file is not touched', async () => {
+    const input = await prepare()
+    writeFileSync(embedTempPath(input.audioFilePath), 'someone else')
+    await embedFile(runner, input, 2, null)
+    expect(readFileSync(embedTempPath(input.audioFilePath), 'utf8')).toBe('someone else')
+    expect(readdirSync(dir)).toHaveLength(4)
+    expect(((await rawProbe(runner, input.audioFilePath)) as { format: { tags: { title: string } } }).format.tags.title).toBe("Embedded ü; #1 = it's")
+  })
+
+  test.each(['the same volume', 'another volume'])('an audio file that is a symlink to %s: the file it points to gets the metadata, the link stays', async (volume) => {
+    const input = await prepare()
+    const elsewhere = mkdtempSync(join(dir, 'elsewhere-'))
+    const real = join(elsewhere, 'real.mp3')
+    renameSync(input.audioFilePath, real)
+    symlinkSync(real, input.audioFilePath)
+    const target = realpathSync(real)
+    const crossesVolume = (from: string, to: string) => volume === 'another volume' && to === target && dirname(from) === dir
+    expect(await embedWithFsError(input, 'EXDEV', crossesVolume)).toBeNull()
+    expect(lstatSync(input.audioFilePath).isSymbolicLink()).toBe(true)
+    expect(((await rawProbe(runner, real)) as { format: { tags: { title: string } } }).format.tags.title).toBe("Embedded ü; #1 = it's")
+    expect(readdirSync(elsewhere)).toEqual(['real.mp3'])
+    expect(readdirSync(dir)).toHaveLength(4)
   })
 })
 
