@@ -5,6 +5,7 @@ import type { Context } from 'hono'
 import type { AppEnv } from '../app'
 import { logger } from '../lib/logger'
 import { mimeTypeOf } from '../lib/mime'
+import { sanitizePath } from '../lib/sanitize-path'
 import { contentDisposition } from './content-disposition'
 import { disableIdleTimeout } from './send-file'
 
@@ -47,12 +48,6 @@ function dosTime(date: Date): number {
   return (
     (((year - 1980) << 25) | ((date.getUTCMonth() + 1) << 21) | (date.getUTCDate() << 16) | (date.getUTCHours() << 11) | (date.getUTCMinutes() << 5) | (date.getUTCSeconds() / 2)) >>> 0
   )
-}
-
-// normalize-path (stripTrailing false) + archiver's sanitizePath: backslashes are separators, no drive prefix, no leading "/" or "../"
-function sanitizePath(path: string): string {
-  const normalized = path === '\\' || path === '/' ? '/' : path.length <= 1 ? path : path.split(/[/\\]+/).join('/')
-  return normalized.replace(/^\w+:/, '').replace(/^(\.\.\/|\/)+/, '')
 }
 
 interface Item {
