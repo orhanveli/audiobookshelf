@@ -57,6 +57,21 @@ describe('PlaybackSessionService (legacy PlaybackSessionManager)', () => {
     expect((await sessionRows()).find((r) => r.id === id)).toMatchObject({ timeListening: 5, currentTime: 2 })
   })
 
+  test("sync keeps the session's own duration, the client's is used only without one (upstream #5471)", async () => {
+    const { app, deps, auth, start } = await setup()
+    const { id } = await start()
+    const session = deps.areas.playback.playbackSessions.getSession(id)!
+    const sync = async (body: unknown) => {
+      expect((await post(app, `/api/session/${id}/sync`, body, auth)).status).toBe(200)
+      return (await deps.db.select().from(mediaProgresses).where(eq(mediaProgresses.mediaItemId, session.bookId!)))[0]!
+    }
+    session.duration = 1000
+    expect(await sync({ currentTime: 100, timeListened: 5, duration: 100 })).toMatchObject({ duration: 1000, currentTime: 100, isFinished: false, extraData: { progress: 0.1 } })
+    expect(await sync({ currentTime: 200, timeListened: 5 })).toMatchObject({ duration: 1000, currentTime: 200, isFinished: false })
+    session.duration = 0
+    expect(await sync({ currentTime: 300, timeListened: 5, duration: 2000 })).toMatchObject({ duration: 2000, currentTime: 300, isFinished: false })
+  })
+
   test('close emits user_stream_update to admins and user_session_closed to the owner, then forgets the session', async () => {
     const { app, auth, start, realtime } = await setup()
     const { id } = await start()
