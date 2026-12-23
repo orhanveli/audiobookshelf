@@ -1,99 +1,23 @@
-import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
-import type { AudioFileObject, LibraryFileObject, LibrarySettings } from '../../src/db/json-types'
-import { authors, bookAuthors, books, bookSeries, libraries, libraryFolders, libraryItems, series } from '../../src/db/schema'
-import type { PortContext } from '../../src/ports/context'
+import type { AudioFileObject, LibraryFileObject } from '../../src/db/json-types'
+import { authors, bookAuthors, books, bookSeries, libraryItems, series } from '../../src/db/schema'
 import { updateAudioFileFromScan } from '../../src/scanner/book-scanner'
-import { createScanContext } from '../../src/scanner/context'
 import { saveEbookCoverArt, saveEmbeddedCoverArt } from '../../src/scanner/covers'
-import { getFileTimestampsWithIno, recurseFiles } from '../../src/scanner/file-utils'
 import { LibraryItemScanData } from '../../src/scanner/library-item-scan-data'
-import { ScanLogger } from '../../src/scanner/scan-log'
-import { buildLibraryFile, getDataFromMediaDir, groupFileItemsIntoLibraryItemDirs } from '../../src/scanner/scandir'
-import { defaultLibrarySettings } from '../../src/services/libraries/writes'
 import type { BookExpanded } from '../../src/services/library-items'
-import { logs, makeApp, useTempDir } from '../auth/helpers'
-import { recordingPorts } from '../helpers/recording-ports'
+import { logs, useTempDir } from '../auth/helpers'
 import { zip } from '../fixtures/scanner/build-ebooks'
-import { buildBooks, changeBooks, SCAN_EVENTS, ScanReader } from '../fixtures/scanner/scan-library'
+import { buildBooks, changeBooks, ScanReader } from '../fixtures/scanner/scan-library'
 import oracle from '../fixtures/scanner/legacy-scan-books.json'
+import { MEDIA, RecordingLog, root, setup, useScanRoot } from './scan-setup'
 
 setDefaultTimeout(30_000) // starts the real ffmpeg and ffprobe
 useTempDir()
-
-const MEDIA = join(import.meta.dir, '../fixtures/media')
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'abs-book-scanner-')))
-afterAll(() => rmSync(root, { recursive: true, force: true }))
-
-class RecordingLog extends ScanLogger {
-  lines: string[] = []
-  override addLog(level: number, ...args: unknown[]): void {
-    this.lines.push(args.join(' '))
-    super.addLog(level, ...args)
-  }
-}
-
-/** An app on a copy of the fixture DB with one more, empty book library, and what SC2's library scanner does around the book scanner. */
-async function setup(serverSettings: object = {}, librarySettings: LibrarySettings = {}) {
-  const { ports, calls } = recordingPorts()
-  const env = Object.fromEntries(['FFMPEG_PATH', 'FFPROBE_PATH'].flatMap((name) => (process.env[name] ? [[name, process.env[name]!]] : [])))
-  const { deps } = await makeApp({ ports, env })
-  Object.assign(deps.settings.serverSettings, serverSettings)
-  const ctx = { ...deps, ports: () => deps.ports, deps: () => deps } as unknown as PortContext
-  const sc = createScanContext(ctx)
-
-  const dir = mkdtempSync(join(root, 'library-'))
-  const [libraryId, folderId] = [crypto.randomUUID() as string, crypto.randomUUID() as string]
-  const now = new Date()
-  const settings = { ...defaultLibrarySettings('book'), ...librarySettings }
-  await deps.db.insert(libraries).values({ id: libraryId, name: 'Scan Books', mediaType: 'book', settings, createdAt: now, updatedAt: now })
-  await deps.db.insert(libraryFolders).values({ id: folderId, path: dir, libraryId, createdAt: now, updatedAt: now })
-  await deps.areas.libraries.stats.getFilterData('book', libraryId)
-
-  /** What is on disk, as legacy `LibraryScanner.scanFolder` lists it. */
-  const found = async () => {
-    const items: LibraryItemScanData[] = []
-    for (const [path, files] of Object.entries(groupFileItemsIntoLibraryItemDirs('book', await recurseFiles(dir), !!settings.audiobooksOnly))) {
-      const isFile = (files as unknown) === path
-      const data = isFile ? { path: join(dir, path), relPath: path, mediaMetadata: { title: basename(path, '.m4b') } } : getDataFromMediaDir('book', dir, path, false)
-      const stats = await getFileTimestampsWithIno(data.path)
-      if (!stats) throw new Error('no stats')
-      items.push(new LibraryItemScanData({ libraryFolderId: folderId, libraryId, mediaType: 'book', ...stats, ...data, isFile, libraryFiles: await buildLibraryFile(isFile ? dir : data.path, isFile ? [path] : files) }))
-    }
-    return items
-  }
-  const rowAt = async (relPath: string) => (await deps.db.select().from(libraryItems).where(eq(libraryItems.libraryId, libraryId))).find((item) => item.relPath === relPath)!
-  const add = async (relPath: string, log = new RecordingLog()) => sc.books.scanNewBookLibraryItem((await found()).find((data) => data.relPath === relPath)!, settings, log)
-  const rescan = async (relPath: string, log = new RecordingLog()) => {
-    const existing = await rowAt(relPath)
-    const data = (await found()).find((item) => item.path === existing.path)!
-    await data.checkLibraryItemData(existing, log)
-    return sc.books.rescanExistingBookLibraryItem(existing, data, settings, log)
-  }
-  const finish = async (log: RecordingLog) => {
-    await sc.books.emitAuthorsNumBooksUpdated(libraryId, log)
-    if (log.authorsRemovedFromBooks.length) await sc.books.checkAuthorsRemovedFromBooks(libraryId, log)
-    if (log.seriesRemovedFromBooks.length) await sc.books.checkSeriesRemovedFromBooks(libraryId, log)
-  }
-  const events = () => calls.filter((c) => c.method === 'emitter' && SCAN_EVENTS.includes(c.args[0] as string)).map((c) => ({ event: c.args[0] as string, data: c.args[1] }))
-  const book = async (relPath: string) => (await deps.libraryItems.getExpandedById((await rowAt(relPath)).id))!.media as BookExpanded
-  const put = (path: string, content: string | Buffer) => {
-    mkdirSync(dirname(join(dir, path)), { recursive: true })
-    writeFileSync(join(dir, path), content)
-  }
-  const putMedia = (path: string, name: 'tiny.mp3' | 'tiny-chapters.m4b' = 'tiny.mp3') => {
-    mkdirSync(dirname(join(dir, path)), { recursive: true })
-    copyFileSync(join(MEDIA, name), join(dir, path))
-  }
-  /** Every row a scan can touch, to compare before and after. */
-  const dump = () => ['libraryItems', 'books', 'authors', 'series', 'bookAuthors', 'bookSeries'].map((table) => deps.sqlite.query(`SELECT * FROM ${table} ORDER BY id`).all())
-  const metadataDir = (id: string) => join(deps.config.metadataPath, 'items', id)
-  return { deps, sc, calls, dir, libraryId, settings, found, add, rescan, rowAt, finish, events, book, put, putMedia, dump, metadataDir }
-}
+useScanRoot()
 
 const metadata = (values: object) => JSON.stringify({ title: 'Book', authors: ['Ann'], series: ['Saga #1'], ...values })
 

@@ -8,6 +8,7 @@ import { probe, rawProbe } from '../media/prober'
 import type { ScanContext } from './context'
 import { audioFileFromProbe } from './file-objects'
 import type { LibraryItemScanData } from './library-item-scan-data'
+import { cutText } from './log-text'
 import { parse as parseNameString } from './parsers/name-string'
 import { parseOverdriveMediaMarkersAsChapters } from './parsers/overdrive-markers'
 import { parseSeriesString } from './parsers/series-string'
@@ -202,7 +203,7 @@ export class AudioFileScanner {
     for (const { key, tag, value } of readTags(audioFile.metaTags, PODCAST_TAGS)) {
       if (key === 'genres') podcastMetadata.genres = parseGenresString(value)
       else podcastMetadata[key] = value
-      log.addLog(LogLevel.DEBUG, `Mapping metadata to key ${tag} => ${key}: ${key === 'genres' ? podcastMetadata.genres.join(', ') : value}`)
+      log.addLog(LogLevel.DEBUG, cutText(`Mapping metadata to key ${tag} => ${key}: ${key === 'genres' ? podcastMetadata.genres.join(', ') : value}`))
     }
   }
 
@@ -211,16 +212,16 @@ export class AudioFileScanner {
       if (key === 'pubDate') {
         const publishedAt = new Date(value).valueOf()
         if (isNaN(publishedAt)) {
-          log.addLog(LogLevel.WARN, `Mapping pubDate with tag ${tag} has invalid date "${value}"`)
+          log.addLog(LogLevel.WARN, cutText(`Mapping pubDate with tag ${tag} has invalid date "${value}"`))
           continue
         }
         episode.publishedAt = publishedAt
       } else if (key === 'episodeType' && !['full', 'trailer', 'bonus'].includes(value)) {
-        log.addLog(LogLevel.WARN, `Mapping episodeType with invalid value "${value}". Must be one of [full, trailer, bonus].`)
+        log.addLog(LogLevel.WARN, cutText(`Mapping episodeType with invalid value "${value}". Must be one of [full, trailer, bonus].`))
         continue
       }
       episode[key] = key === 'description' || key === 'subtitle' ? sanitize(value) : value
-      log.addLog(LogLevel.DEBUG, `Mapping metadata to key ${tag} => ${key}: ${episode[key]}`)
+      log.addLog(LogLevel.DEBUG, cutText(`Mapping metadata to key ${tag} => ${key}: ${episode[key]}`))
     }
   }
 

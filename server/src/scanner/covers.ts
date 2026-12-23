@@ -5,7 +5,10 @@ import type { AudioFileObject } from '../db/json-types'
 import { pathExists } from '../lib/legacy-utils'
 import { logger } from '../lib/logger'
 import type { ScanContext } from './context'
+import { debug } from './item-updates'
+import type { LibraryItemScanData } from './library-item-scan-data'
 import { extractCoverImage, type EbookScanData } from './parsers/ebook'
+import type { ScanLog } from './scan-log'
 
 /**
  * `extract` writes to a temporary name (a dot file, which scans and the watcher ignore) that is then renamed, so a full disk never leaves
@@ -55,4 +58,29 @@ export async function saveEbookCoverArt(sc: ScanContext, ebookScanData: EbookSca
   if (!ebookScanData?.ebookCoverPath) return null
   const ext = extname(ebookScanData.ebookCoverPath) || '.jpg'
   return saveCover(sc, libraryItemId, libraryItemPath, `cover${ext === '.jpeg' ? '.jpg' : ext}`, (outputPath) => extractCoverImage(ebookScanData, outputPath, sc.ctx.config.metadataPath))
+}
+
+/** Follows the cover image of `media` that was removed or renamed, and picks one when there is none: one named "cover", else the first. */
+export async function updateCoverFromImages(type: 'book' | 'podcast', media: { title: string | null; coverPath: string | null }, data: LibraryItemScanData, set: (coverPath: string | null) => void, log: ScanLog): Promise<void> {
+  let { coverPath } = media
+  const update = (path: string | null) => {
+    coverPath = path
+    set(path)
+  }
+  // As legacy, only for a book the file itself is looked at too.
+  if (coverPath && data.imageLibraryFilesRemoved.some((file) => file.metadata.path === coverPath) && !(type === 'book' && (await pathExists(coverPath)))) update(null)
+
+  const renamed = coverPath && data.imageLibraryFilesModified.find((file) => file.old.metadata.path === coverPath)?.new.metadata.path
+  if (renamed && renamed !== coverPath) {
+    debug(log, `Updating ${type} cover "${coverPath}" => "${renamed}" for ${type} "${media.title}"`)
+    update(renamed)
+  }
+
+  const cover = pickCoverImage(data)
+  if (!coverPath && cover) update(cover)
+}
+
+export function pickCoverImage(data: LibraryItemScanData): string | null {
+  const images = data.imageLibraryFiles.map((file) => file.metadata.path)
+  return images.find((path) => /\/cover\.[^./]*$/.test(path)) ?? images[0] ?? null
 }

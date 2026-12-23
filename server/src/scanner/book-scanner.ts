@@ -1,5 +1,5 @@
 // Legacy scanner/BookScanner.js: adds a book found on disk, and updates one that changed. `getBookMetadataFromScanData` is in book-metadata.ts.
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { and, eq } from 'drizzle-orm'
 import type { AudioFileObject, EBookFileObject, LibrarySettings } from '../db/json-types'
@@ -14,30 +14,19 @@ import type { BookExpanded, LibraryItemExpanded } from '../services/library-item
 import { announceAdded, checkAuthorsRemovedFromBooks, checkSeriesRemovedFromBooks, emitAuthorsNumBooksUpdated, insertLinks, resolveAuthors, resolveSeries, type AddedRows, type AuthorLink, type SeriesLink } from './authors-series'
 import { getBookMetadataFromScanData } from './book-metadata'
 import type { ScanContext } from './context'
-import { saveEbookCoverArt, saveEmbeddedCoverArt } from './covers'
-import { libraryFileFromPath } from './file-objects'
-import { getFileTimestampsWithIno } from './file-utils'
+import { saveEbookCoverArt, saveEmbeddedCoverArt, updateCoverFromImages } from './covers'
+import { debug, loadItem, sameValues, saveMetadataFile, scannedColumns, type RescanResult } from './item-updates'
 import type { LibraryItemScanData } from './library-item-scan-data'
 import { cutText } from './log-text'
 import { parse as parseEbookMetadata, type EbookScanData } from './parsers/ebook'
 import type { ScanLog } from './scan-log'
 
-export interface RescanResult {
-  libraryItem: LibraryItemExpanded
-  wasUpdated: boolean
-}
-
-/** The parts of a library item that writing its metadata.json reads and changes. */
-type ItemFiles = Pick<LibraryItemRow, 'id' | 'path' | 'isFile' | 'libraryFiles' | 'mtime' | 'ctime' | 'size'>
 /** What metadata.json holds. A new book has no value where a stored one has null. */
 type BookMetadataValues = Partial<BookRow> & { authors: Array<{ name: string | null }>; series: Array<{ name: string | null; sequence: string | null }> }
 
 const isEbook = (ext: string): boolean => getLibraryFileType(ext) === 'ebook'
 const totalDuration = (audioFiles: AudioFileObject[]): number => audioFiles.reduce((total, { duration }) => total + (isNaN(duration) ? 0 : Number(duration)), 0)
-const sameValues = (a: string[], b: string[]): boolean => a.every((value) => b.includes(value)) && b.every((value) => a.includes(value))
 const withSequence = (sequence: string | null): string => (sequence ? ` with sequence "${sequence}"` : '')
-/** Metadata holds text from files of any size. */
-const debug = (log: ScanLog, text: string): void => log.addLog(LogLevel.DEBUG, cutText(text))
 
 /** Legacy `AudioFile.updateFromScan`, as JSON: the scanned values, but the times it was added and updated and `manuallyVerified` stay. */
 export function updateAudioFileFromScan(existing: AudioFileObject, scanned: AudioFileObject): AudioFileObject {
@@ -59,7 +48,7 @@ export class BookScanner {
    */
   async rescanExistingBookLibraryItem(existing: LibraryItemRow, data: LibraryItemScanData, librarySettings: LibrarySettings, log: ScanLog): Promise<RescanResult> {
     const { ctx } = this.sc
-    const book = (await this.loadItem(existing.id)).media as BookExpanded
+    const book = (await loadItem(this.sc, existing.id)).media as BookExpanded
     const changes: Partial<BookRow> = {}
     const set = <Key extends keyof BookRow>(key: Key, value: BookRow[Key]) => {
       changes[key] = value
@@ -71,7 +60,7 @@ export class BookScanner {
       set('audioFiles', audioFiles)
       set('duration', totalDuration(audioFiles))
     }
-    await this.updateCoverFromImages(book, data, set, log)
+    await updateCoverFromImages('book', book, data, (path) => set('coverPath', path), log)
     this.updateEbookFile(book, data, librarySettings, set, log)
 
     const ebookScanData = await parseEbookMetadata(book.ebookFile, ctx.config.metadataPath)
@@ -152,9 +141,7 @@ export class BookScanner {
           for (const { id, sequence } of newSequences) tx.update(bookSeries).set({ sequence }).where(eq(bookSeries.id, id)).run()
           for (const { bookSeries: link } of removedSeries) tx.delete(bookSeries).where(eq(bookSeries.id, link.id)).run()
           if (itemUpdated || data.hasChanges) {
-            // Not the whole row: triggers have set its title and author names above.
-            const { ino, path, relPath, isFile, libraryFolderId, libraryFiles, isMissing, mtime, ctime, birthtime, size, lastScan, lastScanVersion } = existing
-            tx.update(libraryItems).set({ ino, path, relPath, isFile, libraryFolderId, libraryFiles, isMissing, mtime, ctime, birthtime, size, lastScan, lastScanVersion, updatedAt }).where(eq(libraryItems.id, existing.id)).run()
+            tx.update(libraryItems).set({ ...scannedColumns(existing), updatedAt }).where(eq(libraryItems.id, existing.id)).run()
           }
           return added
         },
@@ -171,7 +158,7 @@ export class BookScanner {
     log.authorsRemovedFromBooks.push(...removedAuthors.map(({ id }) => id))
     log.seriesRemovedFromBooks.push(...removedSeries.map(({ id }) => id))
     const linksChanged = [authorLinks, removedAuthors, seriesLinks, newSequences, removedSeries].some((list) => list.length > 0)
-    return { libraryItem: await this.loadItem(existing.id), wasUpdated: Object.keys(changes).length > 0 || itemUpdated || linksChanged }
+    return { libraryItem: await loadItem(this.sc, existing.id), wasUpdated: Object.keys(changes).length > 0 || itemUpdated || linksChanged }
   }
 
   /** Null (logged) when the folder holds no usable audio file and no ebook. When this rejects before the commit, nothing was added; after it, the item is saved. */
@@ -252,7 +239,7 @@ export class BookScanner {
     filterData.addPublisherToFilterData(data.libraryId, book.publisher)
     filterData.addLanguageToFilterData(data.libraryId, book.language)
     if (book.publishedYear) filterData.addPublishedDecadeToFilterData(data.libraryId, `${Math.floor(Number(book.publishedYear) / 10) * 10}`)
-    return this.loadItem(id)
+    return loadItem(this.sc, id)
   }
 
   emitAuthorsNumBooksUpdated(libraryId: string, log: ScanLog): Promise<void> {
@@ -265,12 +252,6 @@ export class BookScanner {
 
   checkSeriesRemovedFromBooks(libraryId: string, log: ScanLog): Promise<void> {
     return checkSeriesRemovedFromBooks(this.sc.ctx, libraryId, log)
-  }
-
-  private async loadItem(id: string): Promise<LibraryItemExpanded> {
-    const item = await this.sc.ctx.libraryItems.getExpandedById(id)
-    if (!item) throw new Error(`Library item "${id}" was deleted while it was scanned`)
-    return item
   }
 
   /** The book's audio files after removals, changes and additions on disk, in track order. */
@@ -292,20 +273,6 @@ export class BookScanner {
     for (const file of unset) debug(log, `Existing audio library file "${file.metadata.relPath}" was not set on book "${book.title}" so setting it now`)
     audioFiles.push(...(await scan(unset)))
     return this.sc.audioFiles.runSmartTrackOrder(existing.relPath!, audioFiles)
-  }
-
-  /** Follows a cover image that was removed or renamed, and picks one when the book has none: one named "cover", else the first. */
-  private async updateCoverFromImages(book: BookExpanded, data: LibraryItemScanData, set: (key: 'coverPath', value: string | null) => void, log: ScanLog): Promise<void> {
-    if (book.coverPath && data.imageLibraryFilesRemoved.some((file) => file.metadata.path === book.coverPath) && !(await pathExists(book.coverPath))) set('coverPath', null)
-
-    const renamed = book.coverPath && data.imageLibraryFilesModified.find((file) => file.old.metadata.path === book.coverPath)?.new.metadata.path
-    if (renamed && renamed !== book.coverPath) {
-      debug(log, `Updating book cover "${book.coverPath}" => "${renamed}" for book "${book.title}"`)
-      set('coverPath', renamed)
-    }
-
-    const images = data.imageLibraryFiles.map((file) => file.metadata.path)
-    if (!book.coverPath && images.length) set('coverPath', images.find((path) => /\/cover\.[^./]*$/.test(path)) ?? images[0]!)
   }
 
   private updateEbookFile(book: BookExpanded, data: LibraryItemScanData, { audiobooksOnly }: LibrarySettings, set: (key: 'ebookFile', value: EBookFileObject | null) => void, log: ScanLog): void {
@@ -375,19 +342,8 @@ export class BookScanner {
     return null
   }
 
-  /**
-   * Writes metadata.json into the item folder (`storeMetadataWithItem`, folders only) or the metadata folder. In the item folder it is added
-   * to, or refreshed in, `item.libraryFiles`, with the folder's times and the new size; the caller saves them. A failure is only logged.
-   */
-  private async saveMetadataFile(item: ItemFiles, book: BookMetadataValues, log: ScanLog): Promise<void> {
-    const { config, settings } = this.sc.ctx
-    const { storeMetadataWithItem, metadataFileFormat } = settings.serverSettings
-    const storeWithItem = storeMetadataWithItem && !item.isFile
-    const dir = storeWithItem ? item.path! : join(config.metadataPath, 'items', item.id)
-    if (!storeWithItem) await mkdir(dir, { recursive: true })
-    const metadataFilePath = join(dir, `metadata.${metadataFileFormat}`)
-
-    // The keys abmetadata.ts reads.
+  /** The keys abmetadata.ts reads. */
+  private saveMetadataFile(item: Parameters<typeof saveMetadataFile>[1], book: BookMetadataValues, log: ScanLog): Promise<void> {
     const json = {
       tags: book.tags || [],
       chapters: book.chapters || [],
@@ -407,30 +363,6 @@ export class BookScanner {
       explicit: !!book.explicit,
       abridged: !!book.abridged
     }
-    try {
-      await writeFile(metadataFilePath, JSON.stringify(json, null, 2))
-      if (storeWithItem) {
-        const libraryFiles = (item.libraryFiles ??= [])
-        const existing = libraryFiles.find((file) => file.metadata.path === metadataFilePath)
-        if (existing) {
-          const stats = await getFileTimestampsWithIno(metadataFilePath)
-          if (stats) {
-            const { mtimeMs, ctimeMs, size, ino } = stats
-            Object.assign(existing.metadata, { mtimeMs, ctimeMs, size })
-            existing.ino = ino
-          }
-        } else libraryFiles.push(await libraryFileFromPath(metadataFilePath, 'metadata.json'))
-
-        const folder = await getFileTimestampsWithIno(item.path!)
-        if (folder) {
-          item.mtime = new Date(folder.mtimeMs)
-          item.ctime = new Date(folder.ctimeMs)
-          item.size = libraryFiles.reduce((size, file) => size + (isNaN(file.metadata.size) ? 0 : Number(file.metadata.size)), 0)
-        }
-      }
-      log.addLog(LogLevel.DEBUG, `Success saving abmetadata to "${metadataFilePath}"`)
-    } catch (error) {
-      log.addLog(LogLevel.ERROR, `Failed to save json file at "${metadataFilePath}"`, error)
-    }
+    return saveMetadataFile(this.sc, item, json, log)
   }
 }
