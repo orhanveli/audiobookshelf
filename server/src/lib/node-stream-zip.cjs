@@ -139,7 +139,8 @@ const StreamZip = function (config) {
   let fd, fileSize, chunkSize, op, centralDirectory, closed;
   const ready = false,
     that = this,
-    entries = config.storeEntries !== false ? {} : null,
+    // Changed: no prototype. In a plain object an entry named `__proto__` is found by name but not listed.
+    entries = config.storeEntries !== false ? Object.create(null) : null,
     fileName = config.file,
     textDecoder = config.nameEncoding ? new TextDecoder(config.nameEncoding) : null;
 
@@ -600,7 +601,8 @@ const StreamZip = function (config) {
     if (!entry || entry.isDirectory) {
       const files = [],
         dirs = [],
-        allDirs = {};
+        // Changed: no prototype, a folder named `constructor` counted as created.
+        allDirs = Object.create(null);
       for (const e in entries) {
         if (
           Object.prototype.hasOwnProperty.call(entries, e) &&

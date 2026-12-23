@@ -10,6 +10,8 @@ import * as noop from '../../src/ports/noop'
 import * as real from '../../src/ports/real'
 import { SocketService } from '../../src/realtime/socket-service'
 import { TaskService } from '../../src/realtime/task-service'
+import { CronService } from '../../src/watcher-cron/cron-service'
+import { WatcherService } from '../../src/watcher-cron/watcher-service'
 import { makeApp, useTempDir } from '../auth/helpers'
 
 useTempDir()
@@ -45,31 +47,35 @@ async function composeObserved() {
   return { deps, ...seen }
 }
 
-test('createPorts answers the SocketService as realtime, the TaskService as tasks, the NotificationService as notifications, the EmailService as email, the BackupService as backups and the no-op entries for the other six ports', async () => {
+test('createPorts answers the SocketService as realtime, the TaskService as tasks, the WatcherService as watcher, the CronService as cron, the NotificationService as notifications, the EmailService as email, the BackupService as backups and the no-op entries for the other four ports', async () => {
   const { deps, created, noop } = await composeObserved()
   const { ports, sockets } = created!
   expect(sockets).toBeInstanceOf(SocketService)
   expect(ports.realtime).toBe(sockets)
   expect(ports.tasks).toBeInstanceOf(TaskService)
+  expect(ports.watcher).toBeInstanceOf(WatcherService)
+  expect(ports.cron).toBeInstanceOf(CronService)
   expect(ports.notifications).toBeInstanceOf(NotificationService)
   expect(ports.email).toBeInstanceOf(EmailService)
   expect(ports.backups).toBeInstanceOf(BackupService)
-  const others = ['scan', 'watcher', 'cron', 'podcastDownloads', 'transcode', 'mediaTools'] as const
-  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', 'notifications', 'email', 'backups', ...others].sort())
+  const others = ['scan', 'podcastDownloads', 'transcode', 'mediaTools'] as const
+  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', 'watcher', 'cron', 'notifications', 'email', 'backups', ...others].sort())
   for (const port of others) expect(ports[port]).toBe(noop![port])
   // No `opts.ports`: the composed deps carry the real ports.
   expect(deps.ports).toBe(ports)
 })
 
-test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService, notifications and backups with their ports and every other slot with idleService', async () => {
+test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService, watcher, cron, notifications and backups with their ports and every other slot with idleService', async () => {
   const { deps, created } = await composeObserved()
-  const { background, sockets } = created!
+  const { background, ports, sockets } = created!
   expect(background.binaries).toBeInstanceOf(FfmpegRunner)
   expect(background.sockets).toBe(sockets)
-  expect(background.notifications).toBe(created!.ports.notifications as NotificationService)
-  expect(background.backups).toBe(created!.ports.backups as BackupService)
-  const idle = ['streams', 'cron', 'watcher', 'scan', 'downloads', 'mediaTools'] as const
-  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', 'notifications', 'backups', ...idle].sort())
+  expect<unknown>(background.watcher).toBe(ports.watcher)
+  expect<unknown>(background.cron).toBe(ports.cron)
+  expect<unknown>(background.notifications).toBe(ports.notifications)
+  expect<unknown>(background.backups).toBe(ports.backups)
+  const idle = ['streams', 'scan', 'downloads', 'mediaTools'] as const
+  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', 'watcher', 'cron', 'notifications', 'backups', ...idle].sort())
   for (const slot of idle) expect(background[slot]).toBe(idleService)
   expect(deps.background).toBe(background)
   expect<unknown>(deps.media).toBe(background.binaries)

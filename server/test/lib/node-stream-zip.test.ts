@@ -174,3 +174,35 @@ test('an entry with flag bit 3 and a true size reads whole', async () => {
   expect((await zip.entryData('a')).equals(Buffer.alloc(5_000_000, 'x'))).toBe(true)
   await zip.close()
 })
+
+test('entries named like members every object inherits are entries like any other', async () => {
+  const names = ['__proto__', 'constructor', 'toString']
+  const files = Object.fromEntries(names.flatMap((name) => [[name, `file ${name}`], [`d/${name}/a`, `in ${name}`]]))
+  const { path, out } = await patched(files, () => {})
+  const zip = new StreamZip.async({ file: path })
+  const entries = await zip.entries()
+  expect(Object.keys(entries).sort()).toEqual(Object.keys(files).sort())
+  for (const name of names) {
+    expect(entries[name]!.size).toBe(`file ${name}`.length)
+    expect((await zip.entryData(name)).toString()).toBe(`file ${name}`)
+    await zip.extract(name, out)
+    expect(readFileSync(out, 'utf8')).toBe(`file ${name}`)
+  }
+  fs.mkdirSync(`${out}-dir`)
+  await zip.extract('d/', `${out}-dir`)
+  for (const name of names) expect(readFileSync(join(`${out}-dir`, name, 'a'), 'utf8')).toBe(`in ${name}`)
+  await zip.close()
+
+  // Without such entries the names are not found.
+  const other = new StreamZip.async({ file: (await patched({ a: 'x' }, () => {})).path })
+  for (const name of names) await expect(other.entryData(name)).rejects.toThrow('Entry not found')
+  await other.close()
+})
+
+test.each(['__proto__', 'constructor', 'toString'])('an entry named %s gives no more than the central directory says', async (name) => {
+  const { path } = await patched({ [name]: 'x'.repeat(1000) }, (bytes, directory) => void bytes.writeUInt32LE(10, directory + 24))
+  const zip = new StreamZip.async({ file: path })
+  expect((await zip.entries())[name]!.size).toBe(10)
+  await expect(zip.entryData(name)).rejects.toThrow('Invalid')
+  await zip.close()
+})
