@@ -178,6 +178,9 @@ function parseTags(format: Raw, verbose: boolean): Record<string, string> {
     file_tag_itunesid: tryGrabTags(format, 'itunes-id'), // custom
     file_tag_podcasttype: tryGrabTags(format, 'podcast-type'), // custom
     file_tag_episodetype: tryGrabTags(format, 'episode-type'), // custom
+    // In mp4 files ffprobe names iTunes' own atom (rtng) "rating"; in other files that tag is a number of stars.
+    file_tag_itunesadvisory: tryGrabTags(format, 'itunesadvisory') || (format.format_name?.includes('mp4') ? format.tags.rating?.trim() : null),
+    file_tag_abridged: tryGrabTags(format, 'abridged'), // custom
     file_tag_originalyear: tryGrabTags(format, 'originalyear'),
     file_tag_releasecountry: tryGrabTags(format, 'MusicBrainz Album Release Country', 'releasecountry'),
     file_tag_releasestatus: tryGrabTags(format, 'MusicBrainz Album Status', 'releasestatus', 'musicbrainz_albumstatus'),

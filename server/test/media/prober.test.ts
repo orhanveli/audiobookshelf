@@ -1,5 +1,5 @@
-import { expect, setDefaultTimeout, spyOn, test } from 'bun:test'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig } from '../../src/config'
@@ -116,4 +116,32 @@ test('movementname and movement are the last names for series and series part', 
   expect(await probedTags({ MOVEMENTNAME: 'Saga', MOVEMENT: '2' })).toEqual({ tagSeries: 'Saga', tagSeriesPart: '2' })
   expect(await probedTags({ MOVEMENTNAME: 'M', MOVEMENT: '9', MVNM: 'Saga', MVIN: '2' })).toEqual({ tagSeries: 'Saga', tagSeriesPart: '2' })
   expect(await probedTags({ MOVEMENTNAME: 'M', MOVEMENT: '9', series: 'Saga', PART: '2' })).toEqual({ tagSeries: 'Saga', tagSeriesPart: '2' })
+})
+
+// Difference (porting/media.md, upstream #5250).
+describe('explicit and abridged tags', () => {
+  test('ITUNESADVISORY and ABRIDGED', async () => {
+    expect(await probedTags({ ITUNESADVISORY: '1', ABRIDGED: 'Yes' })).toEqual({ tagItunesAdvisory: '1', tagAbridged: 'Yes' })
+    expect(await probedTags({ itunesadvisory: '0', abridged: '0' })).toEqual({ tagItunesAdvisory: '0', tagAbridged: '0' })
+  })
+
+  test('an mp4 file keeps it in the rtng atom, which ffprobe names "rating"; elsewhere a rating is a number of stars', async () => {
+    const mp4 = 'mov,mp4,m4a,3gp,3g2,mj2'
+    expect(await probedTags({ rating: '1' }, mp4)).toEqual({ tagItunesAdvisory: '1' })
+    expect(await probedTags({ RATING: '1' }, mp4)).toEqual({})
+    expect(await probedTags({ rating: '1' }, 'flac')).toEqual({})
+  })
+
+  test('a real m4b with an rtng atom', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'abs-prober-'))
+    const file = join(dir, 'book.m4b')
+    // ffmpeg does not write rtng: write its one-byte neighbour hdvd and rename it.
+    expect((await runner.ffmpeg(['-i', TINY_MP3, '-metadata', 'hd_video=1', file])).code).toBe(0)
+    const bytes = await readFile(file)
+    const atom = bytes.indexOf('hdvd')
+    expect(atom).toBeGreaterThan(0)
+    bytes.write('rtng', atom)
+    await writeFile(file, bytes)
+    expect(((await probe(runner, file)) as MediaProbeData).audioMetaTags!.toJSON()).toMatchObject({ tagTitle: 'Tiny', tagItunesAdvisory: '1' })
+  })
 })

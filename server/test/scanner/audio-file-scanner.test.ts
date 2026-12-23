@@ -270,6 +270,20 @@ describe('oracle: metadata from tags', () => {
   })
 })
 
+// Difference (porting/scanner.md, upstream #5250): legacy reads neither tag.
+test.each<[AudioMetaTagsJson, explicit: boolean | undefined, abridged: boolean | undefined]>([
+  [{ tagItunesAdvisory: '1', tagAbridged: '1' }, true, true],
+  [{ tagItunesAdvisory: '0', tagAbridged: '0' }, false, false],
+  [{ tagItunesAdvisory: '2', tagAbridged: 'No' }, false, false],
+  [{ tagAbridged: ' TRUE ' }, undefined, true],
+  [{ tagAbridged: 'false' }, undefined, false],
+  [{ tagItunesAdvisory: 'constructor', tagAbridged: '2' }, undefined, undefined]
+])('explicit and abridged from %p', (metaTags, explicit, abridged) => {
+  const metadata = bookMetadata()
+  scanner.setBookMetadataFromAudioMetaTags([audioFile('a.m4b', { metaTags })], metadata, { addLog: () => {} } as unknown as ScanLog)
+  expect(metadata).toEqual({ ...bookMetadata(), explicit, abridged })
+})
+
 // Difference (porting/scanner.md, upstream #5192): legacy rejects this date, which yt-dlp writes. The feed parses `pubDate` again.
 test('an episode date written YYYYMMDD', () => {
   const run = (side: typeof scanner | LegacyScanner, tagDate: string) =>

@@ -25,7 +25,7 @@ interface TagMapping<Key> {
   key: Key
 }
 
-const BOOK_TAGS: TagMapping<'narrators' | 'description' | 'publisher' | 'publishedYear' | 'subtitle' | 'title' | 'authors' | 'genres' | 'series' | 'isbn' | 'language' | 'asin'>[] = [
+const BOOK_TAGS: TagMapping<'narrators' | 'description' | 'publisher' | 'publishedYear' | 'subtitle' | 'title' | 'authors' | 'genres' | 'series' | 'isbn' | 'language' | 'asin' | 'explicit' | 'abridged'>[] = [
   { tag: 'tagComposer', key: 'narrators' },
   { tag: 'tagDescription', altTag: 'tagComment', key: 'description' },
   { tag: 'tagPublisher', key: 'publisher' },
@@ -37,8 +37,16 @@ const BOOK_TAGS: TagMapping<'narrators' | 'description' | 'publisher' | 'publish
   { tag: 'tagSeries', altTag: 'tagGrouping', key: 'series' },
   { tag: 'tagIsbn', key: 'isbn' },
   { tag: 'tagLanguage', key: 'language' },
-  { tag: 'tagASIN', key: 'asin' }
+  { tag: 'tagASIN', key: 'asin' },
+  { tag: 'tagItunesAdvisory', key: 'explicit' },
+  { tag: 'tagAbridged', key: 'abridged' }
 ]
+
+/** Any other value says nothing. ITUNESADVISORY: 0 is not rated, 2 is clean. */
+const FLAG_VALUES = {
+  explicit: new Map([['1', true], ['0', false], ['2', false]]),
+  abridged: new Map([['1', true], ['true', true], ['yes', true], ['0', false], ['false', false], ['no', false]])
+}
 
 const PODCAST_TAGS: TagMapping<'title' | 'author' | 'genres' | 'language' | 'itunesId' | 'podcastType'>[] = [
   { tag: 'tagAlbum', altTag: 'tagSeries', key: 'title' },
@@ -190,6 +198,8 @@ export class AudioFileScanner {
       } else if (key === 'series') {
         const series = isAltTag ? seriesFromGrouping(value) : seriesFromTags(value, metaTags.tagSeriesPart, log)
         if (series.length) bookMetadata.series = series
+      } else if (key === 'explicit' || key === 'abridged') {
+        bookMetadata[key] = FLAG_VALUES[key].get(value.toLowerCase()) ?? bookMetadata[key]
       } else {
         bookMetadata[key] = value
       }
