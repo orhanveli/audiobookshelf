@@ -105,3 +105,15 @@ test('probe and rawProbe answer { error } when ffprobe cannot run', async () => 
   expect((await probe(broken, TINY_MP3)) as object).toHaveProperty('error')
   expect((await rawProbe(broken, TINY_MP3)) as object).toHaveProperty('error')
 })
+
+const probedTags = async (tags: Record<string, string>, format_name = 'mp3') => {
+  const json = { format: { format_name, tags }, streams: [{ index: 0, codec_type: 'audio', codec_name: 'x' }] }
+  return ((await probe(fakeRunner(json), 'x')) as MediaProbeData).audioMetaTags!.toJSON()
+}
+
+// Difference (porting/media.md, upstream #2471): the names Mp3tag gives mvnm and mvin.
+test('movementname and movement are the last names for series and series part', async () => {
+  expect(await probedTags({ MOVEMENTNAME: 'Saga', MOVEMENT: '2' })).toEqual({ tagSeries: 'Saga', tagSeriesPart: '2' })
+  expect(await probedTags({ MOVEMENTNAME: 'M', MOVEMENT: '9', MVNM: 'Saga', MVIN: '2' })).toEqual({ tagSeries: 'Saga', tagSeriesPart: '2' })
+  expect(await probedTags({ MOVEMENTNAME: 'M', MOVEMENT: '9', series: 'Saga', PART: '2' })).toEqual({ tagSeries: 'Saga', tagSeriesPart: '2' })
+})

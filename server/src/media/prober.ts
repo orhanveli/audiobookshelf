@@ -2,7 +2,7 @@ import { logger } from '../lib/logger'
 import type { FfmpegRunner } from './ffmpeg'
 import { MediaProbeData, type ParsedProbeData, type ProbeChapter, type ProbeStream } from './media-probe-data'
 
-// Line-for-line port of legacy `utils/prober.js`. ffprobe's JSON is loosely typed, and legacy's `isNaN` checks rely on JS coercion.
+// Line-for-line port of legacy `utils/prober.js`, but for the tags listed in porting/media.md. ffprobe's JSON is loosely typed, and legacy's `isNaN` checks rely on JS coercion.
 type Raw = Record<string, any>
 
 function tryGrabBitRate(stream: Raw, all_streams: Raw[], total_bit_rate: number | null): number | null {
@@ -169,8 +169,8 @@ function parseTags(format: Raw, verbose: boolean): Record<string, string> {
     file_tag_comment: tryGrabTags(format, 'comment', 'comm', 'com'),
     file_tag_description: tryGrabTags(format, 'description', 'desc'),
     file_tag_genre: tryGrabTags(format, 'genre', 'tcon', 'tco'),
-    file_tag_series: tryGrabTags(format, 'series', 'show', 'mvnm'),
-    file_tag_seriespart: tryGrabTags(format, 'series-part', 'episode_id', 'mvin', 'part'),
+    file_tag_series: tryGrabTags(format, 'series', 'show', 'mvnm', 'movementname'),
+    file_tag_seriespart: tryGrabTags(format, 'series-part', 'episode_id', 'mvin', 'part', 'movement'),
     file_tag_grouping: tryGrabTags(format, 'grouping', 'grp1'),
     file_tag_isbn: tryGrabTags(format, 'isbn'), // custom
     file_tag_language: tryGrabTags(format, 'language', 'lang'),
