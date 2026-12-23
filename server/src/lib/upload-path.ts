@@ -83,8 +83,11 @@ export function sanitizeFilename(filename: unknown, colonReplacement = ' - '): s
   const base = basename(sanitized, ext)
   if (filenameByteLength(sanitized) > MAX_FILENAME_BYTES) {
     logger.debug(`[fileUtils] Filename "${original}" is too long (${filenameByteLength(sanitized)} bytes), trimming basename to ${MAX_FILENAME_BYTES - filenameByteLength(ext)} bytes.`)
-    // A title such as `Vol. 1 <long>` has everything after its last dot as `ext`: when that alone is too long, cut the whole name
-    sanitized = Buffer.byteLength(ext) > MAX_FILENAME_BYTES ? fitFilename(sanitized, '') : fitFilename(base, ext)
+    // A title such as `Vol. 1 <long>` has everything after its last dot as `ext`. When that leaves no room for any of `base`, the whole
+    // name is cut, unless legacy answers a bare `ext` that Linux can write (a Latin name): that stays.
+    const shortest = ([...base][0] ?? '') + ext
+    const legacyAnswersExt = Buffer.byteLength(shortest, 'utf16le') > MAX_FILENAME_BYTES && Buffer.byteLength(ext) <= MAX_FILENAME_BYTES
+    sanitized = Buffer.byteLength(shortest) > MAX_FILENAME_BYTES && !legacyAnswersExt ? fitFilename(sanitized, '') : fitFilename(base, ext)
   }
   if (original !== sanitized) logger.debug(`[fileUtils] Sanitized filename "${original}" to "${sanitized}" (${filenameByteLength(sanitized)} bytes)`)
   return sanitized
