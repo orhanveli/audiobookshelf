@@ -24,7 +24,8 @@ describe('loadConfig defaults', () => {
       isDev: false,
       skipBinariesCheck: false,
       ssrf: { disabled: false, whitelist: [], expProxySupport: false },
-      podcastDownloadTimeout: 30000
+      podcastDownloadTimeout: 30000,
+      maxFailedEpisodeChecks: 24
     })
     for (const key of ['host', 'nusqlite3Path', 'sqliteCustomLibPath', 'ffmpegPath', 'ffprobePath', 'jwtSecretKey', 'xAccel', 'backupPathOverride'] as const) {
       expect([key, c[key]]).toEqual([key, undefined])
@@ -229,4 +230,13 @@ describe('PODCAST_DOWNLOAD_TIMEOUT (legacy toNumber; non-positive or invalid is 
     ['0', 30000],
     ['Infinity', 30000]
   ])('%j -> %d', (raw, expected) => expect(loadConfig({ PODCAST_DOWNLOAD_TIMEOUT: raw }).podcastDownloadTimeout).toBe(expected))
+})
+
+describe('MAX_FAILED_EPISODE_CHECKS (legacy toNumber: 0 and the empty string never disable)', () => {
+  test.each([
+    [undefined, 24],
+    ['abc', 24],
+    ['0', 0],
+    ['', 0]
+  ])('%j -> %d', (raw, expected) => expect(loadConfig({ MAX_FAILED_EPISODE_CHECKS: raw }).maxFailedEpisodeChecks).toBe(expected))
 })

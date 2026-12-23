@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, open, readdir, rename, stat, unlink } from 'node:fs/promises'
+import { mkdir, open, readdir, rename, stat, unlink } from 'node:fs/promises'
 import { basename, extname, join, posix } from 'node:path'
 import { eq } from 'drizzle-orm'
 import type { AppConfig } from '../../config'
 import type { Db } from '../../db'
 import { books, libraryItems, podcasts, type UserRow } from '../../db/schema'
+import { copyFileOver } from '../../lib/file-ops'
 import { SUPPORTED_IMAGE_TYPES } from '../../lib/file-types'
 import type { UploadedFile } from '../../lib/http-types'
 import { canUpload } from '../../auth/item-access'
@@ -135,7 +136,7 @@ export class CoverService {
       const newCoverPath = posix.join(dir, `cover.${type.ext}`)
       logger.debug(`[CoverManager] validate cover path copy cover from "${coverPath}" to "${newCoverPath}"`)
       try {
-        await copyFile(coverPath, newCoverPath)
+        await copyFileOver(coverPath, newCoverPath)
       } catch (error) {
         logger.error(`[CoverManager] validate cover path failed to copy cover`, error)
         return { error: 'Failed to copy cover to dir' }
