@@ -6,9 +6,7 @@ import { FfmpegRunner } from '../../src/media/ffmpeg'
 import { MediaToolsService } from '../../src/media-tools/media-tools-service'
 import { TranscodeService } from '../../src/media-tools/transcode-service'
 import { PodcastDownloadService } from '../../src/podcasts/download-service'
-import type { Plan3Ports } from '../../src/ports'
 import type { PortContext } from '../../src/ports/context'
-import * as noop from '../../src/ports/noop'
 import * as real from '../../src/ports/real'
 import { SocketService } from '../../src/realtime/socket-service'
 import { TaskService } from '../../src/realtime/task-service'
@@ -24,13 +22,11 @@ afterEach(() => {
   while (spies.length) spies.pop()!.mockRestore()
 })
 
-/** `buildDeps` with `createPorts` and `noopPorts` observed: the context and results it built, and what `ctx.deps()` did before composition. */
+/** `buildDeps` with `createPorts` observed: the context and results it built, and what `ctx.deps()` did before composition. */
 async function composeObserved() {
   const createPorts = real.createPorts
-  const noopPorts = noop.noopPorts
-  const seen: { ctx?: PortContext; created?: ReturnType<typeof real.createPorts>; noop?: Plan3Ports; early?: unknown; earlyPorts?: unknown } = {}
+  const seen: { ctx?: PortContext; created?: ReturnType<typeof real.createPorts>; early?: unknown; earlyPorts?: unknown } = {}
   spies.push(
-    spyOn(noop, 'noopPorts').mockImplementation((...args) => (seen.noop = noopPorts(...args))),
     spyOn(real, 'createPorts').mockImplementation((ctx) => {
       seen.ctx = ctx
       try {

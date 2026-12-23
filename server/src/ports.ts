@@ -1,6 +1,6 @@
 // The Plan 3 seam (plan index, "The Plan 3 seam"): Plan 2 handlers reach Socket.IO, the scanner, watcher, cron, task manager,
 // podcast downloads, transcoding, ffmpeg tools, backups, notifications and email only through these ports (`deps.ports`).
-// Each method is named after the legacy call it replaces. `ports/noop.ts` is the production implementation until Plan 3.
+// Each method is named after the legacy call it replaces. `ports/real.ts` builds the implementations; `ports/noop.ts` is left for the tests' recording ports.
 import type { EreaderDevice, Notification } from './db/json-types'
 import type { LibraryFolderRow, PodcastEpisodeRow } from './db/schema'
 import type { UploadedFile } from './lib/http-types'

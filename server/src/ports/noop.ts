@@ -8,7 +8,7 @@ const resolved = (): Promise<void> => Promise.resolve()
 const notReady = (port: keyof Plan3Ports, method: string) => () => Promise.reject(new PortNotReadyError(port, method))
 
 /**
- * Production ports until Plan 3 replaces each one: fire-and-forget methods do nothing, reads answer what legacy answers at
+ * Idle ports, used only by tests (`test/helpers/recording-ports.ts`): fire-and-forget methods do nothing, reads answer what legacy answers at
  * idle (nothing running, nothing queued), and methods whose result legacy awaits before answering reject with `PortNotReadyError`.
  */
 export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports {

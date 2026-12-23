@@ -13,11 +13,9 @@ import { ScanService } from '../scanner/scan-service'
 import { CronService } from '../watcher-cron/cron-service'
 import { WatcherService } from '../watcher-cron/watcher-service'
 import type { PortContext } from './context'
-import { noopPorts } from './noop'
 
 /** Production ports and their services. Each area replaces only its own lines (`// <port>: <area> replaces`), keeping the comment lines between them. */
 export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: BackgroundServices; sockets: SocketService } {
-  const noop = noopPorts(ctx.config, ctx.settings)
   const sockets = new SocketService(ctx)
   const binaries = new FfmpegRunner(ctx)
   const tasks = new TaskService(ctx)
