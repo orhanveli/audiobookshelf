@@ -253,7 +253,7 @@ export async function createUpdateMediaProgress(db: Db, user: UserRow, progressP
     ebookProgress: isNullOrNaN(p.ebookProgress) ? 0 : Number(p.ebookProgress),
     finishedAt: isFinished ? (p.finishedAt ? toDate(p.finishedAt) : now) : null,
     createdAt: now, // legacy takes `createdAt` from the body (P2-R20: ignored)
-    updatedAt: lastUpdateOf(p, mediaItemId) ?? now, // legacy ignores `lastUpdate` on a new row (upstream #5701)
+    updatedAt: now,
     // Without a `progress` legacy stores 0; here it is the position's percentage (upstream #5468).
     // `libraryItemId` undefined (an episode payload without it) is dropped by JSON, as in legacy.
     extraData: { libraryItemId: p.libraryItemId as string, progress: isFinished ? 1 : isNullOrNaN(p.progress) ? progressOf(position) : Number(p.progress) }
@@ -266,10 +266,16 @@ export async function createUpdateMediaProgress(db: Db, user: UserRow, progressP
         .from(mediaProgresses)
         .where(and(eq(mediaProgresses.mediaItemId, mediaItemId), eq(mediaProgresses.mediaItemType, row.mediaItemType!), eq(mediaProgresses.userId, user.id)))
         .get()
-      if (!found) tx.insert(mediaProgresses).values(row).run()
+      if (!found) {
+        row.updatedAt = lastUpdateOf(p, mediaItemId) ?? now // legacy ignores `lastUpdate` on a new row (upstream #5701)
+        tx.insert(mediaProgresses).values(row).run()
+      }
       return found
     },
     { behavior: 'immediate' }
   )
-  return { mediaProgress: existing ? await applyProgressUpdate(db, existing, progressPayload) : row }
+  if (!existing) return { mediaProgress: row }
+  // As `syncLocalSession` checks for a row it saw: an older local sync never replaces a newer position.
+  if (p.lastUpdate && toDate(p.lastUpdate).valueOf() < existing.updatedAt.valueOf()) return { mediaProgress: existing }
+  return { mediaProgress: await applyProgressUpdate(db, existing, progressPayload) }
 }

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { and, eq } from 'drizzle-orm'
 import { mediaProgresses, users } from '../../src/db/schema'
 import { createUpdateMediaProgress, findMediaProgress } from '../../src/services/media-progress'
-import { makeApp, useTempDir } from '../auth/helpers'
+import { logs, makeApp, useTempDir } from '../auth/helpers'
 
 useTempDir()
 
@@ -40,6 +40,23 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     expect(results.map((r) => 'mediaProgress' in r && r.mediaProgress.id)).toEqual([saved[0]!.id, saved[0]!.id])
     await both({ libraryItemId: item('Fixture Podcast').id, episodeId: ep2 })
     expect(await rows(ep2)).toHaveLength(1)
+  })
+
+  test('of two concurrent first local syncs the newer one stays, whichever is written first (upstream #3845)', async () => {
+    const { deps, user, item } = await setup()
+    const admin = await user('admin')
+    const older = { currentTime: 100, lastUpdate: 1_700_000_000_000 }
+    const newer = { currentTime: 900, lastUpdate: 1_700_000_100_000 }
+    for (const [title, payloads] of [['Book 1', [newer, older]], ['Book Solo', [older, newer]]] as const) {
+      const { id, mediaId } = item(title)
+      logs.info.mockClear()
+      await Promise.all(payloads.map((p) => createUpdateMediaProgress(deps.db, admin, { libraryItemId: id, duration: 1000, ...p })))
+      const rows = await deps.db.select().from(mediaProgresses).where(and(eq(mediaProgresses.userId, admin.id), eq(mediaProgresses.mediaItemId, mediaId)))
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ currentTime: 900, updatedAt: new Date(newer.lastUpdate), extraData: { progress: 0.9 } })
+      // One log line per write of updatedAt: the skipped older sync writes none.
+      expect(logs.info.mock.calls.filter((c: unknown[]) => String(c[1]).includes('Manually setting updatedAt'))).toHaveLength(payloads[0] === newer ? 1 : 2)
+    }
   })
 
   test('a new row without a usable progress gets the percentage of its position (upstream #5468)', async () => {
