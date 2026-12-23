@@ -51,7 +51,10 @@ describe('verifyAccessToken', () => {
   test('expired, tampered, garbage and wrong-secret tokens are rejected; payload without userId too', async () => {
     const { tokens, secret, user } = await setup()
     expect(await tokens.verifyAccessToken(await signed(secret, { userId: user.id, type: 'access' }, now() - 5))).toBeNull()
-    expect(await tokens.verifyAccessToken(legacyTokens.accessToken.slice(0, -2) + 'xx')).toBeNull()
+    // Mid-signature: the last base64url character carries two unused bits, so changing it can leave the signature the same
+    const mid = legacyTokens.accessToken.length - 20
+    const tampered = legacyTokens.accessToken.slice(0, mid) + (legacyTokens.accessToken[mid] === 'A' ? 'B' : 'A') + legacyTokens.accessToken.slice(mid + 1)
+    expect(await tokens.verifyAccessToken(tampered)).toBeNull()
     expect(await tokens.verifyAccessToken('garbage')).toBeNull()
     expect(await tokens.verifyAccessToken(await signed('another-secret', { userId: user.id, type: 'access' }, now() + 60))).toBeNull()
     expect(await tokens.verifyAccessToken(await signed(secret, { username: 'user' }, now() + 60))).toBeNull()
