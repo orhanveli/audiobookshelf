@@ -1,10 +1,12 @@
-import { afterEach, expect, spyOn, test } from 'bun:test'
+import { afterEach, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import { chmod, copyFile, mkdtemp, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig } from '../../src/config'
 import { logger } from '../../src/lib/logger'
-import { FfmpegRunner, parseProgress, type FfmpegProgress } from '../../src/media/ffmpeg'
+import { FfmpegRunner, fluentError, parseProgress, type FfmpegProgress } from '../../src/media/ffmpeg'
+
+setDefaultTimeout(30_000) // the first run of a cold ffmpeg or ffprobe binary can take longer than Bun's 5 s
 
 // Real ffmpeg, from FFMPEG_PATH / FFPROBE_PATH or PATH, as CI has it.
 const FIXTURES = join(import.meta.dir, '../fixtures/media')
@@ -25,7 +27,7 @@ afterEach(() => runner.stop())
 test('ffmpeg resolves code 0 and calls onStart with the command line', async () => {
   const starts: string[] = []
   const result = await runner.ffmpeg(['-i', TINY_MP3, '-f', 'null', '-'], { onStart: (cmd) => starts.push(cmd) })
-  expect(result).toMatchObject({ code: 0, killed: false })
+  expect(result).toMatchObject({ code: 0, killed: false, signal: null })
   // fluent-ffmpeg's 'start' event: `'ffmpeg ' + args.join(' ')`
   expect(starts).toEqual([`ffmpeg -i ${TINY_MP3} -f null -`])
 })
@@ -76,14 +78,14 @@ test('abort kills the child: result killed true, no process left', async () => {
   setTimeout(() => controller.abort(), 200)
   const started = Date.now()
   const result = await runner.ffmpeg(longRun(1), { signal: controller.signal })
-  expect(result).toMatchObject({ code: null, killed: true })
+  expect(result).toMatchObject({ code: null, killed: true, signal: 'SIGKILL' })
   expect(Date.now() - started).toBeLessThan(10_000)
   expect(await runningWith(`sine=f=${FREQ + 1}:d=60`)).toEqual([])
 })
 
 test('an already aborted signal kills the child at once', async () => {
   const result = await runner.ffmpeg(longRun(2), { signal: AbortSignal.abort() })
-  expect(result).toMatchObject({ code: null, killed: true })
+  expect(result).toMatchObject({ code: null, killed: true, signal: 'SIGKILL' })
 })
 
 test('stop kills every running child', async () => {
@@ -93,8 +95,20 @@ test('stop kills every running child', async () => {
   expect(await ours()).toHaveLength(2)
   await runner.stop()
   expect(await ours()).toEqual([])
-  for (const result of await Promise.all(runs)) expect(result).toMatchObject({ code: null, killed: true })
+  for (const result of await Promise.all(runs)) expect(result).toMatchObject({ code: null, killed: true, signal: 'SIGKILL' })
 })
+
+// fluent's `handleExit` names whatever signal ended ffmpeg; `killed` stays for the runner's own kills.
+for (const signal of ['SIGKILL', 'SIGTERM'] as const) {
+  test(`a ${signal} the runner did not send (the OOM killer): killed false, the signal in the result and the error text`, async () => {
+    const fake = join(await tempDir(), 'ffmpeg')
+    await writeFile(fake, `#!/bin/sh\nkill -${signal.slice(3)} $$\n`)
+    await chmod(fake, 0o755)
+    const result = await runnerWith({ FFMPEG_PATH: fake }).ffmpeg([])
+    expect(result).toEqual({ code: null, killed: false, signal, stderrTail: [] })
+    expect(fluentError(result)).toBe(`Error: ffmpeg was killed with signal ${signal}`)
+  })
+}
 
 test('a file named -evil.mp3 is read as an input, never an option', async () => {
   const dir = await tempDir()
