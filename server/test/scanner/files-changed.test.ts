@@ -399,12 +399,14 @@ describe.each(['batch', 'library scan'])('an item that is still at its path, %s'
     expect((await s.book('Author/N')).audioFiles).toHaveLength(2)
   })
 
-  test.each(['first', 'last'])('new books of a new author are items of their own, the cover beside them reported %s', async (order) => {
+  // An object lists keys that are whole numbers, such as 1984, before all others.
+  test.each([['Author', 'first'], ['Author', 'last'], ['1984', 'first'], ['1984', 'last']])('new books of a new author are items of their own: %s, the cover beside them reported %s', async (author, order) => {
     const s = await batchSetup()
-    const names = ['Author/N1/book.pdf', 'Author/N2/book.pdf']
-    for (const path of [...names, 'Author/cover.jpg']) s.put(path, 'x')
-    await see(s, ...(order === 'first' ? ['Author/cover.jpg', ...names] : [...names, 'Author/cover.jpg']))
-    expect(await s.items()).toEqual(['Author/N1', 'Author/N2'])
+    const names = [`${author}/N1/book.pdf`, `${author}/N2/book.pdf`]
+    const cover = `${author}/cover.jpg`
+    for (const path of [...names, cover]) s.put(path, 'x')
+    await see(s, ...(order === 'first' ? [cover, ...names] : [...names, cover]))
+    expect(await s.items()).toEqual([`${author}/N1`, `${author}/N2`])
   })
 })
 

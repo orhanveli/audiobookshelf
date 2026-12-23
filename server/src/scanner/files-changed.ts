@@ -1,17 +1,16 @@
 // Legacy scanner/LibraryScanner.js `scanFilesChanged`: brings the items of the files the watcher reported up to date.
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { libraryItems, type LibraryFolderRow } from '../db/schema'
 import { logger } from '../lib/logger'
 import type { PendingFileUpdate, TaskHandle } from '../ports'
-import { getLibraryFileType } from '../serializers/files'
 import type { LibraryWithFolders } from '../services/libraries'
 import type { ScanContext } from './context'
 import { getFilePathItemFromFileUpdate, isGone, type FilePathItem } from './file-utils'
 import { findMovedItem, type StoredItem } from './item-matching'
 import type { LibraryItemScanner, UpdatedItemDetails } from './library-item-scanner'
 import type { OneAtATime } from './library-scanner'
-import { checkFilepathIsAudioFile, groupFileItemsIntoLibraryItemDirs } from './scandir'
+import { checkFilepathIsAudioFile, groupFileItemsIntoLibraryItemDirs, isMediaFile } from './scandir'
 import { ScanResult } from './types'
 
 /** What `ScanService` gives to a batch. */
@@ -72,12 +71,14 @@ export class FilesChangedScanner {
       logger.error(`[LibraryScanner] Library "${libraryId}" not found in files changed ${libraryId}`)
       return
     }
+    const mediaType = library.mediaType as 'book' | 'podcast'
+    const audiobooksOnly = !!library.settings?.audiobooksOnly
+    const isMedia = (path: string) => isMediaFile(mediaType, extname(path), audiobooksOnly)
     // A Map: a folder can be called `__proto__`.
     const group = (files: FilePathItem[]): ItemGroups => {
       // The first file makes the group. As in a library scan that is the least deep one with media, not the first reported or a cover beside several books.
-      const isOther = ({ extension }: FilePathItem) => Number(!['audio', 'ebook'].includes(getLibraryFileType(extension)))
-      const sorted = files.toSorted((a, b) => isOther(a) - isOther(b) || a.deep - b.deep)
-      return new Map(Object.entries(groupFileItemsIntoLibraryItemDirs(library.mediaType as 'book' | 'podcast', sorted, !!library.settings?.audiobooksOnly, true)))
+      const sorted = files.toSorted((a, b) => Number(isMedia(b.path)) - Number(isMedia(a.path)) || a.deep - b.deep)
+      return new Map(Object.entries(groupFileItemsIntoLibraryItemDirs(mediaType, sorted, audiobooksOnly, true)))
     }
     const groups = group(updates.map(getFilePathItemFromFileUpdate))
     if (!groups.size) {
@@ -99,7 +100,9 @@ export class FilesChangedScanner {
         logger.error(`[LibraryScanner] Failed to scan "${path}" - skipping it`, error)
       }
     }
-    for (const [itemDir, names] of groups) {
+    // A group without media last: it can be a cover beside new books, which have to be items by then. The object lists `1984` before `1984/Book`.
+    const hasMedia = ([itemDir, names]: [string, string[]]) => Number(isSingleMediaFile(itemDir, names) || names.some(isMedia))
+    for (const [itemDir, names] of [...groups].sort((a, b) => hasMedia(b) - hasMedia(a))) {
       if (this.runner.isStopped()) return
       const keepers: StoredItem[] = []
       await scan(join(folder.path!, itemDir), () => this.scanItemDir(library, folder, itemDir, names, keepers))
