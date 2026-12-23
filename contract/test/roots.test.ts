@@ -16,6 +16,9 @@ describe('replacePathRoots', () => {
   test('JSON-escaped slashes are rewritten, with the replacement escaped the same way', () => {
     expect(replacePathRoots('{"p":"\\/x\\/config\\/a","q":"\\/x\\/metadata"}', roots)).toBe('{"p":"\\/new\\/c\\/a","q":"\\/new\\/m"}')
     expect(replacePathRoots('"\\/x\\/config2"', roots)).toBe('"\\/x\\/config2"')
+    const odd = { '/x/a\\b "c"': '/new' }
+    const json = (path: string) => JSON.stringify(path).replace(/\//g, '\\/')
+    expect(replacePathRoots(json('/x/a\\b "c"/d'), odd)).toBe(json('/new/d'))
   })
 
   test('URL-encoded spellings are rewritten: query value, and a path with spaces or non-ASCII', () => {
