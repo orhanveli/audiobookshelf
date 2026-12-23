@@ -47,6 +47,11 @@ export class FilterDataCache {
     this.data.delete(libraryId)
   }
 
+  /** Restore reset: drops every loaded library's filter data, so the next read reloads it from the DB. No legacy equivalent (legacy kept `Database.libraryFilterData` across a restore). */
+  clear(): void {
+    this.data.clear()
+  }
+
   replaceTagInFilterData(oldTag: string, newTag: string): void {
     for (const d of this.data.values()) replaceIn(d.tags, oldTag, newTag)
   }

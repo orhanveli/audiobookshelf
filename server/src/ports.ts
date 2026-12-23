@@ -220,9 +220,9 @@ export interface BackupPort {
   /**
    * `requestApplyBackup(apiCacheManager, backup, res)`: `sendStatus(200)`, or 500 with legacy's text. After a successful apply legacy
    * also emits `backup_applied` to every client, which makes browsers refresh (`SocketAuthority.emitter('backup_applied')`,
-   * `BackupManager.js:266`); keep it.
+   * `BackupManager.js:266`); keep it. After a partial restore the event skips `userId`, who asked: a refresh would hide the message.
    */
-  apply(id: string): Promise<PortResult>
+  apply(id: string, userId: string): Promise<PortResult>
   /** `uploadBackup(req, res)`: `{ backups }` JSON, or 400/500 with legacy's text. */
   upload(file: UploadedFile): Promise<PortResult<unknown[]>>
   /** `reload()` after `PATCH /backups/path` saved the new path (the route validates and saves it, `BackupController.updatePath`). */

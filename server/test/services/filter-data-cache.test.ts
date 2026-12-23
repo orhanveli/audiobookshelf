@@ -40,6 +40,18 @@ describe('FilterDataCache (legacy Database.libraryFilterData)', () => {
     c.removeLibrary('unknown')
   })
 
+  test('clear drops every loaded library', async () => {
+    const { cache: c, deps } = await cache()
+    const author = deps.sqlite.query<{ id: string; libraryId: string }, []>('SELECT id, libraryId FROM authors LIMIT 1').get()!
+    c.set(author.libraryId, entry())
+    c.set('L2', entry())
+    expect(await c.checkAuthorExists(author.libraryId, author.id)).toBe(false) // from the loaded entry
+    c.clear()
+    expect(c.get(author.libraryId)).toBeUndefined()
+    expect(c.get('L2')).toBeUndefined()
+    expect(await c.checkAuthorExists(author.libraryId, author.id)).toBe(true) // from the DB
+  })
+
   test('tags: replace keeps the index in every library, remove filters every library, add skips unloaded libraries and duplicates', async () => {
     const { cache: c } = await cache()
     c.set('L1', entry())

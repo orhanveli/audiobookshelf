@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { mediaItemShares, type MediaItemShareRow } from '../../src/db/schema'
+import { LongTimeout } from '../../src/lib/long-timeout'
 import type { OpenPlaybackSession } from '../../src/ports'
 import { mediaItemShareJSONForClient, mediaItemShareToJSON, mediaItemShareToJSONForClient } from '../../src/serializers/media-item-share'
 import { ShareRegistry } from '../../src/services/share-registry'
-import { makeApp, useTempDir } from '../auth/helpers'
+import { logs, makeApp, useTempDir } from '../auth/helpers'
 import { recordingPorts } from '../helpers/recording-ports'
 
 useTempDir()
@@ -169,6 +170,56 @@ describe('ShareRegistry.remove (legacy ShareManager.removeMediaItemShare)', () =
     const { registry, adminEmits } = await setup()
     await registry.remove('nope')
     expect(adminEmits()).toEqual([])
+  })
+})
+
+describe('ShareRegistry.reload (backup restore, P3-R20)', () => {
+  const openShares = (registry: ShareRegistry) => (registry as unknown as { openShares: { mediaItemShare: { slug: string } }[] }).openShares.map((s) => s.mediaItemShare.slug).sort()
+
+  test('reload holds each share once', async () => {
+    const { registry, insert } = await setup()
+    await insert('expiring', new Date(Date.now() + 3_600_000))
+    logs.info.mockClear() // `makeApp` has a registry of its own
+    await registry.init()
+    await registry.reload()
+    expect(openShares(registry)).toEqual(['expiring', 'fixture-share'])
+    expect(logs.info.mock.calls.filter((c) => String(c[1]).includes('Loaded permanent media item share'))).toHaveLength(2)
+  })
+
+  test('reload clears the old expiry timers', async () => {
+    const { registry, insert, rowExists, adminEmits } = await setup()
+    const share = await insert('soon', new Date(Date.now() + 400))
+    await registry.init()
+    const clear = spyOn(LongTimeout.prototype, 'clear')
+    try {
+      await registry.reload()
+      expect(clear).toHaveBeenCalledTimes(1)
+    } finally {
+      clear.mockRestore()
+    }
+    await until(async () => !(await rowExists(share.id)))
+    await Bun.sleep(50)
+    expect(adminEmits().map(([event]) => event)).toEqual(['share_closed'])
+  })
+
+  test('reload follows the DB', async () => {
+    const { deps, registry, insert } = await setup()
+    const gone = await insert('gone', null)
+    await registry.init()
+    await deps.db.delete(mediaItemShares).where(eq(mediaItemShares.id, gone.id))
+    await insert('new', null)
+    await registry.reload()
+    expect(registry.findBySlug('gone')).toBeNull()
+    expect(registry.findBySlug('new')).not.toBeNull()
+  })
+
+  test('reload keeps open share playback sessions', async () => {
+    const { registry } = await setup()
+    await registry.init()
+    const open = { ...session('s', 'x'), shareSessionId: 'cookie' }
+    registry.addOpenSharePlaybackSession(open)
+    await registry.reload()
+    expect(registry.findPlaybackSessionBySessionId('cookie')).toBe(open)
   })
 })
 

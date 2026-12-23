@@ -49,7 +49,7 @@ function canDirectPlay(item: LibraryItemExpanded, supportedMimeTypes: unknown, e
 }
 
 /** Legacy `LibraryItem.getTrackList(episodeId)`: tracks in legacy's JSON shape (the audio file plus title, offsets and URL). */
-function trackList(item: LibraryItemExpanded, episodeId: string | null): Array<Record<string, unknown>> {
+export function trackList(item: LibraryItemExpanded, episodeId: string | null): Array<Record<string, unknown>> {
   if (!isPodcastMedia(item.media)) return bookTracklist(item.media, item.id)
   const episode = findEpisode(item, episodeId)
   if (!episode) {
