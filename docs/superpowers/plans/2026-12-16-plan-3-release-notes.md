@@ -9,24 +9,24 @@ What a user of the legacy server (2.38) notices after the switch, from the scann
   - `*/n` in the day-of-month and month fields counts from 1: `*/2` ran on even days and now runs on odd days; month `*/3` now means January, April, July and October. Minutes, hours and week days with `*/n` alone do not move.
   - In a list, each step applies to its own part: minutes `*/15,5` ran every minute and now run at 0, 5, 15, 30 and 45.
   - A week-day range that ends on Sunday (`0`, `7` or `sun`) now means the days it names: `mon-sun` is every day, `fri-sun` is Friday to Sunday, `sat-sun` is the weekend. `0-7` is every day and `7-7` is Sunday only.
-- **An invalid library scan schedule is refused** when you save it. One that is already stored is skipped at start with a log line; before, the server did not start.
+- **An invalid library scan schedule is refused** when you save it (#5831). One that is already stored is skipped at start with a log line; before, the server did not start.
 - **Backups from a version before 2.35.0 can no longer be restored.** The server says so and changes nothing. Backups go both ways between 2.38 and this version.
 - **ffmpeg and ffprobe are no longer downloaded.** The Docker image contains them; elsewhere set `FFMPEG_PATH` and `FFPROBE_PATH` or have them on the `PATH`.
 - **Do not let two servers share one backup folder.** At start the server removes unfinished backup files there.
 
 ## Library scans
 
-- A library folder that cannot be read, or is empty although it had items, no longer marks everything as missing: the scan stops, or leaves these items alone, and says why in the log. The same holds for podcast episodes, which were deleted together with everyone's progress. Side effect: when you delete the last item of a folder yourself, it is not marked as missing.
-- One broken file or folder no longer ends the whole scan. It is logged and skipped, and tried again at the next scan.
+- A library folder that cannot be read, or is empty although it had items, no longer marks everything as missing: the scan stops, or leaves these items alone, and says why in the log (#5843). The same holds for podcast episodes, which were deleted together with everyone's progress. Side effect: when you delete the last item of a folder yourself, it is not marked as missing.
+- One broken file or folder no longer ends the whole scan. It is logged and skipped, and tried again at the next scan (#5349).
 - A book or podcast whose files were moved into a new folder keeps its item and progress (#5379). An unrelated new book no longer takes over the item and progress of a deleted one.
-- Files that were replaced or renamed are recognised by their path, so broken file entries repair themselves at the next scan.
+- Files that were replaced or renamed are recognised by their path, so broken file entries repair themselves at the next scan (#4415, #5020, #5568).
 - Chapters: a book with an intro without chapters keeps the chapters of the other files (#5847), and title tags name the chapters even when one equals the book title (#5639). Existing books change at their next scan.
 - New books are marked as explicit or abridged from their audio tags (#5250). An explicit book is hidden from users who may not see explicit content. Books already in the library keep their values.
 - Series are also read from the tags `MOVEMENTNAME` and `MOVEMENT` (#2471), dates in the form `YYYYMMDD` are understood (#5192), `.nfo` files with accented letters that are not UTF-8 are read correctly (#4731), and OPF files with other prefixes work (#5728).
 - A replaced cover image shows at once instead of the old one (#5438). An existing cover is never overwritten by one from an ebook.
 - An ebook you made supplementary stays so after a rescan (#4874).
 - The duration of a book counts only its enabled tracks (#5311).
-- Scans on network storage are faster (#5808), and an ffprobe that hangs is ended after 10 minutes.
+- Scans on network storage are faster (#5808), and an ffprobe that hangs is ended after 10 minutes (#5843). When ffprobe was ended for lack of memory, the log says so (#5750).
 
 ## Podcasts
 
@@ -61,6 +61,7 @@ What a user of the legacy server (2.38) notices after the switch, from the scann
 - The first offline sync of a book keeps the time of listening (#5701). An app can no longer replace a book's duration with a wrong one (#5471).
 - Two requests at once no longer create two progress entries (#3845).
 - Bookmarks of a deleted item can be removed (#5495).
+- For authors of apps: `GET /api/me/progress?libraryItemId=<id>` answers only the progress of that item, for a podcast of all its episodes (#5276). Without the parameter the answer is the whole list, as before.
 
 ## Web client
 
