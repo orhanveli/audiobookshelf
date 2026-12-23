@@ -682,13 +682,20 @@ test('apply 2, start-up cleanup: expired sessions, short playback sessions and o
   expect([has('sessions', 'expired'), has('playbackSessions', 'short'), has('playbackSessions', 'long'), has('series', 'empty')]).toEqual([false, false, true, false])
 })
 
-test('apply 3 and 4, OIDC client and item cache: reset and emptied', async () => {
+test('apply 3 and 4, OIDC client and image cache: reset and emptied; the audio files an encode or embed keeps in the item cache stay', async () => {
   const s = await applySetup()
   const reset = spyOn(s.deps.areas.usersAuth.oidc, 'reset')
   const cached = join(s.metadataPath, 'cache/covers/old.webp')
   mkdirSync(dirname(cached), { recursive: true })
   writeFileSync(cached, 'x')
+  const image = join(s.metadataPath, 'cache/images/old.webp')
+  const original = join(s.metadataPath, 'cache/items/li1/01.mp3')
+  for (const path of [image, original]) {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, 'x')
+  }
   expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
+  expect([existsSync(image), existsSync(dirname(image)), existsSync(original)]).toEqual([false, true, true])
   expect(reset).toHaveBeenCalledTimes(1)
   expect(existsSync(cached)).toBe(false)
   expect(existsSync(dirname(cached))).toBe(true)
@@ -816,7 +823,7 @@ test('resets that throw are logged, the others still run, the answer names them'
   })
   spyOn(s.ports.cron, 'reload').mockRejectedValue(new Error('no cron'))
   const clear = spyOn(s.deps.filterData, 'clear')
-  const purge = spyOn(s.deps.areas.items.cache, 'purgeAll')
+  const purge = spyOn(s.deps.areas.items.cache, 'purgeImages')
   expect(await s.service.apply('r', 'asker')).toEqual({ ok: false, status: 500, message: 'The backup was only partly restored. The database was restored, but this failed: OpenID client, library watcher, scheduled tasks. See the server logs.' })
   expect([clear, purge].map((spy) => spy.mock.calls.length)).toEqual([2, 1])
   expect(errorLines()).toHaveLength(3)
@@ -915,6 +922,20 @@ test('apply is refused while a single library item is scanned, which has no task
   scanning.mockReturnValueOnce(false)
   await expectNotApplied(s, answer)
   scanning.mockReturnValue(false)
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
+})
+
+test('apply is refused while items are quick matched, which has no task: a batch also between its items', async () => {
+  const s = await applySetup()
+  const answer = { ok: false, status: 500, message: 'Backup not applied: these tasks are still running: Matching library items. Wait for them to finish or cancel them, then try again.' }
+  const { metadata } = s.deps.areas
+  const held = Promise.withResolvers<void>()
+  const batch = metadata.whileMatching(() => held.promise)
+  await metadata.whileMatching(() => Promise.reject(new Error('no provider'))).catch(() => {}) // another one that failed does not end the first
+  await expectNotApplied(s, answer)
+  held.resolve()
+  await batch
+  expect(metadata.isMatching()).toBe(false)
   expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
 })
 

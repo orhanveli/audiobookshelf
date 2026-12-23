@@ -190,18 +190,19 @@ export class BackupService implements BackupPort, BackgroundService {
       await step('metadata authors folder', async () => void (failedFiles += await extractFolder(zip, 'metadata-authors/', this.authorsPath())))
       if (failedFiles) failed.push(`metadata files (${failedFiles})`)
       // After the covers: a request in between would cache an old one again.
-      await step('image cache', () => this.ctx.deps().areas.items.cache.purgeAll())
+      await step('image cache', () => this.ctx.deps().areas.items.cache.purgeImages())
       return { ok: true, value: failed }
     } finally {
       await zip.close().catch(() => {})
     }
   }
 
-  /** Why a restore cannot run now: a scan, download, encode or embed would write rows of the old database into the restored one. */
+  /** Why a restore cannot run now: a scan, download, encode, embed or quick match would write rows of the old database into the restored one. */
   private runningTasks(): string | null {
     const { tasks, scan } = this.ctx.ports()
     const titles = (tasks.tasksJSON() as TaskJSON[]).filter((task) => !task.isFinished).map((task) => task.title)
     if (scan.isScanningLibraryItem()) titles.push('Scanning a library item') // has no task
+    if (!titles.length && this.ctx.deps().areas.metadata.isMatching()) titles.push('Matching library items') // only a match-all has a task
     return titles.length ? `Backup not applied: these tasks are still running: ${titles.join(', ')}. Wait for them to finish or cancel them, then try again.` : null
   }
 

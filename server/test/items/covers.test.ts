@@ -66,6 +66,14 @@ describe('CacheManager covers', () => {
     expect(readdirSync(cache.coverCachePath)).toEqual([`${OTHER}_400.webp`])
   })
 
+  test('purgeImages empties the cover and author image cache and leaves the item cache', async () => {
+    const { cache } = await setup()
+    await cache.ensureCachePaths()
+    for (const dir of [cache.coverCachePath, cache.imageCachePath, cache.itemCachePath]) writeFileSync(join(dir, 'x'), '')
+    await cache.purgeImages()
+    expect([cache.coverCachePath, cache.imageCachePath, cache.itemCachePath].map((dir) => readdirSync(dir))).toEqual([[], [], ['x']])
+  })
+
   test('purgeAll empties the cache and recreates its folders', async () => {
     const { cache } = await setup()
     writeFileSync(join(cache.coverCachePath, `${ID}_400.webp`), 'x')

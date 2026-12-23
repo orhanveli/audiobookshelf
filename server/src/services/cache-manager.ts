@@ -100,8 +100,15 @@ export class CacheManager {
     await this.removeDir(this.itemCachePath)
   }
 
+  /** The covers and author images only. The item cache can hold the one copy of an original: an encode keeps the audio files there. */
+  async purgeImages(): Promise<void> {
+    logger.info(`[CacheManager] Purging image cache at "${this.coverCachePath}" and "${this.imageCachePath}"`)
+    await this.removeDir(this.coverCachePath)
+    await this.removeDir(this.imageCachePath)
+  }
+
   private async removeDir(dir: string): Promise<void> {
-    if (existsSync(dir)) await rm(dir, { recursive: true, force: true }).catch((error) => logger.error(`[CacheManager] Failed to remove ${dir === this.cachePath ? 'cache' : 'items cache'} dir "${dir}"`, error))
+    if (existsSync(dir)) await rm(dir, { recursive: true, force: true }).catch((error) => logger.error(`[CacheManager] Failed to remove ${{ [this.cachePath]: 'cache', [this.itemCachePath]: 'items cache' }[dir] ?? 'image cache'} dir "${dir}"`, error))
     await this.ensureCachePaths()
   }
 

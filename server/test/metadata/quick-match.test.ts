@@ -276,6 +276,29 @@ describe('match routes', () => {
     expect(calls.filter((c) => c.method === 'clientEmitter').map((c) => c.args)).toEqual([[user.id, 'batch_quickmatch_complete', { success: true, updates: 1, unmatched: 1 }]])
   })
 
+  test('isMatching is true during a batch, a single match and a match-all, also while a batch goes from one item to the next', async () => {
+    const { app, deps, calls } = await setup()
+    const user = await token(app)
+    const { metadata } = deps.areas
+    const seen: boolean[] = []
+    const match = spyOn(metadata, 'quickMatchLibraryItem').mockImplementation(async () => (seen.push(metadata.isMatching()), { warning: 'none' }))
+    await post(app, '/api/items/batch/quickmatch', { libraryItemIds: [BOOK_SOLO, BOOK_ONE] }, { authorization: `Bearer ${user.accessToken}` })
+    for (let i = 0; i < 100 && !calls.some((c) => c.method === 'clientEmitter'); i++) await Bun.sleep(10)
+    match.mockRestore()
+    expect(seen).toEqual([true, true])
+    await Bun.sleep(0)
+    expect(metadata.isMatching()).toBe(false)
+
+    const item = (await deps.libraryItems.getExpandedById(BOOK_SOLO))!
+    const library = (await deps.libraries.findByIdWithFolders(item.libraryId!))!
+    for (const run of [() => metadata.quickMatchLibraryItem(deps.areas.items, item, { provider: 'custom-none' }), () => metadata.matchLibraryItems(deps.areas.items, { ...library, mediaType: 'podcast' })]) {
+      const running = run().catch(() => {})
+      expect(metadata.isMatching()).toBe(true)
+      await running
+      expect(metadata.isMatching()).toBe(false)
+    }
+  })
+
   test('batch quickmatch with ids Sequelize cannot take answers 400 (legacy throws and exits, P2-R26)', async () => {
     const { app } = await setup()
     const user = await token(app)

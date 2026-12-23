@@ -103,7 +103,7 @@ export function metadataRoutes(deps: AppDeps): Hono<AppEnv> {
           deps.ports.realtime.clientEmitter(user.id, 'batch_quickmatch_complete', { success: itemsUpdated > 0, updates: itemsUpdated, unmatched: itemsUnmatched })
         }
         // Legacy matches after answering; an error there exits its process (P2-R26): logged here
-        run().catch((error) => logger.error(`[LibraryItemController] batchQuickMatch: ${messageOf(error)}`))
+        deps.areas.metadata.whileMatching(run).catch((error) => logger.error(`[LibraryItemController] batchQuickMatch: ${messageOf(error)}`))
         return sendStatus(c, 200)
       })
       // LibraryItemController.match (ApiRouter.js:117)

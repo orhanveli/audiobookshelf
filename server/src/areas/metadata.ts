@@ -26,6 +26,10 @@ export interface MetadataArea extends AreaBag {
   quickMatchPodcastEpisodes(item: LibraryItemExpanded, options: { overrideDetails?: boolean }): Promise<number>
   /** `Scanner.matchLibraryItems` (`:497`): the A7 route, and Plan 3's scanner. */
   matchLibraryItems(items: MatchItems, library: LibraryWithFolders): Promise<void>
+  /** Counts `run` as one match in `isMatching`: a batch also between its items. */
+  whileMatching<T>(run: () => Promise<T>): Promise<T>
+  /** True while any of the matches above runs: a restore is refused meanwhile, since a match writes rows it read before. */
+  isMatching(): boolean
 }
 
 /** `fetchFn` reaches the providers' public hosts and the custom provider URL; tests pass a replaying one. */
@@ -35,13 +39,24 @@ export function createMetadataArea(base: BaseDeps, fetchFn: Fetch = fetch, podca
   const bookFinder = new BookFinder({ db: base.db, fetch: fetchFn, audnexus })
   const podcastFinder = new PodcastFinder(new ITunes(fetchFn))
   const quickMatch = new QuickMatch({ db: base.db, settings: base.settings, libraryItems: base.libraryItems, filterData: base.filterData, ports: base.ports, bookFinder, podcastFinder, podcastFeeds })
+  let matches = 0
+  const whileMatching = async <T>(run: () => Promise<T>): Promise<T> => {
+    matches++
+    try {
+      return await run()
+    } finally {
+      matches--
+    }
+  }
   return {
     bookFinder,
     customProviders: new CustomProviders({ db: base.db, bookFinder }),
     authorFinder: new AuthorFinder(audnexus),
     podcastFinder,
-    quickMatchLibraryItem: (items, item, options) => quickMatch.quickMatchLibraryItem(items, item, options),
-    quickMatchPodcastEpisodes: (item, options) => quickMatch.quickMatchPodcastEpisodes(item, options),
-    matchLibraryItems: (items, library) => quickMatch.matchLibraryItems(items, library)
+    quickMatchLibraryItem: (items, item, options) => whileMatching(() => quickMatch.quickMatchLibraryItem(items, item, options)),
+    quickMatchPodcastEpisodes: (item, options) => whileMatching(() => quickMatch.quickMatchPodcastEpisodes(item, options)),
+    matchLibraryItems: (items, library) => whileMatching(() => quickMatch.matchLibraryItems(items, library)),
+    whileMatching,
+    isMatching: () => matches > 0
   }
 }
