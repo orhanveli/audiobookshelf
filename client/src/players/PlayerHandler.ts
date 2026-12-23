@@ -211,6 +211,8 @@ export default class PlayerHandler {
     })
     // Legacy went on with an undefined session and threw a TypeError in the console.
     if (!session) return
+    // Closed, or another item loaded, while the request ran.
+    if (!this.player || this.libraryItem !== libraryItem) return
     this.prepareSession(session)
   }
 

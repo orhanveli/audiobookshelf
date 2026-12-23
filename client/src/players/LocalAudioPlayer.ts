@@ -82,7 +82,8 @@ export default class LocalAudioPlayer extends PlayerEmitter {
   }
 
   evtLoadedMetadata(): void {
-    if (!this.isHlsTranscode && this.player) {
+    if (!this.player) return // destroyed while loading
+    if (!this.isHlsTranscode) {
       this.player.currentTime = this.trackStartTime
     }
 
@@ -96,7 +97,10 @@ export default class LocalAudioPlayer extends PlayerEmitter {
 
   destroy(): void {
     this.destroyHlsInstance()
+    this.pause()
     this.player?.remove()
+    // An element out of the document can still load and play.
+    this.player = null
   }
 
   set(libraryItem: LibraryItem | null, tracks: AudioTrack[], isHlsTranscode: boolean, startTime: number, playWhenReady = false): void {
@@ -212,6 +216,7 @@ export default class LocalAudioPlayer extends PlayerEmitter {
   async resetStream(startTime: number): Promise<void> {
     this.destroyHlsInstance()
     await new Promise((resolve) => setTimeout(resolve, 1000))
+    if (!this.player) return // destroyed meanwhile
     this.set(this.libraryItem, this.audioTracks, !!this.isHlsTranscode, startTime, true)
   }
 
