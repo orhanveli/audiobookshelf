@@ -339,6 +339,42 @@ describe('entries that unpack to more than the limit', () => {
     expect(readdirSync(out)).toEqual([])
   })
 
+  test('epub entries named __proto__ are limited like any other', async () => {
+    const files = (content: string) => ({ 'META-INF/container.xml': container.replace('c.opf', '__proto__'), ['__proto__']: content })
+    const documentSize = 10 * MB + 1
+    const parsed = await warningsOf(() => parse(write('bomb.epub', zip(files(padded(packageDoc('c.jpg'), documentSize)))), metadataPath))
+    expect(parsed.result).toBeNull()
+    expect(parsed.lines[0]).toEqual(tooLarge('bomb.epub', '__proto__', documentSize, 10 * MB))
+    expect((await parse(write('proto.epub', zip(files(packageDoc('c.jpg')))), metadataPath))!.metadata!.title).toBe('T')
+
+    const coverSize = 50 * MB + 1
+    write('bomb.epub', zip({ ['__proto__']: 'x'.repeat(coverSize) }))
+    const out = mkdtempSync(join(root, 'bomb-'))
+    const cover = await warningsOf(() => extractCoverImage({ path: join(books, 'bomb.epub'), ebookFormat: 'epub', metadata: null, ebookCoverPath: '__proto__' }, join(out, 'cover.jpg'), metadataPath))
+    expect(cover.result).toBe(false)
+    expect(cover.lines[0]).toEqual(tooLarge('bomb.epub', '__proto__', coverSize, 50 * MB))
+    expect(readdirSync(out)).toEqual([])
+  })
+
+  test('a directory that says less than the local header: no more than it says is unpacked', async () => {
+    const lying = (files: Record<string, string>) => {
+      const bytes = zip(files)
+      bytes.writeUInt32LE(3, bytes.lastIndexOf('PK\x01\x02') + 24) // the last entry
+      return bytes
+    }
+    const file = write('bomb.epub', lying({ 'META-INF/container.xml': container, 'c.opf': padded(packageDoc('c.jpg'), 10 * MB + 1) }))
+    expect(await parse(file, metadataPath)).toBeNull()
+
+    const image = lying({ 'c.jpg': 'x'.repeat(50 * MB + 1) })
+    const out = mkdtempSync(join(root, 'bomb-'))
+    for (const format of ['epub', 'cbz']) {
+      write(`bomb.${format}`, image)
+      const target = join(out, `${format}.jpg`)
+      expect(await extractCoverImage({ path: join(books, `bomb.${format}`), ebookFormat: format, metadata: null, ebookCoverPath: 'c.jpg' }, target, metadataPath)).toBe(false)
+      expect(existsSync(target) ? statSync(target).size : 0).toBeLessThanOrEqual(3)
+    }
+  })
+
   test('a very long path in container.xml is cut in the log', async () => {
     const files = { 'META-INF/container.xml': `<container><rootfiles><rootfile full-path="${'p'.repeat(100_000)}"/></rootfiles></container>` }
     const { result, lines } = await warningsOf(() => parse(write('bomb.epub', zip(files)), metadataPath))
