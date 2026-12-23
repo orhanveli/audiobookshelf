@@ -145,6 +145,21 @@ describe('Match tab', () => {
     expect((calls[1].body as { metadata: object }).metadata).toEqual({ title: 'Match T', subtitle: 'Typed' })
   })
 
+  it('"Select all" follows the rows shown, the empty subtitle included', async () => {
+    serveSearch([{ title: 'Match T' }])
+    const { user } = setupEditModal({ tab: 'match' })
+    await user.click(await screen.findByText('Match T'))
+    const boxOf = (label: string) => within(screen.getByLabelText(label).closest('.ml-4')?.parentElement as HTMLElement).getAllByRole('checkbox')[0]
+    const all = screen.getByRole('checkbox', { name: 'Select all' })
+    expect(all).not.toBeChecked()
+    await user.click(all)
+    expect(boxOf('Subtitle')).toBeChecked()
+    expect(boxOf('Title')).toBeChecked()
+    expect(all).toBeChecked()
+    await user.click(boxOf('Subtitle'))
+    expect(all).not.toBeChecked()
+  })
+
   it('shows no subtitle row for podcasts, which have none', async () => {
     serveSearch([{ title: 'Match T' }])
     const { user } = setupEditModal({ item: makePodcast(), tab: 'match' })

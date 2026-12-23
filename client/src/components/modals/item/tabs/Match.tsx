@@ -109,7 +109,6 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
   const [selectedMatchOrig, setSelectedMatchOrig] = useState<SelectedMatch | null>(null)
   const [savedUsage, setUsage] = useState<MatchUsage>(initSelectedMatchUsage)
   const [emptySubtitleUsed, setEmptySubtitleUsed] = useState(false)
-  const [selectAll, setSelectAll] = useState(true)
   // A book result without a subtitle still gets the row, unticked (upstream #5770). Its tick is kept apart from the choices
   // saved in localStorage, so it does not turn the subtitle off for later matches.
   const isEmptySubtitle = !isPodcast && !!selectedMatchOrig && !selectedMatchOrig.subtitle
@@ -119,7 +118,7 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
   const latest = useRef({ libraryItem, providersData, isPodcast })
   latest.current = { libraryItem, providersData, isPodcast }
 
-  const allOn = (u: MatchUsage) => Object.values(u).findIndex((v) => v == false) < 0
+  const selectAll = Object.values(usage).every(Boolean)
 
   const runSearch = async (query: { provider: string; title: string; author: string | null }) => {
     const { libraryItem: item, isPodcast: podcast } = latest.current
@@ -189,9 +188,7 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
   useEffect(() => {
     setSelectedMatch(null)
     setSelectedMatchOrig(null)
-    const u = initSelectedMatchUsage()
-    setUsage(u)
-    setSelectAll(allOn(u))
+    setUsage(initSelectedMatchUsage())
     setSearchResults([])
     setHasSearched(false)
     const title = (libraryItem.media?.metadata?.title as string | null) || null
@@ -234,12 +231,9 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
   const setMatchField = (field: string, value: unknown) => setSelectedMatch((m) => (m ? ({ ...m, [field]: Array.isArray(value) ? [...value] : value } as SelectedMatch) : m))
   const toggleUsage = (key: MatchUsageKey, v: boolean) => {
     if (key === 'subtitle' && isEmptySubtitle) return setEmptySubtitleUsed(v)
-    const u = { ...savedUsage, [key]: v }
-    setUsage(u)
-    setSelectAll(allOn(u))
+    setUsage({ ...savedUsage, [key]: v })
   }
   const selectAllToggled = (v: boolean) => {
-    setSelectAll(v)
     setEmptySubtitleUsed(v)
     setUsage(Object.fromEntries(usageKeys.map((k) => [k, v])) as MatchUsage)
   }
