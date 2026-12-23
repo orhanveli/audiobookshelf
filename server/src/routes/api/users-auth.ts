@@ -53,11 +53,11 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
   const passwordChangeLimiter = createAuthRateLimiter(deps.config.rateLimitAuth, `${deps.config.routerBasePath}/api`, (c) => c.get('user')?.id ?? 'unknown-user')
   /** The request's progress row, as legacy's `req.user.mediaProgresses.find((mp) => mp.id === id)`. */
   const ownProgress = async (user: UserRow, id: string) => (await loadUserMediaProgress(deps, user.id)).find((mp) => mp.id === id)
-  /** Legacy bookmark routes' lookup: 404 without the item, 403 (logged) without access. */
+  /** Legacy bookmark routes' lookup: 404 without the item, 403 (logged) without access. Removing goes on without the item: it is the user's own list (upstream #5495). */
   const bookmarkItem = async (c: Context<AppEnv>, action: string) => {
     const user = c.get('user')!
     const item = await deps.libraryItems.getExpandedById(c.req.param('id')!)
-    if (!item) return sendStatus(c, 404)
+    if (!item) return action === 'remove' ? null : sendStatus(c, 404)
     if (!checkCanAccessLibraryItem(user, item)) {
       logger.error(`[MeController] User "${user.username}" attempted to ${action} bookmark for library item "${c.req.param('id')}" without access`)
       return sendStatus(c, 403)
