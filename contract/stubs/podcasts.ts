@@ -76,7 +76,7 @@ export const PODCAST_FEED_XML = `<?xml version="1.0" encoding="UTF-8"?>
 
 // Remote cover for `POST /api/podcasts` with `media.metadata.imageUrl` (CoverManager.downloadCoverFromUrlNew).
 const coverJpg = readFileSync(path.resolve(import.meta.dir, '../fixtures/media/books/Author Two/Book Solo/cover.jpg'))
-// Episode audio for the pending `download-episodes` success case (contract/cases/pending/plan3/podcasts.ts).
+// Episode audio for the downloads that succeed (contract/sockets/podcasts.ts, contract/cases/p3-podcasts-downloads.ts).
 const episodeMp3 = readFileSync(path.resolve(import.meta.dir, '../fixtures/media/podcasts/Fixture Podcast/ep1.mp3'))
 
 export const routes = {

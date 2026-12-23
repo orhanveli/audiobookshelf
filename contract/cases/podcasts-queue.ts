@@ -14,7 +14,7 @@ const actors: Actor[] = ['root', 'admin', 'user', 'restricted', 'guest', 'tagged
 const get = (name: string, urlPath: string, as: Actor): ContractCase => ({ name: `podcasts: ${name}`, method: 'GET', path: urlPath, as })
 const post = (name: string, urlPath: string, as: Actor, body?: unknown): ContractCase => ({ name: `podcasts: ${name}`, method: 'POST', path: urlPath, as, ...(body === undefined ? {} : { body }) })
 
-// Success paths elsewhere: download-episodes (Plan 3's queue) in pending/plan3/podcasts.ts.
+// Success paths elsewhere: download-episodes (Plan 3's queue) in p3-podcasts-downloads.ts.
 export const cases: ContractCase[] = [
   // --- GET /podcasts/:id/checknew: the podcast middleware, admin only, then the feed URL (the fixture podcast has none: 400) ---
   ...actors.map((as) => get(`checknew without a feed URL as ${as}`, `/api/podcasts/${podcastItem}/checknew`, as)),

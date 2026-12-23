@@ -201,4 +201,43 @@ describe('runEpisodeCheck', () => {
     expect([...t.service['failedChecks']]).toEqual([[t.item.id, 1]])
     expect(Object.values(log).flatMap((spy) => spy.mock.calls)).toEqual([])
   })
+
+  test('stop() ends a check that waits for its feed, and a check after it fetches nothing', async () => {
+    const t = await setup()
+    t.check.mockImplementationOnce(() => new Promise(() => {}))
+    const checking = t.service.runEpisodeCheck(t.item)
+    const start = Date.now()
+    await t.service.stop()
+    expect(Date.now() - start).toBeLessThan(1000)
+    expect(await checking).toBe(true)
+    expect(await t.service.runEpisodeCheck(t.item)).toBe(true)
+    expect(t.check).toHaveBeenCalledTimes(1)
+  })
+
+  test('stop() waits for a check that is saving, so nothing is emitted after it; one that hangs is not waited for', async () => {
+    const t = await setup()
+    const { checkNew } = t.deps.areas.podcasts
+    const saving = Promise.withResolvers<void>()
+    spyOn(checkNew, 'finishEpisodeCheck').mockImplementationOnce(async (item) => {
+      saving.resolve()
+      await Bun.sleep(100)
+      t.deps.ports.realtime.libraryItemEmitter('item_updated', item)
+    })
+    void t.service.runEpisodeCheck(t.item)
+    await saving.promise
+    await t.service.stop()
+    expect(t.realtime()).toHaveLength(1)
+
+    const hanging = await setup()
+    const reached = Promise.withResolvers<void>()
+    spyOn(hanging.deps.areas.podcasts.checkNew, 'finishEpisodeCheck').mockImplementationOnce(() => {
+      reached.resolve()
+      return new Promise(() => {})
+    })
+    void hanging.service.runEpisodeCheck(hanging.item)
+    await reached.promise
+    const start = Date.now()
+    await hanging.service.stop()
+    expect(Date.now() - start).toBeLessThan(5000)
+  })
 })

@@ -1,18 +1,66 @@
+import { eq } from 'drizzle-orm'
 import { lstat, mkdir, rm } from 'node:fs/promises'
 import type { BackgroundService } from '../background'
-import type { LibraryFolderRow } from '../db/schema'
+import type { AudioFileObject, LibraryFileObject } from '../db/json-types'
+import { libraryItems, mediaProgresses, podcastEpisodes, podcasts, type LibraryFolderRow, type PodcastEpisodeRow } from '../db/schema'
 import { pathExists } from '../lib/legacy-utils'
 import { logger } from '../lib/logger'
 import type { RssPodcastEpisode } from '../lib/podcast-feed'
 import type { SafeFetchHooks } from '../lib/safe-fetch'
+import { probe } from '../media/prober'
 import type { DownloadQueueDetails, EpisodeDownloadJSON, PodcastDownloadPort, TaskHandle } from '../ports'
 import type { PortContext } from '../ports/context'
+import { audioFileFromProbe, libraryFileFromPath } from '../scanner/file-objects'
+import { libraryItemToOldJSONExpanded } from '../serializers/library-item'
+import { podcastEpisodeToOldJSONExpanded } from '../serializers/podcast'
 import type { LibraryItemExpanded } from '../services/library-items'
+import { removeMediaItemsFromPlaylists } from '../services/playlist-core'
 import type { PodcastItem } from '../services/podcasts/check-new'
 import { downloadFile, downloadPodcastEpisode, type DownloadNet } from './download-episode'
 import { PodcastEpisodeDownload } from './episode-download'
 
-const REMOVE_ON_STOP_MS = 2000 // of the 10 s all services share (`SHUTDOWN_TIMEOUT_MS`)
+// Of the 10 s all services share (`SHUTDOWN_TIMEOUT_MS`): the partial file's removal, and all of `stop()`.
+const REMOVE_ON_STOP_MS = 2000
+const STOP_MS = 3000
+
+/** Legacy `fileUtils.removeFile` (fs-extra remove: no error for a missing path). */
+async function removeFile(path: string): Promise<boolean> {
+  try {
+    await rm(path, { recursive: true, force: true })
+    return true
+  } catch (error) {
+    logger.error(`[fileUtils] Failed remove file "${path}"`, error)
+    return false
+  }
+}
+
+/** Legacy `PodcastEpisode.createFromRssPodcastEpisode`, not saved yet. A field that the feed (or the request) leaves out stays undefined, as in legacy's events. */
+function episodeFromRss(ep: RssPodcastEpisode, podcastId: string, audioFile: AudioFileObject, now: Date): PodcastEpisodeRow {
+  const { season, episode, episodeType, title, subtitle, description, pubDate, publishedAt, enclosure, guid } = ep
+  const date = new Date(publishedAt ?? Number.NaN)
+  const chapters = audioFile.chapters?.length ? audioFile.chapters : (ep.chapters ?? [])
+  return {
+    id: crypto.randomUUID(),
+    index: null,
+    season,
+    episode,
+    episodeType,
+    title,
+    subtitle,
+    description,
+    pubDate,
+    enclosureURL: enclosure.url || null,
+    enclosureSize: (enclosure.length || null) as number | null, // text, which the INTEGER column converts
+    enclosureType: enclosure.type || null,
+    publishedAt: Number.isNaN(date.valueOf()) ? null : date,
+    audioFile,
+    chapters: chapters.map((chapter) => ({ ...chapter })),
+    extraData: guid ? { guid } : {},
+    createdAt: now,
+    updatedAt: now,
+    podcastId
+  }
+}
 
 /**
  * Legacy `PodcastManager`'s download half: one episode download at a time, the rest queued. Legacy calls it without awaiting, so nothing
@@ -24,6 +72,8 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
   /** The running download's chain, which `stop()` awaits. */
   private running: Promise<void> = Promise.resolve()
   private readonly abort = new AbortController()
+  /** The running episode checks, which `stop()` awaits; none of them rejects. */
+  private readonly checks = new Set<Promise<void>>()
   /** Failed episode checks in a row, by library item id (legacy `failedCheckMap`). */
   private readonly failedChecks = new Map<string, number>()
 
@@ -41,12 +91,29 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     return Promise.resolve()
   }
 
-  /** Aborts the running download (fetch and ffmpeg) and removes its partial file, drops the queue, starts and emits nothing more. */
+  /**
+   * Aborts the running download (fetch and ffmpeg) and removes its partial file, drops the queue, starts and emits nothing more. Waits
+   * for the running download and episode checks to end, but not for storage that hangs.
+   */
   async stop(): Promise<void> {
     this.queue = []
     this.abort.abort()
-    await this.running
+    await Promise.race([Promise.all([this.running, ...this.checks]), Bun.sleep(STOP_MS)])
     this.current = null
+  }
+
+  /** What `work` answers, or null as soon as the service stops. Work left behind may not write or emit: check `stopped` after this. */
+  private async untilStopped<T>(work: Promise<T>): Promise<T | null> {
+    const { signal } = this.abort
+    const { promise: aborted, resolve } = Promise.withResolvers<null>()
+    const onAbort = () => resolve(null)
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) onAbort()
+    try {
+      return await Promise.race([work, aborted])
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+    }
   }
 
   getDownloadQueueDetails(libraryId?: string): DownloadQueueDetails {
@@ -91,9 +158,16 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
   createPodcastsFromFeedUrls(_urls: string[], _folder: LibraryFolderRow, _autoDownloadEpisodes: boolean): void {}
 
   /** Legacy `runEpisodeCheck` (cron): false when auto download is off, which too many failed checks in a row (`MAX_FAILED_EPISODE_CHECKS`) cause. */
-  async runEpisodeCheck(libraryItem: LibraryItemExpanded): Promise<boolean> {
-    const item = libraryItem as PodcastItem // the cron passes podcasts only
+  runEpisodeCheck(libraryItem: LibraryItemExpanded): Promise<boolean> {
+    const check = this.checkEpisodes(libraryItem as PodcastItem) // the cron passes podcasts only
+    const ended: Promise<void> = check.then(() => {}, () => {}).finally(() => this.checks.delete(ended))
+    this.checks.add(ended)
+    return check
+  }
+
+  private async checkEpisodes(item: PodcastItem): Promise<boolean> {
     const { id, media } = item
+    if (this.stopped) return !!media.autoDownloadEpisodes
     const { checkNew } = this.ctx.deps().areas.podcasts
     const lastEpisodeCheck = media.lastEpisodeCheck?.valueOf() || 0
     const latestEpisodePublishedAt = Math.max(0, ...media.podcastEpisodes.map((ep) => ep.publishedAt?.valueOf() || 0))
@@ -104,7 +178,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     // `lastEpisodeCheck` is the current time when a podcast is added
     const dateToCheckForEpisodesAfter = latestEpisodePublishedAt || lastEpisodeCheck
     logger.debug(`[PodcastManager] runEpisodeCheck: "${media.title}" checking for episodes after ${new Date(dateToCheckForEpisodesAfter)}`)
-    const newEpisodes = await checkNew.checkPodcastForNewEpisodes(item, dateToCheckForEpisodesAfter, media.maxNewEpisodesToDownload as number)
+    const newEpisodes = await this.untilStopped(checkNew.checkPodcastForNewEpisodes(item, dateToCheckForEpisodesAfter, media.maxNewEpisodesToDownload as number))
     // Saving `lastEpisodeCheck` now would skip the new episodes for good: a stopped service downloads nothing
     if (this.stopped) return !!media.autoDownloadEpisodes
     logger.debug(`[PodcastManager] runEpisodeCheck: ${newEpisodes?.length || 'N/A'} episodes found`)
@@ -141,11 +215,104 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
   }
 
   /**
-   * Legacy `scanAddPodcastEpisodeAudioFile` for the current download: true when the episode was added.
-   * shortcut: the file is kept but no episode row is written, PD3 implements it.
+   * Legacy `scanAddPodcastEpisodeAudioFile`: true when the episode was added. False (logged) when the file is no audio file or the item is
+   * gone. Throws when the rows cannot be written; then none was, and the caller keeps the file.
    */
-  protected addDownloadedEpisode(_dl: PodcastEpisodeDownload): Promise<boolean> {
-    return Promise.resolve(true)
+  protected async addDownloadedEpisode(dl: PodcastEpisodeDownload): Promise<boolean> {
+    const { db, deps, ports, libraryItems: items } = this.ctx
+    const read = await this.untilStopped(Promise.all([libraryFileFromPath(dl.targetPath, dl.targetRelPath), probe(deps().media, dl.targetPath)]))
+    if (this.stopped || !read) return false
+    const [libraryFile, probeData] = read
+    if ('error' in probeData) {
+      logger.error(`[PodcastManager] Podcast Episode downloaded but failed to probe "${dl.targetPath}"`, probeData.error)
+      return false
+    }
+    if (!libraryFile.ino) return false // the file is gone (logged)
+    const audioFile = { ...audioFileFromProbe(libraryFile, probeData), index: 1 }
+
+    const item = (await items.getExpandedById(dl.libraryItem.id)) as PodcastItem | null
+    if (!item) {
+      logger.error(`[PodcastManager] Podcast Episode finished but library item was not found ${dl.libraryItem.id}`)
+      return false
+    }
+    if (this.stopped) return false
+
+    const { media } = item
+    const now = new Date()
+    const episode = episodeFromRss(dl.rssPodcastEpisode, media.id, audioFile, now)
+    // The path was free, so an entry that has it is that of a deleted file
+    const libraryFiles = [...(item.libraryFiles ?? []).filter((file) => file.metadata.path !== dl.targetPath), libraryFile]
+    // Legacy: the size was not kept up to date for podcasts in v2.20.0 and below
+    const size = libraryFiles.reduce((total, file) => total + (Number(file.metadata.size) || 0), 0)
+    const numEpisodes = media.podcastEpisodes.length + 1
+    db.transaction(
+      (tx) => {
+        tx.insert(podcastEpisodes).values(episode).run()
+        tx.update(libraryItems).set({ libraryFiles, size, updatedAt: now }).where(eq(libraryItems.id, item.id)).run()
+        if (media.numEpisodes !== numEpisodes) tx.update(podcasts).set({ numEpisodes, updatedAt: now }).where(eq(podcasts.id, media.id)).run()
+      },
+      { behavior: 'immediate' }
+    )
+    // Legacy clears `libraryItemsPodcastFilters` countCache here (`models/PodcastEpisode.js` afterCreate); nothing ports it yet.
+    // Whoever ports the cache must clear it here.
+    Object.assign(item, { libraryFiles, size, updatedAt: now })
+    Object.assign(media, { numEpisodes, podcastEpisodes: [...media.podcastEpisodes, episode] })
+
+    if (dl.isAutoDownload) {
+      await this.removeOldestEpisode(item, episode.id).catch((error) => logger.error(`[PodcastManager] Failed to remove the oldest episode of podcast "${media.title}"`, error))
+    }
+    if (this.stopped) return true
+
+    const { notifications, realtime } = ports()
+    realtime.libraryItemEmitter('item_updated', item)
+    realtime.emitter('episode_added', { ...podcastEpisodeToOldJSONExpanded(episode, item.id), libraryItem: libraryItemToOldJSONExpanded(item) })
+    if (dl.isAutoDownload) void notifications.onPodcastEpisodeDownloaded(item, episode)
+    return true
+  }
+
+  /**
+   * The `maxEpisodesToKeep` half of legacy `scanAddPodcastEpisodeAudioFile` with `getRemoveOldestEpisode`: over the limit, the oldest dated
+   * episode but the one just downloaded goes, with its file, progress and playlist entries (on `item` too). It stays when its file cannot be removed.
+   */
+  private async removeOldestEpisode(item: PodcastItem, justDownloadedId: string): Promise<void> {
+    const { db, ports } = this.ctx
+    const { media } = item
+    const publishedAt = (ep: PodcastEpisodeRow) => ep.publishedAt?.valueOf() ?? Number.NaN
+    const dated = media.podcastEpisodes.filter((ep) => !Number.isNaN(publishedAt(ep)))
+    if (this.stopped || !media.maxEpisodesToKeep || dated.length <= media.maxEpisodesToKeep) return
+    logger.info(`[PodcastManager] # of episodes (${dated.length}) exceeds max episodes to keep (${media.maxEpisodesToKeep})`)
+
+    const oldest = dated.filter((ep) => ep.id !== justDownloadedId).reduce<PodcastEpisodeRow | null>((a, b) => (a && publishedAt(a) <= publishedAt(b) ? a : b), null)
+    if (!oldest?.audioFile) return
+    logger.info(`[PodcastManager] Deleting oldest episode "${oldest.title}"`)
+    const { ino, metadata } = oldest.audioFile
+    const kept = media.podcastEpisodes.filter((ep) => ep.id !== oldest.id)
+    const keptPaths = new Set(kept.map((ep) => ep.audioFile?.metadata.path)) // episodes may share a file
+    if (!keptPaths.has(metadata.path) && !(await removeFile(metadata.path))) {
+      logger.warn(`[PodcastManager] Failed to remove oldest episode "${oldest.title}"`)
+      return
+    }
+
+    // The file is gone: its rows go too, even when the service stopped meanwhile. An inode can already belong to a newer file.
+    const isKept = (file: LibraryFileObject) => keptPaths.has(file.metadata.path) || (file.ino !== ino && file.metadata.path !== metadata.path)
+    const updatedAt = new Date()
+    db.transaction(
+      (tx) => {
+        // Read again: another request may have changed the item while the file was removed
+        const row = tx.select({ libraryFiles: libraryItems.libraryFiles }).from(libraryItems).where(eq(libraryItems.id, item.id)).get()
+        const libraryFiles = (row?.libraryFiles ?? []).filter(isKept)
+        tx.delete(mediaProgresses).where(eq(mediaProgresses.mediaItemId, oldest.id)).run()
+        tx.delete(podcastEpisodes).where(eq(podcastEpisodes.id, oldest.id)).run()
+        const numEpisodes = tx.select({ id: podcastEpisodes.id }).from(podcastEpisodes).where(eq(podcastEpisodes.podcastId, media.id)).all().length
+        tx.update(libraryItems).set({ libraryFiles, updatedAt }).where(eq(libraryItems.id, item.id)).run()
+        tx.update(podcasts).set({ numEpisodes, updatedAt }).where(eq(podcasts.id, media.id)).run()
+        Object.assign(item, { libraryFiles, updatedAt })
+        Object.assign(media, { numEpisodes, updatedAt, podcastEpisodes: kept })
+      },
+      { behavior: 'immediate' }
+    )
+    // Has its own transactions and events. Entries left by a stop or an error here are not shown, and the start-up clean-up removes them.
+    if (!this.stopped) await removeMediaItemsFromPlaylists({ db, ports: ports() }, [oldest.id])
   }
 
   /** Legacy `startPodcastEpisodeDownload` up to its first await: queue it while another one runs, else start it. */

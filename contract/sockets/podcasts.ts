@@ -8,6 +8,21 @@ db.close()
 
 const EVENTS = ['task_started', 'task_finished', 'episode_download_started', 'episode_download_queued', 'episode_download_finished', 'episode_download_queue_cleared']
 const episode = (title: string, file: string) => ({ title, enclosure: { url: `{{stubOrigin}}/podcasts/${file}`, type: 'audio/mpeg' } })
+// Every field that an episode of the feed can have.
+const fullEpisode = {
+  title: 'Stub Episode',
+  subtitle: 'Stub subtitle',
+  description: '<p>Stub description</p>',
+  descriptionPlain: 'Stub description',
+  pubDate: '2024-12-02T10:00:00Z', // ISO, as the new server tags it (upstream #4453): both files are the same, byte for byte
+  publishedAt: 1733133600000,
+  season: '1',
+  episode: '3',
+  episodeType: 'full',
+  guid: 'stub-guid',
+  chapters: [{ id: 0, start: 0, end: 1, title: 'Intro' }],
+  enclosure: { url: '{{stubOrigin}}/podcasts/episode.mp3', type: 'audio/mpeg', length: '1234' }
+}
 const connectAdmin: SocketCase['steps'] = [{ connect: 'admin' }, { client: 'admin', waitFor: 'init' }]
 const download = (...episodes: unknown[]): SocketCase['steps'][number] => ({ http: { method: 'POST', path: `/api/podcasts/${podcastItem}/download-episodes`, as: 'admin', body: episodes } })
 
@@ -17,6 +32,15 @@ const taskFinished = (i: number) => [...taskStarted(i), `/admin/${i}/args/0/fini
 // Random uuid and wall clock of the download at transcript index `i`.
 const downloadPending = (i: number) => [`/admin/${i}/args/0/id`, `/admin/${i}/args/0/createdAt`]
 const downloadFinished = (i: number) => [...downloadPending(i), `/admin/${i}/args/0/finishedAt`]
+
+// The new file's inode, times and the wall clock on each server, in a library file or audio file at `at`.
+const newFile = (at: string) => ['ino', 'metadata/mtimeMs', 'metadata/ctimeMs', 'metadata/birthtimeMs', 'addedAt', 'updatedAt'].map((key) => `${at}/${key}`)
+// The same, the random uuid of the added episode at `at`, and the inode in its track's url.
+const newEpisode = (at: string) => [`${at}/id`, `${at}/addedAt`, `${at}/updatedAt`, ...newFile(`${at}/audioFile`), ...newFile(`${at}/audioTrack`), `${at}/audioTrack/contentUrl`]
+// The podcast item at `at` with the new episode and its file, each the third.
+const itemWithNewEpisode = (at: string) => [`${at}/updatedAt`, ...newEpisode(`${at}/media/episodes/2`), ...newFile(`${at}/libraryFiles/2`)]
+// `newFile` inside a JSON column. The fixture's own files are masked with it; the transcript compares them.
+const fileMasks = ['"ino":"\\d+"', '"(mtimeMs|ctimeMs|birthtimeMs|addedAt|updatedAt)":\\d+']
 
 const base = {
   clients: { admin: { as: 'admin' } },
@@ -37,6 +61,30 @@ export const socketCases: SocketCase[] = [
       ...downloadPending(1),
       ...taskFinished(2),
       ...downloadFinished(3)
+    ]
+  },
+  {
+    // The transcript: task_started, episode_download_started, item_updated, episode_added, task_finished, episode_download_finished.
+    ...base,
+    name: 'sockets: podcasts download episode',
+    record: { admin: [...EVENTS, 'item_updated', 'episode_added'] },
+    // Without an author the new server writes no `album_artist` tag, which legacy never writes (upstream #5886).
+    setup: [{ method: 'PATCH', path: `/api/items/${podcastItem}/media`, as: 'admin', body: { metadata: { author: null } } }],
+    steps: [...connectAdmin, download(fullEpisode), { client: 'admin', waitFor: 'episode_download_finished', timeoutMs: 20000 }],
+    dbTables: ['libraryItems', 'podcasts', 'podcastEpisodes'],
+    dbMasks: { libraryItems: fileMasks, podcastEpisodes: fileMasks },
+    allow: [
+      // Random ids, inodes and wall clock, see the helpers.
+      ...taskStarted(0),
+      ...downloadPending(1),
+      ...itemWithNewEpisode('/admin/2/args/0'),
+      ...newEpisode('/admin/3/args/0'),
+      ...itemWithNewEpisode('/admin/3/args/0/libraryItem'),
+      ...taskFinished(4),
+      ...downloadFinished(5),
+      '/libraryItems/0/updatedAt',
+      '/podcasts/0/updatedAt',
+      ...['id', 'createdAt', 'updatedAt'].map((column) => `/podcastEpisodes/2/${column}`)
     ]
   },
   {
