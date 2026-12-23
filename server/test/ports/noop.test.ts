@@ -26,6 +26,7 @@ test('no-op ports answer legacy idle values and reject awaited work with PortNot
   expect(ports.scan.isScanCanceled('L1')).toBe(false)
   expect(() => (ports.scan.addScanning('L1'), ports.scan.removeScanning('L1'))).not.toThrow()
   expect(ports.scan.isScanning('L1')).toBe(false)
+  expect(ports.scan.isScanningLibraryItem()).toBe(false)
   await expect(ports.scan.scan({} as never, false)).resolves.toBeUndefined()
   expect(ports.podcastDownloads.getEpisodeDownloadsInQueue('i1')).toEqual([])
   expect(ports.podcastDownloads.currentDownload()).toBeNull()
