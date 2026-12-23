@@ -6,8 +6,8 @@ import { logger } from '../lib/logger'
 import type { PendingFileUpdate, TaskHandle } from '../ports'
 import type { LibraryWithFolders } from '../services/libraries'
 import type { ScanContext } from './context'
-import { getFilePathItemFromFileUpdate, isGone } from './file-utils'
-import { findMovedItem } from './item-matching'
+import { getFilePathItemFromFileUpdate, isGone, type FilePathItem } from './file-utils'
+import { findMovedItem, type StoredItem } from './item-matching'
 import type { LibraryItemScanner, UpdatedItemDetails } from './library-item-scanner'
 import type { OneAtATime } from './library-scanner'
 import { checkFilepathIsAudioFile, groupFileItemsIntoLibraryItemDirs } from './scandir'
@@ -71,9 +71,9 @@ export class FilesChangedScanner {
       logger.error(`[LibraryScanner] Library "${libraryId}" not found in files changed ${libraryId}`)
       return
     }
-    const files = updates.map(getFilePathItemFromFileUpdate)
     // A Map: a folder can be called `__proto__`.
-    const groups: ItemGroups = new Map(Object.entries(groupFileItemsIntoLibraryItemDirs(library.mediaType as 'book' | 'podcast', files, !!library.settings?.audiobooksOnly, true)))
+    const group = (files: FilePathItem[]): ItemGroups => new Map(Object.entries(groupFileItemsIntoLibraryItemDirs(library.mediaType as 'book' | 'podcast', files, !!library.settings?.audiobooksOnly, true)))
+    const groups = group(updates.map(getFilePathItemFromFileUpdate))
     if (!groups.size) {
       logger.info(`[LibraryScanner] No important changes to scan for in folder "${folderId}"`)
       return
@@ -81,12 +81,11 @@ export class FilesChangedScanner {
     // Finds existing authors and series.
     await ctx.deps().areas.libraries.stats.getFilterData(library.mediaType!, library.id)
 
-    await this.moveToChildItems(groups, folder)
-    for (const [itemDir, names] of groups) {
-      if (this.runner.isStopped()) return
-      const path = join(folder.path!, itemDir)
+    await this.splitParentGroups(groups, folder, group)
+    /** One bad item never ends the batch. */
+    const scan = async (path: string, run: () => Promise<number>) => {
       try {
-        const result = await this.scanItemDir(library, folder, itemDir, names)
+        const result = await run()
         if (result === ScanResult.ADDED) results.added++
         else if (result === ScanResult.UPDATED) results.updated++
         else if (result === ScanResult.REMOVED) results.removed++
@@ -94,20 +93,40 @@ export class FilesChangedScanner {
         logger.error(`[LibraryScanner] Failed to scan "${path}" - skipping it`, error)
       }
     }
+    for (const [itemDir, names] of groups) {
+      if (this.runner.isStopped()) return
+      const keepers: StoredItem[] = []
+      await scan(join(folder.path!, itemDir), () => this.scanItemDir(library, folder, itemDir, names, keepers))
+      // The watcher reports only the new path of a moved file, so the item it came from is not in the batch.
+      for (const { id, path } of keepers) await scan(path!, () => this.scanKnownItem(id, null))
+    }
     await ctx.filterData.resetLibraryIssuesFilterData(library.id)
   }
 
-  /** Files moved from an item to the folder above it, an author's, make a group of that folder. Its files that are in folders then go to the first of these. */
-  private async moveToChildItems(groups: ItemGroups, folder: LibraryFolderRow): Promise<void> {
-    for (const [itemDir, names] of [...groups]) {
+  /**
+   * A file in a folder above items, a cover beside an author's books or a file moved out of a book, makes one group of all that changed
+   * below that folder. Instead, the files in each of its folders are grouped on their own, and those directly in it are ignored.
+   */
+  private async splitParentGroups(groups: ItemGroups, folder: LibraryFolderRow, group: (files: FilePathItem[]) => ItemGroups): Promise<void> {
+    const todo = [...groups] // grows: a new group can be such a parent too
+    for (const [itemDir, names] of todo) {
       if (isSingleMediaFile(itemDir, names)) continue
       const nested = names.filter((name) => name.includes('/'))
       if (!nested.length) continue
-      const childDir = `${itemDir}/${nested[0]!.split('/')[0]}`
       const childPath = await this.findPathBelow(join(folder.path!, itemDir))
-      if (!childPath || (await this.findPathBelow(join(folder.path!, childDir)))) continue
+      if (!childPath) continue
       groups.delete(itemDir)
-      groups.set(childDir, nested.map((name) => name.split('/').slice(1).join('/')))
+      for (const [name, namesBelow] of Map.groupBy(nested, (name) => name.split('/')[0]!)) {
+        const files = namesBelow.map((name) => getFilePathItemFromFileUpdate({ path: join(folder.path!, itemDir, name), relPath: `${itemDir}/${name}` }))
+        let below = group(files)
+        // No media or metadata, or a folder called `CD 1`, which would count as part of `itemDir`.
+        if (!below.size || below.has(itemDir)) below = new Map([[`${itemDir}/${name}`, namesBelow.map((path) => path.slice(name.length + 1))]])
+        for (const [dir, dirNames] of below) {
+          const all = [...(groups.get(dir) ?? []), ...dirNames]
+          groups.set(dir, all)
+          todo.push([dir, all])
+        }
+      }
       logger.warn(`[LibraryScanner] Some files were modified in a parent directory of a library item "${childPath}" - ignoring`)
     }
   }
@@ -119,8 +138,8 @@ export class FilesChangedScanner {
     return item?.path ?? null
   }
 
-  /** Scans the item of one folder or file, known or new. Answers a `ScanResult`. */
-  private async scanItemDir(library: LibraryWithFolders, folder: LibraryFolderRow, itemDir: string, names: string[]): Promise<number> {
+  /** Scans the item of one folder or file, known or new. Answers a `ScanResult`. Adds the items to `keepers` that a file may have left. */
+  private async scanItemDir(library: LibraryWithFolders, folder: LibraryFolderRow, itemDir: string, names: string[], keepers: StoredItem[]): Promise<number> {
     const { ctx } = this.sc
     const path = join(folder.path!, itemDir)
     const isFile = isSingleMediaFile(itemDir, names)
@@ -133,7 +152,8 @@ export class FilesChangedScanner {
     const isPathGone = await isGone(path)
     if (!isPathGone) {
       const { data } = await this.items.getLibraryItemScanData(path, library, folder, isFile)
-      const moved = data && (await findMovedItem(ctx.db, library.id, data))
+      const { moved, keepers: found } = data ? await findMovedItem(ctx.db, library, data) : { moved: null, keepers: [] }
+      keepers.push(...found)
       if (moved) {
         logger.info(`[LibraryScanner] Library item with path "${moved.path}" was found at path "${path}"`)
         return this.scanKnownItem(moved.id, { libraryFolderId: folder.id, path, relPath: itemDir, isFile })

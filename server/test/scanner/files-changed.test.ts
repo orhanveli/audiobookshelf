@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { linkSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { libraries, libraryFolders, libraryItems, podcastEpisodes } from '../../src/db/schema'
@@ -158,6 +158,18 @@ describe('what a batch does', () => {
     expect((await s.book('Author/Book')).audioFiles).toHaveLength(1)
   })
 
+  test('a changed book in a folder called CD 1, with a cover beside it', async () => {
+    const s = await batchSetup()
+    s.put('Author/A/book.pdf', 'x')
+    s.put('Author/CD 1/book.pdf', 'x')
+    await s.batch('Author/A/book.pdf')
+    const now = await s.rowAt('Author/A')
+    await s.setRow(now.id, { path: join(s.dir, 'Author/CD 1'), relPath: 'Author/CD 1' }) // a new one would be taken for a part of `Author`
+    s.put('Author/cover.jpg', 'x')
+    expect(await s.text('Author/cover.jpg', 'Author/CD 1/book.pdf')).toBe('1 updated')
+    expect((await s.rows()).map((row) => [row.id, row.relPath])).toEqual([[now.id, 'Author/CD 1']])
+  })
+
   test.each(['constructor', '__proto__'])('a folder called %s is one like any other, new and known', async (name) => {
     const s = await batchSetup()
     s.put(`${name}/book.pdf`, 'x')
@@ -280,6 +292,87 @@ describe('moved items', () => {
       }
       expect([change, await s.text('New/01.mp3')]).toEqual([change, '1 added'])
     }
+  })
+})
+
+/** The same change, seen by a batch or by a library scan, ends the same way. */
+describe.each(['batch', 'library scan'])('an item that is still at its path, %s', (by) => {
+  const see = (s: Awaited<ReturnType<typeof batchSetup>>, ...paths: string[]) => (by === 'batch' ? s.batch(...paths) : s.scan())
+  const result = async (s: Awaited<ReturnType<typeof batchSetup>>) => (await s.rows()).map((row) => [row.id, row.relPath, row.isMissing, row.libraryFiles!.map((file) => file.metadata.relPath)])
+
+  test('a file moved out of a book folder is a new item, the book keeps its item and loses the file', async () => {
+    const s = await batchSetup()
+    s.putMedia('Book/01.mp3')
+    s.putMedia('Book/02.mp3')
+    await s.scan()
+    const { id } = await s.rowAt('Book')
+    s.move('Book/02.mp3', '02.mp3')
+    await see(s, '02.mp3') // the watcher reports only the new path of a rename
+    expect(await result(s)).toEqual([[expect.any(String), '02.mp3', false, ['02.mp3']], [id, 'Book', false, ['01.mp3']]])
+    expect((await s.book('Book')).audioFiles).toHaveLength(1)
+  })
+
+  test('a hard link of a single file or of a file of a book is a new item', async () => {
+    const s = await batchSetup()
+    s.putMedia('Loose.mp3')
+    s.putMedia('Book/01.mp3')
+    await s.scan()
+    const [book, loose] = await s.rows()
+    mkdirSync(join(s.dir, 'Loose'))
+    linkSync(join(s.dir, 'Loose.mp3'), join(s.dir, 'Loose/Loose.mp3'))
+    linkSync(join(s.dir, 'Book/01.mp3'), join(s.dir, '01.mp3'))
+    await see(s, 'Loose/Loose.mp3', '01.mp3')
+    const rows = await s.rows()
+    expect(rows.map((row) => row.relPath)).toEqual(['01.mp3', 'Book', 'Loose', 'Loose.mp3'])
+    expect([rows[1]!.id, rows[3]!.id]).toEqual([book!.id, loose!.id])
+  })
+
+  test.each(['book', 'podcast'] as const)('%s: a renamed folder whose old path has other media by now is a new item', async (mediaType) => {
+    const s = await batchSetup(mediaType)
+    s.putMedia('Item/old.mp3')
+    await s.scan()
+    const { id } = await s.rowAt('Item')
+    s.move('Item', 'Renamed')
+    s.putMedia('Item/other.m4b', 'tiny-chapters.m4b')
+    await see(s, 'Renamed/old.mp3', 'Item/other.m4b')
+    expect(await result(s)).toEqual([[id, 'Item', false, ['other.m4b']], [expect.any(String), 'Renamed', false, ['old.mp3']]])
+  })
+
+  test.each(['book', 'podcast'] as const)('%s: a renamed folder that is there again with only a cover keeps its item', async (mediaType) => {
+    const s = await batchSetup(mediaType)
+    s.putMedia('Old/01.mp3')
+    await s.scan()
+    const { id } = await s.rowAt('Old')
+    s.move('Old', 'New')
+    s.put('Old/cover.jpg', 'x')
+    await see(s, 'New/01.mp3')
+    expect(await result(s)).toEqual([[id, 'New', false, ['01.mp3']]])
+  })
+
+  test('a file that leaves its folder keeps its item when only a cover stays', async () => {
+    const s = await batchSetup()
+    s.putMedia('Book/Book.mp3')
+    s.put('Book/cover.jpg', 'x')
+    await s.scan()
+    const { id } = await s.rowAt('Book')
+    s.move('Book/Book.mp3', 'Book.mp3')
+    await see(s, 'Book.mp3')
+    expect((await s.rows()).map((row) => [row.id, row.relPath, row.isFile])).toEqual([[id, 'Book.mp3', true]])
+  })
+
+  test('a cover beside several changed and new books: each of them is scanned', async () => {
+    const s = await batchSetup()
+    for (const name of ['A', 'B', 'Series/C']) s.put(`Author/${name}/book.pdf`, 'x')
+    await s.scan()
+    s.put('Author/cover.jpg', 'x')
+    s.put('Author/Series/cover.jpg', 'x')
+    for (const name of ['A', 'B', 'Series/C']) s.put(`Author/${name}/book.pdf`, 'other')
+    const added = ['N1', 'N2', 'New Series/N3', 'New Series/N4', 'N5/CD 1'].map((name) => `Author/${name}`)
+    for (const path of added) s.put(`${path}/book.pdf`, 'x')
+    s.calls.length = 0
+    await see(s, 'Author/cover.jpg', 'Author/Series/cover.jpg', ...['A', 'B', 'Series/C'].map((name) => `Author/${name}/book.pdf`), ...added.map((path) => `${path}/book.pdf`))
+    expect(s.finished()[0]!.toJSON().data.scanResults).toMatchObject({ added: 5, updated: 3 })
+    expect(await s.items()).toEqual(['A', 'B', 'N1', 'N2', 'N5', 'New Series/N3', 'New Series/N4', 'Series/C'].map((name) => `Author/${name}`))
   })
 })
 

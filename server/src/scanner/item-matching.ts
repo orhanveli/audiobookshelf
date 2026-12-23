@@ -5,10 +5,12 @@ import type { Db } from '../db'
 import type { LibraryFileObject } from '../db/json-types'
 import { libraryItems, type LibraryItemRow } from '../db/schema'
 import { LogLevel } from '../lib/logger'
+import type { LibraryWithFolders } from '../services/libraries'
 import { getLibraryFileType } from '../serializers/files'
-import { isGone } from './file-utils'
+import { isGone, recurseFiles } from './file-utils'
 import type { LibraryItemScanData } from './library-item-scan-data'
 import type { ScanLog } from './scan-log'
+import { groupFileItemsIntoLibraryItemDirs } from './scandir'
 
 export type StoredItem = Pick<LibraryItemRow, 'id' | 'path' | 'ino' | 'isFile' | 'title' | 'libraryFolderId'>
 
@@ -33,8 +35,21 @@ function isMovedItem(item: Pick<LibraryItemRow, 'ino' | 'isFile' | 'libraryFiles
   return (data) => (data.ino === item.ino || (data.isFile && fileInodes.has(data.ino)) || (!!item.isFile && data.libraryFiles.some((file) => file.ino === item.ino))) && data.libraryFiles.some((file) => storedFiles.has(inodeAndSize(file)))
 }
 
-/** The item of the library that was moved to a folder or file where none is known: the rules of `matchItems` for one of them. */
-export async function findMovedItem(db: Db, libraryId: string, data: LibraryItemScanData): Promise<StoredItem | null> {
+/** True when a library scan would find an item at this path: a media file, or a folder with media of its own. Also when that cannot be told. */
+async function isAtItsPath(item: LibraryItemRow, library: LibraryWithFolders): Promise<boolean> {
+  if (await isGone(item.path!)) return false
+  const folder = library.folders.find(({ id }) => id === item.libraryFolderId)
+  if (item.isFile || !folder) return !!folder
+  const { files, unread } = await recurseFiles(item.path!, folder.path)
+  const fromLibraryFolder = files.map((file) => ({ ...file, deep: file.path.split('/').length - 1 }))
+  return unread.length > 0 || item.relPath! in groupFileItemsIntoLibraryItemDirs(library.mediaType as 'book' | 'podcast', fromLibraryFolder, !!library.settings?.audiobooksOnly)
+}
+
+/**
+ * The item of the library that was moved to a folder or file where none is known: the rules of `matchItems` for one of them.
+ * `keepers` are the items that fit but are still at their path, so it was a file of theirs that was moved or linked.
+ */
+export async function findMovedItem(db: Db, library: LibraryWithFolders, data: LibraryItemScanData): Promise<{ moved: StoredItem | null; keepers: StoredItem[] }> {
   const audioFiles = data.isFile ? '' : audioFilesKey(data.libraryFiles)
   // An item that fits holds this file: the single file itself, or one of the audio files, which all have to fit.
   const file = data.isFile ? data.libraryFiles[0] : data.libraryFiles.find(({ metadata }) => getLibraryFileType(metadata.ext) === 'audio')
@@ -44,16 +59,21 @@ export async function findMovedItem(db: Db, libraryId: string, data: LibraryItem
     .from(libraryItems)
     .where(
       and(
-        eq(libraryItems.libraryId, libraryId),
+        eq(libraryItems.libraryId, library.id),
         or(eq(libraryItems.ino, data.ino), and(eq(libraryItems.isFile, true), sql`${libraryItems.ino} IN (SELECT value FROM json_each(${inodes}))`), file && sql`instr(${libraryItems.libraryFiles}, ${`"ino":"${file.ino}"`}) > 0`)
       )
     )
     .orderBy(sql`${libraryItems.ino} = ${data.ino} DESC, ${libraryItems}.rowid`)
-  const moved = candidates.find((item) => isMovedItem(item)(data))
-  if (moved || !audioFiles) return moved ?? null
+  const keepers: StoredItem[] = []
+  for (const item of candidates) {
+    if (!isMovedItem(item)(data)) continue
+    if (!(await isAtItsPath(item, library))) return { moved: item, keepers }
+    keepers.push(item)
+  }
+  if (!audioFiles) return { moved: null, keepers }
 
   const sameFiles = candidates.filter((item) => !item.isFile && audioFilesKey(item.libraryFiles) === audioFiles)
-  return sameFiles.length === 1 && (await isGone(sameFiles[0]!.path!)) ? sameFiles[0]! : null
+  return { moved: sameFiles.length === 1 && (await isGone(sameFiles[0]!.path!)) ? sameFiles[0]! : null, keepers }
 }
 
 /**
