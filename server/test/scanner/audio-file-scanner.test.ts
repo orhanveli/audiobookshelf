@@ -317,12 +317,12 @@ test.each(['<Marker><Name>A</Name></Marker>', '<Marker><Name>A</Name><Time a="1"
   }
 })
 
-test('createScanContext reads nothing from the ports or deps, and the scanners not written yet throw', () => {
+test('createScanContext reads nothing from the ports or deps, and the scanner not written yet throws', () => {
   const unread = () => {
     throw new Error('read too early')
   }
   const sc = createScanContext({ ports: unread, deps: unread } as unknown as PortContext)
   expect(sc.audioFiles).toBeDefined()
-  expect(() => sc.books).toThrow('not wired')
+  expect(sc.books).toBeDefined()
   expect(() => sc.podcasts).toThrow('not wired')
 })
