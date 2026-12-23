@@ -252,6 +252,62 @@ describe('PlayerHandler', () => {
     cast.uninstall()
   })
 
+  describe('a session answer that arrives late', () => {
+    /** Answers `POST /play` for each item only when told to. */
+    function holdAnswers() {
+      const answers = new Map<string, () => void>()
+      useServer()
+      server.use(
+        http.post(apiPath('/api/items/:id/play'), async ({ params }) => {
+          const id = params.id as string
+          await new Promise<void>((resolve) => answers.set(id, resolve))
+          return HttpResponse.json(makeSession({ id: `sess-${id}`, displayTitle: id }))
+        })
+      )
+      return async (id: string) => {
+        await vi.waitFor(() => expect(answers.has(id)).toBe(true))
+        return answers.get(id)!
+      }
+    }
+
+    it.each([
+      ['closed on the server', 'token1', 1],
+      ['left alone after a logout or an expired login', null, 0]
+    ])('after the close: not played, %s', async (_name, token, closes) => {
+      const answerOf = holdAnswers()
+      const handler = new PlayerHandler(host)
+      handler.load(item, null, true, 1)
+      const answer = await answerOf('li1')
+      handler.resetPlayer()
+      if (token) localStorage.setItem('token', token)
+      answer()
+      await new Promise((r) => setTimeout(r, 30))
+      expect(callsTo('/close').map((c) => c.path)).toEqual(Array(closes).fill(apiPath('/api/session/sess-li1/close')))
+      expect(handler.currentSessionId).toBeNull()
+      expect(document.getElementById('audio-player')).toBeNull()
+      expect(host.setMediaSession).not.toHaveBeenCalled()
+    })
+
+    it('after another item was loaded: only the session of that item is used', async () => {
+      localStorage.setItem('token', 'token1')
+      const answerOf = holdAnswers()
+      const handler = new PlayerHandler(host)
+      handler.load(item, null, true, 1)
+      const first = await answerOf('li1')
+      handler.load({ ...item, id: 'li2' }, null, true, 1)
+      const second = await answerOf('li2')
+      first()
+      await new Promise((r) => setTimeout(r, 30))
+      expect(handler.currentSessionId).toBeNull()
+      expect(media.audio().getAttribute('src')).toBeNull()
+      second()
+      await vi.waitFor(() => expect(handler.currentSessionId).toBe('sess-li2'))
+      expect(handler.displayTitle).toBe('li2')
+      // The server closed the first when the same device opened the second.
+      expect(callsTo('/close')).toEqual([])
+    })
+  })
+
   it('resets the HLS stream only for the current session', async () => {
     const handler = await start(false, makeSession({ playMethod: 2, audioTracks: [{ index: 0, startOffset: 0, duration: 1000, title: 't', contentUrl: '/hls/sess1/output.m3u8', mimeType: 'application/vnd.apple.mpegurl' }] }))
     vi.spyOn(console, 'warn').mockImplementation(() => {})
