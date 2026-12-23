@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
@@ -11,9 +11,9 @@ import { LibraryItemScanData } from '../../src/scanner/library-item-scan-data'
 import type { BookExpanded } from '../../src/services/library-items'
 import { logs, useTempDir } from '../auth/helpers'
 import { zip } from '../fixtures/scanner/build-ebooks'
-import { buildBooks, changeBooks, ScanReader } from '../fixtures/scanner/scan-library'
+import { buildBooks, changeBooks, ScanReader, taggedMp3 } from '../fixtures/scanner/scan-library'
 import oracle from '../fixtures/scanner/legacy-scan-books.json'
-import { MEDIA, RecordingLog, root, setup, useScanRoot } from './scan-setup'
+import { MEDIA, RecordingLog, renameAll, RENAMES, root, setup, useScanRoot } from './scan-setup'
 
 setDefaultTimeout(30_000) // starts the real ffmpeg and ffprobe
 useTempDir()
@@ -669,6 +669,370 @@ describe('covers', () => {
     s.putMedia('Second/01.mp3')
     expect((await s.add('Second'))!.media.coverPath).toBeNull()
     expect(find).not.toHaveBeenCalled()
+  })
+})
+
+// Upstream #4415, #5020, #5568. Legacy compares inodes only: it adds a second entry for a file whose stored inode is old, and never drops one.
+describe('stored audio files that do not fit the files on disk (not as legacy)', () => {
+  const twoTracks = async () => {
+    const s = await setup()
+    s.putMedia('Book/01.mp3')
+    s.putMedia('Book/02.mp3')
+    const { media } = (await s.add('Book'))!
+    const stored = (media as BookExpanded).audioFiles!
+    const store = (audioFiles: AudioFileObject[]) => s.deps.db.update(books).set({ audioFiles }).where(eq(books.id, media.id))
+    const inos = () => ['01.mp3', '02.mp3'].map((name) => String(statSync(join(s.dir, 'Book', name), { bigint: true }).ino))
+    const rescanned = async () => {
+      const probe = spyOn(s.deps.media, 'ffprobeJson')
+      const { libraryItem, wasUpdated } = await s.rescan('Book')
+      const book = libraryItem.media as BookExpanded
+      const probed = probe.mock.calls.length
+      probe.mockRestore()
+      expect((await s.rescan('Book')).wasUpdated).toBe(false) // repaired once
+      return { book, audioFiles: book.audioFiles!, wasUpdated, probed }
+    }
+    return { ...s, stored, store, inos, rescanned }
+  }
+  const paths = (audioFiles: AudioFileObject[]) => audioFiles.map((af) => af.metadata.filename)
+
+  test('an old inode is replaced without probing the file; order and disabled tracks stay', async () => {
+    const s = await twoTracks()
+    const [one, two] = s.stored
+    await s.store([{ ...one!, ino: '1', index: -1, exclude: true, manuallyVerified: true }, { ...two!, ino: '2', index: 1 }])
+    const { audioFiles, wasUpdated, probed } = await s.rescanned()
+    expect([wasUpdated, probed]).toEqual([true, 0])
+    expect(audioFiles.map((af) => af.ino)).toEqual(s.inos())
+    expect(audioFiles).toMatchObject([{ index: -1, exclude: true, manuallyVerified: true }, { index: 1, exclude: false }])
+  })
+
+  test('two entries with the inodes of each other keep their own files', async () => {
+    const s = await twoTracks()
+    const [one, two] = s.stored
+    await s.store([{ ...one!, ino: two!.ino }, { ...two!, ino: one!.ino }])
+    const { audioFiles } = await s.rescanned()
+    expect(paths(audioFiles)).toEqual(['01.mp3', '02.mp3'])
+    expect(audioFiles.map((af) => af.ino)).toEqual(s.inos())
+  })
+
+  test('several entries for one file: one is left, and the duration is right again', async () => {
+    const s = await twoTracks()
+    const [one, two] = s.stored
+    await s.store([{ ...one!, ino: '1', duration: 500 }, { ...one!, ino: '3', duration: 400 }, one!, two!])
+    const { audioFiles, book } = await s.rescanned()
+    expect(paths(audioFiles)).toEqual(['01.mp3', '02.mp3'])
+    expect(audioFiles[0]).toMatchObject({ ino: one!.ino, duration: one!.duration })
+    expect(book.duration).toBeCloseTo(one!.duration + two!.duration)
+  })
+
+  test('of two entries for one file the enabled one stays, with what the file holds now', async () => {
+    const s = await twoTracks()
+    const [one, two] = s.stored
+    const old = { ...one!, ino: '1', duration: 500, metadata: { ...one!.metadata, size: 1 } }
+    await s.store([old, { ...one!, exclude: true }, two!])
+    const { audioFiles } = await s.rescanned()
+    expect(audioFiles).toMatchObject([{ ino: one!.ino, exclude: false, duration: one!.duration, metadata: { size: one!.metadata.size } }, {}])
+    expect(audioFiles).toHaveLength(2)
+  })
+
+  test('an entry whose file is neither at its path nor under its inode goes, as after an m4b conversion', async () => {
+    const s = await twoTracks()
+    const [one, two] = s.stored
+    await s.store([one!, two!, { ...two!, ino: '9', metadata: { ...two!.metadata, filename: '03.mp3', path: join(s.dir, 'Book/03.mp3') } }])
+    const { audioFiles } = await s.rescanned()
+    expect(paths(audioFiles)).toEqual(['01.mp3', '02.mp3'])
+  })
+
+  test('a file replaced by rename whose stored inode was old already: one entry', async () => {
+    const s = await twoTracks()
+    const [one, two] = s.stored
+    await s.store([{ ...one!, ino: '1' }, two!])
+    s.putMedia('Book/new.tmp', 'tiny-chapters.m4b')
+    renameSync(join(s.dir, 'Book/new.tmp'), join(s.dir, 'Book/01.mp3'))
+    const { audioFiles } = await s.rescanned()
+    expect(audioFiles).toHaveLength(2)
+    expect(audioFiles.find((af) => af.metadata.filename === '01.mp3')).toMatchObject({ ino: s.inos()[0]!, codec: 'aac' })
+  })
+
+  test('the folder is renamed and the stored inodes are old: the entries follow', async () => {
+    const s = await twoTracks()
+    await s.store(s.stored.map((af, i) => ({ ...af, ino: String(i), manuallyVerified: true })))
+    renameSync(join(s.dir, 'Book'), join(s.dir, 'Moved'))
+    const [data] = await s.found()
+    const { libraryItem } = await s.rescanWith(await s.rowAt('Book'), data!)
+    expect((libraryItem.media as BookExpanded).audioFiles!.map((af) => [af.metadata.path, af.manuallyVerified])).toEqual(['01.mp3', '02.mp3'].map((name) => [join(s.dir, 'Moved', name), true]))
+  })
+
+  test('a track moved over another one: one track is left, with the moved file', async () => {
+    const s = await twoTracks()
+    s.putMedia('Book/01.mp3', 'tiny-chapters.m4b')
+    await s.rescan('Book')
+    renameSync(join(s.dir, 'Book/01.mp3'), join(s.dir, 'Book/02.mp3'))
+    const { libraryItem } = await s.rescan('Book')
+    expect((libraryItem.media as BookExpanded).audioFiles).toMatchObject([{ codec: 'aac', index: 1, metadata: { filename: '02.mp3' } }])
+    expect(libraryItem.libraryFiles).toHaveLength(1)
+  })
+
+  test('a file that cannot be probed now keeps its track', async () => {
+    const s = await twoTracks()
+    const [one, two] = s.stored
+    await s.store([{ ...one!, ino: '1', metadata: { ...one!.metadata, size: 1 } }, two!])
+    spyOn(s.deps.media, 'ffprobeJson').mockRejectedValueOnce(new Error('EIO'))
+    expect(paths(((await s.rescan('Book')).libraryItem.media as BookExpanded).audioFiles!)).toEqual(['01.mp3', '02.mp3'])
+    expect(((await s.rescan('Book')).libraryItem.media as BookExpanded).audioFiles!.map((af) => af.ino)).toEqual(s.inos())
+  })
+
+  /** As after a remount: the inodes stored for the book's tracks, and for the files of its item, are old. */
+  const oldInodes = async (s: Awaited<ReturnType<typeof setup>>, ofItem: boolean, change: (audioFiles: AudioFileObject[]) => AudioFileObject[]) => {
+    const { id, mediaId, libraryFiles } = await s.rowAt('Book')
+    const old = <T extends { ino: string }>(files: T[]) => files.map((file) => ({ ...file, ino: `old ${file.ino}` }))
+    const audioFiles = old(change((await s.book('Book')).audioFiles!))
+    if (ofItem) await s.deps.db.update(libraryItems).set({ libraryFiles: old(libraryFiles!) }).where(eq(libraryItems.id, id))
+    await s.deps.db.update(books).set({ audioFiles }).where(eq(books.id, mediaId!))
+    return audioFiles
+  }
+
+  test.each([
+    ['of the tracks and the item are old', 'Book', true],
+    // With the item's inodes old too, nothing would tell that this is the same folder.
+    ['of the tracks are old, and the folder is renamed', 'Moved', false]
+  ])('the inodes %s: no probe; order, disabled tracks and duration stay', async (_name, folder, ofItem) => {
+    const s = await setup()
+    for (const name of ['01', '02', '03']) s.put(`Book/${name}.mp3`, taggedMp3({ TIT2: name }))
+    await s.add('Book')
+    const stored = await oldInodes(s, ofItem, ([one, two, three]) => [{ ...three!, index: 1 }, { ...one!, index: 2 }, { ...two!, index: -1, exclude: true }])
+    if (folder !== 'Book') renameSync(join(s.dir, 'Book'), join(s.dir, folder))
+    const probe = spyOn(s.deps.media, 'ffprobeJson')
+    await s.rescanWith(await s.rowAt('Book'), (await s.found())[0]!)
+    expect(probe).not.toHaveBeenCalled()
+    const { audioFiles, duration } = await s.book(folder)
+    const path = (name: string) => join(s.dir, folder, name)
+    expect(audioFiles!.map((af) => [af.metadata.path, af.ino, af.index, af.exclude])).toEqual(
+      ([['03.mp3', 1, false], ['01.mp3', 2, false], ['02.mp3', -1, true]] as const).map(([name, index, exclude]) => [path(name), String(statSync(path(name), { bigint: true }).ino), index, exclude])
+    )
+    expect(duration).toBeCloseTo(stored[0]!.duration + stored[1]!.duration)
+    expect((await s.rescan(folder)).wasUpdated).toBe(false)
+  })
+
+  test('a file edited in place that keeps size and time is probed', async () => {
+    const s = await setup()
+    s.put('Book/01.mp3', taggedMp3({ TIT2: 'One' }))
+    await s.add('Book')
+    const { mtime } = statSync(join(s.dir, 'Book/01.mp3'))
+    // A whole number of milliseconds: `utimes` rounds.
+    utimesSync(join(s.dir, 'Book/01.mp3'), mtime, mtime)
+    await s.rescan('Book')
+    s.put('Book/01.mp3', taggedMp3({ TIT2: 'Two' }))
+    utimesSync(join(s.dir, 'Book/01.mp3'), mtime, mtime)
+    await s.rescan('Book')
+    expect((await s.book('Book')).audioFiles).toMatchObject([{ metaTags: { tagTitle: 'Two' } }])
+  })
+
+  // The user's choice belongs to the recording: it goes where the file goes.
+  describe.each(RENAMES)('$name', ({ renames, after, episodes }) => {
+    const names = ['01.mp3', '02.mp3', '03.mp3'].slice(0, episodes.length)
+    test.each(names)('%s was disabled: each file has one track, that recording stays disabled, and a second rescan changes nothing', async (disabled) => {
+      const s = await setup()
+      // Of different sizes: with size and time the same, a swap looks like new inodes.
+      for (const [i, name] of names.entries()) s.put(`Book/${name}`, taggedMp3({ TIT2: name, COMM: 'x'.repeat(i) }))
+      const { media } = (await s.add('Book'))!
+      const stored = (media as BookExpanded).audioFiles!.map((af) => (af.metadata.filename === disabled ? { ...af, exclude: true, index: -1 } : af))
+      await s.deps.db.update(books).set({ audioFiles: stored }).where(eq(books.id, media.id))
+      renameAll(join(s.dir, 'Book'), renames)
+      await s.rescan('Book')
+      const tracks = (await s.book('Book')).audioFiles!.map((af) => [af.metadata.path, af.metaTags.tagTitle, af.exclude, af.ino])
+      expect(tracks.sort()).toEqual(
+        Object.entries(after).map(([name, was]) => {
+          const path = join(s.dir, 'Book', name)
+          return [path, was, was === disabled, String(statSync(path, { bigint: true }).ino)]
+        })
+      )
+      const before = s.dump()
+      expect((await s.rescan('Book')).wasUpdated).toBe(false)
+      expect(s.dump()).toEqual(before)
+    })
+  })
+
+  // Legacy keeps the entry of a deleted file, and Linux gives its inode to a new one.
+  test.each(['first', 'last'])('a disabled file is renamed, and the entry of a deleted file, listed %s, has its inode: it stays disabled', async (position) => {
+    const s = await twoTracks()
+    const [one, two] = s.stored
+    const deleted = { ...two!, metadata: { ...two!.metadata, filename: '00.mp3', path: join(s.dir, 'Book/00.mp3'), relPath: '00.mp3', size: 1 } }
+    const tracks = [one!, { ...two!, exclude: true, index: -1 }]
+    await s.store(position === 'first' ? [deleted, ...tracks] : [...tracks, deleted])
+    renameAll(join(s.dir, 'Book'), { '02.mp3': '03.mp3' })
+    const { audioFiles } = await s.rescanned()
+    expect(audioFiles.map((af) => [af.metadata.path, af.exclude])).toEqual([[join(s.dir, 'Book/01.mp3'), false], [join(s.dir, 'Book/03.mp3'), true]])
+  })
+
+  test('a disabled file renamed while another one takes its name: only the renamed one is disabled', async () => {
+    const s = await setup()
+    s.put('Book/01.mp3', taggedMp3({ TIT2: 'old' }))
+    const { media } = (await s.add('Book'))!
+    await s.deps.db.update(books).set({ audioFiles: (media as BookExpanded).audioFiles!.map((af) => ({ ...af, exclude: true })) }).where(eq(books.id, media.id))
+    renameAll(join(s.dir, 'Book'), { '01.mp3': '02.mp3' })
+    s.put('Book/01.mp3', taggedMp3({ TIT2: 'a new one' }))
+    await s.rescan('Book')
+    expect((await s.book('Book')).audioFiles!.map((af) => [af.metadata.filename, af.metaTags.tagTitle, af.exclude])).toEqual([['01.mp3', 'a new one', false], ['02.mp3', 'old', true]])
+  })
+
+  test.each([
+    ['an old path', (path: string, ino: string) => ({ path: `${path}.old`, ino })],
+    ['an old inode', (path: string) => ({ path, ino: '1' })]
+  ])('the main ebook is stored with %s: repaired, and not replaced by another ebook', async (_name, change) => {
+    const s = await setup()
+    s.put('Book/b.pdf', 'x')
+    await s.add('Book')
+    s.put('Book/a.epub', 'y')
+    await s.rescan('Book')
+    const { id, ebookFile } = await s.book('Book')
+    const { path, ino } = change(ebookFile!.metadata.path, ebookFile!.ino)
+    const stale = { ...ebookFile!, ino, metadata: { ...ebookFile!.metadata, path } }
+    await s.deps.db.update(books).set({ ebookFile: stale }).where(eq(books.id, id))
+    const [data] = await s.found()
+    expect([data!.hasStaleEbookFile(stale), data!.hasStaleEbookFile(ebookFile), data!.hasStaleEbookFile(null)]).toEqual([true, false, false])
+    await s.rescan('Book')
+    expect((await s.book('Book')).ebookFile).toMatchObject({ ino: ebookFile!.ino, ebookFormat: 'pdf', metadata: { path: join(s.dir, 'Book/b.pdf') } })
+    expect((await s.rescan('Book')).wasUpdated).toBe(false)
+  })
+
+  test('the folder is renamed and the main ebook has an old inode: it follows', async () => {
+    const s = await setup()
+    s.put('Book/b.pdf', 'x')
+    await s.add('Book')
+    s.put('Book/a.epub', 'y')
+    await s.rescan('Book')
+    const { id, ebookFile } = await s.book('Book')
+    await s.deps.db.update(books).set({ ebookFile: { ...ebookFile!, ino: '1' } }).where(eq(books.id, id))
+    renameSync(join(s.dir, 'Book'), join(s.dir, 'Moved'))
+    await s.rescanWith(await s.rowAt('Book'), (await s.found())[0]!)
+    expect((await s.book('Moved')).ebookFile).toMatchObject({ ino: ebookFile!.ino, metadata: { path: join(s.dir, 'Moved/b.pdf') } })
+  })
+
+  test('the old inode of the ebook is replaced; it stays the main ebook', async () => {
+    const s = await setup()
+    s.put('Book/book.epub', 'x')
+    const { media } = (await s.add('Book'))!
+    const { ebookFile } = media as BookExpanded
+    await s.deps.db.update(books).set({ ebookFile: { ...ebookFile!, ino: '1' } }).where(eq(books.id, media.id))
+    const { libraryItem } = await s.rescan('Book')
+    expect((libraryItem.media as BookExpanded).ebookFile!.ino).toBe(ebookFile!.ino)
+    expect(libraryItem.libraryFiles).toMatchObject([{ isSupplementary: false }])
+  })
+})
+
+// Upstream #5438: legacy goes on serving the old picture.
+describe('a cover replaced under its name (not as legacy)', () => {
+  const withCover = async () => {
+    const s = await setup()
+    s.putMedia('Book/01.mp3')
+    s.put('Book/cover.jpg', 'image')
+    const { id } = (await s.add('Book'))!
+    const cached = join(s.deps.config.metadataPath, 'cache/covers', `${id}_400.webp`)
+    mkdirSync(join(cached, '..'), { recursive: true })
+    writeFileSync(cached, 'old picture')
+    return { ...s, cached }
+  }
+
+  test('changed in place: the cached versions go and the item counts as updated', async () => {
+    const s = await withCover()
+    const before = await s.rowAt('Book')
+    s.put('Book/cover.jpg', 'another image')
+    const { wasUpdated, libraryItem } = await s.rescan('Book')
+    expect(wasUpdated).toBe(true)
+    expect(libraryItem.updatedAt.valueOf()).toBeGreaterThan(before.updatedAt.valueOf())
+    expect(existsSync(s.cached)).toBe(false)
+  })
+
+  test('another image takes its place: the cached versions go too', async () => {
+    const s = await withCover()
+    s.put('Book/art.jpg', 'another image')
+    rmSync(join(s.dir, 'Book/cover.jpg'))
+    await s.rescan('Book')
+    expect((await s.book('Book')).coverPath).toBe(join(s.dir, 'Book/art.jpg'))
+    expect(existsSync(s.cached)).toBe(false)
+  })
+
+  test('another image or nothing changed: the cache stays', async () => {
+    const s = await withCover()
+    s.put('Book/other.jpg', 'image')
+    expect((await s.rescan('Book')).wasUpdated).toBe(false)
+    expect(existsSync(s.cached)).toBe(true)
+  })
+
+  test('the cache cannot be purged: nothing is saved, and the next scan tries again', async () => {
+    const s = await withCover()
+    s.put('Book/cover.jpg', 'another image')
+    const before = s.dump()
+    spyOn(s.deps.areas.items.cache, 'purgeCoverCache').mockRejectedValueOnce(Object.assign(new Error('EACCES: no access'), { code: 'EACCES' }))
+    await expect(s.rescan('Book')).rejects.toThrow('EACCES')
+    expect(s.dump()).toEqual(before)
+    expect((await s.rescan('Book')).wasUpdated).toBe(true)
+    expect(existsSync(s.cached)).toBe(false)
+  })
+})
+
+// Upstream #4874.
+describe('an ebook the user made supplementary (not as legacy)', () => {
+  const ebooks = async (s: Awaited<ReturnType<typeof setup>>) => [(await s.book('Book')).ebookFile?.metadata.filename ?? null, (await s.rowAt('Book')).libraryFiles!.filter((lf) => lf.isSupplementary !== null).map((lf) => [lf.metadata.filename, lf.isSupplementary])]
+  /** As `PATCH /items/:id/ebook/:ino/status` leaves it. */
+  const supplementary = async (...files: string[]) => {
+    const s = await setup()
+    for (const file of files) file.endsWith('.mp3') ? s.putMedia(file) : s.put(file, 'x')
+    await s.add('Book')
+    const { mediaId, id, libraryFiles } = await s.rowAt('Book')
+    await s.deps.db.update(books).set({ ebookFile: null }).where(eq(books.id, mediaId!))
+    await s.deps.db.update(libraryItems).set({ libraryFiles: libraryFiles!.map((lf) => (lf.isSupplementary === false ? { ...lf, isSupplementary: true } : lf)) }).where(eq(libraryItems.id, id))
+    return s
+  }
+
+  test('stays supplementary when the audio file is replaced', async () => {
+    const s = await supplementary('Book/01.mp3', 'Book/book.pdf')
+    s.putMedia('Book/01.mp3', 'tiny-chapters.m4b')
+    await s.rescan('Book')
+    expect(await ebooks(s)).toEqual([null, [['book.pdf', true]]])
+  })
+
+  test('an ebook added later becomes the main ebook', async () => {
+    const s = await supplementary('Book/01.mp3', 'Book/a.epub')
+    s.put('Book/b.pdf', 'x')
+    await s.rescan('Book')
+    expect(await ebooks(s)).toEqual(['b.pdf', [['a.epub', true], ['b.pdf', false]]])
+  })
+
+  test('the main ebook is deleted: a supplementary one takes its place (as legacy)', async () => {
+    const s = await setup()
+    s.putMedia('Book/01.mp3')
+    s.put('Book/a.epub', 'x')
+    s.put('Book/b.pdf', 'x')
+    await s.add('Book')
+    rmSync(join(s.dir, 'Book/a.epub'))
+    await s.rescan('Book')
+    expect(await ebooks(s)).toEqual(['b.pdf', [['b.pdf', false]]])
+  })
+
+  test('a book without audio takes it (as legacy), and is not missing', async () => {
+    const s = await supplementary('Book/a.epub')
+    await s.rescan('Book')
+    expect(await ebooks(s)).toEqual(['a.epub', [['a.epub', false]]])
+    expect((await s.rowAt('Book')).isMissing).toBe(false)
+  })
+})
+
+// Upstream #5311.
+describe('the duration of a book with disabled tracks (not as legacy)', () => {
+  test('counts the enabled tracks, also when no file changed', async () => {
+    const s = await setup()
+    s.putMedia('Book/01.mp3')
+    s.putMedia('Book/02.mp3')
+    const { media } = (await s.add('Book'))!
+    const [one, two] = (media as BookExpanded).audioFiles!
+    await s.deps.db.update(books).set({ audioFiles: [{ ...one!, exclude: true, index: -1 }, { ...two!, index: 1 }] }).where(eq(books.id, media.id))
+    expect((await s.rescan('Book')).wasUpdated).toBe(true)
+    expect((await s.book('Book')).duration).toBe(two!.duration)
+    expect((await s.rescan('Book')).wasUpdated).toBe(false)
+    s.putMedia('Book/03.mp3')
+    await s.rescan('Book')
+    expect(await s.book('Book')).toMatchObject({ duration: two!.duration * 2, audioFiles: [{ exclude: true }, {}, {}] })
   })
 })
 

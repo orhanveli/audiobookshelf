@@ -155,7 +155,7 @@ describe('oracle: a folder on disk', () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }))
 
   test('files found, grouped and built equal legacy, inodes and order included', async () => {
-    const groups = groupFileItemsIntoLibraryItemDirs('book', await recurseFiles(root), false)
+    const groups = groupFileItemsIntoLibraryItemDirs('book', (await recurseFiles(root)).files, false)
     expect(groups).toEqual({ 'Single.m4b': 'Single.m4b', 'Book A': ['01.mp3', '10.mp3', '2.mp3', 'CD1/a.mp3', 'cover.jpg', 'metadata.opf'] } as unknown as Record<string, string[]>)
     const files = [...groups['Book A']!, 'missing.mp3']
     const withoutTimes = (list: LibraryFileObject[]) => JSON.stringify(list.map((lf) => ({ ...lf, addedAt: 0, updatedAt: 0 })))

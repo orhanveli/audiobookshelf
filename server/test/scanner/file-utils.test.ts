@@ -44,7 +44,7 @@ async function sameAsLegacy(path: string, relPathToReplace?: string): Promise<Fi
   } finally {
     sorted.mockRestore()
   }
-  const port = await warningsOf(() => recurseFiles(path, relPathToReplace))
+  const port = await warningsOf(async () => (await recurseFiles(path, relPathToReplace)).files)
   expect(JSON.stringify(port.result)).toBe(JSON.stringify(expected.result))
   expect(port.lines).toEqual(expected.lines)
   return port.result
@@ -63,7 +63,7 @@ describe('recurseFiles', () => {
       spyOn(fsPromises, 'stat').mockImplementation((async (path: string) => ({ isDirectory: () => path in contents })) as unknown as typeof fsPromises.stat)
     ]
     try {
-      expect(await recurseFiles('/test')).toEqual([
+      expect((await recurseFiles('/test')).files).toEqual([
         { name: 'file1.mp3', path: 'file1.mp3', reldirpath: '', fullpath: '/test/file1.mp3', extension: '.mp3', deep: 0 },
         { name: 'ignoremenot.mp3', path: 'ignoremenot.mp3', reldirpath: '', fullpath: '/test/ignoremenot.mp3', extension: '.mp3', deep: 0 },
         { name: 'file2.m4b', path: 'subfolder/file2.m4b', reldirpath: 'subfolder', fullpath: '/test/subfolder/file2.m4b', extension: '.m4b', deep: 1 }
@@ -89,11 +89,11 @@ describe('recurseFiles', () => {
 
   test("the directory's own order does not matter", async () => {
     write('Book A/10.mp3', 'Book A/2.mp3', 'Book A/01.mp3', 'Book B/1.mp3')
-    const expected = await recurseFiles(root)
+    const { files: expected } = await recurseFiles(root)
     const readdir = fsPromises.readdir as (path: string) => Promise<string[]>
     const reversed = spyOn(fsPromises, 'readdir').mockImplementation((async (path: string) => (await readdir(path)).sort().reverse()) as unknown as typeof fsPromises.readdir)
     try {
-      expect(await recurseFiles(root)).toEqual(expected)
+      expect((await recurseFiles(root)).files).toEqual(expected)
       expect(reversed).toHaveBeenCalledTimes(3)
     } finally {
       reversed.mockRestore()
@@ -129,14 +129,96 @@ describe('recurseFiles', () => {
     expect(await sameAsLegacy(join(root, 'missing'))).toEqual([])
   })
 
-  test.skipIf(process.getuid?.() === 0)('oracle: a subfolder that cannot be read is skipped', async () => {
-    write('a.mp3', 'Closed/b.mp3')
-    chmodSync(join(root, 'Closed'), 0)
-    try {
-      expect((await sameAsLegacy(root)).map((item) => item.path)).toEqual(['a.mp3'])
-    } finally {
-      chmodSync(join(root, 'Closed'), 0o755)
+  // Upstream #5843: legacy leaves both out without a word, and a library scan then takes the items below for deleted.
+  describe('what could not be read (not as legacy)', () => {
+    const failing = async (errors: Record<string, string>, call: 'stat' | 'readdir', run: () => Promise<unknown>) => {
+      const real = fsPromises[call] as (path: string, ...rest: unknown[]) => Promise<unknown>
+      const spy = spyOn(fsPromises, call).mockImplementation((async (path: string, ...rest: unknown[]) => {
+        const code = errors[path.replace(root, '')]
+        if (code) throw Object.assign(new Error(`${code}: failed`), { code })
+        return real(path, ...rest)
+      }) as never)
+      try {
+        await run()
+      } finally {
+        spy.mockRestore()
+      }
     }
+
+    test.skipIf(process.getuid?.() === 0)('a folder that cannot be listed, and the entries of one that cannot be entered, are reported and logged', async () => {
+      write('a.mp3', 'Closed/b.mp3', 'Deep/Listed/c.mp3')
+      chmodSync(join(root, 'Closed'), 0)
+      chmodSync(join(root, 'Deep/Listed'), 0o600)
+      try {
+        const { result, lines } = await warningsOf(() => recurseFiles(root))
+        expect(result.files.map((item) => item.path)).toEqual(['a.mp3'])
+        expect(result.unread.map(({ path, error }) => [path, error.code]).sort()).toEqual([['Closed', 'EACCES'], ['Deep/Listed/c.mp3', 'EACCES']])
+        expect(lines).toHaveLength(2)
+        expect(JSON.stringify(lines)).toContain(`Recurse files could not read \\"${join(root, 'Closed')}\\"`)
+      } finally {
+        chmodSync(join(root, 'Closed'), 0o755)
+        chmodSync(join(root, 'Deep/Listed'), 0o755)
+      }
+    })
+
+    test.each(['EIO', 'ETIMEDOUT', 'ENOTCONN', 'ESTALE'])('%s from a network mount: reported', async (code) => {
+      write('Author/Book/1.mp3', 'Other/2.mp3')
+      await failing({ '/Author': code }, 'readdir', async () => {
+        const { files, unread } = await recurseFiles(root)
+        expect([files.map((item) => item.path), unread.map((item) => [item.path, item.error.code])]).toEqual([['Other/2.mp3'], [['Author', code]]])
+      })
+      await failing({ '/Author/Book': code }, 'stat', async () => expect((await recurseFiles(root)).unread).toMatchObject([{ path: 'Author/Book' }]))
+    })
+
+    test.each(['ENOENT', 'ENOTDIR'])('%s below the root: deleted meanwhile, not reported', async (code) => {
+      write('Author/Book/1.mp3')
+      for (const call of ['stat', 'readdir'] as const) {
+        await failing({ '/Author/Book': code }, call, async () => expect(await recurseFiles(root)).toEqual({ files: [], unread: [] }))
+      }
+    })
+
+    test('the root itself is reported with path "", also when it does not exist', async () => {
+      expect(await recurseFiles(join(root, 'missing'))).toMatchObject({ files: [], unread: [{ path: '', error: { code: 'ENOENT' } }] })
+      await failing({ '': 'EIO' }, 'readdir', async () => expect(await recurseFiles(root)).toMatchObject({ files: [], unread: [{ path: '', error: { code: 'EIO' } }] }))
+    })
+
+    test('an ignored folder that cannot be read is not reported: its files would not count', async () => {
+      write('@eaDir/x.mp3', '.Trash/x.mp3', 'Skip/.ignore', 'Skip/Sub/x.mp3', 'a.mp3')
+      await failing({ '/@eaDir': 'EIO', '/.Trash': 'EIO', '/Skip/Sub': 'EIO' }, 'readdir', async () => {
+        const { files, unread } = await recurseFiles(root)
+        expect([files.map((item) => item.path), unread]).toEqual([['a.mp3'], []])
+      })
+    })
+
+    test('a symlink to a parent folder does not end in an endless walk', async () => {
+      write('Author/Book/1.mp3')
+      symlinkSync(root, join(root, 'Author/Book/up'))
+      symlinkSync(join(root, 'Author'), join(root, 'Author/again'))
+      expect((await recurseFiles(root)).files.map((item) => item.path)).toEqual(['Author/Book/1.mp3'])
+    })
+  })
+
+  // Upstream #5808.
+  test('files are looked up several at a time, but never too many', async () => {
+    write(...Array.from({ length: 60 }, (_, i) => `Author ${i % 20}/Book ${i}/1.mp3`))
+    const { files: expected } = await recurseFiles(root)
+    let [running, most] = [0, 0]
+    const real = fsPromises.stat as (path: string) => Promise<unknown>
+    // The later an entry is asked for, the sooner it answers.
+    let wait = 20
+    const spy = spyOn(fsPromises, 'stat').mockImplementation((async (path: string) => {
+      most = Math.max(most, ++running)
+      await Bun.sleep((wait = wait > 1 ? wait - 1 : 20))
+      running--
+      return real(path)
+    }) as never)
+    try {
+      expect((await recurseFiles(root)).files).toEqual(expected)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(expected).toHaveLength(60)
+    expect(most).toBe(16)
   })
 })
 

@@ -10,12 +10,21 @@ import type { LibraryItemScanData } from './library-item-scan-data'
 import { extractCoverImage, type EbookScanData } from './parsers/ebook'
 import type { ScanLog } from './scan-log'
 
+/** Without the cache folder there is nothing to purge. */
+const purgeCoverCache = (sc: ScanContext, libraryItemId: string): Promise<void> =>
+  sc.ctx
+    .deps()
+    .areas.items.cache.purgeCoverCache(libraryItemId)
+    .catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+
 /**
  * `extract` writes to a temporary name (a dot file, which scans and the watcher ignore) that is then renamed, so a full disk never leaves
  * a cut-off cover. Null when it fails, and when the cover exists: it is not replaced.
  */
 async function saveCover(sc: ScanContext, libraryItemId: string, libraryItemPath: string | null, filename: string, extract: (outputPath: string) => Promise<unknown>): Promise<string | null> {
-  const { config, settings, deps } = sc.ctx
+  const { config, settings } = sc.ctx
   const dir = settings.serverSettings.storeCoverWithItem && libraryItemPath ? libraryItemPath : join(config.metadataPath, 'items', libraryItemId)
   await mkdir(dir, { recursive: true })
   const coverPath = join(dir, filename)
@@ -35,13 +44,11 @@ async function saveCover(sc: ScanContext, libraryItemId: string, libraryItemPath
     await rm(tempPath, { recursive: true, force: true }).catch(() => {})
   }
   try {
-    await deps().areas.items.cache.purgeCoverCache(libraryItemId)
+    await purgeCoverCache(sc, libraryItemId)
   } catch (error) {
-    // Without the cache folder there is nothing to purge. After any other error the caller has no path, and the next scan would not replace the cover.
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      await rm(coverPath, { force: true }).catch(() => {})
-      throw error
-    }
+    // The caller has no path then, and the next scan would not replace the cover.
+    await rm(coverPath, { force: true }).catch(() => {})
+    throw error
   }
   return coverPath
 }
@@ -60,24 +67,34 @@ export async function saveEbookCoverArt(sc: ScanContext, ebookScanData: EbookSca
   return saveCover(sc, libraryItemId, libraryItemPath, `cover${ext === '.jpeg' ? '.jpg' : ext}`, (outputPath) => extractCoverImage(ebookScanData, outputPath, sc.ctx.config.metadataPath))
 }
 
-/** Follows the cover image of `media` that was removed or renamed, and picks one when there is none: one named "cover", else the first. */
-export async function updateCoverFromImages(type: 'book' | 'podcast', media: { title: string | null; coverPath: string | null }, data: LibraryItemScanData, set: (coverPath: string | null) => void, log: ScanLog): Promise<void> {
+/**
+ * Follows the cover image of `media` that was removed or renamed, and picks one when there is none: one named "cover", else the first.
+ * True when the picture may be another one, also under the same path; its cached versions are gone then.
+ */
+export async function updateCoverFromImages(sc: ScanContext, libraryItemId: string, type: 'book' | 'podcast', media: { title: string | null; coverPath: string | null }, data: LibraryItemScanData, set: (coverPath: string | null) => void, log: ScanLog): Promise<boolean> {
   let { coverPath } = media
+  let changed = false
   const update = (path: string | null) => {
     coverPath = path
+    changed = true
     set(path)
   }
   // As legacy, only for a book the file itself is looked at too.
   if (coverPath && data.imageLibraryFilesRemoved.some((file) => file.metadata.path === coverPath) && !(type === 'book' && (await pathExists(coverPath)))) update(null)
 
-  const renamed = coverPath && data.imageLibraryFilesModified.find((file) => file.old.metadata.path === coverPath)?.new.metadata.path
-  if (renamed && renamed !== coverPath) {
-    debug(log, `Updating ${type} cover "${coverPath}" => "${renamed}" for ${type} "${media.title}"`)
-    update(renamed)
+  const modified = coverPath && data.imageLibraryFilesModified.find((file) => file.old.metadata.path === coverPath)?.new.metadata.path
+  if (modified === coverPath && modified) {
+    debug(log, `Cover file "${coverPath}" of ${type} "${media.title}" has changed`)
+    changed = true
+  } else if (modified) {
+    debug(log, `Updating ${type} cover "${coverPath}" => "${modified}" for ${type} "${media.title}"`)
+    update(modified)
   }
 
   const cover = pickCoverImage(data)
   if (!coverPath && cover) update(cover)
+  if (changed) await purgeCoverCache(sc, libraryItemId)
+  return changed
 }
 
 export function pickCoverImage(data: LibraryItemScanData): string | null {

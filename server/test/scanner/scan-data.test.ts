@@ -183,3 +183,66 @@ test.each<FilenameMetadata>([
   legacyData(input).setBookMetadataFromFilenames(legacy)
   expect(JSON.stringify(port)).toBe(JSON.stringify(legacy))
 })
+
+// Upstream #4415: legacy keeps two entries for the one file, and nothing ever merges them.
+describe('one entry for each file (not as legacy)', () => {
+  const names = () => row.libraryFiles!.map((lf) => lf.metadata.filename)
+  const check = async (files: string[]) => {
+    const data = new LibraryItemScanData(await scanInput(files))
+    return { data, changed: await data.checkLibraryItemData(row, recordingLog().log) }
+  }
+
+  test('a file moved over another one: the entry at that path takes its inode, the other goes', async () => {
+    const [moved] = row.libraryFiles!
+    renameSync(join(itemPath, '01.mp3'), join(itemPath, '02.mp3'))
+    const { data } = await check(['02.mp3', 'cover.jpg'])
+    expect(names()).toEqual(['02.mp3', 'cover.jpg'])
+    expect(row.libraryFiles![0]!.ino).toBe(moved!.ino)
+    expect(row.size).toBe(row.libraryFiles!.reduce((size, lf) => size + lf.metadata.size, 0))
+    expect(data.libraryFilesModified.map((file) => file.old.metadata.filename)).toEqual(['02.mp3'])
+    // Not listed as removed: a podcast episode would lose its progress, although its inode is still there.
+    expect([data.libraryFilesRemoved, data.libraryFilesMerged.map((lf) => lf.metadata.filename)]).toEqual([[], ['01.mp3']])
+  })
+
+  test('entries stored twice are merged, and the item counts as changed', async () => {
+    row.libraryFiles!.push(structuredClone(row.libraryFiles![0]!))
+    const { data, changed } = await check(['01.mp3', '02.mp3', 'cover.jpg'])
+    expect(changed).toBe(true)
+    expect(names()).toEqual(['01.mp3', '02.mp3', 'cover.jpg'])
+    expect(data.hasLibraryFileChanges).toBe(1)
+  })
+})
+
+describe('matchAudioFiles, hasStaleAudioFiles and checkAudioFileRemoved with old inodes (upstream #5568)', () => {
+  const audio = (index: number, change: { ino?: string; path?: string } = {}) => {
+    const { ino, metadata } = row.libraryFiles![index]!
+    return { ino: change.ino ?? ino, metadata: { ...metadata, path: change.path ?? metadata.path } } as AudioFileObject
+  }
+  const matched = (data: LibraryItemScanData, files: AudioFileObject[]) => data.matchAudioFiles(files).map((lf) => lf?.metadata.filename)
+
+  test('by path before inode; a file another entry has by path is not matched by inode', async () => {
+    const [one, two] = [audio(0), audio(1)]
+    const data = new LibraryItemScanData(await scanInput(['01.mp3', '02.mp3']))
+    await data.checkLibraryItemData(row, recordingLog().log)
+    expect(matched(data, [{ ...one, ino: two.ino }, two])).toEqual(['01.mp3', '02.mp3'])
+    expect(matched(data, [audio(1, { path: '/gone' }), two])).toEqual([undefined, '02.mp3'])
+    expect(matched(data, [audio(1, { path: '/gone' })])).toEqual(['02.mp3'])
+    expect([[one, two], [{ ...one, ino: 'old' }, two], [one, one], [one, audio(1, { ino: 'x', path: '/gone' })]].map((files) => data.hasStaleAudioFiles(files))).toEqual([false, true, true, true])
+  })
+
+  test('a renamed file whose entry has an old inode is found through the path it had', async () => {
+    const old = audio(1, { ino: 'old' })
+    renameSync(join(itemPath, '02.mp3'), join(itemPath, '03.mp3'))
+    const data = new LibraryItemScanData(await scanInput(['01.mp3', '03.mp3', 'cover.jpg']))
+    await data.checkLibraryItemData(row, recordingLog().log)
+    expect(matched(data, [old])).toEqual(['03.mp3'])
+  })
+
+  test('an entry whose file is there is not removed because its old inode was that of a removed file', async () => {
+    const entry = audio(0, { ino: row.libraryFiles![1]!.ino })
+    const data = new LibraryItemScanData(await scanInput(['01.mp3', 'cover.jpg']))
+    await data.checkLibraryItemData(row, recordingLog().log)
+    expect(data.libraryFilesRemoved.map((lf) => lf.metadata.filename)).toEqual(['02.mp3'])
+    expect(data.checkAudioFileRemoved(entry)).toBe(false)
+  })
+})
