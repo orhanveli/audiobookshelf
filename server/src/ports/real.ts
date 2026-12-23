@@ -1,4 +1,5 @@
 import { type BackgroundServices, idleService } from '../background'
+import { EmailService } from '../backups-notify/email-service'
 import { NotificationService } from '../backups-notify/notification-service'
 import { FfmpegRunner } from '../media/ffmpeg'
 import type { Plan3Ports } from '../ports'
@@ -33,7 +34,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // backups: BN replaces
     notifications: new NotificationService(ctx),
     // notifications: BN replaces
-    email: noop.email
+    email: new EmailService(ctx)
     // email: BN replaces
   }
   const background: BackgroundServices = {

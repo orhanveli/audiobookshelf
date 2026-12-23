@@ -1,4 +1,4 @@
-// Plan 3 (EmailPort, BackupPort, MediaToolsPort): admin cases whose answer comes from a legacy manager. Never loaded; Plan 3 moves them
+// Plan 3 (BackupPort, MediaToolsPort): admin cases whose answer comes from a legacy manager. Never loaded; Plan 3 moves them
 // into contract/cases/ once the ports exist (the no-op ports reject with PortNotReadyError: the 500 page).
 import { Database } from 'bun:sqlite'
 import path from 'node:path'
@@ -6,14 +6,10 @@ import type { ContractCase } from '../../../src/types'
 
 const db = new Database(path.resolve(import.meta.dir, '../../../fixtures/data/config/absdatabase.sqlite'), { readonly: true })
 const itemIdOf = (title: string) => db.query<{ id: string }, [string]>('SELECT li.id FROM libraryItems li JOIN books b ON b.id = li.mediaId WHERE b.title = ?').get(title)!.id
-const [ebookOnly, bookSolo, book1] = [itemIdOf('Ebook Only'), itemIdOf('Book Solo'), itemIdOf('Book 1')]
+const [bookSolo, book1] = [itemIdOf('Book Solo'), itemIdOf('Book 1')]
 db.close()
 
 export const cases: ContractCase[] = [
-  // EmailManager: no SMTP host is configured, so transporter.verify fails: legacy's 400 text.
-  { name: 'emails: test as admin', method: 'POST', path: '/api/emails/test', as: 'admin' },
-  { name: 'emails: send ebook as admin', method: 'POST', path: '/api/emails/send-ebook-to-device', body: { libraryItemId: ebookOnly, deviceName: 'Kindle' }, as: 'admin' },
-
   // BackupManager. The backup id is the creation minute (`YYYY-MM-DDTHHmm`): Plan 3 takes it from the setup response
   // (contract placeholders from a setup response, P2-R43) and masks the dates and sizes.
   { name: 'backups: create as admin', method: 'POST', path: '/api/backups', as: 'admin', mutates: true },
