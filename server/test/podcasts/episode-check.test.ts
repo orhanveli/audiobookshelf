@@ -57,6 +57,7 @@ async function setup(feed: (RssPodcastEpisode[] | null)[] = [], opts: { maxFaile
   const check = spyOn(deps.areas.podcasts.checkNew, 'checkPodcastForNewEpisodes').mockImplementation(async () => (answers.length ? answers.shift()! : []))
   const ctx = {
     config: { ...deps.config, maxFailedEpisodeChecks: opts.maxFailed ?? 24 },
+    libraryItems: deps.libraryItems,
     ports: () => rec.ports,
     deps: () => deps
   } as unknown as PortContext

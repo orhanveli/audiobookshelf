@@ -306,6 +306,18 @@ describe('download', () => {
     expect(await readdir(path)).toEqual(['One.mp3'])
   })
 
+  test('a podcast deleted while its episode was queued: the download fails, its folder is not created again', async () => {
+    const t = setup()
+    const path = join((await tempItem()).path!, 'Gone')
+    t.service.downloadEpisodes({ ...podcastItem({}, path), id: 'gone' }, [episode('/1.mp3', 'One')])
+    await t.idle()
+    expect(await readdir(join(path, '..'))).toEqual([])
+    expect(requests).toEqual([])
+    expect(lines('error')).toEqual(['[PodcastManager] Podcast episode download: library item was not found gone'])
+    expect(t.finishedTasks()).toMatchObject([{ isFailed: true, errorKey: 'MessageTaskFailed' }])
+    expect(t.emitted('episode_download_finished')).toMatchObject([{ failed: true }])
+  })
+
   test('ffmpeg failure retries untagged to the same path', async () => {
     const t = setup({ runs: [1] })
     const item = await tempItem()

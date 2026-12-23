@@ -419,6 +419,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
 
   /** Downloads and adds the episode: tagged by ffmpeg first, then untagged unless the request itself failed. */
   private async download(dl: PodcastEpisodeDownload): Promise<boolean> {
+    if (!(await this.hasItem(dl))) return false // deleted while the download was queued: its folder must not come back
     // e.g. "/tagesschau 20 Uhr.mp3" becomes "/tagesschau 20 Uhr (<id>).mp3": podcasts where every title is the same (legacy issue #1802)
     if (!(await isFree(dl.targetPath))) dl.setAppendRandomId(true)
 
