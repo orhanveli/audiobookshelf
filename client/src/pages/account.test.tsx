@@ -175,7 +175,7 @@ describe('account page', () => {
     expect(sessionRequests).toEqual([])
   })
 
-  it('logout: disconnects the socket, removes the token and the collection/playlist caches, POSTs /logout and goes to /login', async () => {
+  it('logout: disconnects the socket, removes the token and the collection/playlist caches, POSTs /logout and goes to /login without OpenID auto launch', async () => {
     const logouts: string[] = []
     server.use(http.post(apiPath('/logout'), ({ request }) => (logouts.push(new URL(request.url).search), HttpResponse.json({ redirect_url: null }))))
     const disconnect = vi.spyOn(socket, 'disconnectSocket')
@@ -191,7 +191,7 @@ describe('account page', () => {
     expect(queryClient.getQueryData(qk.libraryPlaylists('lib1'))).toBeUndefined()
     expect(queryClient.getQueryData(qk.libraries())).toEqual([{ id: 'lib1' }])
     await waitFor(() => expect(logouts).toEqual(['']))
-    await waitFor(() => expect(navigateCalls).toHaveBeenLastCalledWith({ to: '/login' }))
+    await waitFor(() => expect(navigateCalls).toHaveBeenLastCalledWith({ to: '/login', search: { autoLaunch: '0' } }))
   })
 
   it('logout of all devices sends ?allDevices=1 and follows redirect_url; revoking the current session logs out', async () => {

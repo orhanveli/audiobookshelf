@@ -445,6 +445,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | Links to other sites (`lib/external-links.ts`, upstream #4560) | Links in show notes, descriptions, the changelog and the login message open in the same tab, unless the stored HTML names a target | Every link to another origin opens in a new tab with `noopener`; time markers, app links and `mailto:` are unchanged | A click stopped playback |
 | `modals/item/tabs/Match.tsx` item updates (upstream #3502) | Every update of the shown item (one per downloaded episode) closes the picked match and resets the search fields | Only another item resets the tab | Edits in the match form were lost |
 | `readers/ComicReader.tsx` page order (upstream #5011) | By the last number of the file name, folders ignored (all first pages, then all second pages); names without a number last | Natural order of the full path, folder by folder | Chapters in folders were mixed. A page number saved for such a comic, or for one with unnumbered images, can point to another page |
+| `pages/account.tsx` logout (upstream #5313) | Goes to `/login`, where OpenID auto launch logs the user in again | Goes to `/login?autoLaunch=0`. A `redirect_url` from the server (provider logout) is followed as before | Logout did not log out |
 
 ## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
 
