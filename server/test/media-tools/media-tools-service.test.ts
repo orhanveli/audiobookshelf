@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
+import * as fsPromises from 'node:fs/promises'
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { loadConfig } from '../../src/config'
@@ -113,7 +114,11 @@ describe('MediaToolsService', () => {
       expect(children.map((c) => c.kind).sort()).toEqual(['embed', 'encode', 'stream', 'stream', 'stream'])
       expect(children.every((c) => c.aborted)).toBe(true)
       await expect(ports.transcode.openStream(session(), 0)).rejects.toThrow('Server is stopping')
+      const readdir = spyOn(fsPromises, 'readdir') // a loop that is still alive reads its stream's folder, and is silent otherwise
       await Bun.sleep(2700) // the reset pause and one round of the streams' 2 s loop
+      const read = readdir.mock.calls.map(([path]) => String(path))
+      readdir.mockRestore()
+      expect(read).toEqual([])
       expect(children).toHaveLength(5)
       expect(calls.slice(before)).toEqual([])
       expect(logs.info.mock.calls.map((c) => c[1])).not.toContain('[STREAM] Clearing isResetting')

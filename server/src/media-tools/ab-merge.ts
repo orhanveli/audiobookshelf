@@ -209,7 +209,7 @@ export class AbMerge {
         return
       }
       logger.error(`[AbMergeManager] Failed to embed metadata in file "${data.tempFilepath}"`)
-      const filename = basename(data.tempFilepath)
+      const filename = data.targetFilename // legacy's text; the temp file may have another name
       task.setFailed({ text: `Failed to embed metadata in file ${filename}`, key: 'MessageTaskFailedToEmbedMetadataInFile', subs: [filename] })
       return this.removeTask(task, true)
     }

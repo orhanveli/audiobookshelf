@@ -480,6 +480,21 @@ describe('AbMerge', () => {
       expect(readFileSync(target).equals(embeddedBytes)).toBe(true)
     })
 
+    test("an encode whose metadata embed fails names the m4b as the user knows it", async () => {
+      const { merge, item, finished, itemCachePath, target, backup, isUntouched } = await embedded()
+      const realFfmpeg = realRunner.ffmpeg.bind(realRunner)
+      const spy = spyOn(realRunner, 'ffmpeg').mockImplementation((args, opts) => (args.includes('-map_metadata') ? Promise.resolve({ code: 1, killed: false, signal: null, stderrTail: [] }) : realFfmpeg(args, opts)))
+      try {
+        await merge.startAudiobookMerge('user-1', item, {})
+        await until(() => finished().length === 2)
+      } finally {
+        spy.mockRestore()
+      }
+      expect(finished()[1]).toMatchObject({ isFailed: true, error: `Failed to embed metadata in file ${basename(target)}`, errorKey: 'MessageTaskFailedToEmbedMetadataInFile', errorSubs: [basename(target)] })
+      expect(readdirSync(itemCachePath)).toEqual([basename(target)])
+      expect(isUntouched(backup)).toBe(true)
+    })
+
     test('encodes that finish', async () => {
       const { merge, item, finished, itemCachePath, target, backup, isUntouched, embeddedBytes } = await embedded()
       for (const n of [2, 3]) {

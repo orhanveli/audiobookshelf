@@ -328,7 +328,11 @@ describe('Stream', () => {
     await ended
     expect(Date.now() - before).toBeLessThan(2000)
     await stream.close('after stop')
+    const readdir = spyOn(fsPromises, 'readdir') // a loop that is still alive reads the folder, and is silent otherwise
     await Bun.sleep(2200) // one round of the 2 s loop
+    const read = readdir.mock.calls.map(([path]) => String(path))
+    readdir.mockRestore()
+    expect(read).toEqual([])
     expect([names(), existsSync(dir), closed()]).toEqual([['stream_progress'], true, 0])
     rmSync(dirname(script), { recursive: true })
   })

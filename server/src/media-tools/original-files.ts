@@ -95,7 +95,9 @@ export async function copyBackup(src: string, path: string, logPrefix: string): 
   }
 }
 
-const PARTIAL_BACKUP = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.partial$/
+/** The names `crypto.randomUUID()` makes. Decides what is deleted at start: here and for the stream folders. */
+export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const isPartialBackup = (name: string) => name.endsWith('.partial') && UUID_V4.test(name.slice(0, -'.partial'.length))
 
 /** Startup: removes what a crash or a shutdown left of `copyBackup`, by its exact name, directly in the item folders of `itemsCachePath`. Never rejects. */
 export async function removePartialBackups(itemsCachePath: string): Promise<void> {
@@ -108,7 +110,7 @@ export async function removePartialBackups(itemsCachePath: string): Promise<void
     if (!folder.isDirectory()) continue // also false for a symlink
     const folderPath = join(itemsCachePath, folder.name)
     for (const entry of await list(folderPath)) {
-      if (!entry.isFile() || !PARTIAL_BACKUP.test(entry.name)) continue
+      if (!entry.isFile() || !isPartialBackup(entry.name)) continue
       const path = join(folderPath, entry.name)
       logger.info(`[original-files] Removing unfinished backup "${path}"`)
       await rm(path, { force: true }).catch((error) => logger.error(`[original-files] Failed to remove "${path}"`, error))

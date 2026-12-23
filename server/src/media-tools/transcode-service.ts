@@ -4,10 +4,8 @@ import { logger } from '../lib/logger'
 import type { OpenPlaybackSession, StreamHandle, TranscodePort } from '../ports'
 import type { PortContext } from '../ports/context'
 import { deviceDescription } from '../services/playback/devices'
+import { UUID_V4 } from './original-files'
 import { Stream } from './stream'
-
-// Legacy tests the same pattern unanchored.
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 /** `TranscodePort`: the open HLS streams (legacy `PlaybackSessionManager`'s stream half). */
 export class TranscodeService implements TranscodePort {
@@ -63,7 +61,7 @@ export class TranscodeService implements TranscodePort {
     try {
       const { sessions } = this.ctx.deps().areas.playback.playbackSessions
       for (const entry of await readdir(streamsPath, { withFileTypes: true })) {
-        // `isDirectory()` is false for a symlink
+        // `isDirectory()` is false for a symlink. Legacy tests the same uuid pattern unanchored.
         if (!entry.isDirectory() || !UUID_V4.test(entry.name) || sessions.some((s) => s.id === entry.name)) continue
         const streamPath = join(streamsPath, entry.name)
         logger.debug(`[PlaybackSessionManager] Removing orphan stream "${streamPath}"`)
