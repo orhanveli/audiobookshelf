@@ -16,7 +16,7 @@ export interface CacheOptions {
 
 export interface CacheManagerDeps {
   metadataPath: string
-  media?: FfmpegRunner
+  media: FfmpegRunner
   /** `LibraryItem.getCoverPath`. */
   getCoverPath(libraryItemId: string): Promise<string | null>
   /** `Author.findByPk(id).imagePath`; null for an unknown author. */
@@ -74,8 +74,7 @@ export class CacheManager {
 
     const source = await sourcePath()
     if (!source || !existsSync(source)) return { status: 404 }
-    // `media` is always set in production (`areas/items.ts`); tests inject `resize` instead.
-    if (!(await (this.deps.resize ?? resizeImage)(source, path, width, height, this.deps.media!))) return { status: 500 }
+    if (!(await (this.deps.resize ?? resizeImage)(source, path, width, height, this.deps.media))) return { status: 500 }
     return { path, contentType }
   }
 

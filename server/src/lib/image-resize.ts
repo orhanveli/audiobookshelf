@@ -1,4 +1,4 @@
-import type { FfmpegRunner } from '../media/ffmpeg'
+import { fluentError, type FfmpegRunner } from '../media/ffmpeg'
 import { logger } from './logger'
 
 /**
@@ -11,7 +11,8 @@ export async function resizeImage(input: string, output: string, width: number, 
       onStart: (commandLine) => logger.debug(`[FfmpegHelpers] Resize Image Cmd: ${commandLine}`)
     })
     if (result.killed || result.code !== 0) {
-      logger.error(`[FfmpegHelpers] Resize Image Error ffmpeg exited with code ${result.code} ${result.stderrTail.join('\n')}`)
+      // Legacy `${err} ${stdout} ${stderr}`: ffmpeg writes nothing to stdout, hence the two spaces
+      logger.error(`[FfmpegHelpers] Resize Image Error ${fluentError(result)}  ${result.stderrTail.join('\n')}`)
       return false
     }
   } catch (error) {
