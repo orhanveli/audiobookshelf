@@ -20,26 +20,24 @@ const MIN_SCALE = 10
 // Legacy used the unprefixed `/libarchive/worker-bundle.js` (the server rewrote it); here under the base path.
 Archive.init({ workerUrl: routerBasePath + '/libarchive/worker-bundle.js' })
 
-const basename = (p: string, ext: string) => {
-  const base = p.slice(p.lastIndexOf('/') + 1)
-  return ext && base.endsWith(ext) ? base.slice(0, -ext.length) : base
-}
-
 /** Vue's `{{ }}`: a nested value (single-line XML) shows as indented JSON, not `[object Object]`. */
 const metadataText = (v: XmlJson[string] | undefined) => (typeof v === 'object' && v ? JSON.stringify(v, null, 2) : (v ?? ''))
 
-/** Legacy `parseFilenames`: image files ordered by the last number in the name; names without a number last, in archive order. */
+// One fixed locale: the saved page number must mean the same page in every browser.
+const naturalOrder = new Intl.Collator('en', { numeric: true })
+
+/** Image files in natural order of their path, one folder after the other (legacy: by the last number of the file name only; upstream #5011). */
 export function orderComicPages(filenames: string[]): string[] {
   const acceptableImages = ['.jpeg', '.jpg', '.png', '.webp']
-  const images = filenames
+  return filenames
     .filter((f) => acceptableImages.includes(extname(f).toLowerCase()))
-    .map((filename) => {
-      const numbers = basename(filename, extname(filename)).match(/\d+/g)
-      return { index: numbers?.length ? Number(numbers[numbers.length - 1]) : -1, filename }
+    .map((filename) => ({ filename, parts: filename.split('/') }))
+    .sort((a, b) => {
+      // Part by part, so that the folder "1" comes before "1.5"
+      const i = a.parts.findIndex((part, n) => part !== b.parts[n])
+      return i < 0 ? 0 : naturalOrder.compare(a.parts[i], b.parts[i] ?? '')
     })
-  const withNum = images.filter((i) => i.index >= 0).sort((a, b) => a.index - b.index)
-  const noNum = images.filter((i) => i.index < 0)
-  return [...withNum, ...noNum].map((i) => i.filename)
+    .map((page) => page.filename)
 }
 
 /** Legacy `flattenFilesObject`: images in subfolders keyed by their path (https://github.com/advplyr/audiobookshelf/issues/811). */

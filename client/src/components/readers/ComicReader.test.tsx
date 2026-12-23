@@ -34,12 +34,17 @@ vi.mock('libarchive.js/main.js', () => ({
 }))
 
 describe('orderComicPages', () => {
-  it('orders images by the last number in the file name', () => {
+  it('orders numbers in file names by value', () => {
     expect(orderComicPages(['p10.jpg', 'p2.jpg', 'p1.jpg'])).toEqual(['p1.jpg', 'p2.jpg', 'p10.jpg'])
   })
 
-  it('keeps only images and puts names without a number last', () => {
-    expect(orderComicPages(['cover.png', 'ch1/page-3.webp', 'ComicInfo.xml', 'ch2/v2-page-1.JPEG', 'notes.txt'])).toEqual(['ch2/v2-page-1.JPEG', 'ch1/page-3.webp', 'cover.png'])
+  it('keeps only images', () => {
+    expect(orderComicPages(['p2.webp', 'ComicInfo.xml', 'p1.JPEG', 'notes.txt'])).toEqual(['p1.JPEG', 'p2.webp'])
+  })
+
+  it('reads one folder after the other, folders in natural order', () => {
+    const pages = ['Book/Chapter 10/001.jpg', 'Book/Chapter 2/002.jpg', 'Book/Chapter 1.5/001.jpg', 'Book/Chapter 2/001.jpg', 'Book/Chapter 1/010.jpg', 'Book/Chapter 1/9.jpg']
+    expect(orderComicPages(pages)).toEqual(['Book/Chapter 1/9.jpg', 'Book/Chapter 1/010.jpg', 'Book/Chapter 1.5/001.jpg', 'Book/Chapter 2/001.jpg', 'Book/Chapter 2/002.jpg', 'Book/Chapter 10/001.jpg'])
   })
 })
 
