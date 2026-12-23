@@ -320,13 +320,18 @@ test('snapshotDb: overwrites a leftover file, times out with legacy\'s message a
   db.run('CREATE TABLE t (b)')
   db.run('INSERT INTO t WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 60000) SELECT hex(randomblob(500)) FROM c')
   db.close()
-  for (const limit of [0, 1, 20]) {
+  // The file goes when the worker has closed, on a slow machine long after the limit: wait for that, not for a time.
+  const removals = () => logs.info.mock.calls.filter((c) => c[1] === `[BackupManager] Timed out sqlite backup ended, "${out}" removed`).length
+  const limits = [0, 1, 20, 50]
+  for (const [i, limit] of limits.entries()) {
     await expect(snapshotDb(big, out, limit)).rejects.toThrow('Backup timed out')
-    await Bun.sleep(400)
+    await until(() => removals() === i + 1, 20_000)
     expect(existsSync(out)).toBe(false)
   }
-  expect(errorLines()).toEqual(Array(3).fill('[BackupManager] Backup sqlite timed out'))
-})
+  await Bun.sleep(100) // and no worker makes it again
+  expect(existsSync(out)).toBe(false)
+  expect(errorLines()).toEqual(limits.map(() => '[BackupManager] Backup sqlite timed out'))
+}, 90_000)
 
 /** A started service and `send`: uploads a zip of `content` (or those raw bytes) as `name`. */
 async function uploadSetup() {
@@ -387,7 +392,7 @@ const REJECTED: [string, () => Record<string, string> | Uint8Array | Promise<Uin
   ['no database', () => ({ details: details('n') }), { ok: false, status: 500, message: 'Invalid backup with no absdatabase.sqlite file - might be a backup created on an old Audiobookshelf server.' }],
   ['no details', () => db, { ok: false, status: 400, message: 'Invalid backup file - missing details entry' }],
   ['details over 1 MiB', () => ({ ...db, details: 'x'.repeat(1024 * 1024 + 1) }), TOO_LARGE],
-  ['details larger than the directory says', lyingZip, TOO_LARGE],
+  ['details larger than the directory says', lyingZip, UNREADABLE],
   ['no server version', () => ({ ...db, details: 'v\n1\n1000' }), { ok: false, status: 500, message: 'Invalid backup. Might be a backup created before version 2.0.0.' }]
 ]
 

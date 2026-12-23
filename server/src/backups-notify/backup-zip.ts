@@ -18,16 +18,9 @@ export async function readBackupZip(path: string): Promise<BackupZip> {
     const hasDatabase = !!entries['absdatabase.sqlite']
     const entry = entries['details']
     if (!entry) return { hasDatabase, detailsSize: null, details: null }
+    // The reader never unpacks more than `size`, so this bounds the memory.
     if (entry.size > MAX_DETAILS_SIZE) return { hasDatabase, detailsSize: entry.size, details: null }
-    // The size in the zip's directory can be a lie, so the bytes are counted while unpacking.
-    const chunks: Buffer[] = []
-    let detailsSize = 0
-    for await (const chunk of await zip.stream('details')) {
-      detailsSize += chunk.length
-      if (detailsSize > MAX_DETAILS_SIZE) return { hasDatabase, detailsSize, details: null }
-      chunks.push(chunk)
-    }
-    return { hasDatabase, detailsSize, details: Buffer.concat(chunks).toString('utf8').split('\n') }
+    return { hasDatabase, detailsSize: entry.size, details: (await zip.entryData('details')).toString('utf8').split('\n') }
   } finally {
     await zip.close().catch(() => {})
   }

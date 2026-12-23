@@ -32,8 +32,12 @@ export async function snapshotDb(dbPath: string, outPath: string, timeoutMs = 12
     // Only a closed worker cannot create the file any more. After a timeout that is not awaited: a terminated worker closes when
     // its SQLite statement ends, which may be long after the limit.
     const removed = closed.then(() => rm(outPath, { force: true }))
-    if (timedOut) removed.catch((e) => logger.error(`[BackupManager] Failed to remove "${outPath}"`, e))
-    else await removed
+    if (timedOut) {
+      removed.then(
+        () => logger.info(`[BackupManager] Timed out sqlite backup ended, "${outPath}" removed`),
+        (e) => logger.error(`[BackupManager] Failed to remove "${outPath}"`, e)
+      )
+    } else await removed
     throw error
   }
 }
