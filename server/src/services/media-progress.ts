@@ -238,6 +238,18 @@ export async function createUpdateMediaProgress(db: Db, user: UserRow, progressP
     // `libraryItemId` undefined (an episode payload without it) is dropped by JSON, as in legacy.
     extraData: { libraryItemId: p.libraryItemId as string, progress: isFinished ? 1 : isNullOrNaN(p.progress) ? 0 : Number(p.progress) }
   }
-  db.transaction((tx) => tx.insert(mediaProgresses).values(row).run(), { behavior: 'immediate' })
-  return { mediaProgress: row }
+  // Looked up again under the write lock: a concurrent request may have created the row since the read above (upstream #3845).
+  const existing = db.transaction(
+    (tx) => {
+      const found = tx
+        .select()
+        .from(mediaProgresses)
+        .where(and(eq(mediaProgresses.mediaItemId, mediaItemId), eq(mediaProgresses.mediaItemType, row.mediaItemType!), eq(mediaProgresses.userId, user.id)))
+        .get()
+      if (!found) tx.insert(mediaProgresses).values(row).run()
+      return found
+    },
+    { behavior: 'immediate' }
+  )
+  return { mediaProgress: existing ? await applyProgressUpdate(db, existing, progressPayload) : row }
 }

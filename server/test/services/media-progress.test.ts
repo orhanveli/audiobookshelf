@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { mediaProgresses, users } from '../../src/db/schema'
 import { createUpdateMediaProgress, findMediaProgress } from '../../src/services/media-progress'
 import { makeApp, useTempDir } from '../auth/helpers'
@@ -24,6 +24,22 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     const row = (await findMediaProgress(deps.db, admin.id, book1.mediaId))!
     expect(row).toEqual(res.mediaProgress)
     expect(row).toMatchObject({ mediaItemId: book1.mediaId, mediaItemType: 'book', podcastId: null, duration: 6, currentTime: 2, isFinished: false, hideFromContinueListening: false, ebookLocation: null, ebookProgress: 0, finishedAt: null, extraData: { libraryItemId: book1.id, progress: 0.25 } })
+  })
+
+  test('two concurrent first updates leave one row, with the later one applied (upstream #3845)', async () => {
+    const { deps, user, item, episode } = await setup()
+    const admin = await user('admin')
+    const book1 = item('Book 1')
+    const ep2 = episode('Episode Two')
+    const rows = (mediaItemId: string) => deps.db.select().from(mediaProgresses).where(and(eq(mediaProgresses.userId, admin.id), eq(mediaProgresses.mediaItemId, mediaItemId)))
+    const both = (payload: Record<string, unknown>) => Promise.all([10, 20].map((currentTime) => createUpdateMediaProgress(deps.db, admin, { ...payload, duration: 100, currentTime, progress: currentTime / 100 })))
+    const results = await both({ libraryItemId: book1.id })
+    const saved = await rows(book1.mediaId)
+    expect(saved).toHaveLength(1)
+    expect(saved[0]).toMatchObject({ currentTime: 20, extraData: { libraryItemId: book1.id, progress: 0.2 } })
+    expect(results.map((r) => 'mediaProgress' in r && r.mediaProgress.id)).toEqual([saved[0]!.id, saved[0]!.id])
+    await both({ libraryItemId: item('Fixture Podcast').id, episodeId: ep2 })
+    expect(await rows(ep2)).toHaveLength(1)
   })
 
   test('an episode progress keeps the podcast id; a finished payload gets finishedAt and progress 1', async () => {
