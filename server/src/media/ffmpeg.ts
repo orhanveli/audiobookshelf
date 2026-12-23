@@ -37,6 +37,8 @@ export interface FfmpegResult {
 
 const NEWLINE = /\r\n|\r|\n/ // fluent's `nlRegexp`: ffmpeg ends progress lines with \r
 const STDERR_TAIL = 20
+/** Long enough for a large file on a slow network mount. */
+const FFPROBE_TIMEOUT_MS = 10 * 60_000
 
 /** fluent's `utils.timemarkToSeconds` (`libs/fluentFfmpeg/utils.js:236-260`). */
 function timemarkToSeconds(timemark: string): number {
@@ -195,16 +197,32 @@ export class FfmpegRunner {
   /**
    * Legacy `libs/nodeFfprobe`: its arguments, the parsed JSON (with `-show_error`, a file ffprobe cannot read answers
    * `{ error: { code, string } }`), or rejects when ffprobe cannot run or with the `JSON.parse` error (legacy never reads stderr).
+   * Also rejects when a signal ended ffprobe, and after `timeoutMs`, when it is killed (`porting/media.md`).
    * The file is passed after `-i` (legacy: bare last argument; same output) so a name starting with `-` is never an option (`porting/media.md`).
    */
-  async ffprobeJson(file: string): Promise<Record<string, unknown>> {
+  async ffprobeJson(file: string, timeoutMs = FFPROBE_TIMEOUT_MS): Promise<Record<string, unknown>> {
     const args = ['-hide_banner', '-loglevel', 'fatal', '-show_error', '-show_format', '-show_streams', '-show_programs', '-show_chapters', '-show_private_data', '-print_format', 'json', '-i', file]
     const proc = Bun.spawn([this.ffprobePath, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' })
-    this.children.set(proc, () => proc.kill('SIGKILL'))
+    let stopped = false
+    const kill = () => {
+      stopped = true
+      proc.kill('SIGKILL')
+    }
+    this.children.set(proc, kill)
+    let timer: Timer | undefined
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        kill()
+        // Not after its exit: a process that waits for a dead mount does not end, not even when killed.
+        reject(new Error(`ffprobe did not finish within ${timeoutMs / 1000} seconds and was stopped`))
+      }, timeoutMs)
+    })
     try {
-      const [stdout] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
+      const [stdout] = await Promise.race([Promise.all([new Response(proc.stdout).text(), proc.exited]), timeout])
+      if (proc.signalCode) throw new Error(stopped ? 'ffprobe was stopped' : `ffprobe was killed with signal ${proc.signalCode}${proc.signalCode === 'SIGKILL' ? ', probably because the server ran out of memory' : ''}`)
       return JSON.parse(stdout)
     } finally {
+      clearTimeout(timer)
       this.children.delete(proc)
     }
   }
