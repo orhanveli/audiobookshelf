@@ -114,6 +114,18 @@ describe('item writes (legacy LibraryItemController)', () => {
     expect(match).toHaveBeenCalledTimes(1)
   })
 
+  // Upstream #5008: legacy stores '', which sorts as 0, before every number.
+  test('a blank series sequence is stored as null, on a new and on an existing link', async () => {
+    const { send, ids, deps } = await setup()
+    const sequences = async (id: string) => ((await deps.libraryItems.getExpandedById(id))!.media as BookExpanded).series.map((s) => s.bookSeries.sequence)
+    for (const [id, sequence] of [[ids.solo, ''], [ids.ebook, '  '], [ids.book1, '']] as const) {
+      expect((await send('admin', 'PATCH', `/items/${id}/media`, { metadata: { series: [{ name: 'Series A', sequence }] } })).status).toBe(200)
+      expect(await sequences(id)).toEqual([null])
+    }
+    await send('admin', 'PATCH', `/items/${ids.solo}/media`, { metadata: { series: [{ name: 'Series A', sequence: '0' }] } })
+    expect(await sequences(ids.solo)).toEqual(['0'])
+  })
+
   test('the inputs on which legacy exits the process answer crash from the service, after the earlier writes (P2-R26)', async () => {
     const { send, ids, deps } = await setup()
     const admin = (await deps.db.select().from(users).where(eq(users.username, 'admin')))[0]!

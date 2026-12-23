@@ -457,7 +457,7 @@ export class ItemUpdateService {
       logger.debug(`[Book] "${book.title}" Updated series "${se.name}" sequence ${sequence}`)
     }
     for (const seriesObj of seriesObjects) {
-      const sequence = typeof seriesObj.sequence === 'string' ? seriesObj.sequence : null
+      const sequence = typeof seriesObj.sequence === 'string' && seriesObj.sequence.trim() ? seriesObj.sequence : null
       const existing = book.series.find((se) => se.name!.toLowerCase() === seriesObj.name.toLowerCase())
       if (existing) {
         if (existing.bookSeries.sequence !== sequence) {

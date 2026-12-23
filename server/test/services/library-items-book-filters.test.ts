@@ -54,12 +54,17 @@ describe('getLibraryItemsForSeries (legacy libraryItemsBookFilters.getLibraryIte
     expect(titleOf(await getLibraryItemsForSeries(deps.db, seriesA, await user('user')))).toEqual(['Book Solo', 'Ebook Only', 'Book 1'])
     await deps.db.update(bookSeries).set({ sequence: null }).where(eq(bookSeries.id, 'bs-solo'))
     expect(titleOf(await getLibraryItemsForSeries(deps.db, seriesA, await user('user')))).toEqual(['Ebook Only', 'Book 1', 'Book Solo'])
+    // Upstream #5008: a blank one stored by legacy sorts like NULL, not as 0
+    for (const sequence of ['', ' ']) {
+      await deps.db.update(bookSeries).set({ sequence }).where(eq(bookSeries.id, 'bs-solo'))
+      expect(titleOf(await getLibraryItemsForSeries(deps.db, seriesA, await user('user')))).toEqual(['Ebook Only', 'Book 1', 'Book Solo'])
+    }
   })
 
-  test("ORDER BY is legacy's `CAST(series.bookSeries.sequence AS FLOAT) ASC NULLS LAST`, ties in bookSeries row order", async () => {
+  test("ORDER BY is legacy's `CAST(series.bookSeries.sequence AS FLOAT) ASC NULLS LAST` with a blank sequence as NULL, ties in bookSeries row order", async () => {
     const { deps, seriesA, user } = await setup()
     const u = await user('user')
-    expect(orderByOf(await preparedSql(deps, () => getLibraryItemsForSeries(deps.db, seriesA, u)))).toEqual([' order by CAST("bookSeries"."sequence" AS FLOAT) ASC NULLS LAST, "bookSeries".rowid ASC'])
+    expect(orderByOf(await preparedSql(deps, () => getLibraryItemsForSeries(deps.db, seriesA, u)))).toEqual([' order by CAST(NULLIF(TRIM("bookSeries"."sequence"), \'\') AS FLOAT) ASC NULLS LAST, "bookSeries".rowid ASC'])
   })
 })
 
@@ -167,7 +172,7 @@ describe('getFilteredLibraryItems (legacy libraryItemsBookFilters.getFilteredLib
     const desc = await getFilteredLibraryItems(deps.db, seriesA.libraryId!, u, 'series', seriesA.id, 'addedAt', true, false, [], null, null)
     expect(titleOf(desc.libraryItems)).toEqual(['Book 1', 'Ebook Only'])
     const sql = orderByOf(await preparedSql(deps, () => getFilteredLibraryItems(deps.db, seriesA.libraryId!, u, 'series', seriesA.id, 'addedAt', true, false, [], null, null)))
-    expect(sql).toEqual([' order by "libraryItems"."createdAt" desc, CAST("bookSeries"."sequence" AS FLOAT) ASC NULLS LAST, "bookSeries".rowid ASC'])
+    expect(sql).toEqual([' order by "libraryItems"."createdAt" desc, CAST(NULLIF(TRIM("bookSeries"."sequence"), \'\') AS FLOAT) ASC NULLS LAST, "bookSeries".rowid ASC'])
   })
 
   test('only items of the given library', async () => {
