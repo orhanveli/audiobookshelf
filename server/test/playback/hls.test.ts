@@ -25,7 +25,7 @@ async function setup(streamOpts?: Parameters<typeof fakeStream>[1]) {
   const id = crypto.randomUUID()
   const { stream, asked } = fakeStream(id, streamOpts)
   // An open transcode session holding the stream, as `startSession` leaves it once the port has opened one.
-  deps.areas.playback.playbackSessions.sessions.push({ id, stream, displayTitle: 'Book Solo' } as OpenPlaybackSession)
+  deps.areas.playback.playbackSessions.sessions.push({ id, userId: 'listener', stream, displayTitle: 'Book Solo' } as OpenPlaybackSession)
   const streamDir = join(deps.config.metadataPath, 'streams', id)
   mkdirSync(streamDir, { recursive: true })
   writeFileSync(join(streamDir, 'output.m3u8'), '#EXTM3U\n')
@@ -34,7 +34,7 @@ async function setup(streamOpts?: Parameters<typeof fakeStream>[1]) {
   mkdirSync(join(deps.config.metadataPath, 'streams', 'other'), { recursive: true })
   writeFileSync(join(deps.config.metadataPath, 'streams', 'other', 'output.m3u8'), '#EXTM3U other\n')
   const get = (file: string) => app.request(`${BASE}/hls/${id}/${file}`)
-  const resets = () => calls.filter((c) => c.port === 'realtime' && c.method === 'emitter' && c.args[0] === 'stream_reset').map((c) => c.args.slice(1))
+  const resets = () => calls.filter((c) => c.port === 'realtime' && c.args.includes('stream_reset')).map((c) => [c.method, ...c.args])
   return { get, asked, resets, id, streamDir }
 }
 
@@ -99,12 +99,12 @@ describe('GET /hls/:stream/:file (legacy HlsRouter.streamFileRequest)', () => {
     for (const file of ['..%2fother%2foutput.m3u8', '%2e%2e%2Fother%2Foutput.m3u8']) expect([file, (await get(file)).status]).toEqual([file, 400])
   })
 
-  test('a missing segment asks the stream for its number and emits stream_reset when it answers a time', async () => {
+  test('a missing segment asks the stream for its number and emits stream_reset to its listener when it answers a time', async () => {
     const { get, asked, resets, id } = await setup({ resetAt: 42 })
     const res = await get('output-12.ts')
     expect([res.status, await res.text()]).toEqual([404, 'Not Found'])
     expect(asked).toEqual([12])
-    expect(resets()).toEqual([[{ startTime: 42, streamId: id }]])
+    expect(resets()).toEqual([['clientEmitter', 'listener', 'stream_reset', { startTime: 42, streamId: id }]])
   })
 
   test('a missing segment with no reset time: 404, no event', async () => {

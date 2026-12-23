@@ -29,8 +29,9 @@ export function hlsRoutes(deps: AppDeps): Hono<AppEnv> {
   // Legacy `streamFileRequest`: file must have extname .ts or .m3u8.
   router.get('/:stream/:file', async (c) => {
     const { stream: streamId, file } = c.req.param()
-    // Ensure stream is open (legacy `PlaybackSessionManager.getStream`: the open session's stream)
-    const stream = deps.areas.playback.playbackSessions.getStream(streamId)
+    // Ensure stream is open (legacy `PlaybackSessionManager.getStream`)
+    const session = deps.areas.playback.playbackSessions.getSession(streamId)
+    const stream = session?.stream
     if (!stream) {
       logger.error(`[HlsRouter] Stream "${streamId}" does not exist`)
       return sendStatus(c, 404)
@@ -63,7 +64,7 @@ export function hlsRoutes(deps: AppDeps): Hono<AppEnv> {
           if (startTimeForReset) {
             // HLS.js will restart the stream at the new time
             logger.info(`[HlsRouter] Resetting Stream - notify client @${startTimeForReset}s`)
-            deps.ports.realtime.emitter('stream_reset', { startTime: startTimeForReset, streamId: stream.id })
+            if (session.userId) deps.ports.realtime.clientEmitter(session.userId, 'stream_reset', { startTime: startTimeForReset, streamId: stream.id })
           }
         }
       }
