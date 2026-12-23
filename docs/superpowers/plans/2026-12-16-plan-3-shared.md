@@ -131,6 +131,8 @@ Steps: "SH1 steps" in the Task detail section.
 
 ### Task SH3: ffmpeg/ffprobe runner, binary lookup, prober, cover extraction
 
+> **Plan note (after execution, 2026-12-16):** legacy won over this task's text twice. (1) A binary path from the env that does not exist falls back to the `PATH` lookup, as legacy does. (2) `ffprobeJson` rejects with the `JSON.parse` error when ffprobe prints no JSON; a missing file returns ffprobe's own error JSON. `SKIP_BINARIES_CHECK` is ported in full, including the fatal case as a `start()` failure. See `server/porting/media.md`.
+
 **Files:**
 - Create: `server/src/media/ffmpeg.ts`, `server/src/media/prober.ts`, `server/src/media/media-probe-data.ts`, `server/test/media/ffmpeg.test.ts`, `server/test/media/prober.test.ts`, `server/test/fixtures/media/tiny.mp3` (≤ 20 kB, 2 s, generated once with ffmpeg and committed; tags `title`, `artist`, `track 1/2`, one chapter-free stream) and `server/test/fixtures/media/tiny-chapters.m4b` (≤ 40 kB, two chapters, embedded cover)
 - Modify: `server/PORTING.md` (Conventions: "ffmpeg/ffprobe only through `FfmpegRunner`")

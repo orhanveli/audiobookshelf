@@ -70,9 +70,10 @@ describe('ShareRegistry.init (legacy ShareManager.loadMediaItemShares)', () => {
 })
 
 describe('expiry (legacy ShareManager.scheduleMediaItemShare)', () => {
-  test('a share scheduled 50 ms ahead removes its row and emits share_closed to admins', async () => {
+  // 400 ms, not 50: on a loaded CI runner insert + init took longer than 50 ms, so init() saw the share as already expired.
+  test('a share scheduled 400 ms ahead removes its row and emits share_closed to admins', async () => {
     const { registry, insert, rowExists, adminEmits } = await setup()
-    const share = await insert('soon', new Date(Date.now() + 50))
+    const share = await insert('soon', new Date(Date.now() + 400))
     await registry.init()
     expect(registry.findBySlug('soon')).not.toBeNull()
     await until(async () => !(await rowExists(share.id)))
@@ -88,10 +89,11 @@ describe('expiry (legacy ShareManager.scheduleMediaItemShare)', () => {
 
   test('close() clears the pending timers: the share outlives its expiry', async () => {
     const { registry, insert, rowExists, adminEmits } = await setup()
-    const share = await insert('closed-early', new Date(Date.now() + 50))
+    const share = await insert('closed-early', new Date(Date.now() + 400))
     await registry.init()
+    expect(await rowExists(share.id)).toBe(true)
     registry.close()
-    await Bun.sleep(120)
+    await Bun.sleep(500)
     expect(await rowExists(share.id)).toBe(true)
     expect(adminEmits()).toEqual([])
   })

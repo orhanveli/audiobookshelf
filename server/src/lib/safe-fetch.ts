@@ -241,3 +241,26 @@ export async function safeFetch(url: string | URL, init: RequestInit & { timeout
     throw error
   }
 }
+
+/**
+ * axios-like guarded GET: throws `Error('Request failed with status code <n>')` for a non-2xx answer (body cancelled), and maps a
+ * `ProtocolChangeError` to legacy's follow-redirects text (P2-R40). Always `stopOnProtocolChange`. `services/items/covers.ts#downloadImageFile` uses it too.
+ */
+export async function safeFetchOk(url: string, init: RequestInit & { timeoutMs?: number }, cfg: AppConfig['ssrf'], hooks?: SafeFetchHooks): Promise<Response> {
+  let response: Response
+  try {
+    response = await safeFetch(url, { ...init, stopOnProtocolChange: true }, cfg, hooks)
+  } catch (error) {
+    // P2-R40: legacy's filter agent serves one protocol, so follow-redirects fails such a hop with Node's ERR_INVALID_PROTOCOL, no retry
+    if (error instanceof ProtocolChangeError) {
+      const expected = error.target.protocol === 'https:' ? 'http:' : 'https:'
+      throw new Error(`Redirected request failed: Protocol "${error.target.protocol}" not supported. Expected "${expected}"`)
+    }
+    throw error
+  }
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new Error(`Request failed with status code ${response.status}`)
+  }
+  return response
+}
