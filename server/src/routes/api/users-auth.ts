@@ -212,7 +212,10 @@ export function usersAuthRoutes(deps: AppDeps): Hono<AppEnv> {
       })
       .get('/me/progress', async (c) => {
         const user = c.get('user')!
-        return json(c, { mediaProgress: (await loadUserMediaProgress(deps, user.id)).map(mediaProgressToOldJSON) })
+        const mediaProgress = (await loadUserMediaProgress(deps, user.id)).map(mediaProgressToOldJSON)
+        // Optional filter, not in legacy (upstream #5276); a repeated, nested or empty one is ignored.
+        const { libraryItemId } = qsQuery(c)
+        return json(c, { mediaProgress: typeof libraryItemId === 'string' && libraryItemId ? mediaProgress.filter((mp) => mp.libraryItemId === libraryItemId) : mediaProgress })
       })
       .get('/me/bookmarks', (c) => {
         const bookmarks = c.get('user')!.bookmarks
