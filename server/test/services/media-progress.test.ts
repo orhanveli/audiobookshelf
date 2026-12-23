@@ -62,12 +62,38 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     expect(res.mediaProgress).toMatchObject({ currentTime: 1, isFinished: false, finishedAt: null, extraData: { progress: 0.25 } })
   })
 
-  test('isFinished false on a finished item resets currentTime and progress', async () => {
+  test('isFinished false without a currentTime resets a finished item to 0 (the web clients send only isFinished)', async () => {
     const { deps, user, item } = await setup()
     const u = await user('user')
-    const res = await createUpdateMediaProgress(deps.db, u, { libraryItemId: item('Book Solo').id, isFinished: false, currentTime: 3, markAsFinishedTimeRemaining: 1 })
-    if (!('mediaProgress' in res)) throw new Error('expected a progress')
-    expect(res.mediaProgress).toMatchObject({ currentTime: 0, isFinished: false, finishedAt: null, extraData: { progress: 0 } })
+    const solo = item('Book Solo').id
+    for (const payload of [{}, { currentTime: null }, { currentTime: 'abc' }]) {
+      await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo, isFinished: true, currentTime: 95, duration: 100 })
+      const res = await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo, isFinished: false, ...payload })
+      if (!('mediaProgress' in res)) throw new Error('expected a progress')
+      expect(res.mediaProgress).toMatchObject({ currentTime: 0, isFinished: false, finishedAt: null, extraData: { progress: 0 } })
+    }
+  })
+
+  test('isFinished false with a currentTime un-finishes at that position (upstream #5844)', async () => {
+    const { deps, user, item } = await setup()
+    const u = await user('user')
+    const solo = item('Book Solo').id
+    const send = async (payload: Record<string, unknown>) => {
+      const res = await createUpdateMediaProgress(deps.db, u, { libraryItemId: solo, ...payload })
+      if (!('mediaProgress' in res)) throw new Error('expected a progress')
+      return res.mediaProgress
+    }
+    expect(await send({ isFinished: false, currentTime: 1200, duration: 4800 })).toMatchObject({ currentTime: 1200, isFinished: false, finishedAt: null, extraData: { progress: 0.25 } })
+    // Past the finish threshold (default: under 10 s left) the explicit false wins for this request only.
+    expect(await send({ isFinished: true, hideFromContinueListening: true })).toMatchObject({ isFinished: true, extraData: { progress: 1 } })
+    expect(await send({ isFinished: false, currentTime: 4799 })).toMatchObject({ currentTime: 4799, isFinished: false, finishedAt: null })
+    expect(await send({ currentTime: 4799.5 })).toMatchObject({ isFinished: true, extraData: { progress: 1 } })
+    // The stored position sent again still un-hides the item, as legacy's reset does.
+    await send({ hideFromContinueListening: true })
+    expect(await send({ isFinished: false, currentTime: 4799.5 })).toMatchObject({ currentTime: 4799.5, isFinished: false, hideFromContinueListening: false })
+    // Not an un-finish: a client that always sends isFinished false still finishes the item at its end.
+    await send({ currentTime: 100 })
+    expect(await send({ isFinished: false, currentTime: 4799 })).toMatchObject({ isFinished: true, extraData: { progress: 1 } })
   })
 
   test('a payload that changes nothing leaves updatedAt alone (Sequelize save skips)', async () => {

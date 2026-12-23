@@ -70,6 +70,8 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
   if (!mp.extraData) set('extraData', extraData)
   else mp.extraData = extraData
 
+  // Un-finished at a position the client sent (upstream #5844): kept, and not finished again by this request.
+  let unfinishedAtPosition = false
   if (payload.isFinished !== undefined) {
     if (payload.isFinished && !mp.isFinished) {
       set('finishedAt', payload.finishedAt || Date.now())
@@ -79,10 +81,15 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
     } else if (!payload.isFinished && mp.isFinished) {
       set('finishedAt', null)
       extraData.progress = 0
-      set('currentTime', 0)
       changed.add('extraData')
       delete payload.finishedAt
-      delete payload.currentTime
+      if (isNullOrNaN(payload.currentTime)) {
+        set('currentTime', 0)
+        delete payload.currentTime
+      } else {
+        unfinishedAtPosition = true
+        changed.add('currentTime') // also when it equals the stored one: the item shows in continue listening again
+      }
     }
   } else if (!Number.isNaN(Number(payload.progress)) && payload.progress !== progressOf(mp)) {
     // Old model stored progress on object
@@ -102,7 +109,7 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
   // Check if progress is far enough to mark as finished
   //   - If markAsFinishedPercentComplete is provided, use that otherwise use markAsFinishedTimeRemaining (default 10 seconds)
   let shouldMarkAsFinished = false
-  if (duration) {
+  if (duration && !unfinishedAtPosition) {
     if (!isNullOrNaN(payload.markAsFinishedPercentComplete) && (payload.markAsFinishedPercentComplete as number) > 0) {
       const markAsFinishedPercentComplete = Number(payload.markAsFinishedPercentComplete) / 100
       shouldMarkAsFinished = markAsFinishedPercentComplete < progressOf(mp)
@@ -127,6 +134,8 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
     set('isFinished', false)
     set('finishedAt', null)
   }
+
+  if (unfinishedAtPosition) extraData.progress = progressOf(mp)
 
   // Sequelize `save()`: nothing changed, no query (and no new updatedAt).
   if (changed.size) {
