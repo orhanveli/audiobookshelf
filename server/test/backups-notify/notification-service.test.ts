@@ -340,3 +340,25 @@ test('GET /api/notifications/test answers only after the event was sent and save
   expect((await deps.settings.getNotificationSettings()).notifications[0]).toMatchObject({ numTimesFired: 1, lastAttemptFailed: false })
   await deps.background.notifications.stop()
 })
+
+test('a settings save or read that throws while an event is sent is logged and does not block later events', async () => {
+  const { url, received } = startSink()
+  const { service, deps, stored } = await setup({ appriseApiUrl: url, notificationDelay: 5, notifications: [notification()] })
+  const save = spyOn(deps.settings, 'saveNotificationSettings').mockRejectedValueOnce(new Error('save failed'))
+  await service.fireTestEvent(false)
+  await Bun.sleep(30) // past notificationDelay
+  // First read answers, the next one (inside the send) throws.
+  const settings = await stored()
+  const read = spyOn(deps.settings, 'getNotificationSettings').mockResolvedValueOnce(settings).mockRejectedValueOnce(new Error('read failed'))
+  await service.fireTestEvent(false)
+  await Bun.sleep(30)
+  await service.fireTestEvent(false)
+  save.mockRestore()
+  read.mockRestore()
+  expect(received).toHaveLength(2) // the first and the third event; the second failed before its post
+  expect((await stored()).notifications[0]).toMatchObject({ numTimesFired: 1 })
+  expect(errorLines()).toEqual([
+    ['[NotificationManager] triggerNotification: onTest failed', new Error('save failed')],
+    ['[NotificationManager] triggerNotification: onTest failed', new Error('read failed')]
+  ])
+})

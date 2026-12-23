@@ -115,40 +115,49 @@ export class NotificationService implements NotificationPort, BackgroundService 
 
   /** Legacy `triggerNotification(eventName, eventData, intentionallyFail)` with the queue (`:151-210`). */
   async triggerNotification(eventName: string, eventData?: EventData, intentionallyFail = false): Promise<void> {
-    const settings = await this.ctx.settings.getNotificationSettings()
-    if (!settings.appriseApiUrl) return
-    // Will queue the notification if sendingNotification and queue is not full
-    if (!this.checkTriggerNotification(eventName, eventData, settings.maxNotificationQueue)) return
+    // Set while this call holds `sendingNotification`: whatever throws, the next event must not wait for a restart.
+    let delay: number | undefined
+    try {
+      const settings = await this.ctx.settings.getNotificationSettings()
+      if (!settings.appriseApiUrl) return
+      // Will queue the notification if sendingNotification and queue is not full
+      if (!this.checkTriggerNotification(eventName, eventData, settings.maxNotificationQueue)) return
+      delay = settings.notificationDelay
 
-    const fired = new Map<string, Partial<Notification>>()
-    for (const notification of activeFor(settings, eventName)) {
-      logger.debug(`[NotificationManager] triggerNotification: Sending ${eventName} notification ${notification.id}`)
-      const success = intentionallyFail ? false : await this.sendNotification(notification, eventData)
-      // Legacy updates its live objects after the send: the notification as edited meanwhile, the current maxFailedAttempts.
-      const live = await this.ctx.settings.getNotificationSettings()
-      const base = live.notifications.find((n) => n.id === notification.id) ?? notification
-      // `Notification.updateNotificationFired(success)`
-      const numConsecutiveFailedAttempts = success ? 0 : base.numConsecutiveFailedAttempts + 1
-      const f: Partial<Notification> = { lastFiredAt: Date.now(), lastAttemptFailed: !success, numConsecutiveFailedAttempts, numTimesFired: base.numTimesFired + 1 }
-      if (!success) {
-        if (numConsecutiveFailedAttempts >= live.maxFailedAttempts) {
-          logger.error(`[NotificationManager] triggerNotification: ${notification.eventName}/${notification.id} reached max failed attempts`)
-          f.enabled = false
-        } else {
-          logger.error(`[NotificationManager] triggerNotification: ${notification.eventName}/${notification.id} ${numConsecutiveFailedAttempts} failed attempts`)
+      const fired = new Map<string, Partial<Notification>>()
+      for (const notification of activeFor(settings, eventName)) {
+        logger.debug(`[NotificationManager] triggerNotification: Sending ${eventName} notification ${notification.id}`)
+        const success = intentionallyFail ? false : await this.sendNotification(notification, eventData)
+        // Legacy updates its live objects after the send: the notification as edited meanwhile, the current maxFailedAttempts.
+        const live = await this.ctx.settings.getNotificationSettings()
+        const base = live.notifications.find((n) => n.id === notification.id) ?? notification
+        // `Notification.updateNotificationFired(success)`
+        const numConsecutiveFailedAttempts = success ? 0 : base.numConsecutiveFailedAttempts + 1
+        const f: Partial<Notification> = { lastFiredAt: Date.now(), lastAttemptFailed: !success, numConsecutiveFailedAttempts, numTimesFired: base.numTimesFired + 1 }
+        if (!success) {
+          if (numConsecutiveFailedAttempts >= live.maxFailedAttempts) {
+            logger.error(`[NotificationManager] triggerNotification: ${notification.eventName}/${notification.id} reached max failed attempts`)
+            f.enabled = false
+          } else {
+            logger.error(`[NotificationManager] triggerNotification: ${notification.eventName}/${notification.id} ${numConsecutiveFailedAttempts} failed attempts`)
+          }
         }
+        fired.set(notification.id, f)
       }
-      fired.set(notification.id, f)
+
+      // Legacy mutates its one in-memory settings object, so an edit made while the sends ran is kept: read the row again and
+      // write back only what firing changed (a notification deleted meanwhile stays deleted).
+      const current = await this.ctx.settings.getNotificationSettings()
+      for (const n of current.notifications) Object.assign(n, fired.get(n.id))
+      await this.ctx.settings.saveNotificationSettings(current)
+      this.ctx.ports().realtime.adminEmitter('notifications_updated', current)
+      delay = current.notificationDelay
+    } catch (error) {
+      // Not rethrown: event callers do not wait, and an unhandled rejection ends the process.
+      logger.error(`[NotificationManager] triggerNotification: ${eventName} failed`, error)
+    } finally {
+      if (delay !== undefined) this.notificationFinished(delay)
     }
-
-    // Legacy mutates its one in-memory settings object, so an edit made while the sends ran is kept: read the row again and
-    // write back only what firing changed (a notification deleted meanwhile stays deleted).
-    const current = await this.ctx.settings.getNotificationSettings()
-    for (const n of current.notifications) Object.assign(n, fired.get(n.id))
-    await this.ctx.settings.saveNotificationSettings(current)
-    this.ctx.ports().realtime.adminEmitter('notifications_updated', current)
-
-    this.notificationFinished(current.notificationDelay)
   }
 
   async sendTestNotification(notification: Notification): Promise<boolean> {
