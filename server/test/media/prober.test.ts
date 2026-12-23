@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from 'bun:test'
+import { expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +7,8 @@ import { logger } from '../../src/lib/logger'
 import { FfmpegRunner } from '../../src/media/ffmpeg'
 import { MediaProbeData } from '../../src/media/media-probe-data'
 import { probe, rawProbe } from '../../src/media/prober'
+
+setDefaultTimeout(30_000) // the first run of a cold ffprobe binary can take longer than Bun's 5 s
 
 // Legacy's prober is the oracle: run on the same file in the same test (it reads FFPROBE_PATH, else `ffprobe` on PATH, like the runner).
 // @ts-expect-error legacy CommonJS, no types
