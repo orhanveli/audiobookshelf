@@ -32,7 +32,11 @@ async function setup(opts: { now?: () => Date; env?: Record<string, string>; dbP
   const { app, deps } = await makeApp({ ports, env: opts.env })
   const { configPath, metadataPath } = deps.config
   const backupDir = join(metadataPath, 'backups')
-  if (!opts.env?.BACKUP_PATH) deps.settings.serverSettings.backupPath = backupDir
+  if (!opts.env?.BACKUP_PATH) {
+    // Saved too, so that a backup made here names it: the fixture's folder cannot be made on every machine.
+    deps.settings.serverSettings.backupPath = backupDir
+    await deps.settings.save()
+  }
   const config = { ...deps.config, dbPath: opts.dbPath ?? deps.config.dbPath }
   const service = new BackupService({ ...deps, config, ports: () => ports, deps: () => deps } as unknown as PortContext, { now: opts.now ?? (() => NOW) })
   mkdirSync(join(metadataPath, 'items/li1'), { recursive: true })
@@ -509,6 +513,7 @@ async function applySetup(opts: { change?: (db: Database) => void; entries?: Rec
   const source = join(s.configPath, 'source.sqlite')
   copyFileSync(FIXTURE_DB, source)
   const db = new Database(source)
+  setSetting(db, 'backupPath', s.backupDir)
   opts.change?.(db)
   db.close()
   mkdirSync(s.backupDir, { recursive: true })
@@ -518,6 +523,8 @@ async function applySetup(opts: { change?: (db: Database) => void; entries?: Rec
   return {
     ...s,
     zipPath,
+    /** The backup's database, for a zip a test makes itself. */
+    sourceDb: () => readFileSync(source),
     live: () => dumpDb(s.deps.sqlite),
     emits: () => s.calls.filter((c) => c.port === 'realtime').map((c) => [c.method, ...c.args]),
     /** Temporary databases left in the config folder. */
@@ -575,7 +582,7 @@ test('apply of a pre-2.35 backup → 500 with the SchemaVersionError text, DB du
 test('apply of an unreadable zip, of one with a ../ entry and of a missing file → 500, nothing touched', async () => {
   const s = await applySetup()
   const unreadable = { ok: false, status: 500, message: 'Failed to read backup file - backup might not be a valid .zip file' }
-  await writeBackupZip(s.zipPath, { 'absdatabase.sqlite': readFileSync(FIXTURE_DB), details: details('r'), 'metadata-items/../../escape.txt': 'x' })
+  await writeBackupZip(s.zipPath, { 'absdatabase.sqlite': s.sourceDb(), details: details('r'), 'metadata-items/../../escape.txt': 'x' })
   await expectNotApplied(s, unreadable)
   writeFileSync(s.zipPath, 'not a zip')
   await expectNotApplied(s, unreadable)
@@ -588,7 +595,7 @@ test('apply of a backup whose database cannot be unpacked or is none → 500, no
   const s = await applySetup()
   // The directory states 10 bytes for the database: the reader never unpacks more.
   const archive = new ZipArchive({ zlib: { level: 9 } })
-  archive.append(readFileSync(FIXTURE_DB), { name: 'absdatabase.sqlite' })
+  archive.append(s.sourceDb(), { name: 'absdatabase.sqlite' })
   const [bytes] = await Promise.all([buffer(archive), archive.finalize()])
   bytes.writeUInt32LE(10, bytes.lastIndexOf('absdatabase.sqlite') - 46 + 24)
   writeFileSync(s.zipPath, bytes)
@@ -765,7 +772,7 @@ test('the metadata folder itself may be a symlink', async () => {
 test('a cover that cannot be unpacked keeps the one on disk', async () => {
   const s = await applySetup()
   const archive = new ZipArchive({ zlib: { level: 9 } })
-  archive.append(readFileSync(FIXTURE_DB), { name: 'absdatabase.sqlite' })
+  archive.append(s.sourceDb(), { name: 'absdatabase.sqlite' })
   archive.append('a longer picture', { name: 'metadata-authors/a1.jpg' })
   const [bytes] = await Promise.all([buffer(archive), archive.finalize()])
   bytes.writeUInt32LE(3, bytes.lastIndexOf('metadata-authors/a1.jpg') - 46 + 24)
