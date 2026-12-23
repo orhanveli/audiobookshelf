@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import type { AppConfig } from '../../config'
 import type { Db } from '../../db'
 import { books, libraryItems, podcasts, type UserRow } from '../../db/schema'
+import { SUPPORTED_IMAGE_TYPES } from '../../lib/file-types'
 import type { UploadedFile } from '../../lib/http-types'
 import { canUpload } from '../../auth/item-access'
 import imageType from '../../lib/image-type.cjs'
@@ -30,8 +31,6 @@ export type CoverResult = { cover: string; updated?: boolean } | { error: string
 /** How a cover route answers: `sendStatus`, `res.status(n).send(text)` (text/html), or JSON. */
 export type CoverResponse = { kind: 'status'; status: 200 | 403 } | { kind: 'html'; status: 400 | 500; message: string } | { kind: 'json'; body: unknown } | { kind: 'crash' }
 
-// `globals.SupportedImageTypes` (`utils/globals.js:2`)
-const SUPPORTED_IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'webp']
 const SUPPORTED = SUPPORTED_IMAGE_TYPES.join(',')
 const USER_AGENT = 'audiobookshelf (+https://audiobookshelf.org)'
 

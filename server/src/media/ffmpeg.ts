@@ -27,7 +27,10 @@ export interface FfmpegRunOptions {
 
 export interface FfmpegResult {
   code: number | null
+  /** the runner killed the child (abort or `stop()`) */
   killed: boolean
+  /** the signal that ended the child, whoever sent it (with `killed: false`: not the runner, e.g. the OOM killer) */
+  signal: Subprocess['signalCode']
   /** last 20 lines */
   stderrTail: string[]
 }
@@ -59,11 +62,11 @@ export function parseProgress(line: string): FfmpegProgress | null {
 }
 
 /** fluent's `utils.extractError`: the last stderr lines that don't start with a space or `[`. */
-const extractError = (lines: string[]) => lines.reduce<string[]>((messages, line) => (line.startsWith(' ') || line.startsWith('[') ? [] : [...messages, line]), []).join('\n')
+export const extractError = (lines: string[]) => lines.reduce<string[]>((messages, line) => (line.startsWith(' ') || line.startsWith('[') ? [] : [...messages, line]), []).join('\n')
 
 /** The `Error` fluent passes to its 'error' event for a failed run, as legacy's `${err}` prints it. */
 export const fluentError = (result: FfmpegResult) =>
-  result.killed ? 'Error: ffmpeg was killed with signal SIGKILL' : `Error: ffmpeg exited with code ${result.code}: ${extractError(result.stderrTail)}`
+  result.signal ? `Error: ffmpeg was killed with signal ${result.signal}` : `Error: ffmpeg exited with code ${result.code}: ${extractError(result.stderrTail)}`
 
 async function readLines(stream: ReadableStream<Uint8Array>, onLine: (line: string) => void): Promise<void> {
   const decoder = new TextDecoder()
@@ -178,7 +181,7 @@ export class FfmpegRunner {
       })
       await proc.exited
       // A kill that lands after ffmpeg finished (stderr closed, not yet deregistered) does not make a finished run `killed`.
-      return { code: proc.exitCode, killed: killed && proc.signalCode === 'SIGKILL', stderrTail }
+      return { code: proc.exitCode, killed: killed && proc.signalCode === 'SIGKILL', signal: proc.signalCode, stderrTail }
     } catch (error) {
       kill() // a throwing callback must not leave the child running
       await proc.exited
