@@ -1,5 +1,5 @@
 import busboy from 'busboy'
-import { createReadStream, createWriteStream } from 'node:fs'
+import { createReadStream, createWriteStream, type WriteStream } from 'node:fs'
 import { copyFile, mkdir, readdir, lstat, rename, unlink } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -18,6 +18,17 @@ export type { UploadedFile } from '../lib/http-types'
 const UNSAFE_KEYS = new Set(Object.getOwnPropertyNames(Object.prototype))
 let tempCounter = 0
 
+/** Closes a temp file, then removes it. Unlinking first is not enough: a file still being opened appears after the unlink, and an open one keeps its disk space. */
+async function discard(out: WriteStream, path: string): Promise<void> {
+  if (!out.closed) {
+    await new Promise<void>((resolve) => {
+      out.once('close', resolve)
+      out.destroy()
+    })
+  }
+  await unlink(path).catch(() => {}) // an empty file input is already gone
+}
+
 /** express-fileupload's `moveFile`: when the rename fails, for any reason, the bytes go into `dest` in place. */
 async function moveFile(src: string, dest: string): Promise<void> {
   try {
@@ -34,7 +45,8 @@ async function moveFile(src: string, dest: string): Promise<void> {
  * `tmpDir`, nothing is buffered and there are no size limits. Field values are UTF-8; a field sent more than once becomes an
  * array, as express-fileupload's `buildFields` (whose `!instance[field]` test lets a later value replace an empty first one). A file part with no name and no bytes (an empty file input) is dropped.
  * `files[field]` is always an array (legacy: an object for one file). Handlers that stop early call `removeUploadTempFiles`;
- * whatever is left is swept at the next start.
+ * whatever is left is swept at the next start. A failed upload (malformed or truncated body, client gone, disk full) rejects only
+ * after its temp files are closed and removed.
  */
 export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }): Promise<{ fields: Record<string, string | string[]>; files: Record<string, UploadedFile[]> }> {
   disableIdleTimeout(c)
@@ -46,7 +58,7 @@ export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }
 
   const parser = busboy({ headers: Object.fromEntries(c.req.raw.headers), defCharset: 'utf8', defParamCharset: 'utf8' })
   const writes: Promise<void>[] = []
-  const created: string[] = []
+  const created: { out: WriteStream; path: string }[] = []
   /** Rejects the parse below; set once it starts. After a failure, later parts are drained and not written. */
   let fail: ((error: unknown) => void) | undefined
   let failed = false
@@ -59,11 +71,12 @@ export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }
     else fields[name] = [previous, value]
   })
   parser.on('file', (field, stream, info) => {
+    stream.on('error', () => {}) // a truncated body errors the open part, a skipped one included; the parser reports the failure
     // express-fileupload ignores these field names; nothing may be written for them, or the file would outlive the request
     if (UNSAFE_KEYS.has(field) || failed) return void stream.resume()
     const tempFilePath = join(opts.tmpDir, `tmp-${(tempCounter = tempCounter >= 65536 ? 1 : tempCounter + 1)}-${Date.now()}`)
-    created.push(tempFilePath)
     const out = createWriteStream(tempFilePath)
+    created.push({ out, path: tempFilePath })
     // pushed now, filled in at the end: `files[field]` keeps the order the parts arrived in
     // legacy names a nameless file like its temp file
     const name = info.filename ? info.filename.slice(0, 255) : basename(tempFilePath)
@@ -78,7 +91,6 @@ export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }
           // an empty file input: nothing was sent
           list.splice(list.indexOf(file), 1)
           if (!list.length) delete files[field]
-          created.splice(created.indexOf(tempFilePath), 1)
           return void unlink(tempFilePath).then(resolve, resolve)
         }
         resolve()
@@ -95,17 +107,20 @@ export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }
     writes.push(written)
   })
 
+  const source = Readable.fromWeb(body as unknown as NodeReadableStream)
   try {
     await new Promise<void>((resolve, reject) => {
       fail = reject
       parser.on('error', reject)
       parser.on('close', resolve)
-      Readable.fromWeb(body as unknown as NodeReadableStream).on('error', reject).pipe(parser)
+      source.on('error', reject).pipe(parser)
     })
     await Promise.all(writes)
   } catch (error) {
-    await Promise.allSettled(writes) // let the write streams close before their files go
-    await Promise.allSettled(created.map((path) => unlink(path)))
+    source.unpipe(parser)
+    source.resume() // the rest of the body is read and dropped, so the client gets the error response
+    parser.destroy()
+    await Promise.all(created.map(({ out, path }) => discard(out, path)))
     throw error
   }
   return { fields, files }

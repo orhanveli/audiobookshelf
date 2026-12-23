@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import * as fs from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync, readFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
@@ -154,6 +155,77 @@ describe('receiveUpload', () => {
     expect(error).toBeInstanceOf(Error)
     expect(readdirSync(tmpDir)).toHaveLength(0)
   })
+
+  describe('a failed upload rejects only once its temp files are closed and removed', () => {
+    const realCreate = fs.createWriteStream
+    /** Runs one upload that must fail; what is on disk and still open is read in the tick `receiveUpload` rejects. */
+    async function failedUpload(name: string, body: ReadableStream<Uint8Array>, onCreate?: (out: fs.WriteStream, index: number) => void) {
+      const tmpDir = join(dir, name)
+      const outs: fs.WriteStream[] = []
+      const spy = spyOn(fs, 'createWriteStream').mockImplementation(((path: string) => {
+        const out = realCreate(path)
+        outs.push(out)
+        onCreate?.(out, outs.length - 1)
+        return out
+      }) as never)
+      let result: { message: string; left: string[]; open: number } | undefined
+      try {
+        await post(async (c) => {
+          await receiveUpload(c, { tmpDir }).catch((e: Error) => (result = { message: e.message, left: readdirSync(tmpDir), open: outs.filter((out) => !out.closed).length }))
+          return c.text('done')
+        }, body, uploader)
+      } finally {
+        spy.mockRestore()
+      }
+      return { ...result!, created: outs.length }
+    }
+    const bodyOf = (parts: Uint8Array[], finish: (controller: ReadableStreamDefaultController<Uint8Array>) => void) => {
+      const queue = [...parts]
+      return new ReadableStream<Uint8Array>({ pull: (controller) => (queue.length ? controller.enqueue(queue.shift()!) : finish(controller)) })
+    }
+    const megabyte = new Uint8Array(1024 * 1024).fill(0x61)
+    const open = [filePart('f', 'x.bin', 'application/octet-stream'), megabyte]
+
+    test('truncated in the second file', async () => {
+      expect(await failedUpload('cut', bodyOf([...fileBlock('f', 'one.txt', 'first'), ...open], (c) => c.close()))).toEqual({ message: 'Unexpected end of form', left: [], open: 0, created: 2 })
+    })
+    test('the client goes away (the body stream errors)', async () => {
+      expect(await failedUpload('abort', bodyOf([...fileBlock('f', 'one.txt', 'first'), ...open], (c) => c.error(new Error('aborted'))))).toEqual({ message: 'aborted', left: [], open: 0, created: 2 })
+    }, 2000)
+    test('a malformed part header after a file', async () => {
+      const bad = text(`--${BOUNDARY}\r\nbad header\x00\r\n\r\n`)
+      expect(await failedUpload('malformed', bodyOf([...fileBlock('f', 'one.txt', 'first'), bad], (c) => c.close()))).toEqual({ message: 'Malformed part header', left: [], open: 0, created: 1 })
+    })
+    test('the disk fills up in the second file', async () => {
+      const full = (out: fs.WriteStream, index: number) => void (index === 1 && out.on('open', () => out.destroy(new Error('ENOSPC'))))
+      expect(await failedUpload('full', multipart([...fileBlock('f', 'one.txt', 'first'), filePart('f', 'x.bin', 'application/octet-stream')], 8), full)).toEqual({ message: 'ENOSPC', left: [], open: 0, created: 2 })
+    }, 2000)
+    test('truncated in a part whose field name is ignored: rejects, no uncaught stream error', async () => {
+      expect(await failedUpload('ignored', bodyOf([filePart('__proto__', 'x.bin', 'text/plain'), megabyte], (c) => c.close()))).toEqual({ message: 'Unexpected end of form', left: [], open: 0, created: 0 })
+    })
+
+    test('a real connection dropped mid-upload', async () => {
+      const tmpDir = join(dir, 'dropped')
+      const { promise, resolve } = Promise.withResolvers<string[]>()
+      const app = new Hono<AppEnv>().post('/up', async (c) => {
+        await receiveUpload(c, { tmpDir }).catch(() => resolve(readdirSync(tmpDir)))
+        return c.text('done')
+      })
+      const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch })
+      const socket = connect(server.port!, '127.0.0.1')
+      try {
+        socket.write(`POST /up HTTP/1.1\r\nHost: x\r\nContent-Type: multipart/form-data; boundary=${BOUNDARY}\r\nContent-Length: 90000000\r\n\r\n`)
+        for (const chunk of open) socket.write(chunk)
+        while (!existsSync(tmpDir) || !readdirSync(tmpDir).length) await Bun.sleep(5) // the server is writing the file
+        socket.destroy()
+        expect(await promise).toEqual([])
+      } finally {
+        socket.destroy()
+        await server.stop(true)
+      }
+    }, 3000)
+  })
+
   test('a temp-file write that fails mid-upload rejects instead of hanging (the part is drained, busboy closes)', async () => {
     const tmpDir = join(dir, 'enospc')
     let writes = 0
