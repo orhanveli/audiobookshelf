@@ -192,7 +192,7 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
       }
       const options = qsQuery(c)
       logger.info(`[ToolsController] encodeM4b: Starting audiobook merge for "${item.media.title}" with options: ${JSON.stringify(options)}`)
-      // CARRY Plan 3: the qs-parsed query is passed as legacy passes it; MediaToolsPort.encodeM4b must validate what reaches ffmpeg.
+      // Values are validated in MediaToolsService.encodeM4b (validateEncodeOptions).
       deps.ports.mediaTools.encodeM4b(c.get('user')!, item, options)
       return sendStatus(c, 200)
     })

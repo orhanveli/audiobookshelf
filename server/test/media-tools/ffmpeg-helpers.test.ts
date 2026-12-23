@@ -1,18 +1,20 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig } from '../../src/config'
 import { type FfmpegResult, FfmpegRunner, type FfmpegRunOptions } from '../../src/media/ffmpeg'
 import { rawProbe } from '../../src/media/prober'
 import { writeFFMetadataFile } from '../../src/media-tools/ffmetadata'
-import { type ConcatTrack, concatFileContent, type EmbedInput, embedArgs, embedFile, embedTempPath, escapeSingleQuotes, fluentErrorMessage, writeConcatFile } from '../../src/media-tools/ffmpeg-helpers'
+import type { EncodeOptions } from '../../src/media-tools/encode-options'
+import { type ConcatTrack, concatFileContent, type EmbedInput, embedArgs, embedFile, embedTempPath, escapeSingleQuotes, fluentErrorMessage, mergeArgs, mergeAudioFiles, type MergeTrack, writeConcatFile } from '../../src/media-tools/ffmpeg-helpers'
 import { recordLegacyFfmpeg } from './legacy-args'
 
 // @ts-expect-error legacy CommonJS, no types
 const legacy = (await import('../../../legacy/server/utils/ffmpegHelpers')).default as {
   writeConcatFile(tracks: ConcatTrack[], outputPath: string, startTime?: number): Promise<number | null>
   addCoverAndMetadataToFile(audioFilePath: string, coverFilePath: string | null, metadataFilePath: string, track: number | null, mimeType: string | null, progressCB: null, ffmpeg: undefined, copyFunc: () => Promise<void>): Promise<void>
+  mergeAudioFiles(tracks: MergeTrack[], duration: number, itemCachePath: string, outputFilePath: string, options: Partial<EncodeOptions>): Promise<void>
 }
 
 setDefaultTimeout(30_000) // the first run of a cold ffmpeg binary can take longer than Bun's 5 s
@@ -173,5 +175,82 @@ describe('embedFile (real ffmpeg)', () => {
     const error = await embedFile(runner, { ...input, metadataFilePath: join(dir, 'missing.txt') }, 1, null).catch((e: unknown) => e)
     expect((error as Error).message).toStartWith('ffmpeg exited with code ')
     expect((error as Error).message).toContain('missing.txt')
+  })
+})
+
+const track = (index: number, path: string, ext: string): MergeTrack => ({ index, duration: 10, metadata: { path, ext } })
+
+describe('mergeArgs', () => {
+  const inputs: Array<[string, MergeTrack[]]> = [
+    ['one m4b track', [track(1, "/books/-it's ü #1.M4B", '.M4B')]],
+    ['one mp3 track', [track(1, '/books/a; b=c.mp3', '.mp3')]],
+    ['two mp3 tracks', [track(1, '/books/01.mp3', '.mp3'), track(2, '/books/02.mp3', '.mp3')]]
+  ]
+  const defaults: EncodeOptions = { bitrate: '128k', codec: 'aac', channels: '2' }
+  const custom: EncodeOptions = { bitrate: '64k', codec: 'opus', channels: '1' }
+  for (const [label, tracks] of inputs) {
+    for (const [optionsLabel, sent, options] of [
+      ['defaults', {}, defaults],
+      ['custom options', custom, custom]
+    ] as const) {
+      test(`${label}, ${optionsLabel}: equals legacy mergeAudioFiles' fluent arguments`, async () => {
+        const outputFilePath = join(dir, 'My Book.m4b')
+        const recorded = await recordLegacyFfmpeg(() => legacy.mergeAudioFiles(tracks, 20, dir, outputFilePath, sent))
+        const concatFilePath = tracks.length > 1 ? join(dir, 'files.txt') : null
+        expect(recorded).toEqual([mergeArgs({ tracks, concatFilePath, outputFilePath, options })])
+      })
+    }
+  }
+})
+
+describe('mergeAudioFiles (fake runner)', () => {
+  const tracks = [track(1, "/books/it's 1.mp3", '.mp3'), track(2, '/books/02.mp3', '.mp3')]
+  const options: EncodeOptions = { bitrate: '128k', codec: 'aac', channels: '2' }
+
+  async function run(answer: () => FfmpegResult, duration = 20) {
+    const seen = { concat: '', percents: [] as number[] }
+    const fake = {
+      ffmpeg: async (_args: string[], opts: FfmpegRunOptions = {}) => {
+        seen.concat = readFileSync(join(dir, 'files.txt'), 'utf8')
+        opts.onStderrLine?.('Error opening output file')
+        for (const seconds of [0, 5]) opts.onProgress?.({ timemark: '00:00:01', seconds, targetSize: 0 })
+        return answer()
+      }
+    } as unknown as FfmpegRunner
+    const error = await mergeAudioFiles(fake, tracks, duration, dir, join(dir, 'out.m4b'), options, (p) => seen.percents.push(p)).then(
+      () => null,
+      (e: Error) => e.message
+    )
+    return { ...seen, error, concatLeft: existsSync(join(dir, 'files.txt')) }
+  }
+
+  test('success: the concat list is there while ffmpeg runs, then removed; percent is seconds over the duration', async () => {
+    const ok = await run(() => ({ code: 0, killed: false, signal: null, stderrTail: [] }))
+    expect(ok).toEqual({ concat: concatFileContent(tracks).content, percents: [0, 25], error: null, concatLeft: false })
+  })
+
+  test('an unknown duration reports no percent', async () => {
+    expect((await run(() => ({ code: 0, killed: false, signal: null, stderrTail: [] }), 0)).percents).toEqual([])
+  })
+
+  test('failure, kill by the runner, kill from outside, spawn failure: rejected with the concat list removed', async () => {
+    const failures: Array<[() => FfmpegResult, string]> = [
+      [() => ({ code: 1, killed: false, signal: null, stderrTail: [] }), 'ffmpeg exited with code 1: Error opening output file'],
+      [() => ({ code: null, killed: true, signal: 'SIGKILL', stderrTail: [] }), 'FFMPEG_CANCELED'],
+      [() => ({ code: null, killed: false, signal: 'SIGKILL', stderrTail: [] }), 'ffmpeg was killed with signal SIGKILL'],
+      [
+        () => {
+          throw new Error('spawn ENOENT')
+        },
+        'spawn ENOENT'
+      ]
+    ]
+    for (const [answer, message] of failures) expect(await run(answer)).toMatchObject({ error: message, concatLeft: false })
+  })
+
+  test('a concat list that cannot be written fails before ffmpeg runs', async () => {
+    const fake = { ffmpeg: () => Promise.reject(new Error('ran')) } as unknown as FfmpegRunner
+    const error = await mergeAudioFiles(fake, tracks, 20, join(dir, 'missing'), join(dir, 'out.m4b'), options, null).catch((e: Error) => e)
+    expect((error as Error).message).toBe('Failed to write concat file')
   })
 })

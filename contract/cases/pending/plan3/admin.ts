@@ -38,9 +38,7 @@ export const cases: ContractCase[] = [
   // updatePath: the folder is made, the setting saved, then BackupManager.reload().
   { name: 'backups: path change', method: 'PATCH', path: '/api/backups/path', body: { path: '{{media}}/backups-moved' }, as: 'admin', mutates: true, dbTables: ['settings'] },
 
-  // AbMergeManager / AudioMetadataManager: real ffmpeg work on the media copy.
-  { name: 'tools: encode as admin', method: 'POST', path: `/api/tools/item/${bookSolo}/encode-m4b`, as: 'admin', mutates: true },
-  { name: 'tools: cancel a running encode', method: 'DELETE', path: `/api/tools/item/${bookSolo}/encode-m4b`, as: 'admin', mutates: true, setup: [{ method: 'POST', path: `/api/tools/item/${bookSolo}/encode-m4b`, as: 'admin' }] },
+  // AudioMetadataManager: real ffmpeg work on the media copy.
   { name: 'tools: embed as admin', method: 'POST', path: `/api/tools/item/${book1}/embed-metadata?forceEmbedChapters=1`, as: 'admin', mutates: true },
   { name: 'tools: batch embed as admin', method: 'POST', path: '/api/tools/batch/embed-metadata?backup=1', body: { libraryItemIds: [book1, bookSolo] }, as: 'admin', mutates: true }
 ]

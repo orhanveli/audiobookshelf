@@ -36,7 +36,7 @@ describe('MediaToolsService', () => {
     expect(await tools.metadataObject(item)).toEqual(ffMetadataObject(item, 1))
   })
 
-  test('the members MT2 and MT3 implement answer idle until then', async () => {
+  test('nothing is encoding or embedding at first', async () => {
     const { tools, item } = await service()
     expect(tools.isEncoding(item.id)).toBe(false)
     expect(tools.isEmbedding(item.id)).toBe(false)

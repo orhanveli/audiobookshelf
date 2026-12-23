@@ -1,10 +1,11 @@
-// Legacy utils/ffmpegHelpers.js: `escapeSingleQuotes`, `writeConcatFile` (:10-49), `addCoverAndMetadataToFile` (:302-394).
+// Legacy utils/ffmpegHelpers.js: `escapeSingleQuotes`, `writeConcatFile` (:10-49), `addCoverAndMetadataToFile` (:302-394), `mergeAudioFiles` (:447-520).
 // fluent-ffmpeg is not ported: each argument list is the one legacy's fluent command builds (`_getArguments()`), pinned by tests.
 import { rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { copyToExisting } from '../lib/file-ops'
 import { logger } from '../lib/logger'
-import { extractError, type FfmpegResult, type FfmpegRunner } from '../media/ffmpeg'
+import { extractError, type FfmpegResult, type FfmpegRunner, type FfmpegRunOptions } from '../media/ffmpeg'
+import type { EncodeOptions } from './encode-options'
 
 /** A ' within a quoted string is escaped with '\'' in ffmpeg (ffmpeg-utils "Quoting and escaping"). */
 export const escapeSingleQuotes = (path: string): string => path.replace(/'/g, "'\\''")
@@ -92,28 +93,37 @@ export function fluentErrorMessage(result: FfmpegResult, stderrLines: string[]):
 
 const FLUENT_STDERR_LINES = 100 // fluent's default `stdoutLines`, which also sizes its stderr ring
 
+/** Runs ffmpeg keeping the stderr lines fluent hands to its 'end' and 'error' events. */
+async function runWithStderr(runner: FfmpegRunner, args: string[], opts: Omit<FfmpegRunOptions, 'onStderrLine'>): Promise<{ result: FfmpegResult; stderr: string[] }> {
+  const stderr: string[] = []
+  const result = await runner.ffmpeg(args, {
+    ...opts,
+    onStderrLine: (line) => {
+      stderr.push(line)
+      if (stderr.length > FLUENT_STDERR_LINES) stderr.shift()
+    }
+  })
+  return { result, stderr }
+}
+
 /**
  * Legacy `addCoverAndMetadataToFile`: run, copy temp over the original, remove temp. Rejects `Error('FFMPEG_CANCELED')` when the runner killed it,
  * `Error(fluentErrorMessage)` on failure (also a SIGKILL from outside, `porting/media-tools.md`). `durationSeconds` turns progress seconds into the percent legacy's callback gets.
  */
 export async function embedFile(runner: FfmpegRunner, input: EmbedInput, durationSeconds: number, onPercent: ((percent: number) => void) | null, signal?: AbortSignal): Promise<void> {
-  const stderr: string[] = []
   let result: FfmpegResult
+  let stderr: string[]
   try {
-    result = await runner.ffmpeg(embedArgs(input), {
+    ;({ result, stderr } = await runWithStderr(runner, embedArgs(input), {
       signal,
       onStart: (commandLine) => logger.debug('[ffmpegHelpers] Spawned Ffmpeg with command: ' + commandLine),
-      onStderrLine: (line) => {
-        stderr.push(line)
-        if (stderr.length > FLUENT_STDERR_LINES) stderr.shift()
-      },
       onProgress: (progress) => {
         const percent = (progress.seconds / durationSeconds) * 100
         if (!onPercent || !percent || !Number.isFinite(percent)) return // a stored duration of 0 gives Infinity
         logger.debug(`[ffmpegHelpers] Progress: ${percent}%`)
         onPercent(percent)
       }
-    })
+    }))
   } catch (error) {
     // fluent's 'error' for a spawn failure
     logger.error('Error adding cover image and metadata:', error)
@@ -144,4 +154,59 @@ export async function embedFile(runner: FfmpegRunner, input: EmbedInput, duratio
     logger.error(`[ffmpegHelpers] Failed to move temp file to audio file path: "${tempFilePath}" -> "${input.audioFilePath}"`, error)
     throw error
   }
+}
+
+export type MergeTrack = ConcatTrack & { metadata: { path: string; ext: string } }
+
+/** The arguments legacy's `mergeAudioFiles` fluent command runs. `options` must come from `validateEncodeOptions`. */
+export function mergeArgs(input: { tracks: MergeTrack[]; concatFilePath: string | null; outputFilePath: string; options: EncodeOptions }): string[] {
+  const { tracks, concatFilePath, outputFilePath, options } = input
+  const args: string[] = []
+  if (concatFilePath) args.push('-safe', '0', '-f', 'concat', '-i', concatFilePath)
+  else {
+    if (tracks[0]!.metadata.ext.toLowerCase() === '.m4b') args.push('-f', 'mp4')
+    args.push('-i', tracks[0]!.metadata.path)
+  }
+  args.push('-y', '-f', 'mp4', '-map', '0:a', '-acodec', options.codec, '-ac', options.channels, '-b:a', options.bitrate, outputFilePath)
+  return args
+}
+
+/** Legacy `mergeAudioFiles`: always encodes. Rejects as `embedFile` does; the concat list is removed either way. */
+export async function mergeAudioFiles(runner: FfmpegRunner, tracks: MergeTrack[], duration: number, itemCachePath: string, outputFilePath: string, options: EncodeOptions, onPercent: ((percent: number) => void) | null, signal?: AbortSignal): Promise<void> {
+  const concatFilePath = tracks.length > 1 ? join(itemCachePath, 'files.txt') : null
+  if (concatFilePath && (await writeConcatFile(tracks, concatFilePath)) === null) throw new Error('Failed to write concat file')
+
+  let result: FfmpegResult
+  let stderr: string[]
+  try {
+    ;({ result, stderr } = await runWithStderr(runner, mergeArgs({ tracks, concatFilePath, outputFilePath, options }), {
+      signal,
+      onStart: (commandLine) => logger.debug(`[ffmpegHelpers] Merge Audio Files ffmpeg command: ${commandLine}`),
+      onProgress: (progress) => {
+        if (onPercent && duration) onPercent((progress.seconds / duration) * 100)
+      }
+    }))
+  } catch (error) {
+    // fluent's 'error' for a spawn failure
+    logger.error(`[ffmpegHelpers] Merge Audio Files Error ${error}`)
+    throw error
+  } finally {
+    if (concatFilePath) await rm(concatFilePath, { force: true })
+  }
+
+  if (result.killed) {
+    logger.info(`[ffmpegHelpers] Merge Audio Files Killed by User`)
+    throw new Error('FFMPEG_CANCELED')
+  }
+  const message = fluentErrorMessage(result, stderr)
+  if (message) {
+    const err = new Error(message)
+    logger.error(`[ffmpegHelpers] Merge Audio Files Error ${err}`)
+    logger.error('ffmpeg stdout:', '')
+    logger.error('ffmpeg stderr:', stderr.join('\n'))
+    throw err
+  }
+  logger.debug('[ffmpegHelpers] ffmpeg stdout:', '')
+  logger.debug('[ffmpegHelpers] ffmpeg stderr:', stderr.join('\n'))
+  logger.debug(`[ffmpegHelpers] Audio Files Merged Successfully`)
 }
