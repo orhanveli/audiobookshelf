@@ -74,6 +74,28 @@ describe('parsePodcastRssFeedXml (legacy utils/podcastUtils.js)', () => {
     expect(Date.now() - start).toBeLessThan(4000)
   })
 
+  /** The feed of one channel and one episode with these elements. */
+  const feedOf = async (channel: string, item: string) => (await parsePodcastRssFeedXml(`<rss><channel>${channel}<item><enclosure url="https://a.test/e.mp3"/>${item}</item></channel></rss>`))!.podcast
+
+  test('itunes:summary is the description when nothing else is, sanitised like it (upstream #5541)', async () => {
+    const summary = '<itunes:summary><![CDATA[ <p onclick="x()">Hi <b>you</b></p><script>1</script> ]]></itunes:summary>'
+    for (const empty of ['', '<description></description>', '<description><![CDATA[ ]]></description>']) {
+      const feed = await feedOf(empty + summary, empty + summary)
+      expect(feed.metadata).toMatchObject({ description: '<p>Hi <b>you</b></p>', descriptionPlain: 'Hi you' })
+      expect(feed.episodes![0]).toMatchObject({ description: '<p>Hi <b>you</b></p>', descriptionPlain: 'Hi you' })
+    }
+    const both = await feedOf(`<description>Own</description>${summary}`, `<description>Own</description>${summary}`)
+    expect([both.metadata.description, both.episodes![0]!.description, both.episodes![0]!.descriptionPlain]).toEqual(['Own', 'Own', 'Own'])
+    const encoded = await feedOf('', `<content:encoded>Full</content:encoded>${summary}`)
+    expect([encoded.episodes![0]!.description, encoded.episodes![0]!.descriptionPlain]).toEqual(['Full', ''])
+  })
+
+  test('podcast and episode titles are trimmed (upstream #4796)', async () => {
+    const feed = await feedOf('<title><![CDATA[ Asian Education Podcast ]]></title>', '<title><![CDATA[ Ep 1 ]]></title>')
+    expect([feed.metadata.title, feed.episodes![0]!.title]).toEqual(['Asian Education Podcast', 'Ep 1'])
+    expect((await feedOf('', '')).metadata.title).toBeNull()
+  })
+
   test('a channel without items is null', async () => {
     expect(await parsePodcastRssFeedXml('<rss><channel><title>x</title></channel></rss>')).toBeNull()
     expect(errors.mock.calls.some((c) => c[1] === '[podcastUtil] Invalid podcast no episodes')).toBe(true)
@@ -84,6 +106,12 @@ describe('findMatchingEpisodesInFeed (legacy fuse.js search)', () => {
   test.each(EPISODE_SEARCHES)('%s matches the episodes legacy matches, in its order', async (title) => {
     const feed = (await parsePodcastRssFeedXml(PODCAST_FEED_XML))!.podcast
     expect(findMatchingEpisodesInFeed(feed, title)!.map((m) => m.episode.title)).toEqual((legacy.matches as Record<string, string[]>)[title]!)
+  })
+
+  test('an episode stored with an untrimmed title still matches, also with the strict threshold of quick match (upstream #4796)', async () => {
+    const { podcast } = (await parsePodcastRssFeedXml('<rss><channel><item><title> Ep 1 </title><enclosure url="https://a.test/e.mp3"/></item></channel></rss>'))!
+    for (const stored of ['Ep 1', ' Ep 1 ']) expect(findMatchingEpisodesInFeed(podcast, stored, 0.1)).toHaveLength(1)
+    expect(findMatchingEpisodesInFeed(podcast, '  ', 0.1)).toEqual([])
   })
 
   test('a feed without episodes is null', () => {
