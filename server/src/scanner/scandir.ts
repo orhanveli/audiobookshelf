@@ -30,6 +30,7 @@ export const checkFilepathIsAudioFile = (path: string): boolean => getLibraryFil
 /**
  * Files by library item folder: `{ 'Author/Book': ['CD1/1.mp3', 'cover.jpg'] }`. A media file in the root is an item of its own, with its
  * name in place of the list (typed as legacy's JSDoc has it). `includeNonMediaFiles` lets a cover or metadata file make a group (watcher).
+ * A folder's list wins over a root file of the same name (a watcher batch can hold both).
  * The result has no prototype, so a folder named `constructor` is only a key; a `{ ...copy }` has one again.
  */
 export function groupFileItemsIntoLibraryItemDirs(mediaType: 'book' | 'podcast', fileItems: FilePathItem[], audiobooksOnly: boolean, includeNonMediaFiles = false): Record<string, string[]> {
@@ -47,14 +48,15 @@ export function groupFileItemsIntoLibraryItemDirs(mediaType: 'book' | 'podcast',
   for (const item of mediaFileItems) {
     const dirparts = item.reldirpath.split('/').filter(Boolean)
     if (!dirparts.length) {
-      groups[item.name] = item.name as unknown as string[]
+      groups[item.name] ??= item.name as unknown as string[]
       continue
     }
     let path = ''
     while (dirparts.length) {
       path = posix.join(path, dirparts.shift()!)
-      if (groups[path]) {
-        groups[path]!.push(posix.join(dirparts.join('/'), item.name))
+      const group = groups[path]
+      if (Array.isArray(group)) {
+        group.push(posix.join(dirparts.join('/'), item.name))
         break
       }
       if (!dirparts.length) {
@@ -75,8 +77,9 @@ export function groupFileItemsIntoLibraryItemDirs(mediaType: 'book' | 'podcast',
     let path = ''
     while (dirparts.length) {
       path = posix.join(path, dirparts.shift()!)
-      if (groups[path]) {
-        groups[path]!.push(posix.join(dirparts.join('/'), item.name))
+      const group = groups[path]
+      if (Array.isArray(group)) {
+        group.push(posix.join(dirparts.join('/'), item.name))
         break
       }
     }

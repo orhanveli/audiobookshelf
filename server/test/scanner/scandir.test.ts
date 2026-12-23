@@ -82,6 +82,32 @@ test.each(['constructor', 'toString', 'valueOf', '__proto__'])('a folder named %
   expect(Object.keys(groupFileItemsIntoLibraryItemDirs('book', [toItem(`${name}/cover.jpg`)], false))).toEqual([])
 })
 
+// Security fix (porting/scanner.md): a watcher batch can hold a deleted root file and a new folder of the same name.
+describe('a root file and a folder of the same name', () => {
+  const group = (paths: string[]) => Object.entries(groupFileItemsIntoLibraryItemDirs('book', paths.map(toItem), false))
+
+  test('the root file first: legacy throws, here the folder is the item', () => {
+    const paths = ['X.m4b', 'X.m4b/a.mp3', 'X.m4b/b.mp3', 'X.m4b/cover.jpg']
+    expect(() => legacy.groupFileItemsIntoLibraryItemDirs('book', paths.map(toItem), false)).toThrow(TypeError)
+    expect(group(paths)).toEqual([['X.m4b', ['a.mp3', 'b.mp3', 'cover.jpg']]])
+  })
+
+  test('the folder first: legacy throws, here the folder is the item', () => {
+    const paths = ['X.m4b/a.mp3', 'X.m4b', 'X.m4b/b.mp3', 'X.m4b/cover.jpg']
+    expect(() => legacy.groupFileItemsIntoLibraryItemDirs('book', paths.map(toItem), false)).toThrow(TypeError)
+    expect(group(paths)).toEqual([['X.m4b', ['a.mp3', 'b.mp3', 'cover.jpg']]])
+  })
+
+  test('a CD folder inside it', () => {
+    expect(group(['X.m4b', 'X.m4b/CD1/a.mp3'])).toEqual([['X.m4b', ['CD1/a.mp3']]])
+  })
+
+  test('a folder that is not an item itself does not take the root file away', () => {
+    const items: unknown = [['X.m4b', 'X.m4b'], ['X.m4b/Book', ['a.mp3']]]
+    expect(group(['X.m4b', 'X.m4b/Book/a.mp3', 'X.m4b/cover.jpg'])).toEqual(items as ReturnType<typeof group>)
+  })
+})
+
 describe('oracle: getDataFromMediaDir', () => {
   const relPaths = [
     'Title',
