@@ -127,7 +127,11 @@ function request(url: URL, init: RequestInit, method: string, body: Uint8Array |
         resolve(new Response(noBody ? null : (Readable.toWeb(stream) as unknown as ReadableStream), { status, statusText: incoming.statusMessage, headers: out }))
       }
     )
-    req.on('error', reject)
+    req.on('error', (error) => {
+      // every address failed: node's AggregateError has an empty message, and callers log or answer only that
+      if (error instanceof AggregateError && !error.message) error.message = error.errors.map((e: Error) => e.message).join(', ')
+      reject(error)
+    })
     req.end(body)
   })
 }

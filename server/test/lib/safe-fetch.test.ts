@@ -220,6 +220,10 @@ describe('safeFetch connecting for real', () => {
     const res = await safeFetch(`http://two.test:${port}/echo`, { method: 'POST', body: 'hello' }, GUARDED, { ...hooks(), lookup: resolver({ 'two.test': ['::1', '127.0.0.1'] }) })
     expect([await res.text(), seenHosts.length - before]).toEqual(['hello', 1])
   })
+  test('when every address fails the error names them all and keeps its code (node leaves the message empty)', async () => {
+    const error = await safeFetch('http://two.test:9/', {}, GUARDED, { ...hooks(), lookup: resolver({ 'two.test': ['127.0.0.1', '::1'] }) }).catch((e) => e)
+    expect([error.message, error.code]).toEqual(['connect ECONNREFUSED 127.0.0.1:9, connect ECONNREFUSED ::1:9', 'ECONNREFUSED'])
+  })
   test('no connection is reused: each request goes to an address checked for it', async () => {
     const get = (address: string) => safeFetch(`http://pub.test:${port}/final`, {}, GUARDED, { ...hooks(), lookup: resolver({ 'pub.test': [address] }) })
     expect(await (await get('127.0.0.1')).text()).toBe('final GET')
