@@ -79,11 +79,11 @@ function setup(script: { runs?: Run[]; added?: (boolean | Error | Promise<boolea
       if (outcome === 'hang') {
         await new Promise<void>((resolve) => opts.signal!.addEventListener('abort', () => resolve(), { once: true }))
         run.aborted = true
-        return { code: null, killed: true, stderrTail: [] }
+        return { code: null, signal: 'SIGKILL', killed: true, stderrTail: [] }
       }
       await new Response(opts.stdin).text()
       await writeFile(run.target, 'tagged')
-      return { code: outcome, killed: false, stderrTail: [] }
+      return { code: outcome, signal: null, killed: false, stderrTail: [] }
     }
   }
   class TestService extends PodcastDownloadService {

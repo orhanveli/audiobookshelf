@@ -58,7 +58,7 @@ function fakeRunner(result: Partial<FfmpegResult> = {}, stderr: string[] = []) {
         const progress = parseProgress(line)
         if (progress) opts.onProgress?.(progress)
       }
-      return { code: 0, killed: false, stderrTail: stderr.slice(-20), ...result }
+      return { code: 0, signal: null, killed: false, stderrTail: stderr.slice(-20), ...result }
     }
   } as unknown as FfmpegRunner
   return { runner, runs }
@@ -154,7 +154,7 @@ describe('downloadPodcastEpisode', () => {
       ])
 
       error.mockClear()
-      const killed = fakeRunner({ code: null, killed: true })
+      const killed = fakeRunner({ code: null, signal: 'SIGKILL', killed: true })
       expect(await downloadPodcastEpisode(dl, killed.runner, OPEN)).toEqual({ success: false })
       expect(error.mock.calls).toEqual([['[FfmpegHelpers] downloadPodcastEpisode: Error Error: ffmpeg was killed with signal SIGKILL']])
     } finally {
@@ -194,7 +194,7 @@ describe('downloadPodcastEpisode', () => {
           controller.abort()
           expect(opts.signal!.aborted).toBe(true)
           expect(await reading).toBeInstanceOf(Error) // the body of the never-ending response is torn down
-          return { code: null, killed: true, stderrTail: [] }
+          return { code: null, signal: 'SIGKILL', killed: true, stderrTail: [] }
         }
       } as unknown as FfmpegRunner
       expect(await downloadPodcastEpisode(download('/slow.mp3'), runner, OPEN, controller.signal)).toEqual({ success: false })
