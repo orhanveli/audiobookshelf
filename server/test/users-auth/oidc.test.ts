@@ -228,6 +228,17 @@ describe('mobile login', () => {
     expect(await res.text()).toBe(`<p>Found. Redirecting to <a href="audiobookshelf://oauth?code=a&#39;b&amp;state=s1">audiobookshelf://oauth?code=a&#39;b&amp;state=s1</a></p>`)
   })
 
+  test('a private-use redirect URI (RFC 8252, upstream #5717) works when it is on the list, and only written exactly so', async () => {
+    const { get } = await setup({ authOpenIDMobileRedirectURIs: ['com.example.app:/callback'] })
+    const start = (uri: string) => get(`/auth/openid?response_type=code&redirect_uri=${encodeURIComponent(uri)}&state=s1&code_challenge=abc`)
+    expect((await start('com.example.app:/callback')).status).toBe(302)
+    expect((await get('/auth/openid/mobile-redirect?code=c&state=s1')).headers.get('location')).toBe('com.example.app:/callback?code=c&state=s1')
+    for (const uri of ['com.example.app:/callback/', 'com.example.app:/callback/x', 'com.example.app:/', 'COM.example.app:/callback', 'com.example.app://callback', 'javascript:/callback', 'audiobookshelf://oauth']) {
+      const res = await start(uri)
+      expect([uri, res.status, await res.text()]).toEqual([uri, 400, 'Invalid redirect_uri'])
+    }
+  })
+
   test('plain challenge method 400; unknown redirect URI 400; response_type=token 400; web state 400', async () => {
     const { get } = await setup()
     const plain = await get(`/auth/openid?redirect_uri=${encodeURIComponent('audiobookshelf://oauth')}&code_challenge=x&code_challenge_method=plain`)

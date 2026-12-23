@@ -78,25 +78,47 @@ describe('updateAuthSettings resets the OIDC client', () => {
   })
 })
 
-describe('mobile redirect URI pattern (legacy MiscController.js:726, without the ReDoS)', () => {
-  const LEGACY = /^\w+:\/\/[\w.-]+(\/[\w./-]*)*$/i
+describe('mobile redirect URI pattern', () => {
+  // The same lists are in client/src/lib/redirect-uri.test.ts: both sides must accept the same URIs.
+  const ACCEPTED = [
+    // what legacy accepts (MiscController.js:726)
+    'audiobookshelf://oauth', 'abs://login/callback', 'https://example.com/a/b.c-d_e/', 'a://b//', 'a://b/', 'A_1://x.y-z',
+    // upstream #5717: RFC 3986 schemes and the RFC 8252 private-use form
+    'com.example.app:/oauth2redirect/example-provider', 'com.example.app:/callback', 'com.example.app://callback', 'my-app+dev://host.example/path/x', 'com.google.android.wear:/3p_auth/com.example.app'
+  ]
+  const REFUSED = [
+    'a://', '://b', 'a:', 'a:/', 'a:b', 'a:///b', 'a:////b', 'a://b?x=1', 'a:/b?x=1', 'a://b/c d', 'a://b/c#', 'a:/b#c', 'a b://c', 'a://b/é', '*', '', 'com.example.app:/a\n', '-a://b', '.a:/b',
+    // a web address needs its host
+    'https:/example.com/callback', 'HTTP:/example.com',
+    // schemes that run script or read local data
+    ...['javascript', 'JavaScript', 'vbscript', 'data', 'file', 'blob', 'about', 'filesystem', 'view-source', 'jar'].flatMap((scheme) => [`${scheme}:x`, `${scheme}:/x`, `${scheme}://x/y`]),
+    'javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'file:/etc/passwd'
+  ]
+  test.each(ACCEPTED)('accepts %j', (uri) => expect(REDIRECT_URI_PATTERN.test(uri)).toBe(true))
+  test.each(REFUSED)('refuses %j', (uri) => expect(REDIRECT_URI_PATTERN.test(uri)).toBe(false))
 
-  test('accepts and rejects what legacy does: a table, then every string up to 6 characters after a scheme and host', () => {
-    const table = ['audiobookshelf://oauth', 'abs://login/callback', 'https://example.com/a/b.c-d_e/', 'a://b//', 'a://b/', 'A_1://x.y-z', 'a://', '://b', 'a:/b', 'a://b?x=1', 'a://b/c d', 'a://b/c#', 'a b://c', 'a://b/é', '*', '']
-    for (const uri of table) expect([uri, REDIRECT_URI_PATTERN.test(uri)]).toEqual([uri, LEGACY.test(uri)])
-    // Every tail over an alphabet with each character class the pattern treats differently (word, `.`, `-`, `/`, other).
-    const alphabet = ['a', '.', '-', '/', '?', ':']
+  test('accepts every string legacy accepts: all tails up to 6 characters after a scheme and host', () => {
+    const legacy = /^\w+:\/\/[\w.-]+(\/[\w./-]*)?$/i // legacy's pattern without its nested `*`, which accepts the same strings
+    const alphabet = ['a', '.', '-', '/', '?', ':'] // each character class the pattern treats differently
     let tails = ['']
     for (let length = 1; length <= 6; length++) {
       tails = tails.flatMap((tail) => alphabet.map((ch) => tail + ch))
-      for (const tail of tails) for (const uri of [`a://b${tail}`, `a:/${tail}`]) if (REDIRECT_URI_PATTERN.test(uri) !== LEGACY.test(uri)) throw new Error(`differs on ${uri}`)
+      for (const tail of tails) if (REDIRECT_URI_PATTERN.test(`a://b${tail}`) !== legacy.test(`a://b${tail}`)) throw new Error(`differs on a://b${tail}`)
     }
   })
 
-  test('a long run of slashes before a bad character is rejected at once', () => {
+  test('a long run of slashes, dots or word characters before a bad character is refused at once', () => {
     const start = performance.now()
-    expect(REDIRECT_URI_PATTERN.test('a://b' + '/'.repeat(5000) + '!')).toBe(false)
+    for (const uri of ['a://b' + '/'.repeat(5000), 'a:/b' + '/.'.repeat(5000), 'a'.repeat(5000), 'a.'.repeat(5000) + ':/b/']) expect(REDIRECT_URI_PATTERN.test(uri + '!')).toBe(false)
     expect(performance.now() - start).toBeLessThan(50)
+  })
+
+  test('PATCH stores a private-use URI and skips a list with a script URI', async () => {
+    const { deps, patch } = await setup()
+    await patch({ authOpenIDMobileRedirectURIs: ['com.example.app:/callback'] })
+    expect(deps.settings.serverSettings.authOpenIDMobileRedirectURIs).toEqual(['com.example.app:/callback'])
+    await patch({ authOpenIDMobileRedirectURIs: ['com.example.app:/callback', 'javascript://x/y'] })
+    expect(deps.settings.serverSettings.authOpenIDMobileRedirectURIs).toEqual(['com.example.app:/callback'])
   })
 })
 

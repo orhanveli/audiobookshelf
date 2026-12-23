@@ -13,6 +13,7 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { routerBasePath } from '@/config'
 import { ApiError } from '@/lib/http'
 import { useStrings } from '@/lib/i18n'
+import { isValidRedirectURI } from '@/lib/redirect-uri'
 import { toast } from '@/lib/toast'
 import { useSession } from '@/stores/session'
 import './authentication.css'
@@ -23,7 +24,6 @@ const matchingExistingOptions = [
   { text: 'Match by username', value: 'username' }
 ]
 
-const isValidRedirectURI = (uri: string) => /^\w+:\/\/[\w.-]+(\/[\w./-]*)*$/i.test(uri)
 const isValidClaim = (claim: string) => claim === '' || /^[a-zA-Z][a-zA-Z0-9_-]*$/i.test(claim)
 
 /** Legacy `validateOpenID`: one toast per problem, in legacy order. */
