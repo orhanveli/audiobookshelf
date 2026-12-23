@@ -49,6 +49,19 @@ export const isSameOrSubPath = (parentPath: string, childPath: string) => checkS
 export const isStrictSubPath = (parentPath: string, childPath: string) => checkSubPath(parentPath, childPath, false)
 
 const MAX_FILENAME_BYTES = 255
+/** Legacy counts UTF-16 bytes; Linux limits the UTF-8 bytes, which are more for e.g. Chinese (upstream #4121). A name must fit both. */
+const filenameByteLength = (name: string) => Math.max(Buffer.byteLength(name, 'utf16le'), Buffer.byteLength(name))
+
+/** `base` + `suffix`, with `base` cut at a whole character so that the name fits. */
+export function fitFilename(base: string, suffix: string): string {
+  if (filenameByteLength(base + suffix) <= MAX_FILENAME_BYTES) return base + suffix
+  let trimmed = ''
+  for (const char of base) {
+    if (filenameByteLength(trimmed + char + suffix) > MAX_FILENAME_BYTES) break
+    trimmed += char
+  }
+  return trimmed.trim() + suffix
+}
 
 /** Legacy `fileUtils.sanitizeFilename`: false for a non-string. */
 export function sanitizeFilename(filename: unknown, colonReplacement = ' - '): string | false {
@@ -68,21 +81,11 @@ export function sanitizeFilename(filename: unknown, colonReplacement = ' - '): s
 
   const ext = extname(sanitized)
   const base = basename(sanitized, ext)
-  const extByteLength = Buffer.byteLength(ext, 'utf16le')
-  const basenameByteLength = Buffer.byteLength(base, 'utf16le')
-  if (basenameByteLength + extByteLength > MAX_FILENAME_BYTES) {
-    logger.debug(`[fileUtils] Filename "${original}" is too long (${basenameByteLength + extByteLength} bytes), trimming basename to ${MAX_FILENAME_BYTES - extByteLength} bytes.`)
-    const maxBytesForBasename = MAX_FILENAME_BYTES - extByteLength
-    let totalBytes = 0
-    let trimmed = ''
-    for (const char of base) {
-      totalBytes += Buffer.byteLength(char, 'utf16le')
-      if (totalBytes > maxBytesForBasename) break
-      trimmed += char
-    }
-    sanitized = trimmed.trim() + ext
+  if (filenameByteLength(sanitized) > MAX_FILENAME_BYTES) {
+    logger.debug(`[fileUtils] Filename "${original}" is too long (${filenameByteLength(sanitized)} bytes), trimming basename to ${MAX_FILENAME_BYTES - filenameByteLength(ext)} bytes.`)
+    sanitized = fitFilename(base, ext)
   }
-  if (original !== sanitized) logger.debug(`[fileUtils] Sanitized filename "${original}" to "${sanitized}" (${Buffer.byteLength(sanitized, 'utf16le')} bytes)`)
+  if (original !== sanitized) logger.debug(`[fileUtils] Sanitized filename "${original}" to "${sanitized}" (${filenameByteLength(sanitized)} bytes)`)
   return sanitized
 }
 
