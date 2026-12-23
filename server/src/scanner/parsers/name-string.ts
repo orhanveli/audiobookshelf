@@ -25,7 +25,6 @@ function checkIsALastName(name: string): boolean {
 }
 
 /** Trim names, drop blanks, and drop exact repeats. The first spelling is kept. */
-// shortcut: services/items/update.ts has a private copy from Plan 2; Task C makes it import this one.
 export function dedupeNames(names: unknown): string[] {
   if (!Array.isArray(names)) return []
   const seen = new Set<string>()

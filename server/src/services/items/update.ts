@@ -9,6 +9,7 @@ import { nameToLastFirst } from '../../lib/parse-full-name'
 import { sanitize } from '../../lib/sanitize'
 import { getTitleIgnorePrefix, sequenceOrNull, sortingPrefixes } from '../../lib/sorting'
 import type { Plan3Ports } from '../../ports'
+import { dedupeNames } from '../../scanner/parsers/name-string'
 import { authorToOldJSON, authorToOldJSONExpanded } from '../../serializers/author'
 import { bookHasAudioTracks, bookHasMediaFiles, bookIncludedDuration } from '../../serializers/book'
 import { fileMetadataToJSON, getLibraryFileType } from '../../serializers/files'
@@ -39,13 +40,6 @@ const PODCAST_STRING_KEYS = { title: 'title', author: 'author', releaseDate: 're
 
 const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && !value.some((item) => typeof item !== 'string')
 const isObject = (value: unknown): value is Payload => value !== null && typeof value === 'object'
-
-/** Legacy `parseNameString.dedupeNames`: trimmed, non-empty, first spelling kept (exact match). */
-function dedupeNames(names: unknown[]): string[] {
-  const seen = new Set<string>()
-  for (const name of names) if (typeof name === 'string' && name.trim()) seen.add(name.trim())
-  return [...seen]
-}
 
 /**
  * Sets a column on the in-memory row and records it for the save only when the value really changes: Sequelize's `set` marks a

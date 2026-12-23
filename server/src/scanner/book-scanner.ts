@@ -9,7 +9,7 @@ import { pathExists } from '../lib/legacy-utils'
 import { LogLevel } from '../lib/logger'
 import { nameToLastFirst } from '../lib/parse-full-name'
 import { getTitleIgnorePrefix } from '../lib/sorting'
-import { bookIncludedAudioFiles } from '../serializers/book'
+import { bookIncludedDuration } from '../serializers/book'
 import { audioFileToJSON, ebookFileToJSON, fileMetadataToJSON, getLibraryFileType } from '../serializers/files'
 import type { BookExpanded, LibraryItemExpanded } from '../services/library-items'
 import { announceAdded, checkAuthorsRemovedFromBooks, checkSeriesRemovedFromBooks, emitAuthorsNumBooksUpdated, insertLinks, resolveAuthors, resolveSeries, type AddedRows, type AuthorLink, type SeriesLink } from './authors-series'
@@ -26,8 +26,6 @@ import type { ScanLog } from './scan-log'
 type BookMetadataValues = Partial<BookRow> & { authors: Array<{ name: string | null }>; series: Array<{ name: string | null; sequence: string | null }> }
 
 const isEbook = (ext: string): boolean => getLibraryFileType(ext) === 'ebook'
-/** Of the enabled tracks, as they are played. */
-const totalDuration = (audioFiles: AudioFileObject[]): number => bookIncludedAudioFiles({ audioFiles }).reduce((total, { duration }) => total + (isNaN(duration) ? 0 : Number(duration)), 0)
 const withSequence = (sequence: string | null): string => (sequence ? ` with sequence "${sequence}"` : '')
 
 /** Legacy `AudioFile.updateFromScan`, as JSON: the scanned values, but the times it was added and updated and `manuallyVerified` stay. */
@@ -70,9 +68,9 @@ export class BookScanner {
     if (data.hasAudioFileChanges || data.audioLibraryFiles.length !== storedAudioFiles.length || data.hasStaleAudioFiles(storedAudioFiles)) {
       const audioFiles = await this.updateAudioFiles(existing, book, data, log)
       set('audioFiles', audioFiles)
-      set('duration', totalDuration(audioFiles))
-    } else if (storedAudioFiles.some((audioFile) => audioFile.exclude) && book.duration !== totalDuration(storedAudioFiles)) {
-      set('duration', totalDuration(storedAudioFiles))
+      set('duration', bookIncludedDuration({ audioFiles }))
+    } else if (storedAudioFiles.some((audioFile) => audioFile.exclude) && book.duration !== bookIncludedDuration({ audioFiles: storedAudioFiles })) {
+      set('duration', bookIncludedDuration({ audioFiles: storedAudioFiles }))
     }
     const coverChanged = await updateCoverFromImages(this.sc, existing.id, 'book', book, data, (path) => set('coverPath', path), log)
     this.updateEbookFile(existing, book, data, librarySettings, set, log)
@@ -189,7 +187,7 @@ export class BookScanner {
     const bookMetadata = await getBookMetadataFromScanData(this.sc, audioFiles, ebookScanData, data, log, librarySettings)
     const { authors: authorNames, series: seriesList, ...bookValues } = bookMetadata
     const { title } = bookMetadata
-    const book = { ...bookValues, explicit: !!bookMetadata.explicit, abridged: !!bookMetadata.abridged, audioFiles, ebookFile, duration: totalDuration(audioFiles) }
+    const book = { ...bookValues, explicit: !!bookMetadata.explicit, abridged: !!bookMetadata.abridged, audioFiles, ebookFile, duration: bookIncludedDuration({ audioFiles }) }
 
     // As legacy: links to new authors are dated from here, links to existing ones when they are saved, so new authors come first.
     const foundAt = Date.now()

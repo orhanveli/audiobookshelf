@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AppConfig } from '../config'
 import type { Db } from '../db'
@@ -22,6 +22,7 @@ import {
   type SeriesRow
 } from '../db/schema'
 import { logger } from '../lib/logger'
+import { getFileTimestampsWithIno } from '../scanner/file-utils'
 import { fileMetadataToJSON, getLibraryFileType } from '../serializers/files'
 import type { SettingsService } from './settings'
 
@@ -132,7 +133,7 @@ export class LibraryItemService {
   private async syncMetadataLibraryFile(item: LibraryItemExpanded, metadataFilePath: string): Promise<void> {
     const libraryFiles = (item.libraryFiles ??= [])
     const existing = libraryFiles.find((lf) => lf.metadata.path === metadataFilePath)
-    const fileStat = await statWithIno(metadataFilePath)
+    const fileStat = await getFileTimestampsWithIno(metadataFilePath)
     if (!existing) {
       if (!fileStat) throw new Error(`Cannot stat "${metadataFilePath}"`)
       const now = Date.now()
@@ -149,7 +150,7 @@ export class LibraryItemService {
       Object.assign(existing.metadata, { mtimeMs: fileStat.mtimeMs, ctimeMs: fileStat.ctimeMs, size: fileStat.size })
       existing.ino = fileStat.ino
     }
-    const dirStat = await statWithIno(item.path!)
+    const dirStat = await getFileTimestampsWithIno(item.path!)
     if (!dirStat) return
     const next = {
       mtime: new Date(dirStat.mtimeMs),
@@ -215,17 +216,6 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key)
   if (list) list.push(value)
   else map.set(key, [value])
-}
-
-/** Legacy `fileUtils.getFileTimestampsWithIno`: false-y on a failed stat (logged), numbers for sizes and times, `ino` as a string. */
-async function statWithIno(path: string) {
-  try {
-    const s = await stat(path, { bigint: true })
-    return { size: Number(s.size), mtimeMs: Number(s.mtimeMs), ctimeMs: Number(s.ctimeMs), birthtimeMs: Number(s.birthtimeMs), ino: String(s.ino) }
-  } catch (error) {
-    logger.error(`[fileUtils] Failed to getFileTimestampsWithIno for path "${path}"`, error)
-    return null
-  }
 }
 
 /** The JSON legacy `saveMetadataFile` writes (`undefined` keys, such as a podcast's `asin`, vanish in `JSON.stringify`). */
