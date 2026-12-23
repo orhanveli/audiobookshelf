@@ -36,7 +36,7 @@ function progressConditions(value: string | null): SQL[] {
     case 'not-finished':
       return [or(isNull(p.isFinished), eq(p.isFinished, false))!]
     case 'not-started':
-      return [or(isNull(p.currentTime), eq(p.currentTime, 0))!, or(isNull(p.isFinished), eq(p.isFinished, false))!]
+      return [or(isNull(p.currentTime), eq(p.currentTime, 0))!, or(isNull(p.ebookProgress), eq(p.ebookProgress, 0))!, or(isNull(p.isFinished), eq(p.isFinished, false))!]
     case 'finished':
       return [eq(p.isFinished, true)]
     case 'in-progress':

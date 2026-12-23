@@ -131,7 +131,7 @@ export async function getFilteredSeries(
     } else if (filterValue === 'finished') {
       where.push(sql`(${progressJoin} AND (mp.isFinished IS NULL OR mp.isFinished = 0)) = 0`)
     } else if (filterValue === 'not-started') {
-      where.push(sql`(${progressJoin} AND (mp.isFinished = 1 OR mp.currentTime > 0)) = 0`)
+      where.push(sql`(${progressJoin} AND (mp.isFinished = 1 OR mp.currentTime > 0 OR mp.ebookProgress > 0)) = 0`)
     } else if (filterValue === 'in-progress') {
       attr = sql`${progressJoin} AND (mp.currentTime > 0 OR mp.ebookProgress > 0) AND mp.isFinished = 0`
     }
