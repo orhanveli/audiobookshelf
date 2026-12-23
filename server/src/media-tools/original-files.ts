@@ -1,6 +1,6 @@
 // File steps shared by the encode and the embed: a kill, a full disk or an odd mount must never cost the user an audio file.
 import { constants, existsSync } from 'node:fs'
-import { chmod, chown, copyFile, link, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
+import { chmod, chown, copyFile, link, lstat, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { copyFileOver } from '../lib/file-ops'
 import { logger } from '../lib/logger'
@@ -16,6 +16,16 @@ export function freePath(path: string, isTaken: (path: string) => boolean = exis
   let free = path
   for (let n = 2; isTaken(free); n++) free = withSuffix(path, ` (${n})`)
   return free
+}
+
+/** Both names are proven to be links to one file. False on any doubt (a failing stat, another file, a link count of 1). */
+async function areLinked(a: string, b: string): Promise<boolean> {
+  try {
+    const [one, other] = await Promise.all([lstat(a, { bigint: true }), lstat(b, { bigint: true })])
+    return one.ino === other.ino && one.dev === other.dev && one.nlink > 1n && other.nlink > 1n
+  } catch {
+    return false
+  }
 }
 
 /** Moves the complete `file` to its place in the item cache and answers that path. */
@@ -44,8 +54,12 @@ export async function placeBackup(file: string, path: string, isReserved: (path:
     try {
       await rm(file)
     } catch (error) {
-      await rm(free) // else a later write to the library file would change its backup too
-      throw error
+      // A network mount may have removed the file all the same: `free` is then the only copy.
+      if (await areLinked(file, free)) {
+        await rm(free) // else a later write to the library file would change its backup too
+        throw error
+      }
+      logger.warn(`[original-files] Removing "${file}" failed, its backup "${free}" is kept`, error)
     }
     return free
   }

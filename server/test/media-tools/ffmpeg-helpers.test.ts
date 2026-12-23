@@ -200,6 +200,20 @@ describe('embedFile (real ffmpeg)', () => {
     expect(readdirSync(dir).sort()).toEqual(["-it's ü #1.mp3", 'cover.jpg', 'ffmetadata.txt'])
   })
 
+  test('a mount that removes the original and then fails the rename: the temp file is the only copy and stays', async () => {
+    const input = await prepare()
+    const spy = spyOn(fsPromises, 'rename').mockImplementation(async (_from, to) => {
+      rmSync(String(to))
+      throw Object.assign(new Error('EIO'), { code: 'EIO' })
+    })
+    try {
+      expect(((await embedFile(runner, input, 2, null).catch((e: Error) => e)) as Error).message).toBe('EIO')
+    } finally {
+      spy.mockRestore()
+    }
+    expect(readdirSync(dir)).toContain("-it's ü #1.tmp.mp3")
+  })
+
   test('a full disk that ffmpeg reports with exit code 0 leaves the original whole', async () => {
     const input = await prepare()
     const before = readFileSync(input.audioFilePath)

@@ -1,6 +1,6 @@
 // Legacy utils/ffmpegHelpers.js: `escapeSingleQuotes`, `writeConcatFile` (:10-49), `addCoverAndMetadataToFile` (:302-394), `mergeAudioFiles` (:447-520).
 // fluent-ffmpeg is not ported: each argument list is the one legacy's fluent command builds (`_getArguments()`), pinned by tests.
-import { rm, writeFile } from 'node:fs/promises'
+import { rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { logger } from '../lib/logger'
 import { extractError, type FfmpegResult, type FfmpegRunner, type FfmpegRunOptions } from '../media/ffmpeg'
@@ -158,7 +158,13 @@ export async function embedFile(runner: FfmpegRunner, input: EmbedInput, duratio
     await replaceOriginal(tempFilePath, input.audioFilePath)
   } catch (error) {
     logger.error(`[ffmpegHelpers] Failed to move temp file to audio file path: "${tempFilePath}" -> "${input.audioFilePath}"`, error)
-    await removeTemp(tempFilePath)
+    // Some network mounts remove the target before they rename: without the original the temp file is the only copy.
+    const originalExists = await stat(input.audioFilePath).then(
+      () => true,
+      () => false
+    )
+    if (originalExists) await removeTemp(tempFilePath)
+    else logger.error(`[ffmpegHelpers] "${input.audioFilePath}" cannot be read, its audio is kept in "${tempFilePath}"`)
     throw error
   }
 }

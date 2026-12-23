@@ -43,4 +43,45 @@ describe('placeBackup', () => {
     }
     expect(readdirSync(dir)).toEqual(['src'])
   })
+
+  // A network mount can remove the file and lose the answer: the backup is then the only copy.
+  test.each(['ENOENT', 'EIO'])('a source that is gone although its removal reports %s: the backup stays', async (code) => {
+    const rm = fsPromises.rm
+    const spy = spyOn(fsPromises, 'rm').mockImplementation(async (path, options) => {
+      await rm(path, options)
+      if (path === join(dir, 'src')) throw Object.assign(new Error(code), { code })
+    })
+    try {
+      expect(await placeBackup(join(dir, 'src'), join(dir, '01.mp3'))).toBe(join(dir, '01.mp3'))
+    } finally {
+      spy.mockRestore()
+    }
+    expect(readdirSync(dir)).toEqual(['01.mp3'])
+    expect(readFileSync(join(dir, '01.mp3'), 'utf8')).toBe('track')
+  })
+
+  test.each(['cannot be looked at', 'is another file by now'])('the removal fails and the source %s: the backup stays', async (state) => {
+    const src = join(dir, 'src')
+    const { lstat, rm } = fsPromises
+    const spies = [
+      spyOn(fsPromises, 'rm').mockImplementation(async (path, options) => {
+        if (path !== src) return rm(path, options)
+        if (state === 'is another file by now') {
+          await rm(path)
+          writeFileSync(src, 'new')
+        }
+        throw Object.assign(new Error('EIO'), { code: 'EIO' })
+      }),
+      spyOn(fsPromises, 'lstat').mockImplementation((async (path: string, options: undefined) => {
+        if (path === src && state === 'cannot be looked at') throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        return lstat(path, options)
+      }) as never)
+    ]
+    try {
+      expect(await placeBackup(src, join(dir, '01.mp3'))).toBe(join(dir, '01.mp3'))
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+    expect(readFileSync(join(dir, '01.mp3'), 'utf8')).toBe('track')
+  })
 })
