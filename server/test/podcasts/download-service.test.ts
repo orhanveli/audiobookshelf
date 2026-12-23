@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test'
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { logger } from '../../src/lib/logger'
@@ -21,6 +21,7 @@ beforeAll(() => {
       const { pathname } = new URL(req.url)
       requests.push(pathname)
       if (pathname === '/404.mp3') return new Response('gone', { status: 404 })
+      if (pathname === '/silent.mp3') return new Promise<Response>(() => {}) // never answers
       const again = requests.filter((r) => r === pathname).length > 1
       if (pathname === '/endless.mp3' || (pathname === '/then-endless.mp3' && again)) return new Response(new ReadableStream({ start: (c) => c.enqueue(new Uint8Array(10)) }))
       return new Response('episode bytes')
@@ -31,19 +32,25 @@ afterAll(() => feed.stop(true))
 
 const log = {} as Record<'debug' | 'info' | 'warn' | 'error', Mock<(...args: unknown[]) => void>>
 const services: PodcastDownloadService[] = []
+const folders: string[] = []
 beforeEach(() => {
   requests.length = 0
   for (const level of ['debug', 'info', 'warn', 'error'] as const) log[level] = spyOn(logger, level).mockImplementation(() => {}) as never
 })
 afterEach(async () => {
   for (const service of services.splice(0)) await service.stop()
+  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true })
   for (const spy of Object.values(log)) spy.mockRestore()
 })
 const lines = (level: keyof typeof log) => log[level].mock.calls.map((c) => c[0])
 
 const url = (path: string) => `http://127.0.0.1:${feed.port}${path}`
 const episode = (path: string, title = path) => rssEpisode({ title, enclosure: { url: url(path), type: 'audio/mpeg', length: '13' } })
-const tempItem = async (overrides: Partial<LibraryItemExpanded> = {}) => ({ ...podcastItem({}, await mkdtemp(join(tmpdir(), 'abs-pd2-'))), ...overrides })
+const tempItem = async (overrides: Partial<LibraryItemExpanded> = {}) => {
+  const folder = await mkdtemp(join(tmpdir(), 'abs-pd2-'))
+  folders.push(folder)
+  return { ...podcastItem({}, folder), ...overrides }
+}
 
 async function until(condition: () => boolean): Promise<void> {
   const deadline = Date.now() + 3000
@@ -97,6 +104,7 @@ function setup(script: { runs?: Run[]; added?: (boolean | Error | Promise<boolea
   const emits = () => calls.filter((c) => c.port === 'realtime').map((c) => c.args as [string, Record<string, unknown>])
   return {
     service,
+    ports,
     calls,
     runs,
     adds,
@@ -300,6 +308,19 @@ describe('download', () => {
     expect(log.error.mock.calls).toEqual([['[PodcastManager] Podcast Episode download failed', boom]])
     expect(t.emitted('episode_download_finished')).toMatchObject([{ failed: true }, { failed: false }])
   })
+
+  test('a throw while reporting is logged and does not block the queue', async () => {
+    const boom = new Error('boom')
+    const t = setup()
+    const removeIgnoreDir = spyOn(t.ports.watcher, 'removeIgnoreDir').mockImplementationOnce(() => {
+      throw boom
+    })
+    t.service.downloadEpisodes(await tempItem(), [episode('/1.mp3', 'One'), episode('/2.mp3', 'Two')])
+    await until(() => removeIgnoreDir.mock.calls.length === 2)
+    await t.idle()
+    expect(log.error.mock.calls).toEqual([['[PodcastManager] Podcast Episode download failed', boom]])
+    expect(t.emitted('episode_download_finished')).toMatchObject([{ episodeDisplayTitle: 'One' }, { episodeDisplayTitle: 'Two', failed: false }])
+  })
 })
 
 describe('stop', () => {
@@ -327,6 +348,14 @@ describe('stop', () => {
     t.service.downloadEpisodes(item, [episode('/3.mp3')])
     expect(t.calls).toHaveLength(calls)
     expect(t.service.currentDownload()).toBeNull()
+  })
+
+  test('aborts a request that is still waiting for its response', async () => {
+    const t = setup()
+    t.service.downloadEpisodes(await tempItem(), [episode('/silent.mp3'), episode('/2.mp3')])
+    await until(() => requests.length === 1)
+    await expectQuietStop(t)
+    expect(t.runs).toEqual([]) // ffmpeg never ran
   })
 
   test('aborts the untagged retry, the partial file stays', async () => {

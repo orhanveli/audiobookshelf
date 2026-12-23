@@ -136,22 +136,26 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     })
     if (this.stopped) return
 
-    if (success) {
-      logger.info(`[PodcastManager] Successfully downloaded podcast episode "${dl.episodeTitle}"`)
-      task.setFinished()
-    } else {
-      task.setFailed({ text: 'Failed', key: 'MessageTaskFailed' })
-    }
-    dl.setFinished(success)
+    try {
+      if (success) {
+        logger.info(`[PodcastManager] Successfully downloaded podcast episode "${dl.episodeTitle}"`)
+        task.setFinished()
+      } else {
+        task.setFailed({ text: 'Failed', key: 'MessageTaskFailed' })
+      }
+      dl.setFinished(success)
 
-    const { realtime, tasks, watcher } = this.ctx.ports()
-    tasks.taskFinished(task)
-    realtime.emitter('episode_download_finished', dl.toJSONForClient())
-    watcher.removeIgnoreDir(dl.libraryItem.path!)
-    watcher.unignoreDownloadingPath(dl.targetPath)
-    this.current = null
-    const next = this.queue.shift()
-    if (next) this.startDownload(next)
+      const { realtime, tasks, watcher } = this.ctx.ports()
+      tasks.taskFinished(task)
+      realtime.emitter('episode_download_finished', dl.toJSONForClient())
+      watcher.removeIgnoreDir(dl.libraryItem.path!)
+      watcher.unignoreDownloadingPath(dl.targetPath)
+    } finally {
+      // Also after a throw, which would otherwise block the queue for good
+      this.current = null
+      const next = this.queue.shift()
+      if (next) this.startDownload(next)
+    }
   }
 
   /** Downloads and adds the episode: tagged by ffmpeg first, then untagged unless the request itself failed. */
