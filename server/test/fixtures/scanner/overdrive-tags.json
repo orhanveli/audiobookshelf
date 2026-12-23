@@ -1,0 +1,14 @@
+[
+  {
+    "duration": 1200.5,
+    "metaTags": {
+      "tagOverdriveMediaMarker": "<Markers><Marker><Name>Chapter 1</Name><Time>0:00.000</Time></Marker><Marker><Name>Chapter 1 (continued)</Name><Time>5:00.000</Time></Marker><Marker><Name>Chapter 2</Name><Time>15:51.250</Time></Marker><Marker><Name>Chapter 2 (1)</Name><Time>16:00.000</Time></Marker></Markers>"
+    }
+  },
+  {
+    "duration": 4000,
+    "metaTags": {
+      "tagOverdriveMediaMarker": "<Markers><Marker><Name>Chapter 3:  </Name><Time>0:00.000</Time></Marker><Marker><Name>Chapter 4</Name><Time>1:02:03.500</Time></Marker></Markers>"
+    }
+  }
+]
