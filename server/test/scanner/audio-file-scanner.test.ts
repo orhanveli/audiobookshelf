@@ -278,7 +278,7 @@ describe('oracle: getBookChaptersFromAudioFiles', () => {
     ['one file with chapters', [audioFile('a.mp3', { chapters: chapters('A', 'B') })], 2],
     ['the same chapters in every file', [audioFile('a.mp3', { chapters: chapters('A', 'B') }), audioFile('b.mp3', { chapters: chapters('A', 'B') })], 2],
     ['the same chapters in the first two files only', [audioFile('a.mp3', { chapters: chapters('A') }), audioFile('b.mp3', { chapters: chapters('A') }), audioFile('c.mp3', { chapters: chapters('C') })], 1],
-    ['different chapters', [audioFile('a.mp3', { chapters: chapters('A', 'B') }), audioFile('b.mp3', { chapters: chapters('C', 'D') }), audioFile('c.mp3')], 4],
+    ['different chapters', [audioFile('a.mp3', { chapters: chapters('A', 'B') }), audioFile('b.mp3', { chapters: chapters('C', 'D') })], 4],
     ['a chapter with no duration is skipped', [audioFile('a.mp3', { chapters: chapters('A', 'B') }), audioFile('b.mp3', { chapters: [{ id: 0, start: 0, end: 0.05, title: 'B' }, { id: 1, start: 0.05, end: 9, title: 'C' }] })], 3],
     ['a file with no duration', [audioFile('a.mp3', { chapters: chapters('A') }), audioFile('b.mp3', { chapters: chapters('B'), duration: 0 }), audioFile('c.mp3', { chapters: chapters('C') })], 2],
     ['file names as titles', [titled('01 One.mp3'), titled('02 Two.mp3', 'Two')], 2],
@@ -298,6 +298,23 @@ describe('oracle: getBookChaptersFromAudioFiles', () => {
     expect(titlesOf(legacy, files)).toEqual(['01', '02'])
     expect(titlesOf(scanner, files)).toEqual(['Folder Title', 'Two'])
     expect(titlesOf(scanner, [titled('01.mp3', 'Folder Title'), titled('02.mp3', 'Folder Title')])).toEqual(['01', '02'])
+  })
+
+  // Difference (porting/scanner.md, upstream #5847): legacy looks for embedded chapters in the first file only, and leaves a gap for a later file without any.
+  test('files with and without embedded chapters: one chapter for each file without', () => {
+    const run = (side: typeof scanner | LegacyScanner, files: AudioFileObject[]) => logged((log) => side.getBookChaptersFromAudioFiles(structuredClone(files), log)).result.map((c) => [c.id, c.start, c.end, c.title])
+    const intro = titled('00 Intro.mp3', 'Intro', 3)
+    const middle = audioFile('01.mp3', { chapters: chapters('A', 'B'), metaTags: { tagTitle: 'One' } })
+    const outro = titled('02 Outro.mp3', 'Outro', 2)
+
+    expect(run(legacy, [intro, middle, outro]).map((c) => c[3])).toEqual(['Intro', 'One', 'Outro'])
+    expect(run(scanner, [intro, middle, outro])).toEqual([[0, 0, 3, 'Intro'], [1, 3, 8, 'A'], [2, 8, 13, 'B'], [3, 13, 15, 'Outro']])
+    expect(run(legacy, [middle, outro])).toEqual([[0, 0, 5, 'A'], [1, 5, 10, 'B']])
+    expect(run(scanner, [middle, outro])).toEqual([[0, 0, 5, 'A'], [1, 5, 10, 'B'], [2, 10, 12, 'Outro']])
+    // Titles follow the same rule as when no file has chapters: by file name unless every file has its own title tag.
+    expect(run(scanner, [titled('00 Intro.mp3'), middle])[0]).toEqual([0, 0, 10, '00 Intro'])
+    // A file without a duration has no place in the book.
+    expect(run(scanner, [titled('00.mp3', 'Zero', 0), middle, outro]).map((c) => c[3])).toEqual(['A', 'B', 'Outro'])
   })
 
   test('OverDrive markers win over embedded chapters', () => {
