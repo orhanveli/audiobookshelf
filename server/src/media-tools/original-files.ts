@@ -95,6 +95,27 @@ export async function copyBackup(src: string, path: string, logPrefix: string): 
   }
 }
 
+const PARTIAL_BACKUP = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.partial$/
+
+/** Startup: removes what a crash or a shutdown left of `copyBackup`, by its exact name, directly in the item folders of `itemsCachePath`. Never rejects. */
+export async function removePartialBackups(itemsCachePath: string): Promise<void> {
+  const list = (path: string) =>
+    readdir(path, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') logger.error(`[original-files] Failed to read "${path}"`, error)
+      return []
+    })
+  for (const folder of await list(itemsCachePath)) {
+    if (!folder.isDirectory()) continue // also false for a symlink
+    const folderPath = join(itemsCachePath, folder.name)
+    for (const entry of await list(folderPath)) {
+      if (!entry.isFile() || !PARTIAL_BACKUP.test(entry.name)) continue
+      const path = join(folderPath, entry.name)
+      logger.info(`[original-files] Removing unfinished backup "${path}"`)
+      await rm(path, { force: true }).catch((error) => logger.error(`[original-files] Failed to remove "${path}"`, error))
+    }
+  }
+}
+
 /** Renames `file` over `target` with `target`'s owner and mode, as far as the mount and the user allow. */
 async function takePlaceOf(target: string, file: string): Promise<void> {
   const [old, own] = await Promise.all([stat(target), stat(file)])

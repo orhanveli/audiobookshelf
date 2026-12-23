@@ -66,7 +66,7 @@ test('createPorts answers the SocketService as realtime, the TaskService as task
   expect(deps.ports).toBe(ports)
 })
 
-test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService, watcher and cron with their ports, streams with the orphan clean-up and every other slot with idleService', async () => {
+test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService, watcher and cron with their ports, streams with the orphan clean-up, mediaTools with the stop of its services and every other slot with idleService', async () => {
   const { deps, created } = await composeObserved()
   const { background, ports, sockets } = created!
   expect(background.binaries).toBeInstanceOf(FfmpegRunner)
@@ -77,8 +77,12 @@ test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketS
   spies.push(orphans)
   await background.streams.start()
   expect(orphans).toHaveBeenCalledTimes(1)
-  const idle = ['backups', 'scan', 'downloads', 'mediaTools', 'notifications'] as const
-  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', 'watcher', 'cron', 'streams', ...idle].sort())
+  const stops = [spyOn(ports.mediaTools as MediaToolsService, 'stop'), spyOn(ports.transcode as TranscodeService, 'stop')]
+  spies.push(...stops)
+  await background.mediaTools.stop()
+  for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1)
+  const idle = ['backups', 'scan', 'downloads', 'notifications'] as const
+  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', 'watcher', 'cron', 'streams', 'mediaTools', ...idle].sort())
   for (const slot of idle) expect(background[slot]).toBe(idleService)
   expect(deps.background).toBe(background)
   expect<unknown>(deps.media).toBe(background.binaries)

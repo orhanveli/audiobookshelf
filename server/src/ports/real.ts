@@ -46,7 +46,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // email: BN replaces
   }
   const background: BackgroundServices = {
-    streams: { start: () => transcode.removeOrphanStreams(), stop: idleService.stop },
+    streams: { start: () => Promise.all([transcode.removeOrphanStreams(), mediaTools.removePartialBackups()]).then(() => {}), stop: idleService.stop },
     // streams: MT replaces
     binaries,
     // binaries: SH3
@@ -62,7 +62,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // scan: SC replaces
     downloads: idleService,
     // downloads: PD replaces
-    mediaTools: idleService,
+    mediaTools: { start: idleService.start, stop: () => Promise.all([mediaTools.stop(), transcode.stop()]).then(() => {}) },
     // mediaTools: MT replaces
     notifications: idleService
     // notifications: BN replaces

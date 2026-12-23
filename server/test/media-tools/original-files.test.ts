@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { placeBackup } from '../../src/media-tools/original-files'
+import { placeBackup, removePartialBackups } from '../../src/media-tools/original-files'
 
 let dir: string
 beforeEach(() => {
@@ -83,5 +83,45 @@ describe('placeBackup', () => {
       for (const spy of spies) spy.mockRestore()
     }
     expect(readFileSync(join(dir, '01.mp3'), 'utf8')).toBe('track')
+  })
+})
+
+describe('removePartialBackups', () => {
+  test('removes <uuid>.partial files directly in an item cache folder, nothing with a similar name or in another place', async () => {
+    const id = crypto.randomUUID()
+    const [items, item, other] = [join(dir, 'items'), join(dir, 'items', 'item-1'), join(dir, 'items', 'item-2')]
+    mkdirSync(join(item, 'sub'), { recursive: true })
+    mkdirSync(join(dir, 'elsewhere'))
+    mkdirSync(join(item, `${crypto.randomUUID()}.partial`)) // a folder
+    mkdirSync(other)
+    const kept = [`${id}.partial.mp3`, `x${id}.partial`, `${id}.partial `, `${id}.PARTIAL`, `${id}`, `${id.slice(1)}.partial`, '01.partial', '.partial', '01.mp3', join('sub', `${id}.partial`)]
+    for (const name of kept) writeFileSync(join(item, name), 'kept')
+    writeFileSync(join(items, `${id}.partial`), 'not in an item folder')
+    writeFileSync(join(dir, 'elsewhere', `${id}.partial`), 'behind a link')
+    symlinkSync(join(dir, 'elsewhere'), join(items, 'link'))
+    symlinkSync(join(dir, 'src'), join(item, `${crypto.randomUUID()}.partial`))
+    const before = readdirSync(dir, { recursive: true }).sort()
+
+    for (const folder of [item, item, other]) writeFileSync(join(folder, `${crypto.randomUUID()}.partial`), 'half')
+    await removePartialBackups(items)
+    expect(readdirSync(dir, { recursive: true }).sort()).toEqual(before)
+  })
+
+  test('no item cache yet: nothing to do; a file that cannot be removed does not stop the others or the start', async () => {
+    await removePartialBackups(join(dir, 'missing'))
+    mkdirSync(join(dir, 'items', 'item-1'), { recursive: true })
+    const paths = [1, 2].map(() => join(dir, 'items', 'item-1', `${crypto.randomUUID()}.partial`)).sort()
+    for (const path of paths) writeFileSync(path, 'half')
+    const rm = fsPromises.rm
+    const spy = spyOn(fsPromises, 'rm').mockImplementationOnce(() => Promise.reject(new Error('EACCES'))).mockImplementation(rm)
+    const error = spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await removePartialBackups(join(dir, 'items'))
+      expect(error).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+      error.mockRestore()
+    }
+    expect(readdirSync(join(dir, 'items', 'item-1'))).toHaveLength(1)
   })
 })

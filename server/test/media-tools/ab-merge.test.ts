@@ -677,7 +677,7 @@ describe('AbMerge', () => {
 
   test('stop aborts a running merge, resolves within 2 s, emits nothing after', async () => {
     const { runner, running } = hangingRunner()
-    const { merge, item, calls, itemCachePath } = await setup(runner)
+    const { merge, item, calls, itemCachePath, libraryItemDir } = await setup(runner)
     await merge.startAudiobookMerge('user-1', item, {})
     await running
     const before = calls.length
@@ -686,17 +686,62 @@ describe('AbMerge', () => {
     expect(Date.now() - startedAt).toBeLessThan(2000)
     await Bun.sleep(50)
     expect(calls.slice(before)).toEqual([])
-    expect(readdirSync(itemCachePath)).toContain('ffmetadata.txt') // stop removes no output
+    expect(readdirSync(itemCachePath)).toEqual([]) // half a merged file would look like a backup
+    expect(readdirSync(libraryItemDir).sort()).toEqual(['01.mp3', '02.mp3'])
+    await merge.startAudiobookMerge('user-1', item, {})
+    expect(calls.slice(before)).toEqual([]) // refused
+  })
+
+  /** Runs an encode that is stopped in its `method` call on `source`; the stop must not end before that step has. */
+  async function stopDuring(context: Awaited<ReturnType<typeof setup>>, method: 'copyFile' | 'link', source: string) {
+    const { merge, item, calls } = context
+    const original = fsPromises[method] as (from: string, to: string) => Promise<void>
+    let stopped: Promise<void> | undefined
+    let done = false
+    const spy = spyOn(fsPromises, method).mockImplementation((async (from: string, to: string) => {
+      if (from !== source) return original(from, to)
+      stopped = merge.stop()
+      await Bun.sleep(50)
+      await original(from, to)
+      done = true
+    }) as never)
+    try {
+      await merge.startAudiobookMerge('user-1', item, {})
+      await until(() => stopped !== undefined)
+      const before = calls.length
+      await stopped
+      expect(done).toBe(true)
+      await Bun.sleep(50)
+      expect(calls.slice(before)).toEqual([])
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  test('stop while the files are being moved: the m4b takes its place before stop resolves', async () => {
+    const context = await setup(realRunner, ['01.mp3', '02.mp3', '03.mp3'])
+    await stopDuring(context, 'link', join(context.libraryItemDir, '02.mp3'))
+    expect(readdirSync(context.libraryItemDir)).toEqual([basename(context.target)])
+    expect(await durationOf(context.target)).toBeCloseTo(6, 0)
+    expect(readdirSync(context.itemCachePath).sort()).toEqual(['01.mp3', '02.mp3', '03.mp3'])
+  })
+
+  test('stop while the first backup is copied: no file has left the library yet, so none does', async () => {
+    const context = await setup()
+    await stopDuring(context, 'copyFile', join(context.libraryItemDir, '01.mp3'))
+    expect(readdirSync(context.libraryItemDir).sort()).toEqual(['01.mp3', '02.mp3'])
+    expect(['01.mp3', '02.mp3'].map((name) => trackIn(join(context.libraryItemDir, name)))).toEqual([0, 1])
+    expect(readdirSync(context.itemCachePath)).toEqual(['01.mp3'])
   })
 
   test('stop while the encode is being set up: no ffmpeg run, nothing emitted', async () => {
-    const { merge, item, calls } = await setup()
+    const { merge, item, calls, itemCachePath } = await setup()
     const ffmpeg = spyOn(realRunner, 'ffmpeg')
     try {
       await merge.startAudiobookMerge('user-1', item, {})
       const before = calls.length
       await merge.stop()
-      await Bun.sleep(100)
+      expect(readdirSync(itemCachePath)).toEqual([]) // stop waits for the set-up
       expect(ffmpeg).not.toHaveBeenCalled()
       expect(calls.slice(before)).toEqual([])
     } finally {

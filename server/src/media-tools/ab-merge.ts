@@ -62,6 +62,8 @@ function backupPathOf(file: string, { itemCachePath, targetFilename }: MergeData
 
 export class AbMerge {
   private pending: PendingMerge[] = []
+  /** Every encode until its last file step, for `stop()`. */
+  private readonly runs = new Set<Promise<void>>()
   private stopped = false
 
   constructor(private readonly ctx: PortContext) {}
@@ -80,6 +82,7 @@ export class AbMerge {
 
   /** Resolves once the merge has started, as legacy. `options` is the request's query, validated in `runAudiobookMerge`. */
   async startAudiobookMerge(userId: string, item: LibraryItemExpanded, options: Record<string, unknown>): Promise<void> {
+    if (this.stopped) return
     const media = item.media as BookExpanded
     const data = this.taskData(userId, item, options)
     let cacheError: unknown = null
@@ -98,14 +101,20 @@ export class AbMerge {
       return this.removeTask(task, false) // the temp file is not this task's
     }
 
-    void this.runAudiobookMerge(item, task, data).catch((error) => logger.error(`[AbMergeManager] Task ${task.id} failed`, error))
+    const run = this.runAudiobookMerge(item, task, data)
+      .catch((error) => logger.error(`[AbMergeManager] Task ${task.id} failed`, error))
+      .finally(() => this.runs.delete(run))
+    this.runs.add(run)
   }
 
-  /** Shutdown: kills the running ffmpeg and waits for it; from here on nothing is emitted and only an embed's unfinished file is removed. */
+  /**
+   * Shutdown: refuses new encodes and kills the running ffmpeg; the temp files go, as on a cancel. Files that are being moved are moved to the
+   * end (`MediaToolsService.stop` limits the wait). Nothing is emitted from here on.
+   */
   async stop(): Promise<void> {
     this.stopped = true
     for (const { controller } of this.pending) controller.abort()
-    await Promise.allSettled(this.pending.map((p) => p.ffmpeg))
+    await Promise.all(this.runs)
   }
 
   /** Legacy `taskData`, keys in legacy order (sent to the clients with the task). */
@@ -150,7 +159,7 @@ export class AbMerge {
       return this.removeTask(task, true)
     }
 
-    if (this.stopped) return
+    if (this.stopped) return this.removeTask(task, true)
     const pending: PendingMerge = { task, controller: new AbortController(), ffmpeg: null }
     this.pending.push(pending)
 
@@ -174,6 +183,7 @@ export class AbMerge {
     } catch (error) {
       if ((error as Error).message === 'FFMPEG_CANCELED') {
         logger.info(`[AbMergeManager] Task cancelled ${task.id}`)
+        if (this.pending.includes(pending)) await this.removeTask(task, true) // by `stop()`; `cancelEncode` removes the task itself
         return
       }
       logger.error(`[AbMergeManager] mergeAudioFiles failed`, error)
@@ -195,6 +205,7 @@ export class AbMerge {
     } catch (error) {
       if ((error as Error).message === 'FFMPEG_CANCELED') {
         logger.info(`[AbMergeManager] Task cancelled ${task.id}`)
+        if (this.pending.includes(pending)) await this.removeTask(task, true) // by `stop()`; `cancelEncode` removes the task itself
         return
       }
       logger.error(`[AbMergeManager] Failed to embed metadata in file "${data.tempFilepath}"`)
@@ -219,6 +230,8 @@ export class AbMerge {
         task.setFailed({ text: `Failed to backup audio file "${filename}"`, key: 'MessageTaskFailedToBackupAudioFile', subs: [filename] })
         return this.removeTask(task, true)
       }
+      // Nothing has left the library yet, and the rest can take longer than a shutdown may.
+      if (index === 0 && this.stopped) return this.removeTask(task, true)
     }
 
     // Move m4b to target, preserving the original track's permissions
@@ -256,7 +269,6 @@ export class AbMerge {
   }
 
   private async removeTask(task: TaskHandle, removeTempFilepath: boolean): Promise<void> {
-    if (this.stopped) return
     logger.info('[AbMergeManager] Removing task ' + task.id)
 
     const pending = this.pending.find((p) => p.task.id === task.id)
@@ -276,7 +288,7 @@ export class AbMerge {
       await this.removeFile(task.data.ffmetadataPath as string, 'ffmetadata file')
     }
 
-    this.ctx.ports().tasks.taskFinished(task)
+    if (!this.stopped) this.ctx.ports().tasks.taskFinished(task)
   }
 
   private async removeFile(path: string, label: string): Promise<void> {
