@@ -17,6 +17,7 @@ import type { AuthedUser } from '../../src/services/tokens'
 import { useTempDir } from '../auth/helpers'
 import { loadFixtureItem } from '../helpers/fixture-items'
 import { recordingPorts } from '../helpers/recording-ports'
+import { until } from '../helpers/until'
 
 setDefaultTimeout(30_000) // the first run of a cold ffmpeg binary can take longer than Bun's 5 s
 
@@ -45,14 +46,6 @@ function hangingRunner() {
 const trackIn = (path: string) => Number(readFileSync(path).toString('latin1').at(-1))
 
 const durationOf = async (path: string) => Number(((await rawProbe(realRunner, path)) as { format: { duration: string } }).format.duration)
-
-async function until(done: () => boolean): Promise<void> {
-  const deadline = Date.now() + 20_000
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error('condition not met within 20 s')
-    await Bun.sleep(5)
-  }
-}
 
 describe('AbMerge', () => {
   useTempDir()

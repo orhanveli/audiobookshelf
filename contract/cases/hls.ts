@@ -1,7 +1,7 @@
 import type { ContractCase } from '../src/types'
 
-// `/hls` has no auth (legacy mounts HlsRouter without it). Without Plan 3's transcode port no stream is ever open, so every
-// request is the stream-lookup 404, whatever the file; the live-stream cases are in p3-media-tools-playback.ts.
+// `/hls` has no auth (legacy mounts HlsRouter without it). These cases name an unknown stream, so every request is the
+// stream-lookup 404, whatever the file; the live-stream cases are in p3-media-tools-playback.ts.
 const unknown = '00000000-0000-4000-8000-000000000000'
 
 export const cases: ContractCase[] = [

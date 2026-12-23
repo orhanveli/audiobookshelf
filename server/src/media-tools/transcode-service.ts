@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { logger } from '../lib/logger'
 import type { OpenPlaybackSession, StreamHandle, TranscodePort } from '../ports'
 import type { PortContext } from '../ports/context'
+import { deviceDescription } from '../services/playback/devices'
 import { Stream } from './stream'
 
 // Legacy tests the same pattern unanchored.
@@ -26,6 +27,7 @@ export class TranscodeService implements TranscodePort {
     const stream = new Stream(this.ctx, session, item, this.streamsPath, startTime)
     this.streams.set(stream.id, stream)
     stream.onClosed = () => {
+      logger.debug(`[PlaybackSessionManager] Stream closed for session "${session.id}" (Device: ${deviceDescription(session.deviceInfo)})`)
       session.stream = null
       this.streams.delete(stream.id)
     }

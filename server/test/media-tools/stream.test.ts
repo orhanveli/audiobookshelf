@@ -13,6 +13,7 @@ import { newPlaybackSession } from '../../src/services/playback/sessions'
 import { logs, useTempDir } from '../auth/helpers'
 import { asJson, loadFixtureItem } from '../helpers/fixture-items'
 import { recordingPorts } from '../helpers/recording-ports'
+import { until } from '../helpers/until'
 
 setDefaultTimeout(30_000) // the first run of a cold ffmpeg binary can take longer than Bun's 5 s
 
@@ -47,14 +48,6 @@ function fakeRunner(onSpawn: (child: { args: string[]; exit(result: Exit): void 
       })
   } as unknown as FfmpegRunner
   return { runner, children, live: () => children.filter((c) => c.live).length, maxLive: () => maxLive }
-}
-
-async function until(done: () => boolean): Promise<void> {
-  const deadline = Date.now() + 20_000
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error('condition not met within 20 s')
-    await Bun.sleep(5)
-  }
 }
 
 describe('Stream', () => {
@@ -301,6 +294,25 @@ describe('Stream', () => {
       await stream.reset(1)
       expect([fake.children.length, names().length]).toEqual([1, 2])
     })
+  })
+
+  test('stop in the 500 ms pause after a reset clears the pause: no loop starts', async () => {
+    const { stream, fake } = await running({ duration: 1200 })
+    await stream.reset(300)
+    await until(() => fake.children.length === 2)
+    await stream.stop()
+    await Bun.sleep(700)
+    expect(fake.live()).toBe(0)
+    expect(logs.info.mock.calls.map((c) => c[1])).not.toContain('[STREAM] Clearing isResetting')
+  })
+
+  test('a child that does not exit is logged, and stop still ends', async () => {
+    let spawned = false
+    const { stream } = await setup({ ffmpeg: () => ((spawned = true), new Promise(() => {})) } as unknown as FfmpegRunner)
+    void stream.start()
+    await until(() => spawned)
+    await stream.stop()
+    expect(logs.error.mock.calls.map((c) => c[1])).toEqual(['[STREAM] Transcode never closed...'])
   })
 
   test('stop kills the real child, emits nothing, clears the timers and keeps the folder', async () => {

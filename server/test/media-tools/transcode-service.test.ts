@@ -1,6 +1,7 @@
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { logger } from '../../src/lib/logger'
 import type { FfmpegResult, FfmpegRunner, FfmpegRunOptions } from '../../src/media/ffmpeg'
 import { TranscodeService } from '../../src/media-tools/transcode-service'
 import type { OpenPlaybackSession } from '../../src/ports'
@@ -9,16 +10,9 @@ import { newPlaybackSession } from '../../src/services/playback/sessions'
 import { BASE, login, makeApp, post, useTempDir } from '../auth/helpers'
 import { fixtureItemIds, loadFixtureItem } from '../helpers/fixture-items'
 import { recordingPorts } from '../helpers/recording-ports'
+import { until } from '../helpers/until'
 
 setDefaultTimeout(30_000)
-
-async function until(done: () => boolean): Promise<void> {
-  const deadline = Date.now() + 20_000
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error('condition not met within 20 s')
-    await Bun.sleep(5)
-  }
-}
 
 describe('TranscodeService', () => {
   useTempDir()
@@ -54,8 +48,11 @@ describe('TranscodeService', () => {
     expect(service.getStream(session.id)).toBe(stream)
     await until(() => live() === 1)
 
+    const debug = spyOn(logger, 'debug')
     await service.closeStream('unknown')
     await service.closeStream(session.id)
+    expect(debug.mock.calls.flat()).toContain(`[PlaybackSessionManager] Stream closed for session "${session.id}" (Device: null null / null)`)
+    debug.mockRestore()
     expect([service.getStream(session.id), session.stream, live(), existsSync(join(streamsPath, session.id))]).toEqual([null, null, 0, false])
     expect(events()).toEqual(['stream_progress', 'stream_closed'])
   })
@@ -63,11 +60,10 @@ describe('TranscodeService', () => {
   test('openStream rejects, and leaves nothing behind, when the item is gone or the playlist cannot be written', async () => {
     const { service, newSession, streamsPath, events } = await setup()
     await expect(service.openStream({ ...newSession(), libraryItemId: crypto.randomUUID() }, 0)).rejects.toThrow('not found')
-    mkdirSync(dirname(streamsPath), { recursive: true })
-    writeFileSync(streamsPath, 'a file')
     const session = newSession()
+    mkdirSync(join(streamsPath, session.id, 'output.m3u8'), { recursive: true }) // a folder in the playlist's place
     await expect(service.openStream(session, 0)).rejects.toThrow()
-    expect([service.getStream(session.id), events()]).toEqual([null, []])
+    expect([service.getStream(session.id), events(), readdirSync(streamsPath)]).toEqual([null, [], []])
   })
 
   test('stop ends every open stream without events and keeps their folders; no stream opens afterwards', async () => {

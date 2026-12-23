@@ -169,7 +169,7 @@ export class Stream implements StreamHandle {
       return
     }
     this.isResetting = true
-    if (!(await this.killTranscode(KILL_TIMEOUT_MS))) logger.error('[STREAM] Transcode never closed...')
+    await this.killTranscode(KILL_TIMEOUT_MS)
     if (this.ended) return
 
     this.isTranscodeComplete = false
@@ -207,17 +207,17 @@ export class Stream implements StreamHandle {
     this.onClosed?.()
   }
 
-  /** Stops the check loop, kills the child and waits for its exit. False when it is still there after `timeoutMs`. */
-  private async killTranscode(timeoutMs: number): Promise<boolean> {
+  /** Stops the check loop, kills the child and waits for its exit, at most `timeoutMs`. */
+  private async killTranscode(timeoutMs: number): Promise<void> {
     clearInterval(this.loop)
-    if (!this.transcode) return true
+    if (!this.transcode) return
     const { controller, done } = this.transcode
     controller.abort()
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), timeoutMs)))
     const exited = await Promise.race([done.then(() => true), timeout])
     clearTimeout(timer)
-    return exited
+    if (!exited) logger.error('[STREAM] Transcode never closed...')
   }
 
   /** Resolves null when ffmpeg finished, `'killed'` when this server ended it, else legacy's error text. */
