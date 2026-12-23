@@ -20,6 +20,8 @@ import type { AuthedUser } from '../services/tokens'
 import type { PodcastItem } from '../services/podcasts/check-new'
 import { downloadFile, downloadPodcastEpisode, type DownloadNet } from './download-episode'
 import { PodcastEpisodeDownload } from './episode-download'
+import { importPodcastsFromFeedUrls } from './opml-import'
+import { untilAborted } from './until-aborted'
 
 // Of the 10 s all services share (`SHUTDOWN_TIMEOUT_MS`): the partial file's removal, and all of `stop()`.
 const REMOVE_ON_STOP_MS = 2000
@@ -76,8 +78,8 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
   /** The running download's chain, which `stop()` awaits. */
   private running: Promise<void> = Promise.resolve()
   private readonly abort = new AbortController()
-  /** The running episode checks, which `stop()` awaits; none of them rejects. */
-  private readonly checks = new Set<Promise<void>>()
+  /** The running episode checks and OPML imports, which `stop()` awaits; none of them rejects. */
+  private readonly background = new Set<Promise<void>>()
   /** Failed episode checks in a row, by library item id (legacy `failedCheckMap`). */
   private readonly failedChecks = new Map<string, number>()
 
@@ -96,28 +98,20 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
   }
 
   /**
-   * Aborts the running download (fetch and ffmpeg) and removes its partial file, drops the queue, starts and emits nothing more. Waits
-   * for the running download and episode checks to end, but not for storage that hangs.
+   * Aborts the running download (fetch and ffmpeg) and removes its partial file, drops the queue, starts and emits nothing more but
+   * the finished task of a running OPML import. Waits for the running download, episode checks and imports to end, but not for storage that hangs.
    */
   async stop(): Promise<void> {
     this.queue = []
     this.abort.abort()
-    await Promise.race([Promise.all([this.running, ...this.checks]), Bun.sleep(STOP_MS)])
+    await Promise.race([Promise.all([this.running, ...this.background]), Bun.sleep(STOP_MS)])
     this.current = null
   }
 
-  /** What `work` answers, or null as soon as the service stops. Work left behind may not write or emit: check `stopped` after this. */
-  private async untilStopped<T>(work: Promise<T>): Promise<T | null> {
-    const { signal } = this.abort
-    const { promise: aborted, resolve } = Promise.withResolvers<null>()
-    const onAbort = () => resolve(null)
-    signal.addEventListener('abort', onAbort, { once: true })
-    if (signal.aborted) onAbort()
-    try {
-      return await Promise.race([work, aborted])
-    } finally {
-      signal.removeEventListener('abort', onAbort)
-    }
+  /** Lets `stop()` wait for `work`, whether it succeeds or fails. */
+  private track(work: Promise<unknown>): void {
+    const ended: Promise<void> = work.then(() => {}, () => {}).finally(() => this.background.delete(ended))
+    this.background.add(ended)
   }
 
   /** Emits to the users who may access `item`; legacy sends these events to every user (`porting/podcasts.md`). */
@@ -169,14 +163,15 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     }
   }
 
-  // PD5 implements it; until then nothing happens, as with the no-op port
-  createPodcastsFromFeedUrls(_urls: string[], _folder: LibraryFolderRow, _autoDownloadEpisodes: boolean): void {}
+  createPodcastsFromFeedUrls(urls: string[], folder: LibraryFolderRow, autoDownloadEpisodes: boolean): void {
+    if (this.stopped) return
+    this.track(importPodcastsFromFeedUrls(this.ctx, urls, folder, autoDownloadEpisodes, this.abort.signal).catch((error) => logger.error('[PodcastManager] OPML import failed', error)))
+  }
 
   /** Legacy `runEpisodeCheck` (cron): false when auto download is off, which too many failed checks in a row (`MAX_FAILED_EPISODE_CHECKS`) cause. */
   runEpisodeCheck(libraryItem: LibraryItemExpanded): Promise<boolean> {
     const check = this.checkEpisodes(libraryItem as PodcastItem) // the cron passes podcasts only
-    const ended: Promise<void> = check.then(() => {}, () => {}).finally(() => this.checks.delete(ended))
-    this.checks.add(ended)
+    this.track(check)
     return check
   }
 
@@ -193,7 +188,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     // `lastEpisodeCheck` is the current time when a podcast is added
     const dateToCheckForEpisodesAfter = latestEpisodePublishedAt || lastEpisodeCheck
     logger.debug(`[PodcastManager] runEpisodeCheck: "${media.title}" checking for episodes after ${new Date(dateToCheckForEpisodesAfter)}`)
-    const newEpisodes = await this.untilStopped(checkNew.checkPodcastForNewEpisodes(item, dateToCheckForEpisodesAfter, media.maxNewEpisodesToDownload as number))
+    const newEpisodes = await untilAborted(checkNew.checkPodcastForNewEpisodes(item, dateToCheckForEpisodesAfter, media.maxNewEpisodesToDownload as number), this.abort.signal)
     // Saving `lastEpisodeCheck` now would skip the new episodes for good: a stopped service downloads nothing
     if (this.stopped) return !!media.autoDownloadEpisodes
     logger.debug(`[PodcastManager] runEpisodeCheck: ${newEpisodes?.length || 'N/A'} episodes found`)
@@ -235,7 +230,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
    */
   protected async addDownloadedEpisode(dl: PodcastEpisodeDownload): Promise<boolean> {
     const { db, deps, ports, libraryItems: items } = this.ctx
-    const read = await this.untilStopped(Promise.all([libraryFileFromPath(dl.targetPath, dl.targetRelPath), probe(deps().media, dl.targetPath)]))
+    const read = await untilAborted(Promise.all([libraryFileFromPath(dl.targetPath, dl.targetRelPath), probe(deps().media, dl.targetPath)]), this.abort.signal)
     if (this.stopped || !read) return false
     const [libraryFile, probeData] = read
     if ('error' in probeData) {

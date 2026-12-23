@@ -1,6 +1,6 @@
 import { count, eq } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
-import { mkdir, stat } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import type { BaseDeps } from '../../deps'
 import type { LibraryFileObject } from '../../db/json-types'
@@ -11,6 +11,7 @@ import { sanitize } from '../../lib/sanitize'
 import { getTitleIgnorePrefix } from '../../lib/sorting'
 import { isSameOrSubPath } from '../../lib/upload-path'
 import type { PortResult } from '../../ports'
+import { getFileTimestampsWithIno } from '../../scanner/file-utils'
 import type { LibraryItemExpanded } from '../library-items'
 
 type Json = Record<string, any>
@@ -23,17 +24,6 @@ const fail = (status: number, message?: string): CreateResult<never> => ({ ok: f
  */
 export interface PodcastCoverDownloader {
   uploadCoverFromUrl(item: LibraryItemExpanded, url: string, forceLibraryItemFolder?: boolean): Promise<{ cover?: string; error?: string }>
-}
-
-/** Legacy `fileUtils.getFileTimestampsWithIno`: the stat with a bigint inode as a string, or null (logged). */
-async function getFileTimestampsWithIno(path: string) {
-  try {
-    const s = await stat(path, { bigint: true })
-    return { size: Number(s.size), mtimeMs: Number(s.mtimeMs), ctimeMs: Number(s.ctimeMs), birthtimeMs: Number(s.birthtimeMs), ino: String(s.ino) }
-  } catch (error) {
-    logger.error(`[fileUtils] Failed to getFileTimestampsWithIno for path "${path}"`, error)
-    return null
-  }
 }
 
 /** Legacy `Podcast.createFromRequest` values (`payload` is the request's `media`; its metadata numbers are turned into strings in place, as legacy). */
@@ -133,53 +123,14 @@ export class PodcastCreateService {
     let relPath = podcastPath.replace(libraryFolderPath, '')
     if (relPath.startsWith('/')) relPath = relPath.slice(1)
 
-    const { serverSettings } = this.deps.settings
-    const libraryItemId = randomUUID()
+    let libraryItemId: string
     try {
-      this.deps.db.transaction(
-        (tx) => {
-          const podcastId = randomUUID()
-          const values = podcastValues(payload.media, serverSettings.podcastEpisodeSchedule, serverSettings.sortingPrefixes)
-          let now = new Date()
-          tx.insert(podcasts)
-            .values({ id: podcastId, ...values, createdAt: now, updatedAt: now })
-            .run()
-          now = new Date()
-          tx.insert(libraryItems)
-            .values({
-              id: libraryItemId,
-              ino: folderStats?.ino ?? null,
-              path: podcastPath,
-              relPath,
-              mediaId: podcastId,
-              mediaType: 'podcast',
-              isFile: false,
-              isMissing: false,
-              isInvalid: false,
-              mtime: new Date(folderStats?.mtimeMs || 0),
-              ctime: new Date(folderStats?.ctimeMs || 0),
-              birthtime: new Date(folderStats?.birthtimeMs || 0),
-              size: 0,
-              libraryFiles: [],
-              extraData: {},
-              libraryId: library.id,
-              libraryFolderId: folder.id,
-              title: values.title,
-              titleIgnorePrefix: values.titleIgnorePrefix,
-              createdAt: now,
-              updatedAt: now
-            })
-            .run()
-        },
-        { behavior: 'immediate' }
-      )
+      libraryItemId = this.insertPodcast(payload.media, folder, podcastPath, relPath, folderStats)
     } catch (error) {
       logger.error(`[PodcastController] Failed to create podcast: ${error}`)
       return fail(500, 'Failed to create podcast')
     }
-
-    // Legacy answers (and emits) the instance it just created, on which `lastScanVersion` was never set: `scanVersion` is left out of its JSON
-    const item: LibraryItemExpanded = { ...(await this.deps.libraryItems.getExpandedById(libraryItemId))!, lastScanVersion: undefined as unknown as null }
+    const item = await this.getCreatedItem(libraryItemId)
 
     // Download and save cover image
     const imageUrl = payload.media.metadata.imageUrl
@@ -189,7 +140,7 @@ export class PodcastCreateService {
       if (coverResponse.error) {
         logger.error(`[PodcastController] Download cover error from "${imageUrl}": ${coverResponse.error}`)
       } else if (coverResponse.cover) {
-        await this.addCoverFile(item, coverResponse.cover)
+        await this.addCoverFile(item, coverResponse.cover, '[PodcastController]')
       }
     }
 
@@ -197,11 +148,61 @@ export class PodcastCreateService {
     return { ok: true, value: item }
   }
 
+  /** The podcast and library item rows in one transaction; answers the item's id. `media` is legacy's `createFromRequest` payload. Throws when they cannot be written. */
+  insertPodcast(media: Json, folder: LibraryFolderRow, path: string, relPath: string, folderStats: Awaited<ReturnType<typeof getFileTimestampsWithIno>>): string {
+    const { serverSettings } = this.deps.settings
+    const stats = folderStats || null
+    const libraryItemId = randomUUID()
+    this.deps.db.transaction(
+      (tx) => {
+        const podcastId = randomUUID()
+        const values = podcastValues(media, serverSettings.podcastEpisodeSchedule, serverSettings.sortingPrefixes)
+        let now = new Date()
+        tx.insert(podcasts)
+          .values({ id: podcastId, ...values, createdAt: now, updatedAt: now })
+          .run()
+        now = new Date()
+        tx.insert(libraryItems)
+          .values({
+            id: libraryItemId,
+            ino: stats?.ino ?? null,
+            path,
+            relPath,
+            mediaId: podcastId,
+            mediaType: 'podcast',
+            isFile: false,
+            isMissing: false,
+            isInvalid: false,
+            mtime: new Date(stats?.mtimeMs || 0),
+            ctime: new Date(stats?.ctimeMs || 0),
+            birthtime: new Date(stats?.birthtimeMs || 0),
+            size: 0,
+            libraryFiles: [],
+            extraData: {},
+            libraryId: folder.libraryId,
+            libraryFolderId: folder.id,
+            title: values.title,
+            titleIgnorePrefix: values.titleIgnorePrefix,
+            createdAt: now,
+            updatedAt: now
+          })
+          .run()
+      },
+      { behavior: 'immediate' }
+    )
+    return libraryItemId
+  }
+
+  /** The item just inserted. Legacy answers (and emits) the instance it created, on which `lastScanVersion` was never set: `scanVersion` is left out of its JSON. */
+  async getCreatedItem(libraryItemId: string): Promise<LibraryItemExpanded> {
+    return { ...(await this.deps.libraryItems.getExpandedById(libraryItemId))!, lastScanVersion: undefined as unknown as null }
+  }
+
   /** The cover file as a library file of the item, and the podcast's `coverPath` (two saves, as legacy). */
-  private async addCoverFile(item: LibraryItemExpanded, cover: string): Promise<void> {
+  async addCoverFile(item: LibraryItemExpanded, cover: string, logPrefix: string): Promise<void> {
     const coverImageFileStats = await getFileTimestampsWithIno(cover)
     if (!coverImageFileStats) {
-      logger.error(`[PodcastController] Failed to get cover image stats for "${cover}"`)
+      logger.error(`${logPrefix} Failed to get cover image stats for "${cover}"`)
       return
     }
     // Key order as legacy's object literal: it is stored as JSON text
