@@ -158,15 +158,27 @@ describe('what a batch does', () => {
     expect((await s.book('Author/Book')).audioFiles).toHaveLength(1)
   })
 
-  test('a changed book in a folder called CD 1, with a cover beside it', async () => {
+  test('a book file beside changed and new books, on two levels: each of these is scanned', async () => {
+    const s = await batchSetup()
+    const known = ['A', 'B', 'Series/C'].map((name) => `Author/${name}/book.pdf`)
+    const added = ['N1', 'N2', 'New Series/N3', 'New Series/N4'].map((name) => `Author/${name}/book.pdf`)
+    for (const path of known) s.put(path, 'x')
+    await s.scan()
+    for (const path of known) s.put(path, 'other')
+    for (const path of ['Author/stray.pdf', 'Author/Series/stray.pdf', ...added]) s.put(path, 'x')
+    expect(await s.text('Author/stray.pdf', 'Author/Series/stray.pdf', ...known, ...added)).toBe('4 added, 3 updated')
+    expect(await s.items()).toEqual([...known, ...added].map((path) => path.replace('/book.pdf', '')).sort())
+  })
+
+  test('a changed book in a folder called CD 1, with another book file beside it', async () => {
     const s = await batchSetup()
     s.put('Author/A/book.pdf', 'x')
     s.put('Author/CD 1/book.pdf', 'x')
     await s.batch('Author/A/book.pdf')
     const now = await s.rowAt('Author/A')
     await s.setRow(now.id, { path: join(s.dir, 'Author/CD 1'), relPath: 'Author/CD 1' }) // a new one would be taken for a part of `Author`
-    s.put('Author/cover.jpg', 'x')
-    expect(await s.text('Author/cover.jpg', 'Author/CD 1/book.pdf')).toBe('1 updated')
+    s.put('Author/stray.pdf', 'x')
+    expect(await s.text('Author/stray.pdf', 'Author/CD 1/book.pdf')).toBe('1 updated')
     expect((await s.rows()).map((row) => [row.id, row.relPath])).toEqual([[now.id, 'Author/CD 1']])
   })
 
@@ -373,6 +385,26 @@ describe.each(['batch', 'library scan'])('an item that is still at its path, %s'
     await see(s, 'Author/cover.jpg', 'Author/Series/cover.jpg', ...['A', 'B', 'Series/C'].map((name) => `Author/${name}/book.pdf`), ...added.map((path) => `${path}/book.pdf`))
     expect(s.finished()[0]!.toJSON().data.scanResults).toMatchObject({ added: 5, updated: 3 })
     expect(await s.items()).toEqual(['A', 'B', 'N1', 'N2', 'N5', 'New Series/N3', 'New Series/N4', 'Series/C'].map((name) => `Author/${name}`))
+  })
+
+  test.each([true, false])('a new book whose deeper file is reported first is one item, with a cover beside it: %p', async (withCover) => {
+    const s = await batchSetup()
+    s.put('Author/A/book.pdf', 'x')
+    await s.scan()
+    s.putMedia('Author/N/Extra/02.mp3')
+    s.putMedia('Author/N/01.mp3')
+    if (withCover) s.put('Author/cover.jpg', 'x')
+    await see(s, ...(withCover ? ['Author/cover.jpg'] : []), 'Author/N/Extra/02.mp3', 'Author/N/01.mp3')
+    expect(await s.items()).toEqual(['Author/A', 'Author/N'])
+    expect((await s.book('Author/N')).audioFiles).toHaveLength(2)
+  })
+
+  test.each(['first', 'last'])('new books of a new author are items of their own, the cover beside them reported %s', async (order) => {
+    const s = await batchSetup()
+    const names = ['Author/N1/book.pdf', 'Author/N2/book.pdf']
+    for (const path of [...names, 'Author/cover.jpg']) s.put(path, 'x')
+    await see(s, ...(order === 'first' ? ['Author/cover.jpg', ...names] : [...names, 'Author/cover.jpg']))
+    expect(await s.items()).toEqual(['Author/N1', 'Author/N2'])
   })
 })
 

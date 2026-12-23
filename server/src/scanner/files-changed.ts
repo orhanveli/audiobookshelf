@@ -4,6 +4,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { libraryItems, type LibraryFolderRow } from '../db/schema'
 import { logger } from '../lib/logger'
 import type { PendingFileUpdate, TaskHandle } from '../ports'
+import { getLibraryFileType } from '../serializers/files'
 import type { LibraryWithFolders } from '../services/libraries'
 import type { ScanContext } from './context'
 import { getFilePathItemFromFileUpdate, isGone, type FilePathItem } from './file-utils'
@@ -72,7 +73,12 @@ export class FilesChangedScanner {
       return
     }
     // A Map: a folder can be called `__proto__`.
-    const group = (files: FilePathItem[]): ItemGroups => new Map(Object.entries(groupFileItemsIntoLibraryItemDirs(library.mediaType as 'book' | 'podcast', files, !!library.settings?.audiobooksOnly, true)))
+    const group = (files: FilePathItem[]): ItemGroups => {
+      // The first file makes the group. As in a library scan that is the least deep one with media, not the first reported or a cover beside several books.
+      const isOther = ({ extension }: FilePathItem) => Number(!['audio', 'ebook'].includes(getLibraryFileType(extension)))
+      const sorted = files.toSorted((a, b) => isOther(a) - isOther(b) || a.deep - b.deep)
+      return new Map(Object.entries(groupFileItemsIntoLibraryItemDirs(library.mediaType as 'book' | 'podcast', sorted, !!library.settings?.audiobooksOnly, true)))
+    }
     const groups = group(updates.map(getFilePathItemFromFileUpdate))
     if (!groups.size) {
       logger.info(`[LibraryScanner] No important changes to scan for in folder "${folderId}"`)
