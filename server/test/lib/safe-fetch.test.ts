@@ -16,6 +16,7 @@ const ipaddr = (await import('../../../legacy/node_modules/ipaddr.js')).default 
 
 const GUARDED: AppConfig['ssrf'] = { disabled: false, whitelist: [], expProxySupport: false }
 type Seen = { url: string; address?: string; method?: string; headers?: Record<string, unknown> }
+type Address = { address: string; family: number }
 type Canned = { status: number; headers?: Record<string, string>; body?: string }
 
 /** A stand-in for http.request: records the vetted address node would connect to, answers canned responses in order. */
@@ -91,6 +92,26 @@ describe('safeFetch with the filter on', () => {
     expect([res.status, await res.text()]).toEqual([200, 'ok'])
     expect(seen).toEqual([{ url: 'http://pub.test:8080/feed.xml', address: '8.8.8.8', method: 'GET', headers: { 'user-agent': 'abs' } }])
     expect(lookups).toBe(1)
+  })
+  // Upstream #5827, #5431: only the first address was tried
+  test('every checked address goes to the client, the second family right after the first address, with time for a slow connect', async () => {
+    const offered: Address[][] = []
+    let options: http.RequestOptions & { autoSelectFamilyAttemptTimeout?: number } = {}
+    const respond = fakeHttp([{ status: 200 }], [])
+    const request = ((url: URL, o: http.RequestOptions, cb: never) => {
+      options = o
+      o.lookup!(url.hostname, { all: true }, ((_e: null, list: Address[]) => offered.push(list)) as never)
+      return respond(url, o, cb)
+    }) as never
+    const addresses = ['2606:4700::1', '2606:4700::2', '2606:4700::3', '8.8.8.8', '1.1.1.1']
+    await safeFetch('http://pub.test/', {}, GUARDED, { lookup: resolver({ 'pub.test': addresses }), request })
+    expect(offered.map((list) => list.map((a) => a.address))).toEqual([['2606:4700::1', '8.8.8.8', '2606:4700::2', '2606:4700::3', '1.1.1.1']])
+    expect(options.autoSelectFamilyAttemptTimeout).toBe(2500)
+  })
+  test('a name without any address is an error, never a second resolution by the client', async () => {
+    const seen: Seen[] = []
+    const error = await safeFetch('http://none.test/', {}, GUARDED, { lookup: resolver({}), request: fakeHttp([{ status: 200 }], seen) }).catch((e) => e)
+    expect([error.message, seen]).toEqual(['getaddrinfo ENOTFOUND none.test', []])
   })
   test('a redirect to http://127.0.0.1/ is blocked on that hop', async () => {
     const seen: Seen[] = []
@@ -183,6 +204,16 @@ describe('safeFetch connecting for real', () => {
     expect([res.status, res.headers.get('x-method'), await res.text()]).toEqual([200, 'POST', 'hello'])
     expect(res.headers.getSetCookie()).toEqual(['a=1', 'b=2'])
     expect(seenHosts.at(-1)).toBe(`pub.test:${port}`)
+  })
+  test('an address that refuses the connection is skipped for the next checked one; the request is sent once', async () => {
+    const before = seenHosts.length
+    const res = await safeFetch(`http://two.test:${port}/echo`, { method: 'POST', body: 'hello' }, GUARDED, { ...hooks(), lookup: resolver({ 'two.test': ['::1', '127.0.0.1'] }) })
+    expect([await res.text(), seenHosts.length - before]).toEqual(['hello', 1])
+  })
+  test('no connection is reused: each request goes to an address checked for it', async () => {
+    const get = (address: string) => safeFetch(`http://pub.test:${port}/final`, {}, GUARDED, { ...hooks(), lookup: resolver({ 'pub.test': [address] }) })
+    expect(await (await get('127.0.0.1')).text()).toBe('final GET')
+    expect((await get('::1').catch((e) => e)).code).toBe('ECONNREFUSED')
   })
   test('decodes a gzip body (axios does)', async () => {
     const res = await safeFetch(`http://pub.test:${port}/gzip`, {}, GUARDED, hooks())
@@ -311,20 +342,21 @@ describe('safeFetch over https keeps the hostname as SNI (pinned lookup)', () =>
     const pub = makeCert('pub.test')
     ca = readFileSync(join(dir, 'pub.test.crt'), 'utf8')
     server = Bun.serve({ port: 0, hostname: '127.0.0.1', tls: [fallback, pub], fetch: (req) => new Response(`hello ${req.headers.get('host')}`) })
-    https.globalAgent.options.ca = ca // trust only the pub.test certificate; verification stays on
   })
   afterAll(() => {
-    delete https.globalAgent.options.ca
     void server.stop(true)
     rmSync(dir, { recursive: true, force: true })
   })
 
+  // trust only the pub.test certificate; verification stays on
+  const request = ((url: URL, options: https.RequestOptions, cb: never) => https.request(url, { ...options, ca }, cb)) as never
+
   test('connects to the vetted address and the handshake is for pub.test (SNI sent, certificate verified for that name)', async () => {
-    const res = await safeFetch(`https://pub.test:${server.port}/`, {}, GUARDED, { lookup: resolver({ 'pub.test': ['127.0.0.1'] }), isBlocked: () => false })
+    const res = await safeFetch(`https://pub.test:${server.port}/`, {}, GUARDED, { lookup: resolver({ 'pub.test': ['127.0.0.1'] }), isBlocked: () => false, request })
     expect([res.status, await res.text()]).toEqual([200, `hello pub.test:${server.port}`])
   })
   test('control: a name the server has no certificate for gets the fallback certificate and fails verification', async () => {
-    const error = await safeFetch(`https://nomatch.test:${server.port}/`, {}, GUARDED, { lookup: resolver({ 'nomatch.test': ['127.0.0.1'] }), isBlocked: () => false }).catch((e) => e)
+    const error = await safeFetch(`https://nomatch.test:${server.port}/`, {}, GUARDED, { lookup: resolver({ 'nomatch.test': ['127.0.0.1'] }), isBlocked: () => false, request }).catch((e) => e)
     expect(error).toBeInstanceOf(Error)
   })
 })
