@@ -96,6 +96,22 @@ describe('createUpdateMediaProgress (legacy User.createUpdateMediaProgressFromPa
     expect(await send({ isFinished: false, currentTime: 4799 })).toMatchObject({ isFinished: true, extraData: { progress: 1 } })
   })
 
+  test('a finish threshold of 100 % finishes at the end, any other one from exactly that percentage (upstream #5844)', async () => {
+    const { deps, user, item } = await setup()
+    const u = await user('user')
+    const finished = async (currentTime: number, markAsFinishedPercentComplete: number) => {
+      const base = { libraryItemId: item('Book 1').id, duration: 1000 }
+      await createUpdateMediaProgress(deps.db, u, { ...base, isFinished: false })
+      await createUpdateMediaProgress(deps.db, u, { ...base, currentTime: 1 })
+      const res = await createUpdateMediaProgress(deps.db, u, { ...base, currentTime, markAsFinishedPercentComplete })
+      return 'mediaProgress' in res && res.mediaProgress.isFinished
+    }
+    expect(await finished(1000, 100)).toBe(true)
+    expect(await finished(999, 100)).toBe(false)
+    expect(await finished(900, 90)).toBe(true)
+    expect(await finished(899, 90)).toBe(false)
+  })
+
   test('a payload that changes nothing leaves updatedAt alone (Sequelize save skips)', async () => {
     const { deps, user, item } = await setup()
     const u = await user('user')

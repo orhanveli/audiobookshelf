@@ -112,9 +112,9 @@ async function applyProgressUpdate(db: Db, current: MediaProgressRow, progressPa
   if (duration && !unfinishedAtPosition) {
     if (!isNullOrNaN(payload.markAsFinishedPercentComplete) && (payload.markAsFinishedPercentComplete as number) > 0) {
       const markAsFinishedPercentComplete = Number(payload.markAsFinishedPercentComplete) / 100
-      shouldMarkAsFinished = markAsFinishedPercentComplete < progressOf(mp)
+      shouldMarkAsFinished = markAsFinishedPercentComplete <= progressOf(mp)
       if (shouldMarkAsFinished) {
-        logger.info(`[MediaProgress] Marking media progress as finished because progress (${progressOf(mp)}) is greater than ${markAsFinishedPercentComplete} (media item ${mp.mediaItemId})`)
+        logger.info(`[MediaProgress] Marking media progress as finished because progress (${progressOf(mp)}) is at least ${markAsFinishedPercentComplete} (media item ${mp.mediaItemId})`)
       }
     } else {
       const markAsFinishedTimeRemaining = isNullOrNaN(payload.markAsFinishedTimeRemaining) ? 10 : Number(payload.markAsFinishedTimeRemaining)
