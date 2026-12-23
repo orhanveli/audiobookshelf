@@ -59,6 +59,7 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 - The vendored rename lock timer is `unref()`ed instead of torn down. Cost if wrong: one line.
 - Every cron callback catches and logs: a locked database at 00:30 must not stop the server. Cost if wrong: one catch each.
 - An invalid library cron expression in the database is logged and skipped at start. In legacy one bad request kept the server from ever starting again. Cost if wrong: one condition.
+- A file moved from one item to another queues only its new path, as legacy: the old book keeps a stale track until the next library scan. Cost if wrong: one more queued path.
 - An emptied podcast cron no longer blocks its expression until a restart (#5090). Cost if wrong: one line.
 - Steps in cron ranges count from the start of the range (#5453), in every field, and Sunday at the end of a week-day range is 7, at its start 0. Schedules move; see the release notes. Cost if wrong: one line each.
 

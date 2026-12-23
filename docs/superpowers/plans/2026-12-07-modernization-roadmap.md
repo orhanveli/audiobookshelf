@@ -62,6 +62,7 @@ All ports are real services. Differences from legacy are rows in `server/porting
 - **CodeQL:** alerts 67 and 68 (`PreviewCover.tsx`) are false positives for the owner to dismiss. Look at the alert list again before the merge to `master`; `legacy/` has its own until it is deleted.
 - **Mobile apps (owner test pass):** what the apps send when an item is marked as unfinished (#5844) could not be checked, their source is not here. Also try offline sync, casting a transcoded stream and the download queue.
 - **Large databases:** a restore blocks the server while the rows are copied: 2.4 s for 200,000 progress rows and 20,000 items (181 MB).
+- **File moved between items:** the watcher queues only the new path (`WatcherService.onFileRename`), as legacy, so the old book keeps a stale track until the next library scan (`server/porting/watcher-cron.md`). A fix would queue the old path too.
 
 For the owner to know or decide:
 
