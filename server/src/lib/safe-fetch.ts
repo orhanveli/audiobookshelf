@@ -14,7 +14,7 @@ export class SsrfBlockedError extends Error {
   }
 }
 
-// Everything ssrf-req-filter@1.1.0 refuses: `ipaddr.js@1.9.1` `range()` other than 'unicast' (lib/ipaddr.js SpecialRanges).
+// What ssrf-req-filter@1.1.0 refuses, but for NAT64: `ipaddr.js@1.9.1` `range()` other than 'unicast' (lib/ipaddr.js SpecialRanges).
 // Two lists: BlockList reads an IPv4 address as IPv4-mapped IPv6 too, so the ::ffff:0:0/96 rule would swallow every IPv4 address.
 const BLOCKED_V4 = new BlockList()
 const BLOCKED_V6 = new BlockList()
@@ -27,7 +27,11 @@ for (const [network, prefix] of [
   ['100.64.0.0', 10], // carrier-grade NAT
   ['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], // private
   ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['198.51.100.0', 24], ['203.0.113.0', 24], ['240.0.0.0', 4] // reserved
-] as const) BLOCKED_V4.addSubnet(network, prefix, 'ipv4')
+] as const) {
+  BLOCKED_V4.addSubnet(network, prefix, 'ipv4')
+  // rfc6052 (NAT64): the last 32 bits are the IPv4 address reached, so the IPv4 rules apply to them; legacy blocks the whole range (upstream #5288)
+  BLOCKED_V6.addSubnet(`64:ff9b::${network}`, 96 + prefix, 'ipv6')
+}
 for (const [network, prefix] of [
   ['::', 128], // unspecified
   ['fe80::', 10], // link local
@@ -36,7 +40,7 @@ for (const [network, prefix] of [
   ['fc00::', 7], // unique local
   ['::ffff:0:0', 96], // IPv4-mapped
   ['::ffff:0:0:0', 96], // rfc6145
-  ['64:ff9b::', 96], // rfc6052
+  ['64:ff9b:1::', 48], // rfc8215, local-use NAT64: the gateway's operator decides where it leads; legacy lets it through
   ['2002::', 16], // 6to4
   ['2001::', 32], // teredo
   ['2001:db8::', 32] // reserved

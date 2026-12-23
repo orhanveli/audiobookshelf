@@ -52,14 +52,23 @@ describe('isBlockedAddress agrees with legacy ssrf-req-filter (ipaddr.js range()
     '126.255.255.255', '127.0.0.1', '127.255.255.255', '128.0.0.0', '169.253.255.255', '169.254.0.0', '169.254.169.254', '169.255.0.0', '172.15.255.255', '172.16.0.0', '172.31.255.255', '172.32.0.0',
     '191.255.255.255', '192.0.0.1', '192.0.1.1', '192.0.2.1', '192.88.99.1', '192.167.255.255', '192.168.0.1', '192.169.0.0', '198.18.0.1', '198.51.100.1', '203.0.113.1', '223.255.255.255',
     '224.0.0.1', '239.255.255.255', '240.0.0.1', '255.255.255.254', '255.255.255.255',
-    '::', '::1', '::2', 'fe80::1', 'febf::1', 'fec0::1', 'fc00::1', 'fd00::1', 'fdff::1', 'fe00::1', 'ff02::1', '::ffff:8.8.8.8', '::ffff:127.0.0.1', '::ffff:0:8.8.8.8', '64:ff9b::808:808', '2002::1',
+    '::', '::1', '::2', 'fe80::1', 'febf::1', 'fec0::1', 'fc00::1', 'fd00::1', 'fdff::1', 'fe00::1', 'ff02::1', '::ffff:8.8.8.8', '::ffff:127.0.0.1', '::ffff:0:8.8.8.8', '2002::1',
     '2001::1', '2001:db8::1', '2001:db9::1', '2606:4700::1111', '2a00:1450:4001::', '2001:4860:4860::8888', '100::1', 'not an ip', 'example.com', ''
   ]
   test.each(samples)('%j', (ip) => expect(isBlockedAddress(ip)).toBe(legacyBlocked(ip)))
+
+  // Upstream #5288: DNS64 writes a public IPv4 address as 64:ff9b::<address>; legacy refuses the whole range
+  test.each(samples.filter((ip) => /^[\d.]+$/.test(ip)))('64:ff9b::%s is judged by the IPv4 address in it', (ip) => {
+    expect(isBlockedAddress(`64:ff9b::${ip}`)).toBe(isBlockedAddress(ip))
+    const [a, b, c, d] = ip.split('.').map(Number) as [number, number, number, number]
+    const words = `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
+    for (const written of [`64:ff9b::${words}`, `64:ff9b:0:0:0:0:${words}`, `0064:FF9B::${words}`]) expect([written, isBlockedAddress(written)]).toEqual([written, isBlockedAddress(ip)])
+  })
+  test.each(['64:ff9b:1::1', '64:ff9b:1::808:808', '64:ff9b:1:ffff:ffff:ffff:808:808'])('%s (local-use NAT64, RFC 8215) is blocked whatever is in it', (ip) => expect(isBlockedAddress(ip)).toBe(true))
 })
 
 describe('safeFetch with the filter on', () => {
-  test.each(['http://10.0.0.1/', 'http://127.0.0.1/', 'http://169.254.169.254/latest/meta-data', 'http://[::1]/', 'http://[fd00::1]/', 'http://0.0.0.0:8080/', 'http://[::ffff:127.0.0.1]/'])('%s is blocked before any request', async (url) => {
+  test.each(['http://10.0.0.1/', 'http://127.0.0.1/', 'http://169.254.169.254/latest/meta-data', 'http://[::1]/', 'http://[fd00::1]/', 'http://0.0.0.0:8080/', 'http://[::ffff:127.0.0.1]/', 'http://[64:ff9b::7f00:1]/', 'http://[64:ff9b::10.0.0.1]/', 'http://[64:ff9b:1::808:808]/'])('%s is blocked before any request', async (url) => {
     const seen: Seen[] = []
     const error = await safeFetch(url, {}, GUARDED, { request: fakeHttp([{ status: 200 }], seen) }).catch((e) => e)
     expect(error).toBeInstanceOf(SsrfBlockedError)
@@ -74,7 +83,8 @@ describe('safeFetch with the filter on', () => {
     ['loopback via name', { 'priv.test': ['127.0.0.1'] }],
     ['IPv6 loopback via name', { 'priv.test': ['::1'] }],
     ['a public and a private address (any one blocks)', { 'priv.test': ['8.8.8.8', '10.0.0.1'] }],
-    ['the private one first', { 'priv.test': ['192.168.1.1', '8.8.8.8'] }]
+    ['the private one first', { 'priv.test': ['192.168.1.1', '8.8.8.8'] }],
+    ['a NAT64 address around a private one', { 'priv.test': ['8.8.8.8', '64:ff9b::a9fe:a9fe'] }]
   ])('a name resolving to %s is blocked', async (_name, table) => {
     const seen: Seen[] = []
     const error = await safeFetch('http://priv.test/x', {}, GUARDED, { lookup: resolver(table), request: fakeHttp([{ status: 200 }], seen) }).catch((e) => e)
