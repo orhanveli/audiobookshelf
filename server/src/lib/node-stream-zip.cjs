@@ -175,7 +175,16 @@ const StreamZip = function (config) {
     });
   }
 
+  // Changed: a bad zip64 header makes the next read throw inside an fs callback, where it would be an uncaught exception.
   function readUntilFoundCallback(err, bytesRead) {
+    try {
+      findSignature(err, bytesRead);
+    } catch (error) {
+      that.emit('error', error);
+    }
+  }
+
+  function findSignature(err, bytesRead) {
     if (err || !bytesRead) {
       return that.emit('error', err || new Error('Archive read error'));
     }
@@ -393,7 +402,12 @@ const StreamZip = function (config) {
           return callback(err);
         }
         const offset = dataOffset(entry);
-        let entryStream = new EntryDataReaderStream(fd, offset, entry.compressedSize);
+        const reader = new EntryDataReaderStream(fd, offset, entry.compressedSize);
+        let entryStream = reader;
+        // Changed: `pipe` does not pass a read error on, so nobody listened to it: an uncaught exception.
+        reader.on('error', (error) => {
+          if (entryStream !== reader) entryStream.destroy(error);
+        });
         if (entry.method === consts.STORED) {
           // nothing to do
         } else if (entry.method === consts.DEFLATED) {
@@ -678,11 +692,16 @@ StreamZip.async = class StreamZipAsync extends events.EventEmitter {
     zip.on('extract', (entry, outPath) => this.emit('extract', entry, outPath));
 
     this[propZip] = new Promise((resolve, reject) => {
+      // Changed: a file that cannot be read as a zip is closed; `close()` below rejects before it reaches the file.
+      const fail = (error) => {
+        zip.close();
+        reject(error);
+      };
       zip.on('ready', () => {
-        zip.removeListener('error', reject);
+        zip.removeListener('error', fail);
         resolve(zip);
       });
-      zip.on('error', reject);
+      zip.on('error', fail);
     });
   }
 

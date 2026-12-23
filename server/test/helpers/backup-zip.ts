@@ -33,3 +33,20 @@ export async function writeBackupZip(path: string, entries: Record<string, strin
   end.writeUInt32LE(offset, 12)
   await writeFile(path, Buffer.concat([...files, ...directory, Buffer.from('PK\x05\x06'), end]))
 }
+
+/** A zip64 whose central directory claims to start far behind the end of the file. */
+export function zip64WithBadDirectory(): Buffer {
+  const directory = Buffer.alloc(56)
+  directory.write('PK\x06\x06', 'latin1')
+  directory.writeBigUInt64LE(1n, 24) // entries on this disk
+  directory.writeBigUInt64LE(1n, 32) // entries
+  directory.writeBigUInt64LE(46n, 40) // size
+  directory.writeBigUInt64LE(1_000_000_000_000n, 48) // offset
+  const locator = Buffer.alloc(20)
+  locator.write('PK\x06\x07', 'latin1')
+  locator.writeBigUInt64LE(100n, 8)
+  const end = Buffer.alloc(22)
+  end.write('PK\x05\x06', 'latin1')
+  end.fill(0xff, 8, 20)
+  return Buffer.concat([Buffer.alloc(100), directory, locator, end])
+}
