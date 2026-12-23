@@ -270,6 +270,22 @@ describe('oracle: metadata from tags', () => {
   })
 })
 
+// Difference (porting/scanner.md, upstream #5192): legacy rejects this date, which yt-dlp writes. The feed parses `pubDate` again.
+test('an episode date written YYYYMMDD', () => {
+  const run = (side: typeof scanner | LegacyScanner, tagDate: string) =>
+    logged((log) => {
+      const episode = episodeFields(audioFile('a.mp3', { metaTags: { tagDate } }))
+      side.setPodcastEpisodeMetadataFromAudioMetaTags(episode, log)
+      return [episode.pubDate, episode.publishedAt]
+    })
+  expect(run(legacy, '20250115').result).toEqual([null, null])
+  expect(run(scanner, '20250115').result).toEqual(['2025-01-15', Date.UTC(2025, 0, 15)])
+  const invalid = run(scanner, '20251399')
+  expect(invalid).toEqual(run(legacy, '20251399'))
+  expect(invalid.result).toEqual([null, null])
+  for (const tagDate of ['2025', '2025-01-15', '202501151', 'Wed, 15 Jan 2025 10:00:00 GMT']) expect(run(scanner, tagDate)).toEqual(run(legacy, tagDate))
+})
+
 describe('oracle: getBookChaptersFromAudioFiles', () => {
   const chapters = (...titles: string[]): ChapterObject[] => titles.map((title, id) => ({ id, start: id * 5, end: id * 5 + 5, title }))
   const titled = (name: string, tagTitle?: string, duration = 10) => audioFile(name, { duration, metaTags: tagTitle ? { tagTitle } : {} })

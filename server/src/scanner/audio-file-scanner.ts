@@ -208,11 +208,13 @@ export class AudioFileScanner {
   }
 
   setPodcastEpisodeMetadataFromAudioMetaTags(episode: EpisodeScanFields, log: ScanLog): void {
-    for (const { key, tag, value } of readTags(episode.audioFile.metaTags, EPISODE_TAGS)) {
+    for (const { key, tag, value: tagValue } of readTags(episode.audioFile.metaTags, EPISODE_TAGS)) {
+      let value = tagValue
       if (key === 'pubDate') {
+        value = value.replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3') // YYYYMMDD, as yt-dlp writes it
         const publishedAt = new Date(value).valueOf()
         if (isNaN(publishedAt)) {
-          log.addLog(LogLevel.WARN, cutText(`Mapping pubDate with tag ${tag} has invalid date "${value}"`))
+          log.addLog(LogLevel.WARN, cutText(`Mapping pubDate with tag ${tag} has invalid date "${tagValue}"`))
           continue
         }
         episode.publishedAt = publishedAt
