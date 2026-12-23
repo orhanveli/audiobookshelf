@@ -246,14 +246,14 @@ export class AudioFileScanner {
     }
 
     const [first, second] = audioFiles
-    const sameInSecond = () => first!.chapters.length === second!.chapters?.length && first!.chapters.every((c, i) => c.title === second!.chapters[i]!.title && c.start === second!.chapters[i]!.start)
-    if (first!.chapters?.length && (!second || sameInSecond())) {
+    if (first!.chapters?.length && (!second || sameChapters(first!, second))) {
       log.addLog(LogLevel.DEBUG, `setChapters: Using embedded chapters in first audio file ${first!.metadata?.path}`)
       return first!.chapters.map((c) => ({ ...c }))
     }
     if (!second) return []
-    if (audioFiles.some((af) => af.chapters?.length)) log.addLog(LogLevel.DEBUG, `setChapters: Using embedded chapters from all audio files ${first!.metadata?.path}`)
-    return joinChapters(audioFiles, log)
+    const usable = first!.chapters?.length ? audioFiles : withChaptersInsideFiles(audioFiles)
+    if (usable.some((af) => af.chapters?.length)) log.addLog(LogLevel.DEBUG, `setChapters: Using embedded chapters from all audio files ${first!.metadata?.path}`)
+    return joinChapters(usable, log)
   }
 }
 
@@ -274,9 +274,21 @@ function seriesFromTags(value: string, seriesPart: string | undefined, log: Scan
   return [{ name: value, sequence: seriesPart || null }]
 }
 
+const sameChapters = (a: AudioFileObject, b: AudioFileObject) => a.chapters.length === b.chapters?.length && a.chapters.every((c, i) => c.title === b.chapters[i]!.title && c.start === b.chapters[i]!.start)
+
 /**
- * Every file's chapters, moved to the file's place in the book. A file without any is one chapter, titled by its title tag when every file
- * has one and all differ, else by file name.
+ * For a book whose first file has no chapters. The first two files that have some hold the same ones, or a chapter starts after its file's
+ * end: they are the whole book's list, whose place is not known, so none are used. Else each chapter ends with its file at the latest.
+ */
+function withChaptersInsideFiles(audioFiles: AudioFileObject[]): AudioFileObject[] {
+  const [first, second] = audioFiles.filter((af) => af.chapters?.length)
+  const wholeBook = (first && second && sameChapters(first, second)) || audioFiles.some((af) => af.duration && af.chapters?.some((c) => c.start >= af.duration!))
+  return audioFiles.map((af) => ({ ...af, chapters: wholeBook ? [] : (af.chapters ?? []).map((c) => ({ ...c, end: Math.min(c.end, af.duration || c.end) })) }))
+}
+
+/**
+ * Every file's chapters, moved to the file's place in the book. A file without any that can be used is one chapter, titled by its title
+ * tag when every file has one and all differ, else by file name.
  */
 function joinChapters(audioFiles: AudioFileObject[], log: ScanLog): ChapterObject[] {
   const titleTags = new Set(audioFiles.map((af) => af.metaTags?.tagTitle).filter(Boolean))
@@ -286,6 +298,7 @@ function joinChapters(audioFiles: AudioFileObject[], log: ScanLog): ChapterObjec
   let startTime = 0
   for (const { duration, metadata, metaTags, chapters: embedded } of audioFiles) {
     if (!duration) continue
+    const countBefore = chapters.length
     embedded?.forEach((c, i) => {
       // A file may hold the previous and next chapters with almost no duration (https://github.com/advplyr/audiobookshelf/issues/3361)
       if (c.end - c.start < 0.1) {
@@ -294,7 +307,7 @@ function joinChapters(audioFiles: AudioFileObject[], log: ScanLog): ChapterObjec
       }
       chapters.push({ ...c, id: chapters.length, start: c.start + startTime, end: c.end + startTime })
     })
-    if (!embedded?.length) {
+    if (chapters.length === countBefore) {
       const id = chapters.length
       const fileTitle = metadata.filename ? basename(metadata.filename, extname(metadata.filename)) : `Chapter ${id}`
       chapters.push({ id, start: startTime, end: startTime + duration, title: useTitleTags ? metaTags.tagTitle! : fileTitle })

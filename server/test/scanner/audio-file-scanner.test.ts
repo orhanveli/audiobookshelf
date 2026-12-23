@@ -347,6 +347,28 @@ describe('oracle: getBookChaptersFromAudioFiles', () => {
     expect(run(scanner, [titled('00.mp3', 'Zero', 0), middle, outro]).map((c) => c[3])).toEqual(['A', 'B', 'Outro'])
   })
 
+  test('an intro without chapters before files with chapters: no chapter outside the book', () => {
+    const run = (side: typeof scanner | LegacyScanner, files: AudioFileObject[]) => logged((log) => side.getBookChaptersFromAudioFiles(structuredClone(files), log)).result
+    const intro = titled('00.mp3', 'Intro', 3)
+    const embedded = (name: string, ...list: Array<[start: number, end: number, title: string]>) => audioFile(name, { chapters: list.map(([start, end, title], id) => ({ id, start, end, title })), metaTags: { tagTitle: name } })
+    const whole: Array<[number, number, string]> = [[0, 10, 'C1'], [10, 20, 'C2'], [20, 30, 'C3']]
+
+    // The book's whole list in every file, or in one: one chapter for each file, as legacy.
+    for (const files of [
+      [intro, embedded('1', ...whole), embedded('2', ...whole), embedded('3', ...whole)],
+      [intro, titled('1.mp3', 'One'), embedded('2', ...whole), embedded('3', ...whole)],
+      [intro, embedded('1', ...whole), titled('2.mp3', 'Two')]
+    ]) {
+      expect(run(scanner, files)).toEqual(run(legacy, files))
+      expect(run(scanner, files)).toHaveLength(files.length)
+      expect(run(scanner, files).at(-1)!.end).toBe(files.reduce((sum, af) => sum + af.duration!, 0))
+    }
+    // An end a little past the file's own is cut there.
+    expect(run(scanner, [intro, embedded('1', [0, 5, 'A'], [5, 10.02, 'B'])]).map((c) => [c.start, c.end, c.title])).toEqual([[0, 3, 'Intro'], [3, 8, 'A'], [8, 13, 'B']])
+    // A file whose chapters are all too short to use counts as one without any.
+    expect(run(scanner, [intro, embedded('1', [0, 0.05, 'x']), embedded('2', [0, 10, 'Real'])]).map((c) => [c.start, c.end, c.title])).toEqual([[0, 3, 'Intro'], [3, 13, '1'], [13, 23, 'Real']])
+  })
+
   test('OverDrive markers win over embedded chapters', () => {
     const tagged = JSON.parse(readFileSync(join(import.meta.dir, '../fixtures/scanner/overdrive-tags.json'), 'utf8')) as Array<Partial<AudioFileObject>>
     const files = tagged.map((fields, i) => audioFile(`${i}.mp3`, { chapters: chapters('Embedded'), ...fields }))
