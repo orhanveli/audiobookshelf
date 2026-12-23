@@ -1,7 +1,13 @@
 // Keeps what a scanned file holds from flooding the log: the daily log keeps every line in memory.
 import type { XmlNode } from '../lib/podcast-feed'
 
-export const MAX_LOGGED_TEXT = 10_000
+const MAX_LOGGED_TEXT = 10_000
+
+/** At most `MAX_LOGGED_TEXT` characters of `text`, copied: a `slice` would keep the whole text in memory as long as the log line. */
+export function cutText(text: string): string {
+  return text.length > MAX_LOGGED_TEXT ? Buffer.from(text.slice(0, MAX_LOGGED_TEXT)).toString() : text
+}
+
 /** Objects and arrays inside each other: an XML element is two levels. */
 const MAX_DEPTH = 100
 const MAX_PRINTED = 1_000_000
@@ -25,5 +31,5 @@ export function printDocument(json: XmlNode): string {
     }
     if (length > MAX_PRINTED) return '(too large to print)'
   }
-  return JSON.stringify(json, null, 2).slice(0, MAX_LOGGED_TEXT)
+  return cutText(JSON.stringify(json, null, 2))
 }

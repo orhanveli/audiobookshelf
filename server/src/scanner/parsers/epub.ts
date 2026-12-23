@@ -4,7 +4,8 @@ import type { EBookFileObject } from '../../db/json-types'
 import { logger } from '../../lib/logger'
 import StreamZip from '../../lib/node-stream-zip.cjs'
 import { xmlToJSON, type XmlNode } from '../../lib/podcast-feed'
-import { printDocument } from '../log-text'
+import { checkZipEntry, MAX_COVER_SIZE, MAX_DOCUMENT_SIZE } from '../archive-limits'
+import { cutText, printDocument } from '../log-text'
 import type { EbookScanData } from './ebook'
 import { parseOpfMetadataJson } from './opf'
 
@@ -15,8 +16,8 @@ async function closeZip(zip: InstanceType<typeof StreamZip.async>): Promise<void
 /** One XML file of the epub, parsed; null when it is missing, empty or does not parse (logged). */
 async function extractXmlToJson(epubPath: string, xmlFilepath: string): Promise<XmlNode | null> {
   const zip = new StreamZip.async({ file: epubPath })
-  const data = await zip.entryData(xmlFilepath).catch((error) => {
-    logger.error(`[parseEpubMetadata] Failed to extract ${xmlFilepath} from epub at "${epubPath}"`, error)
+  const data = await checkZipEntry(zip, epubPath, xmlFilepath, MAX_DOCUMENT_SIZE).then(() => zip.entryData(xmlFilepath)).catch((error) => {
+    logger.error(`[parseEpubMetadata] Failed to extract ${cutText(xmlFilepath)} from epub at "${epubPath}"`, error)
   })
   await closeZip(zip)
   const filedata = data?.toString('utf8')
@@ -26,10 +27,10 @@ async function extractXmlToJson(epubPath: string, xmlFilepath: string): Promise<
 /** Writes one image of the epub to `outputCoverPath`; false (logged) when that fails. */
 export async function extractEpubCoverImage(epubPath: string, epubImageFilepath: string, outputCoverPath: string): Promise<boolean> {
   const zip = new StreamZip.async({ file: epubPath })
-  const success = await zip.extract(epubImageFilepath, outputCoverPath).then(
+  const success = await checkZipEntry(zip, epubPath, epubImageFilepath, MAX_COVER_SIZE).then(() => zip.extract(epubImageFilepath, outputCoverPath)).then(
     () => true,
     (error) => {
-      logger.error(`[parseEpubMetadata] Failed to extract image ${epubImageFilepath} from epub at "${epubPath}"`, error)
+      logger.error(`[parseEpubMetadata] Failed to extract image ${cutText(epubImageFilepath)} from epub at "${epubPath}"`, error)
       return false
     }
   )

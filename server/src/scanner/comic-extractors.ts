@@ -6,12 +6,15 @@ import { copyFileOver, isWritable } from '../lib/file-ops'
 import { logger } from '../lib/logger'
 import StreamZip from '../lib/node-stream-zip.cjs'
 import { sanitizePath } from '../lib/sanitize-path'
+import { checkUnpackedSize, checkZipEntry, MAX_COVER_SIZE, MAX_DOCUMENT_SIZE } from './archive-limits'
 
 export interface ComicBookExtractor {
   open(): Promise<void>
   /** Files only, in archive order. */
   getFilePaths(): Promise<string[]>
+  /** A text document: throws when it is over `MAX_DOCUMENT_SIZE`. */
   extractToBuffer(file: string): Promise<Uint8Array>
+  /** A cover: fails when it is over `MAX_COVER_SIZE`. */
   extractToFile(file: string, outputFilePath: string): Promise<boolean>
   close(): void
 }
@@ -68,7 +71,9 @@ class CbrComicBookExtractor implements ComicBookExtractor {
   }
 
   /** Extracts one file into the temp dir; answers its path relative to it. */
-  private extractToTmp(file: string): string {
+  private extractToTmp(file: string, maxSize: number): string {
+    const fileHeaders = [...this.archive.getFileList().fileHeaders]
+    for (const fh of fileHeaders) if (fh.name === file) checkUnpackedSize(this.comicPath, file, fh.unpSize, maxSize)
     const files = [...this.archive.extract({ files: [file] }).files]
     return sanitizeArchivePath(files[0]!.fileHeader.name)
   }
@@ -82,7 +87,7 @@ class CbrComicBookExtractor implements ComicBookExtractor {
   }
 
   async extractToBuffer(file: string): Promise<Uint8Array> {
-    const relativePath = this.extractToTmp(file)
+    const relativePath = this.extractToTmp(file, MAX_DOCUMENT_SIZE)
     const filePath = join(this.tmpDir, relativePath)
     const fileData = await readFile(filePath)
     await rm(filePath, { recursive: true, force: true })
@@ -92,7 +97,7 @@ class CbrComicBookExtractor implements ComicBookExtractor {
   }
 
   async extractToFile(file: string, outputFilePath: string): Promise<boolean> {
-    const relativePath = this.extractToTmp(file)
+    const relativePath = this.extractToTmp(file, MAX_COVER_SIZE)
     await moveFile(join(this.tmpDir, relativePath), outputFilePath)
     await this.removeEmptyParentDirs(relativePath)
     logger.debug(`[CbrComicBookExtractor] Extracted file "${file}" from comic book "${this.comicPath}" to "${outputFilePath}"`)
@@ -122,6 +127,7 @@ class CbzStreamZipComicBookExtractor implements ComicBookExtractor {
   }
 
   async extractToBuffer(file: string): Promise<Uint8Array> {
+    await checkZipEntry(this.archive, this.comicPath, file, MAX_DOCUMENT_SIZE)
     const extracted = await this.archive.entryData(file)
     logger.debug(`[CbzStreamZipComicBookExtractor] Extracted file "${file}" from comic book "${this.comicPath}" to buffer, size: ${extracted.length}`)
     return extracted
@@ -129,6 +135,7 @@ class CbzStreamZipComicBookExtractor implements ComicBookExtractor {
 
   async extractToFile(file: string, outputFilePath: string): Promise<boolean> {
     try {
+      await checkZipEntry(this.archive, this.comicPath, file, MAX_COVER_SIZE)
       await this.archive.extract(file, outputFilePath)
       logger.debug(`[CbzStreamZipComicBookExtractor] Extracted file "${file}" from comic book "${this.comicPath}" to "${outputFilePath}"`)
       return true

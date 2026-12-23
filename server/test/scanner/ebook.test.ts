@@ -260,3 +260,90 @@ describe('comics', () => {
     expect(readdirSync(join(metadataPath, 'tmp'))).not.toContain('evil.jpg')
   })
 })
+
+// Security fix (porting/scanner.md): legacy unpacks whatever the archive holds.
+describe('entries that unpack to more than the limit', () => {
+  const MB = 1024 * 1024
+  const container = '<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>'
+  const packageDoc = (href: string) => `<package><metadata><dc:title>T</dc:title></metadata><manifest><item id="c" href="${href}" media-type="image/jpeg"/></manifest></package>`
+  const padded = (xml: string, size: number) => xml + ' '.repeat(size - xml.length)
+  const write = (name: string, content: Buffer) => {
+    writeFileSync(join(books, name), content)
+    return ebookFile(name)
+  }
+  /** comic.cbr with another unpacked size in the header of `name`. */
+  const cbrWithSize = (name: string, size: number) => {
+    const rar = readFileSync(join(books, 'comic.cbr'))
+    const header = rar.subarray(rar.indexOf(name) - 32)
+    header.writeUInt32LE(size, 11)
+    header.writeUInt16LE(Bun.hash.crc32(header.subarray(2, header.readUInt16LE(5))) & 0xffff, 0)
+    return rar
+  }
+  const tooLarge = (name: string, entry: string, size: number, limit: number) => ['WARN:', `[scanner] Not unpacking "${entry}" from "${join(books, name)}": ${size} bytes, the limit is ${limit}`]
+
+  test('epub container and package document: 10 MB', async () => {
+    const size = 10 * MB + 1
+    for (const [entry, files] of [
+      ['META-INF/container.xml', { 'META-INF/container.xml': padded(container, size), 'c.opf': packageDoc('c.jpg') }],
+      ['c.opf', { 'META-INF/container.xml': container, 'c.opf': padded(packageDoc('c.jpg'), size) }]
+    ] as const) {
+      const { result, lines } = await warningsOf(() => parse(write('bomb.epub', zip(files)), metadataPath))
+      expect(result).toBeNull()
+      expect(lines[0]).toEqual(tooLarge('bomb.epub', entry, size, 10 * MB))
+      expect(lines[1]!.slice(0, 2)).toEqual(['ERROR:', `[parseEpubMetadata] Failed to extract ${entry} from epub at "${join(books, 'bomb.epub')}"`])
+      expect(lines).toHaveLength(2)
+    }
+  })
+
+  test('ComicInfo.xml in a cbz and a cbr: 10 MB', async () => {
+    const size = 10 * MB + 1
+    for (const [name, content] of [
+      ['bomb.cbz', zip({ 'ComicInfo.xml': padded('<ComicInfo/>', size), '1.jpg': 'page 1' })],
+      ['bomb.cbr', cbrWithSize('ComicInfo.xml', size)]
+    ] as const) {
+      const { result, lines } = await warningsOf(() => parse(write(name, content), metadataPath))
+      expect(result).toBeNull()
+      expect(lines[0]).toEqual(tooLarge(name, 'ComicInfo.xml', size, 10 * MB))
+      expect(lines[1]!.slice(0, 2)).toEqual(['ERROR:', `[parseComicMetadata] Failed to parse comic metadata at "${join(books, name)}"`])
+    }
+  })
+
+  test('cover of an epub, a cbz and a cbr: 50 MB', async () => {
+    const size = 50 * MB + 1
+    const image = 'x'.repeat(size)
+    write('bomb.epub', zip({ 'c.jpg': image, 'exact.jpg': image.slice(1) }))
+    write('bomb.cbz', zip({ 'c.jpg': image }))
+    write('bomb.cbr', cbrWithSize('pages/2.jpg', size))
+    const out = mkdtempSync(join(root, 'bomb-'))
+    const freshMetadata = mkdtempSync(join(root, 'metadata-'))
+    const cover = (name: string, ebookCoverPath: string) => warningsOf(() => extractCoverImage({ path: join(books, name), ebookFormat: name.split('.')[1]!, metadata: null, ebookCoverPath }, join(out, 'cover.jpg'), freshMetadata))
+    for (const [name, entry] of [['bomb.epub', 'c.jpg'], ['bomb.cbz', 'c.jpg'], ['bomb.cbr', 'pages/2.jpg']] as const) {
+      const { result, lines } = await cover(name, entry)
+      expect(result).toBe(false)
+      expect(lines[0]).toEqual(tooLarge(name, entry, size, 50 * MB))
+      expect(readdirSync(out)).toEqual([])
+    }
+    expect(readdirSync(join(freshMetadata, 'tmp'))).toEqual([])
+
+    expect((await cover('bomb.epub', 'exact.jpg')).result).toBe(true)
+    expect(statSync(join(out, 'cover.jpg')).size).toBe(50 * MB)
+  })
+
+  test('a cover path that names a directory: the zip reader unpacks all of it, so all of it counts', async () => {
+    const half = 'x'.repeat(26 * MB)
+    write('bomb.epub', zip({ 'img/a.jpg': half, 'img/b.jpg': half }))
+    const out = mkdtempSync(join(root, 'bomb-'))
+    const { result, lines } = await warningsOf(() => extractCoverImage({ path: join(books, 'bomb.epub'), ebookFormat: 'epub', metadata: null, ebookCoverPath: 'img' }, join(out, 'cover.jpg'), metadataPath))
+    expect(result).toBe(false)
+    expect(lines[0]).toEqual(tooLarge('bomb.epub', 'img', 52 * MB, 50 * MB))
+    expect(readdirSync(out)).toEqual([])
+  })
+
+  test('a very long path in container.xml is cut in the log', async () => {
+    const files = { 'META-INF/container.xml': `<container><rootfiles><rootfile full-path="${'p'.repeat(100_000)}"/></rootfiles></container>` }
+    const { result, lines } = await warningsOf(() => parse(write('bomb.epub', zip(files)), metadataPath))
+    expect(result).toBeNull()
+    expect(lines).toHaveLength(1)
+    expect((lines[0]![1] as string).length).toBeLessThan(10_500)
+  })
+})

@@ -1,3 +1,4 @@
+import { heapStats } from 'bun:jsc'
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,6 +9,7 @@ import { dedupeNames, nameToLastFirst, parse } from '../../src/scanner/parsers/n
 import { parseOpfMetadataJson, parseOpfMetadataXML } from '../../src/scanner/parsers/opf'
 import { parseOverdriveMediaMarkersAsChapters } from '../../src/scanner/parsers/overdrive-markers'
 import { parseSeriesString } from '../../src/scanner/parsers/series-string'
+import { cutText } from '../../src/scanner/log-text'
 import { silenceConsole, warningsOf } from './log-lines'
 
 // Legacy modules are the oracle: run in-process on the same input (plan 3 scanner, parity method).
@@ -30,6 +32,11 @@ const FIXTURES = join(import.meta.dir, '../fixtures/scanner')
 const fixture = (name: string) => readFileSync(join(FIXTURES, name), 'utf8')
 
 silenceConsole()
+
+const heapAfterGc = () => {
+  Bun.gc(true)
+  return heapStats().heapSize + heapStats().extraMemorySize
+}
 
 const NAME_CASES = ['Smith, John & Doe, Jane', 'John Smith, Jane Doe', 'Plato', 'Le Guin, Ursula K.; Tolkien', '']
 const SERIES_CASES = ['Series A #1', 'Series A #1.5', 'Series #', 'No Number', '#3']
@@ -208,6 +215,15 @@ describe('oracle: same results as legacy', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]![1]).toStartWith(`[abmetadataGenerator] Invalid chapter ${key}`)
     expect(lines[0]![1]).toHaveLength(10_000)
+  })
+
+  test('cutText: 10,000 characters, a real copy that does not keep the whole text in memory', () => {
+    expect(cutText('short \ud800')).toBe('short \ud800')
+    const heapBefore = heapAfterGc()
+    const kept = Array.from({ length: 20 }, (_, i) => cutText(String(i % 10).repeat(5_000_000)))
+    expect(kept.every((text) => text.length === 10_000)).toBe(true)
+    expect(heapAfterGc() - heapBefore).toBeLessThan(20_000_000)
+    expect(kept).toHaveLength(20)
   })
 
   test("metadata-bad.json: null and legacy's error line", async () => {
