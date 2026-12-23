@@ -448,6 +448,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 | `pages/account.tsx` logout (upstream #5313) | Goes to `/login`, where OpenID auto launch logs the user in again | Goes to `/login?autoLaunch=0`. A `redirect_url` from the server (provider logout) is followed as before | Logout did not log out |
 | `components/app/Appbar.tsx` batch download (upstream #5673) | Offered to admins only, whatever their download permission | Offered to every user with the download permission, which is what the server checks | Users with the permission had no way to use it |
 | `pages/config/sessions.tsx` user filter (upstream #5766) | Filters the closed sessions only | Also filters the open sessions, and hides open share sessions, which belong to no user | Other users' sessions showed under a filtered user |
+| `modals/item/tabs/Match.tsx` subtitle row (upstream #5770) | Only when the result has a subtitle | Always for books; empty and unticked when the result has none. An empty value is never sent, and this tick is not saved with the other choices | A subtitle inside the matched title could not be moved over |
 
 ## Credential-in-URL exceptions (tokens otherwise go in headers or server-set cookies)
 

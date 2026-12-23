@@ -107,8 +107,13 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
   const [hasSearched, setHasSearched] = useState(false)
   const [selectedMatch, setSelectedMatch] = useState<SelectedMatch | null>(null)
   const [selectedMatchOrig, setSelectedMatchOrig] = useState<SelectedMatch | null>(null)
-  const [usage, setUsage] = useState<MatchUsage>(initSelectedMatchUsage)
+  const [savedUsage, setUsage] = useState<MatchUsage>(initSelectedMatchUsage)
+  const [emptySubtitleUsed, setEmptySubtitleUsed] = useState(false)
   const [selectAll, setSelectAll] = useState(true)
+  // A book result without a subtitle still gets the row, unticked (upstream #5770). Its tick is kept apart from the choices
+  // saved in localStorage, so it does not turn the subtitle off for later matches.
+  const isEmptySubtitle = !isPodcast && !!selectedMatchOrig && !selectedMatchOrig.subtitle
+  const usage = isEmptySubtitle ? { ...savedUsage, subtitle: emptySubtitleUsed } : savedUsage
   const lastSearch = useRef<string | null>(null)
   const waitingForProviders = useRef(false)
   const latest = useRef({ libraryItem, providersData, isPodcast })
@@ -220,6 +225,7 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
     console.log('Select Match', prepared)
     setSelectedMatch(prepared)
     setSelectedMatchOrig(JSON.parse(JSON.stringify(prepared)) as SelectedMatch)
+    setEmptySubtitleUsed(false)
   }
   const clearSelectedMatch = () => {
     setSelectedMatch(null)
@@ -227,12 +233,14 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
   }
   const setMatchField = (field: string, value: unknown) => setSelectedMatch((m) => (m ? ({ ...m, [field]: Array.isArray(value) ? [...value] : value } as SelectedMatch) : m))
   const toggleUsage = (key: MatchUsageKey, v: boolean) => {
-    const u = { ...usage, [key]: v }
+    if (key === 'subtitle' && isEmptySubtitle) return setEmptySubtitleUsed(v)
+    const u = { ...savedUsage, [key]: v }
     setUsage(u)
     setSelectAll(allOn(u))
   }
   const selectAllToggled = (v: boolean) => {
     setSelectAll(v)
+    setEmptySubtitleUsed(v)
     setUsage(Object.fromEntries(usageKeys.map((k) => [k, v])) as MatchUsage)
   }
 
@@ -243,7 +251,7 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
     console.log('Match payload', updatePayload)
     setProcessing(true)
     // Persist in local storage
-    localStorage.setItem('selectedMatchUsage', JSON.stringify(usage))
+    localStorage.setItem('selectedMatchUsage', JSON.stringify(savedUsage))
     const updateResult = await updateItemMedia(libraryItem.id, updatePayload).catch((error) => {
       console.error('Failed to update', error)
       return false as const
@@ -274,7 +282,7 @@ export function Match({ libraryItem, processing, setProcessing, onSelectTab }: I
   )
   const usageBox = (key: MatchUsageKey) => <Checkbox value={usage[key]} onChange={(v) => toggleUsage(key, v)} checkboxBg="bg" />
   const textRow = (key: MatchUsageKey, label: string, current: unknown, opts: { type?: string } = {}) =>
-    !!selectedMatchOrig?.[key] && (
+    (!!selectedMatchOrig?.[key] || (key === 'subtitle' && isEmptySubtitle)) && (
       <div className="flex items-center py-2">
         {usageBox(key)}
         <div className="grow ml-4">
