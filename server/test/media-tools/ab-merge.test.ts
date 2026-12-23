@@ -381,6 +381,47 @@ describe('AbMerge', () => {
     expect(names.map((name) => trackIn(join(libraryItemDir, name)))).toEqual([0, 1, 2])
   })
 
+  /** `setup` plus a file that is not one of the book's tracks but has the m4b's name (an excluded audio file). */
+  async function setupWithFileAtTarget() {
+    const context = await setup()
+    writeFileSync(context.target, 'not a track')
+    return context
+  }
+
+  test('a library file that is not a track but has the name of the m4b is backed up, clear of an older backup', async () => {
+    const { merge, item, finished, itemCachePath, libraryItemDir, target } = await setupWithFileAtTarget()
+    mkdirSync(itemCachePath)
+    writeFileSync(join(itemCachePath, "It's ü #1.backup.m4b"), 'older backup')
+    await merge.startAudiobookMerge('user-1', item, {})
+    await until(() => finished().length > 0)
+    expect(finished()).toMatchObject([{ isFailed: false }])
+    expect(readdirSync(itemCachePath).sort()).toEqual(['01.mp3', '02.mp3', "It's ü #1.backup (2).m4b", "It's ü #1.backup.m4b"])
+    expect(readFileSync(join(itemCachePath, "It's ü #1.backup (2).m4b"), 'utf8')).toBe('not a track')
+    expect(readFileSync(join(itemCachePath, "It's ü #1.backup.m4b"), 'utf8')).toBe('older backup')
+    expect(readdirSync(libraryItemDir)).toEqual([basename(target)])
+    expect(await durationOf(target)).toBeGreaterThan(0)
+  })
+
+  test('its backup fails: the task fails and every library file stays', async () => {
+    const { merge, item, finished, itemCachePath, libraryItemDir, target } = await setupWithFileAtTarget()
+    const rename = fsPromises.rename
+    const spy = spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
+      if (from === target) throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+      return rename(from, to)
+    })
+    try {
+      await merge.startAudiobookMerge('user-1', item, {})
+      await until(() => finished().length > 0)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(finished()).toMatchObject([{ isFailed: true, errorKey: 'MessageTaskFailedToBackupAudioFile', errorSubs: [basename(target)] }])
+    expect(readdirSync(libraryItemDir).sort()).toEqual(['01.mp3', '02.mp3', basename(target)])
+    expect(readFileSync(target, 'utf8')).toBe('not a track')
+    expect(['01.mp3', '02.mp3'].map((name) => trackIn(join(libraryItemDir, name)))).toEqual([0, 1])
+    expect(existsSync(join(itemCachePath, basename(target)))).toBe(false)
+  })
+
   test("a later track's move fails: logged, that track stays in the library and the task finishes, as legacy", async () => {
     const { merge, item, finished, itemCachePath, libraryItemDir } = await setup()
     blockBackup(itemCachePath, '02.mp3')

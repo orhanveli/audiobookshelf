@@ -1,6 +1,6 @@
 // Legacy managers/AbMergeManager.js: merges a book's audio files into one m4b, embeds the metadata, backs the originals up to the item cache.
 import { existsSync } from 'node:fs'
-import { mkdir, rename, rm } from 'node:fs/promises'
+import { lstat, mkdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { copyFileOver, copyToExisting, isWritable } from '../lib/file-ops'
 import { logger } from '../lib/logger'
@@ -37,22 +37,31 @@ async function move(src: string, dest: string): Promise<void> {
   }
 }
 
+/** A library file at the m4b's path that is not one of the merged tracks (an excluded audio file). An unreadable one counts: its backup then fails the task. */
+async function hasOtherFileAtTarget({ originalTrackPaths, targetFilepath }: MergeData): Promise<boolean> {
+  if (originalTrackPaths.includes(targetFilepath)) return false
+  return lstat(targetFilepath).then(
+    (stats) => !stats.isDirectory(), // the final rename fails on a folder, nothing is replaced
+    (error: NodeJS.ErrnoException) => error.code !== 'ENOENT'
+  )
+}
+
 /**
- * Where each original goes in the item cache: legacy's name (the file's own, or `<base>.backup<ext>` when that is the merged file's) for
- * the first track that wants it, else the first `<name> (n)<ext>` that no track wants and no file has.
+ * Where each file goes in the item cache. Legacy's name (the file's own, or `<base>.backup<ext>` when that is the merged file's) for the
+ * first track that wants it; any other file gets the first of that name, `<name> (2)<ext>`, ... that no track wants and no file has.
  */
-function backupPaths({ originalTrackPaths, itemCachePath, tempFilepath }: MergeData): string[] {
+function backupPaths(files: string[], { originalTrackPaths, itemCachePath, tempFilepath }: MergeData): string[] {
   const numbered = (path: string, suffix: string) => path.slice(0, path.length - extname(path).length) + suffix + extname(path)
-  const wanted = originalTrackPaths.map((trackPath) => {
-    const path = join(itemCachePath, basename(trackPath))
+  const wanted = files.map((file) => {
+    const path = join(itemCachePath, basename(file))
     return path === tempFilepath ? numbered(path, '.backup') : path
   })
-  const taken = new Set([...wanted, tempFilepath])
+  const trackCount = originalTrackPaths.length
+  const taken = new Set([...wanted.slice(0, trackCount), tempFilepath])
   return wanted.map((path, index) => {
-    if (wanted.indexOf(path) === index) return path
-    let n = 2
-    while (taken.has(numbered(path, ` (${n})`)) || existsSync(numbered(path, ` (${n})`))) n++
-    const free = numbered(path, ` (${n})`)
+    if (index < trackCount && wanted.indexOf(path) === index) return path
+    let free = path
+    for (let n = 2; taken.has(free) || existsSync(free); n++) free = numbered(path, ` (${n})`)
     taken.add(free)
     return free
   })
@@ -191,10 +200,11 @@ export class AbMerge {
       return this.removeTask(task, true)
     }
 
-    // Back up the library item's tracks to the cache. The first one is copied: the m4b takes its place, then its new name. A track that
+    // Back up the library item's tracks to the cache. The first one is copied: the m4b takes its place, then its new name. A file that
     // already has that name is replaced too, so it goes next: if either backup fails, nothing has left the library yet.
-    const backups = backupPaths(data)
-    const tracks = data.originalTrackPaths.map((trackPath, index) => ({ trackPath, index, replaced: index === 0 || trackPath === data.targetFilepath }))
+    const files = (await hasOtherFileAtTarget(data)) ? [...data.originalTrackPaths, data.targetFilepath] : data.originalTrackPaths
+    const backups = backupPaths(files, data)
+    const tracks = files.map((trackPath, index) => ({ trackPath, index, replaced: index === 0 || trackPath === data.targetFilepath }))
     for (const { trackPath, index, replaced } of [...tracks.filter((t) => t.replaced), ...tracks.filter((t) => !t.replaced)]) {
       const backupPath = backups[index]!
       logger.debug(`[AbMergeManager] Backing up original track "${trackPath}" to ${backupPath}`)
