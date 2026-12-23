@@ -358,6 +358,30 @@ describe('LibraryItemListService.handleCollapseSubseries (legacy libraryHelpers.
     expect(collapsed.collapsedSeries).toEqual({ id: 'series-b', name: 'Series B', nameIgnorePrefix: 'Series B', libraryItemIds: [ids.solo, ids.ebook], numBooks: 2, seriesSequenceList: '2-3' })
   })
 
+  // Upstream #5008: legacy databases hold blank sequences.
+  test.each(['', ' ', null])('a stored blank sequence (%j) comes last, in the series and when its sub-series picks a first book', async (blank) => {
+    const { deps, list, bookLibrary, seriesA, ids, user, titles } = await setup()
+    const now = new Date()
+    const mediaId = async (id: string) => (await deps.libraryItems.getExpandedById(id))!.mediaId!
+    const [solo, ebook] = [await mediaId(ids.solo), await mediaId(ids.ebook)]
+    await deps.db.insert(bookSeries).values([
+      { id: 'a-solo', sequence: blank, createdAt: now, bookId: solo, seriesId: seriesA.id },
+      { id: 'a-ebook', sequence: '2', createdAt: now, bookId: ebook, seriesId: seriesA.id }
+    ])
+    const root = await user('root')
+    expect(titles({ libraryItems: (await list.handleCollapseSubseries(opts(), 0, seriesA.id, root, bookLibrary)).results })).toEqual(['Book 1', 'Ebook Only', 'Book Solo'])
+
+    await deps.db.insert(series).values({ id: 'series-b', name: 'Series B', nameIgnorePrefix: 'Series B', createdAt: now, updatedAt: now, libraryId: seriesA.libraryId })
+    await deps.db.insert(bookSeries).values([
+      { id: 'b-solo', sequence: blank, createdAt: now, bookId: solo, seriesId: 'series-b' },
+      { id: 'b-ebook', sequence: '1', createdAt: now, bookId: ebook, seriesId: 'series-b' }
+    ])
+    const { results } = await list.handleCollapseSubseries(opts(), 0, seriesA.id, root, bookLibrary)
+    const collapsed = (results as Array<{ id: string; collapsedSeries?: unknown }>).find((r) => r.collapsedSeries)!
+    expect(collapsed.id).toBe(ids.ebook)
+    expect(collapsed.collapsedSeries).toMatchObject({ libraryItemIds: [ids.ebook, ids.solo], seriesSequenceList: '2' })
+  })
+
   test('a user who may not see a book never gets it', async () => {
     const { list, bookLibrary, seriesA, user } = await setup()
     expect(await list.handleCollapseSubseries(opts(), 0, seriesA.id, await user('tagged'), bookLibrary)).toEqual({ results: [], total: 0, sortBy: undefined })

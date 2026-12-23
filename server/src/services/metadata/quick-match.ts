@@ -5,7 +5,7 @@ import { elapsedPretty } from '../../lib/elapsed-pretty'
 import { logger } from '../../lib/logger'
 import type { PodcastFeed, RssPodcastEpisode } from '../../lib/podcast-feed'
 import { nameToLastFirst } from '../../lib/parse-full-name'
-import { getTitleIgnorePrefix, sortingPrefixes } from '../../lib/sorting'
+import { getTitleIgnorePrefix, sequenceOrNull, sortingPrefixes } from '../../lib/sorting'
 import type { Plan3Ports } from '../../ports'
 import { authorToOldJSON } from '../../serializers/author'
 import { libraryItemToOldJSONExpanded } from '../../serializers/library-item'
@@ -319,12 +319,13 @@ export class QuickMatch {
       const seriesMatches = matchData.series as Array<{ series: string; sequence?: string | null }>
       const seriesIdsRemoved: string[] = []
       for (const seriesMatchItem of seriesMatches) {
+        const sequence = sequenceOrNull(seriesMatchItem.sequence)
         const existingSeries = media.series.find((s) => s.name?.toLowerCase() === seriesMatchItem.series.toLowerCase())
         if (existingSeries) {
-          if (existingSeries.bookSeries.sequence !== seriesMatchItem.sequence) {
-            existingSeries.bookSeries.sequence = seriesMatchItem.sequence ?? null
-            await db.update(bookSeries).set({ sequence: existingSeries.bookSeries.sequence }).where(eq(bookSeries.id, existingSeries.bookSeries.id))
-            logger.info(`[Scanner] quickMatchBookBuildUpdatePayload: Updated series sequence for "${existingSeries.name}" to ${seriesMatchItem.sequence} in "${media.title}"`)
+          if (existingSeries.bookSeries.sequence !== sequence) {
+            existingSeries.bookSeries.sequence = sequence
+            await db.update(bookSeries).set({ sequence }).where(eq(bookSeries.id, existingSeries.bookSeries.id))
+            logger.info(`[Scanner] quickMatchBookBuildUpdatePayload: Updated series sequence for "${existingSeries.name}" to ${sequence} in "${media.title}"`)
             hasSeriesUpdates = true
           }
         } else {
@@ -354,7 +355,7 @@ export class QuickMatch {
           }
           const created = await db
             .insert(bookSeries)
-            .values({ id: crypto.randomUUID(), seriesId: seriesItem.id, bookId: media.id, sequence: seriesMatchItem.sequence ?? null, createdAt: new Date() })
+            .values({ id: crypto.randomUUID(), seriesId: seriesItem.id, bookId: media.id, sequence, createdAt: new Date() })
             .onConflictDoNothing()
             .returning()
           const link =

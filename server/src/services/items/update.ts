@@ -7,7 +7,7 @@ import { cronValidate } from '../../lib/cron-validate'
 import { logger } from '../../lib/logger'
 import { nameToLastFirst } from '../../lib/parse-full-name'
 import { sanitize } from '../../lib/sanitize'
-import { getTitleIgnorePrefix, sortingPrefixes } from '../../lib/sorting'
+import { getTitleIgnorePrefix, sequenceOrNull, sortingPrefixes } from '../../lib/sorting'
 import type { Plan3Ports } from '../../ports'
 import { authorToOldJSON, authorToOldJSONExpanded } from '../../serializers/author'
 import { bookHasAudioTracks, bookHasMediaFiles, bookIncludedDuration } from '../../serializers/book'
@@ -458,7 +458,7 @@ export class ItemUpdateService {
       logger.debug(`[Book] "${book.title}" Updated series "${se.name}" sequence ${sequence}`)
     }
     for (const seriesObj of seriesObjects) {
-      const sequence = typeof seriesObj.sequence === 'string' && seriesObj.sequence.trim() ? seriesObj.sequence : null
+      const sequence = typeof seriesObj.sequence === 'string' ? sequenceOrNull(seriesObj.sequence) : null
       const existing = book.series.find((se) => se.name!.toLowerCase() === seriesObj.name.toLowerCase())
       if (existing) {
         if (existing.bookSeries.sequence !== sequence) {

@@ -448,8 +448,8 @@ export interface ShelfLibrary {
  */
 export async function getContinueSeriesLibraryItems(db: Db, library: ShelfLibrary, user: UserRow, include: string[], limit: number, offset: number): Promise<{ libraryItems: FilteredLibraryItem[]; count: number }> {
   const laterOnly = !!library.settings?.onlyShowLaterBooksInContinueSeries
-  const maxSequence = sql`(SELECT CAST(max(bs.sequence) as FLOAT) FROM bookSeries bs, mediaProgresses mp WHERE mp.mediaItemId = bs.bookId AND mp.isFinished = 1 AND mp.userId = ${user.id} AND bs.seriesId = series.id)`
-  const notFinished = sql`SELECT count(*) FROM bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId AND mp.userId = ${user.id} WHERE bs.seriesId = series.id AND (mp.isFinished = 0 OR mp.isFinished IS NULL)${laterOnly ? sql` AND CAST(bs.sequence as FLOAT) > ${maxSequence}` : sql``}`
+  const maxSequence = sql`(SELECT CAST(max(NULLIF(TRIM(bs.sequence), '')) as FLOAT) FROM bookSeries bs, mediaProgresses mp WHERE mp.mediaItemId = bs.bookId AND mp.isFinished = 1 AND mp.userId = ${user.id} AND bs.seriesId = series.id)`
+  const notFinished = sql`SELECT count(*) FROM bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId AND mp.userId = ${user.id} WHERE bs.seriesId = series.id AND (mp.isFinished = 0 OR mp.isFinished IS NULL)${laterOnly ? sql` AND CAST(NULLIF(TRIM(bs.sequence), '') as FLOAT) > ${maxSequence}` : sql``}`
   const hidden = user.extraData?.seriesHideFromContinueListening ?? []
   const where = and(
     eq(series.libraryId, library.id),
