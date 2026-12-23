@@ -5,7 +5,7 @@ import type { AppDeps } from '../../deps'
 import { json } from '../../http/json'
 import { errorPage } from '../../http/not-found'
 import { qsQuery } from '../../http/query'
-import { sendFile, xAccelResponse } from '../../http/send-file'
+import { disableIdleTimeout, sendFile, xAccelResponse } from '../../http/send-file'
 import { sendStatus } from '../../http/send-status'
 import { receiveUpload, removeUploadTempFiles } from '../../http/upload'
 import type { PortResult } from '../../ports'
@@ -120,6 +120,8 @@ export function adminRoutes(deps: AppDeps): Hono<AppEnv> {
     .post('/backups', async (c) => {
       const denied = backupAdmin(c)
       if (denied) return denied
+      // The answer comes when the backup is done, minutes later for a large library.
+      disableIdleTimeout(c)
       const result = await deps.ports.backups.create()
       return result.ok ? json(c, { backups: result.value }) : answer(c, result)
     })

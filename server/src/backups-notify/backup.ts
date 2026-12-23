@@ -22,9 +22,9 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** Legacy `date.format(d, 'ddd, MMM D YYYY HH:mm')`, server local time. */
 const pretty = (d: Date) => `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()} ${d.getFullYear()} ${timestamp(d).slice(11, 16)}`
 
-function build(id: string, key: string | null, createdAt: number, serverVersion: string | null, fullPath: string): BackupJSON {
+function build(id: string, key: string | null, createdAt: number, serverVersion: string | null, fullPath: string, backupDirPath = dirname(fullPath)): BackupJSON {
   const filename = basename(fullPath)
-  return { id, key, backupDirPath: dirname(fullPath), datePretty: pretty(new Date(createdAt)), fullPath, path: join('backups', filename), filename, fileSize: null, createdAt, serverVersion }
+  return { id, key, backupDirPath, datePretty: pretty(new Date(createdAt)), fullPath, path: join('backups', filename), filename, fileSize: null, createdAt, serverVersion }
 }
 
 /** Legacy `construct`: the lines of a backup's `details` entry. */
@@ -37,7 +37,7 @@ export function backupFromDetails(details: string[], fullPath: string): BackupJS
 /** Legacy `setData`: the id is the local minute, `YYYY-MM-DD[T]HHmm`. */
 export function newBackup(backupDirPath: string, now: Date = new Date()): BackupJSON {
   const id = timestamp(now).slice(0, 16).replace(' ', 'T').replace(':', '')
-  return build(id, 'sqlite', now.getTime(), SERVER_VERSION, join(backupDirPath, `${id}.audiobookshelf`))
+  return build(id, 'sqlite', now.getTime(), SERVER_VERSION, join(backupDirPath, `${id}.audiobookshelf`), backupDirPath)
 }
 
 /** Legacy `detailsString`: the content of the `details` entry. */

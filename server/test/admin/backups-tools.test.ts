@@ -13,12 +13,16 @@ async function app(opts: { env?: Record<string, string>; before?: (sqlite: impor
   const { app, deps } = await makeApp({ ports, env: opts.env })
   opts.before?.(deps.sqlite)
   const { user } = (await (await login(app, 'admin')).json()) as { user: { accessToken: string; id: string } }
-  const request = (method: string, path: string, init: { body?: unknown; form?: FormData } = {}) =>
-    app.request(`${BASE}/api${path}`, {
-      method,
-      headers: { authorization: `Bearer ${user.accessToken}`, ...(init.form ? {} : { 'content-type': 'application/json' }) },
-      body: init.form ?? (init.body === undefined ? undefined : JSON.stringify(init.body))
-    })
+  const request = (method: string, path: string, init: { body?: unknown; form?: FormData; server?: { timeout: (request: Request, seconds: number) => void } } = {}) =>
+    app.request(
+      `${BASE}/api${path}`,
+      {
+        method,
+        headers: { authorization: `Bearer ${user.accessToken}`, ...(init.form ? {} : { 'content-type': 'application/json' }) },
+        body: init.form ?? (init.body === undefined ? undefined : JSON.stringify(init.body))
+      },
+      init.server && { server: init.server }
+    )
   const itemId = (title: string) => deps.sqlite.query<{ id: string }, [string]>('SELECT li.id FROM libraryItems li JOIN books b ON b.id = li.mediaId WHERE b.title = ?').get(title)!.id
   const unhandled = () => logs.error.mock.calls.some((args) => String(args[1]).includes('Unhandled error'))
   return { deps, ports, calls, request, itemId, unhandled, adminId: user.id }
@@ -41,6 +45,15 @@ describe('backups', () => {
     const failed = await request('POST', '/backups')
     expect([failed.status, await failed.text(), failed.headers.get('content-type')]).toEqual([500, 'Internal Server Error', 'text/plain; charset=utf-8'])
     expect(create).toHaveBeenCalledTimes(2)
+  })
+
+  test('POST /backups lifts the idle timeout before create(): nothing is sent while a long backup runs', async () => {
+    const { ports, request } = await app()
+    const order: unknown[] = []
+    spyOn(ports.backups, 'create').mockImplementation(() => (order.push('create'), Promise.resolve({ ok: true, value: [] })))
+    const server = { timeout: (req: Request, seconds: number) => void order.push([new URL(req.url).pathname, seconds]) }
+    expect((await request('POST', '/backups', { server })).status).toBe(200)
+    expect(order).toEqual([[`${BASE}/api/backups`, 0], 'create'])
   })
 
   test('DELETE, download and apply find the backup in the list; download sends the file with legacy raw Content-disposition', async () => {

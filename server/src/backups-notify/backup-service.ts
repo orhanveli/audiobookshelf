@@ -26,6 +26,9 @@ export class BackupService implements BackupPort, BackgroundService {
   private backups: BackupJSON[] = []
   /** The last run, settled or not: runs go one after the other (same minute, same file names). */
   private lastRun: Promise<unknown> = Promise.resolve()
+  /** Resolved by `stop()`, for the `create()` calls still waiting. */
+  private stopped = Promise.withResolvers<false>()
+  private isStopped = false
   private readonly now: () => Date
 
   constructor(
@@ -37,6 +40,10 @@ export class BackupService implements BackupPort, BackgroundService {
 
   /** Legacy `init()`. A folder that cannot be made stops the server start. */
   async start(): Promise<void> {
+    if (this.isStopped) {
+      this.stopped = Promise.withResolvers<false>()
+      this.isStopped = false
+    }
     const path = this.backupPath()
     try {
       const exists = await access(path).then(
@@ -51,8 +58,13 @@ export class BackupService implements BackupPort, BackgroundService {
     await this.loadBackups()
   }
 
-  /** A running backup is left as legacy leaves it on exit. */
+  /**
+   * A running backup is left as legacy leaves it on exit, queued ones do not start. Waiting `create()` calls answer 500 now:
+   * the HTTP server closes only when its open requests end, and a long backup would outlast the shutdown timeout.
+   */
   stop(): Promise<void> {
+    this.isStopped = true
+    this.stopped.resolve(false)
     return Promise.resolve()
   }
 
@@ -73,7 +85,7 @@ export class BackupService implements BackupPort, BackgroundService {
   }
 
   async create(): Promise<PortResult<unknown[]>> {
-    return (await this.runBackup()) ? { ok: true, value: this.list() } : { ok: false, status: 500 }
+    return (await Promise.race([this.runBackup(), this.stopped.promise])) ? { ok: true, value: this.list() } : { ok: false, status: 500 }
   }
 
   async remove(id: string): Promise<void> {
@@ -108,6 +120,7 @@ export class BackupService implements BackupPort, BackgroundService {
 
   /** Never rejects: a failure is logged, sent as `onBackupFailed`, and leaves neither a partial file nor a changed older backup. */
   private async runBackupNow(): Promise<boolean> {
+    if (this.isStopped) return false
     logger.info(`[BackupManager] Running Backup`)
     const backup = newBackup(this.backupPath(), this.now())
     const snapshotPath = join(this.ctx.config.configPath, `absdatabase.${backup.id}.sqlite`)
@@ -116,9 +129,6 @@ export class BackupService implements BackupPort, BackgroundService {
     let failure = '[BackupManager] Failed to backup sqlite db'
     try {
       await mkdir(this.authorsPath(), { recursive: true })
-      // The snapshot holds a read lock: a write by the server waits up to 1 s for it, as legacy's connections do (node-sqlite3's
-      // default). Bun's default is to fail at once with `database is locked`.
-      this.ctx.deps().sqlite.run('PRAGMA busy_timeout = 1000')
       await snapshotDb(this.ctx.config.dbPath, snapshotPath)
       failure = '[BackupManager] Backup Failed'
       await this.zipBackup(snapshotPath, partPath, backup)

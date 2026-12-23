@@ -45,6 +45,8 @@ test('setData uses local time', () => {
     createdAt: now.getTime(),
     serverVersion: SERVER_VERSION
   })
+  // The setting as stored (BACKUP_PATH may end in a slash), as legacy.
+  expect(newBackup('/data/b/', now)).toMatchObject({ backupDirPath: '/data/b/', fullPath: '/data/b/2026-01-02T0304.audiobookshelf' })
   process.env.TZ = 'Asia/Tokyo'
   try {
     expect(newBackup('/data/b', now)).toMatchObject({ id: '2026-01-02T1204', datePretty: 'Fri, Jan 2 2026 12:04' })

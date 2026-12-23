@@ -44,6 +44,14 @@ async function setup(opts: { now?: () => Date; env?: Record<string, string>; dbP
   }
 }
 
+const until = async (check: () => boolean, ms = 3000) => {
+  const end = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > end) throw new Error('timed out waiting')
+    await Bun.sleep(1)
+  }
+}
+
 const errorLines = () => logs.error.mock.calls.map((c) => c[1])
 
 /** Every row of every table, in rowid order. */
@@ -234,17 +242,24 @@ test('a failing notification does not fail the backup', async () => {
   expect(errorLines()).toEqual(['[BackupManager] Failed to send backup notification'])
 })
 
-test('a write by the server waits for a read lock such as the snapshot\'s instead of failing at once', async () => {
-  const { service, deps } = await setup()
+test('stop answers waiting create() calls with 500, leaves the running backup alone and starts no queued one', async () => {
+  const { service, backupDir, notified, snapshots } = await setup()
   await service.start()
-  await service.runBackup()
-  // Another process holds the lock for 200 ms: within this one the waiting write would block the release.
-  const hold = `const db = new (require('bun:sqlite').Database)(process.argv[1], { readonly: true })
-    db.run('BEGIN'); db.query('SELECT count(*) FROM settings').get(); console.log('locked'); await Bun.sleep(200); db.run('COMMIT')`
-  const child = Bun.spawn([process.execPath, '-e', hold, deps.config.dbPath], { stdout: 'pipe' })
-  await child.stdout.getReader().read()
-  deps.sqlite.run('UPDATE settings SET updatedAt = updatedAt')
-  expect(await child.exited).toBe(0)
+  const running = service.runBackup()
+  const answers = Promise.all([service.create(), service.create()])
+  await until(() => snapshots().length === 1)
+  await service.stop()
+  expect(await answers).toEqual([
+    { ok: false, status: 500 },
+    { ok: false, status: 500 }
+  ])
+  expect(await service.create()).toEqual({ ok: false, status: 500 })
+  expect(await running).toBe(true)
+  expect(readdirSync(backupDir)).toEqual([FILE])
+  expect(notified()).toHaveLength(1)
+  // Started again, it works again.
+  await service.start()
+  expect(await service.create()).toMatchObject({ ok: true })
 })
 
 test('remove deletes file and entry; an already deleted file still drops the entry; an unknown id does nothing', async () => {
@@ -294,6 +309,17 @@ test('snapshotDb: overwrites a leftover file, times out with legacy\'s message a
   writeFileSync(out, 'leftover')
   expect(await snapshotDb(FIXTURE_DB, out)).toBe(out)
   expect(dump(out)).toEqual(dump(FIXTURE_DB))
-  await expect(snapshotDb(FIXTURE_DB, out, 0)).rejects.toThrow('Backup timed out')
-  expect(existsSync(out)).toBe(false)
+  expect(errorLines()).toEqual([])
+  // Large enough that the worker is inside SQLite when the limit passes: its file may appear only after that.
+  const big = join(configPath, 'big.sqlite')
+  const db = new Database(big, { create: true })
+  db.run('CREATE TABLE t (b)')
+  db.run('INSERT INTO t WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 60000) SELECT hex(randomblob(500)) FROM c')
+  db.close()
+  for (const limit of [0, 1, 20]) {
+    await expect(snapshotDb(big, out, limit)).rejects.toThrow('Backup timed out')
+    await Bun.sleep(400)
+    expect(existsSync(out)).toBe(false)
+  }
+  expect(errorLines()).toEqual(Array(3).fill('[BackupManager] Backup sqlite timed out'))
 })
