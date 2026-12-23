@@ -97,7 +97,7 @@ export interface LibraryScanPort {
   scan(library: LibraryWithFolders, forceRescan: boolean): Promise<void>
   isScanning(libraryId: string): boolean
   scanLibraryItem(libraryItemId: string): Promise<number>
-  /** True while a `scanLibraryItem` runs. It has no task, as in legacy, so a restore has to ask. */
+  /** True while a `scanLibraryItem` runs or waits (P3-R25). It has no task, as in legacy, so a restore has to ask. */
   isScanningLibraryItem(): boolean
   /** `LibraryScanner.librariesScanning.push(libraryId)`: a match-all (`Scanner.matchLibraryItems`) marks its library as scanning. */
   addScanning(libraryId: string): void
