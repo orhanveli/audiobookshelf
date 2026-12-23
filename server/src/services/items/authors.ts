@@ -202,7 +202,7 @@ export class AuthorService {
 
   /**
    * `AuthorFinder.saveAuthorImage`: `<METADATA>/authors/<id>.png` when the url ends in `.png`, else `.jpg`, downloaded with the SSRF
-   * guard; the bytes are not checked. Used by A7 (match).
+   * guard; the bytes are checked only when the server sends no content type. Used by A7 (match).
    */
   async saveAuthorImage(author: Pick<AuthorRow, 'id'>, url: string): Promise<{ path: string } | { error: string }> {
     const authorDir = posix.join(this.deps.config.metadataPath, 'authors')
