@@ -1,0 +1,154 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { EBookFileObject } from '../../src/db/json-types'
+import { extractCoverImage, parse, type EbookScanData } from '../../src/scanner/parsers/ebook'
+import { buildEbooks, EBOOK_FIXTURES } from '../fixtures/scanner/build-ebooks'
+import { silenceConsole, warningsOf } from './log-lines'
+
+// @ts-expect-error legacy CommonJS, no types
+const legacy = (await import('../../../legacy/server/utils/parsers/parseEbookMetadata')).default as {
+  parse(file: unknown): Promise<EbookScanData | null>
+  extractCoverImage(data: unknown, out: string): Promise<boolean>
+}
+
+const root = mkdtempSync(join(tmpdir(), 'abs-ebook-'))
+const books = join(root, 'books')
+const metadataPath = join(root, 'metadata')
+const legacyGlobal = globalThis as { MetadataPath?: string }
+const previousMetadataPath = legacyGlobal.MetadataPath
+beforeAll(() => {
+  mkdirSync(books)
+  buildEbooks(books)
+  legacyGlobal.MetadataPath = metadataPath
+})
+afterAll(() => {
+  legacyGlobal.MetadataPath = previousMetadataPath
+})
+silenceConsole()
+
+function ebookFile(name: string, ebookFormat = name.split('.').pop()!): EBookFileObject {
+  const path = join(books, name)
+  return { ino: '1', ebookFormat, addedAt: 0, updatedAt: 0, metadata: { filename: name, ext: `.${ebookFormat}`, path, relPath: name, size: 0, mtimeMs: 0, ctimeMs: 0, birthtimeMs: 0 } }
+}
+
+// `StreamZip.close()` is not awaited for a cbz, so its failure is logged a moment later.
+const settled = async <T>(promise: Promise<T>) => {
+  const result = await promise
+  await Bun.sleep(5)
+  return result
+}
+
+/** Runs the port and legacy on the same input: same result (key order included) and same WARN/ERROR lines. */
+async function parseBoth(file: EBookFileObject) {
+  const port = await warningsOf(() => settled(parse(file, metadataPath)))
+  const old = await warningsOf(() => settled(legacy.parse(file)))
+  expect(port).toEqual(old)
+  expect(JSON.stringify(port.result)).toBe(JSON.stringify(old.result))
+  return port
+}
+
+async function extractBoth(data: EbookScanData) {
+  const out = mkdtempSync(join(root, 'out-'))
+  mkdirSync(join(out, 'port'))
+  mkdirSync(join(out, 'legacy'))
+  const target = join(out, 'port', 'cover.jpg')
+  const legacyTarget = join(out, 'legacy', 'cover.jpg')
+  const port = await warningsOf(() => settled(extractCoverImage(data, target, metadataPath)))
+  const old = await warningsOf(() => settled(legacy.extractCoverImage(data, legacyTarget)))
+  expect(port.result).toBe(old.result)
+  expect(JSON.parse(JSON.stringify(port.lines).replaceAll(target, legacyTarget))).toEqual(old.lines)
+  expect(readdirSync(join(out, 'port'))).toEqual(readdirSync(join(out, 'legacy')))
+  if (existsSync(legacyTarget)) expect(readFileSync(target)).toEqual(readFileSync(legacyTarget))
+  return { ...port, target }
+}
+
+describe('oracle: same results, files and log lines as legacy', () => {
+  test.each(EBOOK_FIXTURES)('%s', async (name) => {
+    const { result } = await parseBoth(ebookFile(name))
+    if (result) await extractBoth(result)
+  })
+
+  test('a file that does not exist', async () => {
+    for (const name of ['gone.epub', 'gone.cbz', 'gone.cbr']) expect((await parseBoth(ebookFile(name))).result).toBeNull()
+  })
+
+  test('a comic whose extension is neither cbr nor cbz', async () => {
+    expect((await parseBoth(ebookFile('comic.zip', 'cbz'))).result).toBeNull()
+  })
+
+  test('formats with no parser, and no file', async () => {
+    expect(await parse(ebookFile('book.pdf'), metadataPath)).toBeNull()
+    expect(await legacy.parse(ebookFile('book.pdf'))).toBeNull()
+    expect(await parse(null, metadataPath)).toBeNull()
+    expect(await extractCoverImage({ path: join(books, 'no-cover.epub'), ebookFormat: 'epub', metadata: null }, join(root, 'none.jpg'), metadataPath)).toBe(false)
+  })
+})
+
+describe('epub', () => {
+  test.each([
+    ['book.epub', 'cover image'],
+    ['cover-property.epub', 'cover image'],
+    ['first-image.epub', 'first image']
+  ])('%s: cover from the manifest', async (name, content) => {
+    const { result } = await parseBoth(ebookFile(name))
+    expect(result!.metadata!.title).toBe('Epub Title')
+    const { result: extracted, target } = await extractBoth(result!)
+    expect(extracted).toBe(true)
+    expect(readFileSync(target, 'utf8')).toBe(content)
+  })
+
+  test('not a zip: null, logged, no throw', async () => {
+    const { result, lines } = await parseBoth(ebookFile('not-a-zip.epub'))
+    expect(result).toBeNull()
+    expect(lines).toEqual([
+      ['ERROR:', `[parseEpubMetadata] Failed to extract META-INF/container.xml from epub at "${join(books, 'not-a-zip.epub')}"`, 'Error: Bad archive'],
+      ['ERROR:', '[parseEpubMetadata] Failed to close zip', 'Error: Bad archive']
+    ])
+  })
+})
+
+describe('comics', () => {
+  test.each([
+    ['comic.cbz', 'Zip Series 3', 'page 2'],
+    ['comic.cbr', 'Rar Series 7', 'cbr page 2']
+  ])('%s: ComicInfo.xml, and the first page in natural order as cover', async (name, title, content) => {
+    const { result } = await parseBoth(ebookFile(name))
+    expect(result!.metadata!.title).toBe(title)
+    expect(result!.ebookCoverPath).toBe('pages/2.jpg')
+    const { target } = await extractBoth(result!)
+    expect(readFileSync(target, 'utf8')).toBe(content)
+    // Extracted files and their empty parent directories are gone from the temp dir.
+    if (name.endsWith('.cbr')) expect(readdirSync(join(metadataPath, 'tmp'))).toEqual([])
+  })
+
+  test('cbr cover replaces an existing file; other files in the temp dir stay', async () => {
+    const tmp = join(metadataPath, 'tmp')
+    mkdirSync(join(tmp, 'pages'), { recursive: true })
+    writeFileSync(join(tmp, 'pages', 'other.txt'), 'other')
+    const target = join(root, 'existing.jpg')
+    writeFileSync(target, 'an old and longer cover')
+    expect(await extractCoverImage({ path: join(books, 'comic.cbr'), ebookFormat: 'cbr', metadata: null, ebookCoverPath: 'pages/2.jpg' }, target, metadataPath)).toBe(true)
+    expect(readFileSync(target, 'utf8')).toBe('cbr page 2')
+    expect(readdirSync(join(tmp, 'pages'))).toEqual(['other.txt'])
+  })
+
+  test('cbz with an entry named ../evil.jpg is refused', async () => {
+    const { result } = await parseBoth(ebookFile('evil.cbz'))
+    expect(result).toBeNull()
+    const data = { path: join(books, 'evil.cbz'), ebookFormat: 'cbz', metadata: null, ebookCoverPath: '../evil.jpg' }
+    expect((await extractBoth(data)).result).toBe(false)
+  })
+
+  test('cbr entries named outside the temp dir are never written there', async () => {
+    const data = { path: join(books, 'evil.cbr'), ebookFormat: 'cbr', metadata: null }
+    // A leading ../ is dropped; the file goes to the asked output path only. The other name is refused (unrar has by then written
+    // it as tmp/evil2.jpg, inside the temp dir, and legacy leaves it there too).
+    expect((await extractBoth({ ...data, ebookCoverPath: '../evil.jpg' })).result).toBe(true)
+    expect((await extractBoth({ ...data, ebookCoverPath: 'a/../../evil2.jpg' })).result).toBe(false)
+    expect(readdirSync(metadataPath)).toEqual(['tmp'])
+    expect(readdirSync(root)).not.toContain('evil.jpg')
+    expect(readdirSync(join(metadataPath, 'tmp'))).not.toContain('evil.jpg')
+  })
+})

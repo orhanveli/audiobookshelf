@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseAbMetadataJson } from '../../src/scanner/parsers/abmetadata'
@@ -7,6 +7,7 @@ import { dedupeNames, nameToLastFirst, parse } from '../../src/scanner/parsers/n
 import { parseOpfMetadataJson, parseOpfMetadataXML } from '../../src/scanner/parsers/opf'
 import { parseOverdriveMediaMarkersAsChapters } from '../../src/scanner/parsers/overdrive-markers'
 import { parseSeriesString } from '../../src/scanner/parsers/series-string'
+import { silenceConsole, warningsOf } from './log-lines'
 
 // Legacy modules are the oracle: run in-process on the same input (plan 3 scanner, parity method).
 // @ts-expect-error legacy CommonJS, no types
@@ -25,23 +26,7 @@ const legacyAbMetadata = (await import('../../../legacy/server/utils/generators/
 const FIXTURES = join(import.meta.dir, '../fixtures/scanner')
 const fixture = (name: string) => readFileSync(join(FIXTURES, name), 'utf8')
 
-// Both loggers write to the console: silence it, and keep the calls so log text can be compared.
-let spies: Mock<(...args: unknown[]) => void>[] = []
-beforeEach(() => {
-  spies = (['debug', 'info', 'warn', 'error', 'trace'] as const).map((m) => spyOn(console, m).mockImplementation(() => {}))
-})
-afterEach(() => spies.forEach((s) => s.mockRestore()))
-
-/** WARN and ERROR lines written while `fn` ran, without the timestamp (legacy logs DEBUG under bun test, the port does not). */
-async function warningsOf<T>(fn: () => T | Promise<T>): Promise<{ result: T; lines: unknown[][] }> {
-  spies.forEach((s) => s.mockClear())
-  const result = await fn()
-  const lines = spies
-    .flatMap((s) => s.mock.calls)
-    .filter((args) => /^\[[^\]]+\] (WARN|ERROR):$/.test(String(args[0])))
-    .map(([prefix, ...rest]) => [String(prefix).replace(/^\[[^\]]+\] /, ''), ...rest.map((a) => (a instanceof Error ? `${a.name}: ${a.message}` : a))])
-  return { result, lines }
-}
+silenceConsole()
 
 const NAME_CASES = ['Smith, John & Doe, Jane', 'John Smith, Jane Doe', 'Plato', 'Le Guin, Ursula K.; Tolkien', '']
 const SERIES_CASES = ['Series A #1', 'Series A #1.5', 'Series #', 'No Number', '#3']
