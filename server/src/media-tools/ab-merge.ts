@@ -1,6 +1,6 @@
 // Legacy managers/AbMergeManager.js: merges a book's audio files into one m4b, embeds the metadata, backs the originals up to the item cache.
 import { existsSync } from 'node:fs'
-import { lstat, mkdir, rename, rm } from 'node:fs/promises'
+import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { copyFileOver, copyToExisting, isWritable } from '../lib/file-ops'
 import { logger } from '../lib/logger'
@@ -25,6 +25,19 @@ type MergeData = ReturnType<AbMerge['taskData']>
 const ENCODE_FRACTION = 0.95
 const EMBED_FRACTION = 1 - ENCODE_FRACTION
 
+/** Library or item cache may be on a case-insensitive mount (SMB share): paths that differ only in case count as one file. */
+const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** Copies an original to the item cache. A mount that refuses the final chmod has the whole file already, so that is only logged. */
+async function copyBackup(src: string, dest: string): Promise<void> {
+  try {
+    await copyFileOver(src, dest)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).syscall !== 'chmod') throw error
+    logger.error(`[AbMergeManager] Failed to set the mode of "${dest}"`, error)
+  }
+}
+
 /** Legacy `fs.move(src, dest, { overwrite: true })`: the item cache is often on another volume than the library; some mounts answer EPERM. */
 async function move(src: string, dest: string): Promise<void> {
   try {
@@ -32,7 +45,7 @@ async function move(src: string, dest: string): Promise<void> {
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException
     if (code !== 'EXDEV' && code !== 'EPERM') throw error
-    await copyFileOver(src, dest)
+    await copyBackup(src, dest)
     await rm(src)
   }
 }
@@ -40,29 +53,36 @@ async function move(src: string, dest: string): Promise<void> {
 /** A library file at the m4b's path that is not one of the merged tracks (an excluded audio file). An unreadable one counts: its backup then fails the task. */
 async function hasOtherFileAtTarget({ originalTrackPaths, targetFilepath }: MergeData): Promise<boolean> {
   if (originalTrackPaths.includes(targetFilepath)) return false
-  return lstat(targetFilepath).then(
+  const exists = await lstat(targetFilepath).then(
     (stats) => !stats.isDirectory(), // the final rename fails on a folder, nothing is replaced
     (error: NodeJS.ErrnoException) => error.code !== 'ENOENT'
+  )
+  if (!exists || !originalTrackPaths.some((trackPath) => samePath(trackPath, targetFilepath))) return exists
+  // A track `<base>.M4B`: on a case-insensitive mount it is the file just found, and the folder lists it under its own name only.
+  return readdir(dirname(targetFilepath)).then(
+    (names) => names.includes(basename(targetFilepath)),
+    () => true
   )
 }
 
 /**
  * Where each file goes in the item cache. Legacy's name (the file's own, or `<base>.backup<ext>` when that is the merged file's) for the
  * first track that wants it; any other file gets the first of that name, `<name> (2)<ext>`, ... that no track wants and no file has.
+ * Names are compared without case (`samePath`).
  */
 function backupPaths(files: string[], { originalTrackPaths, itemCachePath, tempFilepath }: MergeData): string[] {
   const numbered = (path: string, suffix: string) => path.slice(0, path.length - extname(path).length) + suffix + extname(path)
   const wanted = files.map((file) => {
     const path = join(itemCachePath, basename(file))
-    return path === tempFilepath ? numbered(path, '.backup') : path
+    return samePath(path, tempFilepath) ? numbered(path, '.backup') : path
   })
   const trackCount = originalTrackPaths.length
-  const taken = new Set([...wanted.slice(0, trackCount), tempFilepath])
+  const taken = new Set([...wanted.slice(0, trackCount), tempFilepath].map((path) => path.toLowerCase()))
   return wanted.map((path, index) => {
-    if (index < trackCount && wanted.indexOf(path) === index) return path
+    if (index < trackCount && wanted.findIndex((other) => samePath(other, path)) === index) return path
     let free = path
-    for (let n = 2; taken.has(free) || existsSync(free); n++) free = numbered(path, ` (${n})`)
-    taken.add(free)
+    for (let n = 2; taken.has(free.toLowerCase()) || existsSync(free); n++) free = numbered(path, ` (${n})`)
+    taken.add(free.toLowerCase())
     return free
   })
 }
@@ -204,12 +224,12 @@ export class AbMerge {
     // already has that name is replaced too, so it goes next: if either backup fails, nothing has left the library yet.
     const files = (await hasOtherFileAtTarget(data)) ? [...data.originalTrackPaths, data.targetFilepath] : data.originalTrackPaths
     const backups = backupPaths(files, data)
-    const tracks = files.map((trackPath, index) => ({ trackPath, index, replaced: index === 0 || trackPath === data.targetFilepath }))
+    const tracks = files.map((trackPath, index) => ({ trackPath, index, replaced: index === 0 || samePath(trackPath, data.targetFilepath) }))
     for (const { trackPath, index, replaced } of [...tracks.filter((t) => t.replaced), ...tracks.filter((t) => !t.replaced)]) {
       const backupPath = backups[index]!
       logger.debug(`[AbMergeManager] Backing up original track "${trackPath}" to ${backupPath}`)
       try {
-        await (index === 0 ? copyFileOver(trackPath, backupPath) : move(trackPath, backupPath))
+        await (index === 0 ? copyBackup(trackPath, backupPath) : move(trackPath, backupPath))
       } catch (err) {
         logger.error(`[AbMergeManager] Failed to ${index === 0 ? 'copy' : 'move'} track "${trackPath}" to "${backupPath}"`, err)
         if (!replaced) continue // it stays in the library, as in legacy
