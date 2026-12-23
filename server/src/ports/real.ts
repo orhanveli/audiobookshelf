@@ -1,4 +1,5 @@
 import { type BackgroundServices, idleService } from '../background'
+import { BackupService } from '../backups-notify/backup-service'
 import { EmailService } from '../backups-notify/email-service'
 import { NotificationService } from '../backups-notify/notification-service'
 import { FfmpegRunner } from '../media/ffmpeg'
@@ -30,7 +31,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // transcode: MT replaces
     mediaTools: noop.mediaTools,
     // mediaTools: MT replaces
-    backups: noop.backups,
+    backups: new BackupService(ctx),
     // backups: BN replaces
     notifications: new NotificationService(ctx),
     // notifications: BN replaces
@@ -42,7 +43,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // streams: MT replaces
     binaries,
     // binaries: SH3
-    backups: idleService,
+    backups: ports.backups as BackupService,
     // backups: BN replaces
     cron: idleService,
     // cron: WC replaces

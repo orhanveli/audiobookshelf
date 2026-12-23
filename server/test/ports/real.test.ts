@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from 'bun:test'
 import { idleService } from '../../src/background'
+import { BackupService } from '../../src/backups-notify/backup-service'
 import { EmailService } from '../../src/backups-notify/email-service'
 import { NotificationService } from '../../src/backups-notify/notification-service'
 import { FfmpegRunner } from '../../src/media/ffmpeg'
@@ -44,7 +45,7 @@ async function composeObserved() {
   return { deps, ...seen }
 }
 
-test('createPorts answers the SocketService as realtime, the TaskService as tasks, the NotificationService as notifications, the EmailService as email and the no-op entries for the other seven ports', async () => {
+test('createPorts answers the SocketService as realtime, the TaskService as tasks, the NotificationService as notifications, the EmailService as email, the BackupService as backups and the no-op entries for the other six ports', async () => {
   const { deps, created, noop } = await composeObserved()
   const { ports, sockets } = created!
   expect(sockets).toBeInstanceOf(SocketService)
@@ -52,21 +53,23 @@ test('createPorts answers the SocketService as realtime, the TaskService as task
   expect(ports.tasks).toBeInstanceOf(TaskService)
   expect(ports.notifications).toBeInstanceOf(NotificationService)
   expect(ports.email).toBeInstanceOf(EmailService)
-  const others = ['scan', 'watcher', 'cron', 'podcastDownloads', 'transcode', 'mediaTools', 'backups'] as const
-  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', 'notifications', 'email', ...others].sort())
+  expect(ports.backups).toBeInstanceOf(BackupService)
+  const others = ['scan', 'watcher', 'cron', 'podcastDownloads', 'transcode', 'mediaTools'] as const
+  expect(Object.keys(ports).sort()).toEqual(['realtime', 'tasks', 'notifications', 'email', 'backups', ...others].sort())
   for (const port of others) expect(ports[port]).toBe(noop![port])
   // No `opts.ports`: the composed deps carry the real ports.
   expect(deps.ports).toBe(ports)
 })
 
-test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService, notifications with the notifications port and every other slot with idleService', async () => {
+test('createPorts fills binaries with the FfmpegRunner, sockets with the SocketService, notifications and backups with their ports and every other slot with idleService', async () => {
   const { deps, created } = await composeObserved()
   const { background, sockets } = created!
   expect(background.binaries).toBeInstanceOf(FfmpegRunner)
   expect(background.sockets).toBe(sockets)
   expect(background.notifications).toBe(created!.ports.notifications as NotificationService)
-  const idle = ['streams', 'backups', 'cron', 'watcher', 'scan', 'downloads', 'mediaTools'] as const
-  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', 'notifications', ...idle].sort())
+  expect(background.backups).toBe(created!.ports.backups as BackupService)
+  const idle = ['streams', 'cron', 'watcher', 'scan', 'downloads', 'mediaTools'] as const
+  expect(Object.keys(background).sort()).toEqual(['binaries', 'sockets', 'notifications', 'backups', ...idle].sort())
   for (const slot of idle) expect(background[slot]).toBe(idleService)
   expect(deps.background).toBe(background)
   expect<unknown>(deps.media).toBe(background.binaries)
