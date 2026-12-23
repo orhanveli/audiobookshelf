@@ -1,5 +1,4 @@
 // Legacy scanner/LibraryItemScanner.js: scans one library item, known or new.
-import { readdir, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import type { LibraryFileObject } from '../db/json-types'
@@ -9,7 +8,7 @@ import type { LibraryItemExpanded } from '../services/library-items'
 import type { LibraryWithFolders } from '../services/libraries'
 import type { ScanContext } from './context'
 import { libraryFileFromPath } from './file-objects'
-import { getFileTimestampsWithIno, recurseFiles } from './file-utils'
+import { getFileTimestampsWithIno, holdsFiles, isGone, recurseFiles } from './file-utils'
 import { loadItem, type RescanResult } from './item-updates'
 import { LibraryItemScanData } from './library-item-scan-data'
 import { ScanLogger, type ScanLog } from './scan-log'
@@ -30,14 +29,6 @@ export interface ScannedItem {
   /** A path that could not be read, or an empty item folder, as an unmounted share leaves it: files may be missing from `data`. */
   unreadPath: string | null
 }
-
-const isGone = (path: string): Promise<boolean> =>
-  stat(path).then(
-    () => false,
-    (error: NodeJS.ErrnoException) => error.code === 'ENOENT'
-  )
-/** False for the empty folder that a share leaves when it is not mounted. */
-const holdsFiles = async (path: string): Promise<boolean> => (await readdir(path).catch(() => [])).length > 0
 
 export class LibraryItemScanner {
   constructor(private readonly sc: ScanContext) {}

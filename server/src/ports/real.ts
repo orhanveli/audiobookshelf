@@ -63,7 +63,7 @@ export function createPorts(ctx: PortContext): { ports: Plan3Ports; background: 
     // watcher: WC replaces
     sockets,
     // sockets: SH2
-    scan: idleService,
+    scan: { start: idleService.start, stop: () => scan.stop() },
     // scan: SC replaces
     downloads: idleService,
     // downloads: PD replaces

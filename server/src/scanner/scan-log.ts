@@ -79,8 +79,6 @@ export class LibraryScan extends BaseScanLog {
   resultsMissing = 0
   resultsAdded = 0
   resultsUpdated = 0
-  /** Names the item being scanned, for the log line of an error thrown meanwhile. */
-  failureItem: string | null = null
 
   protected get logPrefix(): string {
     return `[LibraryScan] "${this.library.name}":`

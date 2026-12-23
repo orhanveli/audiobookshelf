@@ -1,0 +1,590 @@
+import { Database } from 'bun:sqlite'
+import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync } from 'node:fs'
+import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
+import { books, libraries, libraryFolders, libraryItems, podcastEpisodes } from '../../src/db/schema'
+import type { TaskJSON } from '../../src/ports'
+import type { Task } from '../../src/realtime/task-service'
+import { LibraryItemScanner } from '../../src/scanner/library-item-scanner'
+import { LibraryScanner } from '../../src/scanner/library-scanner'
+import { ScanService } from '../../src/scanner/scan-service'
+import { ScanResult } from '../../src/scanner/types'
+import type { LibraryItemExpanded } from '../../src/services/library-items'
+import { SERVER_VERSION } from '../../src/version'
+import { logPrefix, logs, useTempDir } from '../auth/helpers'
+import { root, setup, useScanRoot } from './scan-setup'
+
+setDefaultTimeout(30_000) // starts the real ffmpeg and ffprobe
+useTempDir()
+useScanRoot()
+
+type MediaType = 'book' | 'podcast'
+const isRoot = process.getuid?.() === 0
+const CANCELED = 'Task canceled by user'
+
+async function scanSetup(mediaType: MediaType = 'book', librarySettings = {}) {
+  const s = await setup({}, librarySettings, mediaType)
+  const scanner = new LibraryScanner(s.sc, new LibraryItemScanner(s.sc), (_id, scan) => scan())
+  const library = async () => (await s.deps.libraries.findByIdWithFolders(s.libraryId))!
+  const scan = async (force = false) => scanner.scan(await library(), force)
+  const events = () => s.calls.filter((c) => c.method === 'libraryItemsEmitter').map(({ args }) => [args[0] as string, (args[1] as LibraryItemExpanded[]).map((item) => item.relPath!)] as const)
+  const tasks = (): TaskJSON[] => s.calls.filter((c) => c.method === 'taskFinished').map((c) => (c.args[0] as Task).toJSON())
+  /** The last task, its results as `[added, updated, missing]`. */
+  const lastTask = () => {
+    const { isFinished, error, description, data } = tasks().at(-1)!
+    const { added, updated, missing } = data.scanResults as Record<string, number>
+    return { isFinished, error, description, results: [added, updated, missing] }
+  }
+  const rows = async () => (await s.deps.db.select().from(libraryItems).where(eq(libraryItems.libraryId, s.libraryId))).sort((a, b) => (a.relPath! < b.relPath! ? -1 : 1))
+  /** relPath of every item, those that are missing with a `-` before it. */
+  const items = async () => (await rows()).map((row) => (row.isMissing ? '-' : '') + row.relPath)
+  const move = (from: string, to: string) => {
+    mkdirSync(join(s.dir, to, '..'), { recursive: true })
+    renameSync(join(s.dir, from), join(s.dir, to))
+  }
+  const addFolder = async () => {
+    const now = new Date()
+    const path = mkdtempSync(join(root, 'second-'))
+    await s.deps.db.insert(libraryFolders).values({ id: crypto.randomUUID(), path, libraryId: s.libraryId, createdAt: now, updatedAt: now })
+    return path
+  }
+  /** Books of one ebook each: nothing to probe. */
+  const putEbooks = (count: number, content = 'x') => {
+    for (let i = 1; i <= count; i++) s.put(`Book ${String(i).padStart(2, '0')}/book.pdf`, content)
+  }
+  /** Runs `then` when new item number `count` was scanned. */
+  const afterNewItem = (count: number, then: () => void) => {
+    const scanNew = s.sc.books.scanNewBookLibraryItem.bind(s.sc.books)
+    spyOn(s.sc.books, 'scanNewBookLibraryItem').mockImplementation(async (...args) => {
+      const item = await scanNew(...args)
+      if (--count === 0) then()
+      return item
+    })
+  }
+  const forget = () => void (s.calls.length = 0)
+  return { ...s, scanner, library, scan, events, tasks, lastTask, rows, items, move, addFolder, putEbooks, afterNewItem, forget }
+}
+const DONE = { isFinished: true, error: null, description: null }
+
+describe('scan', () => {
+  test('a library without folders: a warning, no task', async () => {
+    const s = await scanSetup()
+    await s.scanner.scan({ ...(await s.library()), folders: [] }, false)
+    expect(logs.warn).toHaveBeenLastCalledWith(logPrefix('WARN'), '[LibraryScanner] Library has no folders to scan "Scanned"')
+    expect(s.calls).toEqual([])
+  })
+
+  test('a second scan of the library while it is scanned is refused', async () => {
+    const s = await scanSetup()
+    s.putEbooks(1)
+    const first = s.scan()
+    await Bun.sleep(0)
+    expect(s.scanner.isScanning(s.libraryId)).toBe(true)
+    await s.scan()
+    expect(logs.error).toHaveBeenLastCalledWith(logPrefix('ERROR'), `[LibraryScanner] Already scanning ${s.libraryId}`)
+    await first
+    expect(s.tasks()).toHaveLength(1)
+    expect(s.scanner.isScanning(s.libraryId)).toBe(false)
+  })
+
+  test('23 new items: items_added with 10, 10 and 3; then the task, the library and one log file', async () => {
+    const s = await scanSetup()
+    s.putEbooks(23)
+    await s.scan()
+    expect(s.events().map(([event, paths]) => [event, paths.length])).toEqual([['items_added', 10], ['items_added', 10], ['items_added', 3]])
+    const [created] = s.calls.filter((c) => c.method === 'createAndAddTask')
+    expect(created!.args).toEqual(['library-scan', { text: 'Scanning "Scanned" library', key: 'MessageTaskScanningLibrary', subs: ['Scanned'] }, null, true, { libraryId: s.libraryId, libraryName: 'Scanned', libraryMediaType: 'book' }])
+    expect(s.lastTask()).toEqual({ ...DONE, results: [23, 0, 0] })
+    const library = await s.library()
+    expect(library.lastScan!.valueOf()).toBeGreaterThan(Date.now() - 30_000)
+    expect(library.lastScanVersion).toBe(SERVER_VERSION)
+    expect(library.extraData).toEqual({ lastScanMetadataPrecedence: s.settings.metadataPrecedence })
+    const dir = join(s.deps.config.metadataPath, 'logs/scans')
+    const files = readdirSync(dir)
+    expect(files).toHaveLength(1)
+    expect(readFileSync(join(dir, files[0]!), 'utf8')).toContain('Scan completed. 23 Added | 0 Updated | 0 Missing')
+  })
+
+  test.each(['book', 'podcast'] as const)('%s: nothing changed: no event and no write to an item', async (mediaType) => {
+    const s = await scanSetup(mediaType)
+    s.putMedia('A/01.mp3')
+    s.putMedia('B/01.mp3')
+    await s.scan()
+    s.forget()
+    const before = s.dump()
+    await s.scan()
+    expect(s.dump()).toEqual(before)
+    expect(s.events()).toEqual([])
+    expect(s.lastTask()).toEqual({ ...DONE, results: [0, 0, 0] })
+  })
+
+  test('12 changed items: items_updated with 10 and 2', async () => {
+    const s = await scanSetup()
+    s.putEbooks(12)
+    await s.scan()
+    s.forget()
+    s.putEbooks(12, 'other')
+    await s.scan()
+    expect(s.events().map(([event, paths]) => [event, paths.length])).toEqual([['items_updated', 10], ['items_updated', 2]])
+    expect(s.lastTask().results).toEqual([0, 12, 0])
+  })
+
+  test('only the folder changed: saved and sent, the media is not scanned', async () => {
+    const s = await scanSetup()
+    s.putEbooks(1)
+    await s.scan()
+    s.forget()
+    const rescan = spyOn(s.sc.books, 'rescanExistingBookLibraryItem')
+    utimesSync(join(s.dir, 'Book 01'), 1000, 1000)
+    await s.scan()
+    expect((await s.rows())[0]!.mtime!.valueOf()).toBe(1_000_000)
+    expect(s.events()).toEqual([['items_updated', ['Book 01']]])
+    expect(rescan).not.toHaveBeenCalled()
+  })
+
+  test('another metadata precedence than in the last scan forces a rescan, once', async () => {
+    const s = await scanSetup()
+    s.putEbooks(2)
+    await s.scan()
+    const rescan = spyOn(s.sc.books, 'rescanExistingBookLibraryItem')
+    const metadataPrecedence = ['absMetadata', 'folderStructure']
+    await s.deps.db.update(libraries).set({ settings: { ...s.settings, metadataPrecedence } }).where(eq(libraries.id, s.libraryId))
+    await s.scan()
+    expect(rescan).toHaveBeenCalledTimes(2)
+    expect((await s.library()).extraData).toEqual({ lastScanMetadataPrecedence: metadataPrecedence })
+    await s.scan()
+    expect(rescan).toHaveBeenCalledTimes(2)
+  })
+
+  test('a forced scan rescans unchanged items but counts and sends none', async () => {
+    const s = await scanSetup()
+    s.putEbooks(2)
+    await s.scan()
+    s.forget()
+    const rescan = spyOn(s.sc.books, 'rescanExistingBookLibraryItem')
+    await s.scan(true)
+    expect(rescan).toHaveBeenCalledTimes(2)
+    expect(s.events()).toEqual([])
+    expect(s.lastTask().results).toEqual([0, 0, 0])
+  })
+
+  test('a book in the root folder is an item of its own; a folder called constructor or __proto__ is one like any other', async () => {
+    const s = await scanSetup()
+    s.put('Single.pdf', 'x')
+    s.put('constructor/book.pdf', 'x')
+    s.put('__proto__/book.pdf', 'x')
+    await s.scan()
+    expect((await s.rows()).map((row) => [row.relPath, row.isFile, row.title])).toEqual([['Single.pdf', true, 'Single'], ['__proto__', false, '__proto__'], ['constructor', false, 'constructor']])
+  })
+
+  test('authors left without books are removed at the end', async () => {
+    const s = await scanSetup()
+    s.put('Item/book.pdf', 'x')
+    s.put('Item/metadata.json', JSON.stringify({ title: 'T', authors: ['Old Author'] }))
+    await s.scan()
+    s.forget()
+    s.put('Item/metadata.json', JSON.stringify({ title: 'T', authors: ['New Author'] }))
+    await s.scan()
+    expect(s.calls.filter((c) => c.port === 'realtime').map((c) => c.args[0])).toEqual(['author_added', 'items_updated', 'author_removed'])
+  })
+
+  test('a stored audio file with an old inode is repaired although its item has not changed', async () => {
+    const s = await scanSetup()
+    s.putMedia('Item/01.mp3')
+    await s.scan()
+    const audioFile = (await s.book('Item')).audioFiles![0]!
+    await s.deps.db.update(books).set({ audioFiles: [{ ...audioFile, ino: '1' }] }).where(eq(books.id, (await s.book('Item')).id))
+    await s.scan()
+    expect((await s.book('Item')).audioFiles).toEqual([audioFile])
+  })
+})
+
+describe('missing items', () => {
+  test.each(['book', 'podcast'] as const)('%s: a deleted folder is marked and sent once, and is found again', async (mediaType) => {
+    const s = await scanSetup(mediaType)
+    s.putMedia('A/01.mp3')
+    s.putMedia('B/01.mp3')
+    await s.scan()
+    s.forget()
+    s.move('A', '.away')
+    await s.scan()
+    expect(await s.items()).toEqual(['-A', 'B'])
+    expect(s.events()).toEqual([['items_updated', ['A']]])
+    expect((s.calls.find((c) => c.method === 'libraryItemsEmitter')!.args[1] as LibraryItemExpanded[])[0]!.isMissing).toBe(true)
+    expect(s.lastTask().results).toEqual([0, 0, 1])
+
+    s.forget()
+    await s.scan()
+    expect(s.events()).toEqual([])
+    expect(s.lastTask().results).toEqual([0, 0, 1])
+
+    s.move('.away', 'A')
+    await s.scan()
+    expect(await s.items()).toEqual(['A', 'B'])
+    expect(s.events()).toEqual([['items_updated', ['A']]])
+  })
+
+  test('a podcast folder without episodes is not missing, a book folder without media is', async () => {
+    for (const [mediaType, expected] of [['podcast', 'A'], ['book', '-A']] as const) {
+      const s = await scanSetup(mediaType)
+      s.putMedia('A/01.mp3')
+      s.putMedia('B/01.mp3')
+      await s.scan()
+      rmSync(join(s.dir, 'A/01.mp3'))
+      s.put('A/notes.txt', 'x')
+      await s.scan()
+      expect(await s.items()).toEqual([expected, 'B'])
+      if (mediaType === 'podcast') expect((await s.deps.libraryItems.getExpandedById((await s.rowAt('A')).id))!.media).toMatchObject({ podcastEpisodes: [{ title: expect.any(String) }] })
+    }
+  })
+})
+
+describe('moved items', () => {
+  test('a renamed folder keeps its item, by inode', async () => {
+    const s = await scanSetup()
+    s.putEbooks(2)
+    await s.scan()
+    const { id } = await s.rowAt('Book 01')
+    s.forget()
+    s.move('Book 01', 'Author/New Name')
+    await s.scan()
+    expect(await s.items()).toEqual(['Author/New Name', 'Book 02'])
+    expect((await s.rowAt('Author/New Name')).id).toBe(id)
+    expect(s.lastTask().results).toEqual([0, 1, 0])
+  })
+
+  test('a single file that gets a folder, and one that leaves it, keep their item', async () => {
+    const s = await scanSetup()
+    s.put('One.pdf', 'x')
+    s.put('Two/Two.pdf', 'x')
+    await s.scan()
+    const ids = [(await s.rowAt('One.pdf')).id, (await s.rowAt('Two')).id]
+    s.move('One.pdf', 'One/One.pdf')
+    s.move('Two/Two.pdf', 'Two.pdf')
+    rmSync(join(s.dir, 'Two'), { recursive: true })
+    await s.scan()
+    expect((await s.rows()).map((row) => [row.relPath, row.isFile, row.id])).toEqual([['One', false, ids[0]!], ['Two.pdf', true, ids[1]!]])
+  })
+
+  /** Files moved into a new folder, the old folder deleted: a new folder inode. */
+  const moveFiles = (dir: string, from: string, to: string) => {
+    mkdirSync(join(dir, to), { recursive: true })
+    for (const name of readdirSync(join(dir, from))) renameSync(join(dir, from, name), join(dir, to, name))
+    rmSync(join(dir, from), { recursive: true })
+  }
+
+  test.each(['book', 'podcast'] as const)('%s: files moved to a new folder keep their item by the inodes of the audio files (#5379)', async (mediaType) => {
+    const s = await scanSetup(mediaType)
+    s.putMedia('Old/01.mp3')
+    s.putMedia('Old/02.mp3')
+    s.putMedia('Other/01.mp3')
+    await s.scan()
+    const { id } = await s.rowAt('Old')
+    const episodes = async () => (await s.deps.db.select({ id: podcastEpisodes.id }).from(podcastEpisodes)).map((row) => row.id)
+    const before = await episodes()
+    moveFiles(s.dir, 'Old', 'Author/New')
+    await s.scan()
+    expect(await s.items()).toEqual(['Author/New', 'Other'])
+    expect((await s.rowAt('Author/New')).id).toBe(id)
+    expect(await episodes()).toEqual(before)
+  })
+
+  test('not when a file was added, the old folder is still there, or two folders fit', async () => {
+    const s = await scanSetup()
+    for (const name of ['Added', 'Kept', 'Twice', 'Rest']) {
+      s.putMedia(`${name}/01.mp3`)
+      s.putMedia(`${name}/02.mp3`)
+    }
+    await s.scan()
+    moveFiles(s.dir, 'Added', 'Added new')
+    s.putMedia('Added new/03.mp3')
+    moveFiles(s.dir, 'Kept', 'Kept new')
+    mkdirSync(join(s.dir, 'Kept'))
+    moveFiles(s.dir, 'Twice', 'Twice new')
+    mkdirSync(join(s.dir, 'Twice copy'))
+    for (const name of ['01.mp3', '02.mp3']) linkSync(join(s.dir, 'Twice new', name), join(s.dir, 'Twice copy', name))
+    await s.scan()
+    expect(await s.items()).toEqual(['-Added', 'Added new', '-Kept', 'Kept new', 'Rest', '-Twice', 'Twice copy', 'Twice new'].sort((a, b) => (a.replace('-', '') < b.replace('-', '') ? -1 : 1)))
+  })
+
+  test('files moved into the folder of another item do not take that item\'s place', async () => {
+    const s = await scanSetup()
+    s.putMedia('A/01.mp3')
+    s.putMedia('B/01.mp3')
+    await s.scan()
+    const { id } = await s.rowAt('B')
+    rmSync(join(s.dir, 'B/01.mp3'))
+    renameSync(join(s.dir, 'A/01.mp3'), join(s.dir, 'B/01.mp3'))
+    rmSync(join(s.dir, 'A'), { recursive: true })
+    await s.scan()
+    expect(await s.items()).toEqual(['-A', 'B'])
+    expect((await s.rowAt('B')).id).toBe(id)
+  })
+})
+
+describe('folders that cannot be read (#5843)', () => {
+  const swap = (dir: string, empty: boolean) => {
+    renameSync(dir, `${dir}-away`)
+    if (empty) mkdirSync(dir)
+  }
+
+  test('a library folder that is gone: the scan fails with a clear error, nothing changes, lastScan stays', async () => {
+    const s = await scanSetup()
+    const second = await s.addFolder()
+    s.putEbooks(2)
+    await s.scan()
+    const before = [s.dump(), await s.library()]
+    s.putEbooks(3)
+    swap(second, false)
+    await s.scan()
+    expect([s.dump(), await s.library()]).toEqual(before)
+    expect(s.lastTask()).toEqual({ isFinished: true, error: 'A folder of this library could not be read. Nothing was changed. See the server log.', description: null, results: [0, 0, 0] })
+    expect(s.tasks().at(-1)!.isFailed).toBe(true)
+    expect(logs.error).toHaveBeenCalledWith(logPrefix('ERROR'), expect.stringContaining('[LibraryScanner] Library scan'), expect.objectContaining({ message: expect.stringContaining(second) }))
+    expect(s.scanner.isScanning(s.libraryId)).toBe(false)
+  })
+
+  test('an empty library folder that had items is not mounted: a warning, nothing missing; the other folder is scanned', async () => {
+    const s = await scanSetup()
+    const second = await s.addFolder()
+    s.putEbooks(2)
+    await s.scan()
+    const before = await s.rows()
+    swap(s.dir, true)
+    mkdirSync(join(second, 'New'))
+    await Bun.write(join(second, 'New/book.pdf'), 'x')
+    await s.scan()
+    expect(await s.items()).toEqual(['Book 01', 'Book 02', 'New'])
+    expect((await s.rows()).slice(0, 2)).toEqual(before)
+    expect(logs.warn).toHaveBeenCalledWith(logPrefix('WARN'), `[LibraryScanner] Library folder "${s.dir}" is empty, probably because it is not mounted - its items are left as they are`)
+    expect(s.lastTask()).toEqual({ ...DONE, results: [1, 0, 0] })
+  })
+
+  test('an empty library folder without items is no reason to warn', async () => {
+    const s = await scanSetup()
+    await s.scan()
+    expect(logs.warn).not.toHaveBeenCalledWith(logPrefix('WARN'), expect.stringContaining('not mounted'))
+    expect(s.lastTask()).toEqual({ ...DONE, results: [0, 0, 0] })
+  })
+
+  test.skipIf(isRoot).each(['book', 'podcast'] as const)('%s: items at, above and below an unread path are left alone, also in a forced scan', async (mediaType) => {
+    const s = await scanSetup(mediaType)
+    for (const path of ['At/01.mp3', 'Above/01.mp3', 'Above/CD 2/02.mp3', 'Author/Below/01.mp3', 'Deleted/01.mp3', 'Fine/01.mp3']) s.putMedia(path)
+    await s.scan()
+    const before = await s.rows()
+    s.move('Deleted', '.away')
+    s.putMedia('Above/03.mp3')
+    s.putMedia('Fine/02.mp3')
+    const closed = ['At', 'Above/CD 2', 'Author'].map((path) => join(s.dir, path))
+    for (const path of closed) chmodSync(path, 0)
+    try {
+      for (const force of [false, true]) await s.scan(force)
+    } finally {
+      for (const path of closed) chmodSync(path, 0o755)
+    }
+    const after = await s.rows()
+    expect(after.filter((row) => ['At', 'Above', 'Author/Below'].includes(row.relPath!))).toEqual(before.filter((row) => ['At', 'Above', 'Author/Below'].includes(row.relPath!)))
+    expect(await s.items()).toEqual(['Above', 'At', 'Author/Below', '-Deleted', 'Fine'])
+    expect((await s.rowAt('Fine')).libraryFiles).toHaveLength(2)
+    expect(logs.warn).toHaveBeenCalledWith(logPrefix('WARN'), expect.stringContaining(`at "${join(s.dir, 'At')}" could not be read completely - left as it is`))
+
+    await s.scan()
+    expect((await s.rowAt('Above')).libraryFiles).toHaveLength(3)
+  })
+
+  test.skipIf(isRoot)('a folder inside an item that is left alone does not become an item', async () => {
+    const s = await scanSetup()
+    s.putMedia('Item/01.mp3')
+    s.putMedia('Item/Extra/02.mp3')
+    await s.scan()
+    expect(await s.items()).toEqual(['Item'])
+    // As a file that cannot be looked up: the listing has only the one in `Extra`.
+    const fsPromises = await import('node:fs/promises')
+    const { stat } = fsPromises
+    const file = join(s.dir, 'Item/01.mp3')
+    const failing = spyOn(fsPromises, 'stat').mockImplementation(((path: string, options?: never) => (path === file ? Promise.reject(Object.assign(new Error('EIO: i/o error'), { code: 'EIO' })) : stat(path, options))) as never)
+    try {
+      await s.scan()
+    } finally {
+      failing.mockRestore()
+    }
+    expect(await s.items()).toEqual(['Item'])
+    expect((await s.rowAt('Item')).libraryFiles).toHaveLength(2)
+  })
+})
+
+describe('an item that fails', () => {
+  test('is logged and skipped, known or new; the scan goes on and the next one tries again', async () => {
+    const s = await scanSetup()
+    s.putEbooks(3)
+    await s.scan()
+    s.forget()
+    s.putEbooks(5, 'other')
+    const before = await s.rowAt('Book 02')
+    const { rescanExistingBookLibraryItem: rescan, scanNewBookLibraryItem: scanNew } = s.sc.books
+    const broken = [
+      spyOn(s.sc.books, 'rescanExistingBookLibraryItem').mockImplementation((existing, ...args) => (existing.relPath === 'Book 02' ? Promise.reject(new Error('bad item')) : rescan.call(s.sc.books, existing, ...args))),
+      spyOn(s.sc.books, 'scanNewBookLibraryItem').mockImplementation((data, ...args) => (data.relPath === 'Book 04' ? Promise.reject(new Error('bad item')) : scanNew.call(s.sc.books, data, ...args)))
+    ]
+    await s.scan()
+    for (const spy of broken) spy.mockRestore()
+    expect(await s.rowAt('Book 02')).toEqual(before)
+    expect(await s.items()).toEqual(['Book 01', 'Book 02', 'Book 03', 'Book 05'])
+    expect(s.lastTask()).toEqual({ ...DONE, results: [1, 2, 0] })
+    for (const name of ['Book 02', 'Book 04']) expect(logs.error).toHaveBeenCalledWith(logPrefix('ERROR'), `[LibraryScanner] Failed to scan "${name}" at "${join(s.dir, name)}" - skipping it`, expect.objectContaining({ message: 'bad item' }))
+
+    await s.scan()
+    expect(await s.items()).toEqual(['Book 01', 'Book 02', 'Book 03', 'Book 04', 'Book 05'])
+    expect(s.lastTask().results).toEqual([1, 1, 0])
+  })
+
+  test('SQLITE_BUSY ends neither the scan nor the process (#5349)', async () => {
+    const s = await scanSetup()
+    s.putEbooks(2)
+    await s.scan()
+    s.putEbooks(3, 'other')
+    s.deps.sqlite.run('PRAGMA busy_timeout = 0')
+    const other = new Database(s.deps.config.dbPath)
+    other.run('BEGIN IMMEDIATE')
+    try {
+      await s.scan()
+    } finally {
+      other.run('ROLLBACK')
+      other.close()
+    }
+    expect(logs.error).toHaveBeenCalledWith(logPrefix('ERROR'), expect.stringContaining('Failed to scan "Book 01"'), expect.objectContaining({ message: expect.stringContaining('locked') }))
+    expect(logs.error).toHaveBeenCalledWith(logPrefix('ERROR'), expect.stringContaining('Failed to scan "Book 03"'), expect.anything())
+    expect(s.lastTask()).toMatchObject({ isFinished: true, error: 'Failed' }) // the library row could not be saved either
+    expect(s.scanner.isScanning(s.libraryId)).toBe(false)
+
+    await s.scan()
+    expect(s.lastTask()).toEqual({ ...DONE, results: [1, 2, 0] })
+  })
+
+  test('an item deleted, or moved by another scan, after the folders were listed is left alone', async () => {
+    const s = await scanSetup()
+    s.putEbooks(3)
+    await s.scan()
+    s.forget()
+    s.putEbooks(3, 'other')
+    const { id } = await s.rowAt('Book 02')
+    const rescan = s.sc.books.rescanExistingBookLibraryItem.bind(s.sc.books)
+    // The listing, and so the rows, start with the last folder: Book 03 is scanned first.
+    spyOn(s.sc.books, 'rescanExistingBookLibraryItem').mockImplementationOnce(async (...args) => {
+      await s.deps.db.delete(libraryItems).where(eq(libraryItems.id, id))
+      await s.deps.db.update(libraryItems).set({ path: '/elsewhere' }).where(eq(libraryItems.id, (await s.rowAt('Book 01')).id))
+      return rescan(...args)
+    })
+    await s.scan()
+    expect(s.lastTask()).toEqual({ ...DONE, results: [0, 1, 0] })
+    expect((await s.rows()).map((row) => row.path)).toEqual(['/elsewhere', join(s.dir, 'Book 03')])
+    expect(logs.error).not.toHaveBeenCalled()
+  })
+})
+
+describe('cancel', () => {
+  test('between new items: the next one is not scanned, the task is canceled, lastScan stays', async () => {
+    const s = await scanSetup()
+    s.putEbooks(5)
+    s.afterNewItem(3, () => s.scanner.setCancelLibraryScan(s.libraryId))
+    await s.scan()
+    expect(await s.items()).toHaveLength(3)
+    expect(s.lastTask()).toEqual({ isFinished: true, error: null, description: CANCELED, results: [3, 0, 0] })
+    expect(s.events()).toEqual([]) // as legacy: the items of an unfinished chunk are not sent
+    expect((await s.library()).lastScan).toBeNull()
+    expect(s.scanner.isScanning(s.libraryId)).toBe(false)
+    expect(s.scanner.isScanCanceled(s.libraryId)).toBe(false)
+
+    await s.scan()
+    expect(await s.items()).toHaveLength(5)
+  })
+
+  test('between known items', async () => {
+    const s = await scanSetup()
+    s.putEbooks(5)
+    await s.scan()
+    s.putEbooks(5, 'other')
+    const rescan = s.sc.books.rescanExistingBookLibraryItem.bind(s.sc.books)
+    spyOn(s.sc.books, 'rescanExistingBookLibraryItem').mockImplementationOnce((...args) => {
+      s.scanner.setCancelLibraryScan(s.libraryId)
+      return rescan(...args)
+    })
+    await s.scan()
+    expect(s.lastTask()).toMatchObject({ description: CANCELED, results: [0, 1, 0] })
+  })
+
+  test('a library that is not scanned cannot be canceled; a match-all marks its own', async () => {
+    const { scanner } = await scanSetup()
+    scanner.setCancelLibraryScan('lib')
+    expect(scanner.isScanCanceled('lib')).toBe(false)
+    scanner.addScanning('lib')
+    expect(scanner.isScanning('lib')).toBe(true)
+    scanner.setCancelLibraryScan('lib')
+    expect(scanner.isScanCanceled('lib')).toBe(true)
+    scanner.removeScanning('lib')
+    expect([scanner.isScanning('lib'), scanner.isScanCanceled('lib')]).toEqual([false, false])
+  })
+})
+
+describe('ScanService', () => {
+  async function serviceSetup(mediaType: MediaType = 'book') {
+    const s = await scanSetup(mediaType)
+    const service = new ScanService(s.sc.ctx)
+    return { ...s, service, scan: async () => service.scan(await s.library(), false) }
+  }
+
+  test('stop during a scan cancels it between items and resolves after it; later scans are refused', async () => {
+    const s = await serviceSetup()
+    s.putEbooks(23)
+    let stopped: Promise<void> | undefined
+    const { getExpandedById } = s.deps.libraryItems
+    let loaded = 0
+    // Loaded once at the end of each new item.
+    spyOn(s.sc.ctx.libraryItems, 'getExpandedById').mockImplementation((id) => {
+      if (++loaded === 3) stopped = s.service.stop()
+      return getExpandedById.call(s.deps.libraryItems, id)
+    })
+    s.service.addScanning('match-all')
+    const scan = s.scan()
+    while (!stopped) await Bun.sleep(1)
+    await stopped
+    expect(s.lastTask()).toMatchObject({ description: CANCELED, results: [3, 0, 0] })
+    expect(s.service.isScanning(s.libraryId)).toBe(false)
+    expect(s.service.isScanCanceled('match-all')).toBe(true)
+    await scan
+
+    await s.scan()
+    expect(s.tasks()).toHaveLength(1)
+    const { id } = (await s.rows())[0]!
+    expect(await s.service.scanLibraryItem(id)).toBe(ScanResult.NOTHING)
+  })
+
+  test('stop does not wait longer than its limit, and at once when nothing runs', async () => {
+    const s = await serviceSetup()
+    s.service.stopTimeoutMs = 50
+    s.putEbooks(1)
+    let release = () => {}
+    spyOn(s.sc.ctx.libraryItems, 'getExpandedById').mockImplementation(() => new Promise((resolve) => (release = () => resolve(null))))
+    const scan = s.scan()
+    while (!(await s.items()).length) await Bun.sleep(1)
+    const started = Date.now()
+    await s.service.stop()
+    expect(Date.now() - started).toBeWithin(40, 1000)
+    release()
+    await scan
+    await new ScanService(s.sc.ctx).stop()
+  })
+
+  test('a scan of one item and a library scan do not both add a podcast\'s new episode', async () => {
+    const s = await serviceSetup('podcast')
+    s.putMedia('Podcast/01.mp3')
+    await s.scan()
+    const { id } = await s.rowAt('Podcast')
+    s.putMedia('Podcast/02.mp3')
+    const scan = s.scan()
+    await Promise.all([scan, s.service.scanLibraryItem(id), s.service.scanLibraryItem(id)])
+    const titles = await s.deps.db.select({ audioFile: podcastEpisodes.audioFile }).from(podcastEpisodes).innerJoin(libraryItems, eq(libraryItems.mediaId, podcastEpisodes.podcastId)).where(eq(libraryItems.id, id))
+    expect(titles.map(({ audioFile }) => audioFile!.metadata.filename).sort()).toEqual(['01.mp3', '02.mp3'])
+  })
+})

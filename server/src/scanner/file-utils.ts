@@ -41,6 +41,16 @@ export async function getIno(path: string): Promise<string | null> {
   }
 }
 
+/** Nothing is at this path; false when that cannot be told. */
+export const isGone = (path: string): Promise<boolean> =>
+  stat(path).then(
+    () => false,
+    (error: NodeJS.ErrnoException) => error.code === 'ENOENT'
+  )
+
+/** False for the empty folder that a share leaves when it is not mounted. */
+export const holdsFiles = async (path: string): Promise<boolean> => (await readdir(path).catch(() => [])).length > 0
+
 /** The file as text; '' when it cannot be read (logged). */
 export async function readTextFile(path: string): Promise<string> {
   try {
@@ -93,7 +103,7 @@ function limitCalls(max: number) {
 }
 
 /** The entry is gone, or a symlink that leads nowhere. Any other error leaves open what is there. */
-const isGone = ({ code }: NodeJS.ErrnoException): boolean => code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP'
+const isGoneError = ({ code }: NodeJS.ErrnoException): boolean => code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP'
 
 /**
  * recursiveReaddirAsync's `list`: the files of `path` in byte order, then those of its folders, last folder first. Symlinks are followed,
@@ -113,7 +123,7 @@ async function listFiles(path: string, limit: ReturnType<typeof limitCalls>, par
       } catch (error) {
         return { ...file, error: error as NodeJS.ErrnoException }
       }
-      return listFiles(file.fullname, limit, [...parents, dir]).catch((error) => (isGone(error) ? [] : { ...file, error }))
+      return listFiles(file.fullname, limit, [...parents, dir]).catch((error) => (isGoneError(error) ? [] : { ...file, error }))
     })
   )
   const nested = entries.filter((entry) => Array.isArray(entry)).reverse()
@@ -138,7 +148,7 @@ export async function recurseFiles(path: string, relPathToReplace: string | null
   const files = list
     .filter((item) => {
       if (item.error) {
-        if (isGone(item.error)) logger.error(`[fileUtils] Recurse files file "${item.fullname}" has error`, item.error)
+        if (isGoneError(item.error)) logger.error(`[fileUtils] Recurse files file "${item.fullname}" has error`, item.error)
         return false
       }
       const relpath = item.fullname.replace(base, '')
@@ -172,7 +182,7 @@ export async function recurseFiles(path: string, relPathToReplace: string | null
   const unread: UnreadPath[] = []
   for (const { fullname, error } of list) {
     const relpath = fullname.replace(base, '')
-    if (!error || isGone(error) || shouldIgnoreFile(relpath) || isInIgnoredDirectory(fullname)) continue
+    if (!error || isGoneError(error) || shouldIgnoreFile(relpath) || isInIgnoredDirectory(fullname)) continue
     logger.error(`[fileUtils] Recurse files could not read "${fullname}"`, error)
     unread.push({ path: relpath, error })
   }
