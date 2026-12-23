@@ -88,7 +88,8 @@ export function feedRoutes(deps: AppDeps): Hono<AppEnv> {
           logger.debug(`[RssFeedManager] Feed not found ${slug}`)
           return sendStatus(c, 404)
         }
-        if (!feed.coverPath) return sendStatus(c, 404)
+        // The cover of a book the feed's owner may not open is a missing cover, as its episodes are missing (P2-R42).
+        if (!feed.coverPath || (await feeds.fileHidden(feed, feed.coverPath))) return sendStatus(c, 404)
         // Legacy streams the file and answers 404 when the stream errors before the headers are sent.
         const error = readError(feed.coverPath)
         if (error) {
@@ -112,7 +113,7 @@ export function feedRoutes(deps: AppDeps): Hono<AppEnv> {
         }
         const episodePath = feed.feedEpisodes.find((ep) => ep.id === episodeId)?.filePath
         // P2-R42: a book the feed's owner may not open answers as a missing episode (legacy serves it until the feed is rebuilt).
-        if (!episodePath || (await feeds.episodeHidden(feed, episodePath))) {
+        if (!episodePath || (await feeds.fileHidden(feed, episodePath))) {
           logger.error(`[RssFeedManager] Feed episode not found ${episodeId}`)
           return sendStatus(c, 404)
         }

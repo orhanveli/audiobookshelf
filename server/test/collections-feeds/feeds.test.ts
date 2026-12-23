@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { eq, sql } from 'drizzle-orm'
 import { FIXTURE_USERS } from '../../../contract/fixtures/users'
@@ -107,14 +107,37 @@ describe('who learns of a feed: only users who may open every item in it (legacy
     expect([reaches({}), reaches(tagLimit), reaches(explicitOff), reaches({ accessAllLibraries: false, librariesAccessible: [] })]).toEqual([[true, true], [false, false], [false, false], [false, false]])
   })
 
-  test('a book the feed does not hold does not count: hidden from its owner, or without audio', async () => {
+  test('every book with audio counts, also one the feed leaves out because its owner may not open it; one without audio does not', async () => {
     const t = await setup()
     const { collection } = await idOf(t)
-    const reaches = await audience(t, `collection/${collection}`, await t.asAdmin(explicitOff)) // Book 1 only
-    expect([reaches(explicitOff), reaches(tagLimit)]).toEqual([[true, true], [false, false]])
+    const reaches = await audience(t, `collection/${collection}`, await t.asAdmin(explicitOff)) // the feed holds Book 1 only
+    expect([reaches({}), reaches(explicitOff)]).toEqual([[true, true], [false, false]])
     await t.limitAdmin({ accessExplicitContent: true })
     await t.deps.db.update(books).set({ audioFiles: [] }).where(eq(books.explicit, true))
     expect((await audience(t, `collection/${collection}`))(explicitOff)).toEqual([true, true])
+  })
+
+  test('the stored feed still describes a hidden book after its owner is deleted or loses access: a restricted user learns nothing of it', async () => {
+    for (const change of ['owner deleted', 'owner narrowed']) {
+      const t = await setup()
+      const { collection } = await idOf(t)
+      expect((await (await t.asAdmin())('POST', `/api/feeds/collection/${collection}/open`, body('stale'))).status).toBe(200)
+      if (change === 'owner deleted') await t.deps.db.delete(users).where(eq(users.id, (await t.userRow('admin')).id))
+      else await t.limitAdmin(explicitOff)
+      const read = async () => (await (await t.sendAs('user', 'GET', `/api/collections/${collection}?include=rssfeed`)).json()) as any
+      expect([change, (await read()).rssFeed.slug]).toEqual([change, 'stale']) // may open every book
+      const user = await t.userRow('user')
+      await t.deps.db.update(users).set({ permissions: { ...user.permissions!, ...explicitOff } }).where(eq(users.id, user.id))
+      const restricted = await read()
+      expect([change, restricted.id, restricted.rssFeed]).toEqual([change, collection, undefined])
+      expect(JSON.stringify(restricted)).not.toContain('Book Solo')
+      // The same rule for the event of closing it.
+      t.calls.length = 0
+      const feed = (await t.deps.db.select().from(feeds).where(eq(feeds.slug, 'stale')))[0]!
+      expect((await t.request('POST', `/api/feeds/${feed.id}/close`)).status).toBe(200)
+      const closed = t.calls.find((c) => c.args[0] === 'rss_feed_closed')!.args[2] as (user: unknown) => boolean
+      expect([change, closed(user), closed(await t.userRow('user'))]).toEqual([change, true, false])
+    }
   })
 
   test('include=rssfeed on every collection and series route; the answer is that of an entity without a feed', async () => {
@@ -306,6 +329,32 @@ describe('P2-R42: the episode route of a collection or series feed serves only b
     expect(await notFound(other.id)).toBe(true)
     // No rebuild: the rows are as the open wrote them.
     expect((await t.deps.db.select().from(feedEpisodes).where(eq(feedEpisodes.feedId, feed.id))).map((ep) => ep.id).sort()).toEqual(rows.map((ep) => ep.id).sort())
+  })
+})
+
+describe('the cover route of a collection or series feed serves only the cover of a book its owner may open, without a rebuild', () => {
+  test('owner loses access or is gone: 404; an owner who may open the book, and an item feed, are served as before', async () => {
+    const t = await setup()
+    const { collection } = await idOf(t)
+    const items = await t.deps.db.select().from(libraryItems)
+    const solo = items.find((item) => item.id === t.ids.solo)!
+    // A cover in the metadata folder, outside the book's own folder.
+    const cover = path.join(t.deps.config.metadataPath, 'solo-cover.jpg')
+    mkdirSync(path.dirname(cover), { recursive: true })
+    writeFileSync(cover, 'cover')
+    await t.deps.db.update(books).set({ coverPath: null })
+    await t.deps.db.update(books).set({ coverPath: cover }).where(eq(books.id, solo.mediaId!))
+    const admin = await t.asAdmin()
+    expect((await admin('POST', `/api/feeds/collection/${collection}/open`, body('cover-feed'))).status).toBe(200)
+    expect((await admin('POST', `/api/feeds/item/${solo.id}/open`, body('item-feed'))).status).toBe(200)
+    const status = async (slug: string) => (await t.request('GET', `/feed/${slug}/cover.jpg`, undefined, false)).status
+    expect([await status('cover-feed'), await status('item-feed')]).toEqual([200, 200])
+    await t.limitAdmin({ accessExplicitContent: false }) // hides Book Solo
+    expect([await status('cover-feed'), await status('item-feed')]).toEqual([404, 200])
+    await t.limitAdmin({ accessExplicitContent: true })
+    expect(await status('cover-feed')).toBe(200)
+    await t.deps.db.update(feeds).set({ userId: null }).where(eq(feeds.slug, 'cover-feed'))
+    expect(await status('cover-feed')).toBe(404)
   })
 })
 
