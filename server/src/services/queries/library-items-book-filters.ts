@@ -8,7 +8,7 @@ import { seriesToOldJSON } from '../../serializers/series'
 import { type LibraryItemExpanded } from '../library-items'
 import { userPermissionBookWhere } from '../permission-filters'
 import { searchAuthors } from './author-filters'
-import { NO_LIMIT, assembleItems, loadFirstFeeds, type TextSearch, type CollapsedSeries, type FilteredLibraryItem, type ItemSeriesSequence } from './library-item-filters'
+import { NO_LIMIT, assembleItems, contains, loadFirstFeeds, type TextSearch, type CollapsedSeries, type FilteredLibraryItem, type ItemSeriesSequence } from './library-item-filters'
 
 export type { CollapsedSeries, FilteredLibraryItem, ItemSeriesSequence }
 
@@ -385,12 +385,11 @@ export async function getLongestBooks(db: Db, libraryId: string, limit: number, 
  * Rows come in table order where legacy's queries have no ORDER BY.
  */
 export async function searchBooks(db: Db, library: { id: string }, user: UserRow, query: string, limit: number, offset: number, text: TextSearch) {
-  const like = `%${query}%`
   const ids = await db
     .select({ id: libraryItems.id })
     .from(books)
     .innerJoin(libraryItems, and(eq(books.id, libraryItems.mediaId), eq(libraryItems.libraryId, library.id), eq(libraryItems.mediaType, 'book')))
-    .where(and(or(text.match(books.title), text.match(books.subtitle), sql`${books.asin} LIKE ${like}`, sql`${books.isbn} LIKE ${like}`), userPermissionBookWhere(user)))
+    .where(and(or(text.match(books.title), text.match(books.subtitle), contains(books.asin, query), contains(books.isbn, query)), userPermissionBookWhere(user)))
     .orderBy(sql`${books}.rowid`)
     .limit(limit)
     .offset(offset)
