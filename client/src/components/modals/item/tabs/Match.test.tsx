@@ -85,6 +85,88 @@ describe('Match tab', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true'))
     expect(useUiStore.getState().modals.editItem).toBeDefined()
   })
+
+  it('keeps the picked result and its edits when the item is updated (a downloaded episode)', async () => {
+    const searches = serveSearch([{ title: 'Match T', artistName: 'Host' }])
+    const item = makePodcast()
+    const { user, socket } = setupEditModal({ item, tab: 'match' })
+    await user.click(await screen.findByText('Match T'))
+    const title = screen.getAllByLabelText('Title').at(-1) as HTMLInputElement
+    await user.type(title, ' edited')
+    socket().trigger('item_updated', { ...item, updatedAt: 99 })
+    expect(screen.getByText('Update Details')).toBeInTheDocument()
+    expect(title).toHaveValue('Match T edited')
+    expect(searches).toHaveLength(1)
+  })
+
+  it('starts over for another item', async () => {
+    serveSearch([{ title: 'Match T' }])
+    const { user } = setupEditModal({ item: makeBook('li1'), items: [makeBook('li2')], bookshelfBookIds: ['li1', 'li2'], tab: 'match' })
+    await user.click(await screen.findByText('Match T'))
+    // Legacy's labels are swapped: the next-item arrow is called "Previous".
+    await user.click(screen.getByRole('button', { name: 'Previous' }))
+    await waitFor(() => expect(screen.queryByText('Update Details')).toBeNull())
+    expect(await screen.findByDisplayValue('Book li2')).toBeInTheDocument()
+  })
+
+  it('offers an empty, unticked subtitle when the result has none; the stored subtitle and the saved choice stay', async () => {
+    serveSearch([{ title: 'Match T: Sub' }])
+    const calls = recordRequests()
+    const { user } = setupEditModal({ tab: 'match' })
+    await user.click(await screen.findByText('Match T: Sub'))
+    const subtitle = screen.getByLabelText('Subtitle')
+    expect(subtitle).toHaveValue('')
+    expect(subtitle).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect((calls[0].body as { metadata: object }).metadata).toEqual({ title: 'Match T: Sub' })
+    expect(JSON.parse(localStorage.getItem('selectedMatchUsage') ?? '{}')).toMatchObject({ subtitle: true })
+  })
+
+  it('sends a subtitle typed into the empty row once it is ticked; a ticked but empty one is not sent', async () => {
+    serveSearch([{ title: 'Match T' }])
+    const calls = recordRequests()
+    const { user } = setupEditModal({ tab: 'match' })
+    const pickAndTick = async () => {
+      await user.click(await screen.findByText('Match T'))
+      const row = screen.getByLabelText('Subtitle').closest('.ml-4')?.parentElement as HTMLElement
+      await user.click(within(row).getAllByRole('checkbox')[0])
+    }
+    await pickAndTick()
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect((calls[0].body as { metadata: object }).metadata).toEqual({ title: 'Match T' })
+
+    await user.click(await screen.findByRole('tab', { name: 'Match' }))
+    await pickAndTick()
+    await user.type(screen.getByLabelText('Subtitle'), 'Typed')
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect((calls[1].body as { metadata: object }).metadata).toEqual({ title: 'Match T', subtitle: 'Typed' })
+  })
+
+  it('"Select all" follows the rows shown, the empty subtitle included', async () => {
+    serveSearch([{ title: 'Match T' }])
+    const { user } = setupEditModal({ tab: 'match' })
+    await user.click(await screen.findByText('Match T'))
+    const boxOf = (label: string) => within(screen.getByLabelText(label).closest('.ml-4')?.parentElement as HTMLElement).getAllByRole('checkbox')[0]
+    const all = screen.getByRole('checkbox', { name: 'Select all' })
+    expect(all).not.toBeChecked()
+    await user.click(all)
+    expect(boxOf('Subtitle')).toBeChecked()
+    expect(boxOf('Title')).toBeChecked()
+    expect(all).toBeChecked()
+    await user.click(boxOf('Subtitle'))
+    expect(all).not.toBeChecked()
+  })
+
+  it('shows no subtitle row for podcasts, which have none', async () => {
+    serveSearch([{ title: 'Match T' }])
+    const { user } = setupEditModal({ item: makePodcast(), tab: 'match' })
+    await user.click(await screen.findByText('Match T'))
+    expect(screen.getByText('Update Details')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Subtitle')).toBeNull()
+  })
 })
 
 describe('Match helpers', () => {

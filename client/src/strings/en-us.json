@@ -828,6 +828,7 @@
   "MessageItemsSelected": "{0} items selected",
   "MessageItemsUpdated": "{0} items updated",
   "MessageJoinUsOn": "Join us on",
+  "MessageLibraryHomeNothingNew": "Nothing new here. Browse everything in your library.",
   "MessageLoading": "Loading...",
   "MessageLoadingFolders": "Loading folders...",
   "MessageLogsDescription": "Logs are stored in <code>/metadata/logs</code> as JSON files. Crash logs are stored in <code>/metadata/logs/crash_logs.txt</code>.",
