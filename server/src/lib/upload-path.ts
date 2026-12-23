@@ -83,7 +83,8 @@ export function sanitizeFilename(filename: unknown, colonReplacement = ' - '): s
   const base = basename(sanitized, ext)
   if (filenameByteLength(sanitized) > MAX_FILENAME_BYTES) {
     logger.debug(`[fileUtils] Filename "${original}" is too long (${filenameByteLength(sanitized)} bytes), trimming basename to ${MAX_FILENAME_BYTES - filenameByteLength(ext)} bytes.`)
-    sanitized = fitFilename(base, ext)
+    // A title such as `Vol. 1 <long>` has everything after its last dot as `ext`: when that alone is too long, cut the whole name
+    sanitized = Buffer.byteLength(ext) > MAX_FILENAME_BYTES ? fitFilename(sanitized, '') : fitFilename(base, ext)
   }
   if (original !== sanitized) logger.debug(`[fileUtils] Sanitized filename "${original}" to "${sanitized}" (${filenameByteLength(sanitized)} bytes)`)
   return sanitized
