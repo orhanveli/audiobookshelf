@@ -3,6 +3,7 @@ import { convertExpression, cronValidate } from '../../src/lib/cron-validate'
 
 // @ts-expect-error legacy CommonJS, no types
 const legacy = (await import('../../../legacy/server/libs/nodeCron')).default as { validate(expression: string): boolean }
+const legacyConvert = require('../../../legacy/server/libs/nodeCron/convert-expression') as (expression: string) => string
 
 describe('cronValidate', () => {
   test('valid and invalid expressions', () => {
@@ -58,7 +59,6 @@ test.each(['0-61/7 * * * *', '* 0-24/5 * * *', '* * 1-32/5 * *', '* * * 1-13/2 *
 // Upstream #5453: every week-day range `a-b`, with the days it runs on (0 is Sunday). Sunday is 7 at the end of a range and 0 at its
 // start. Other ranges over the end of the week (`fri-mon`) are read backwards (Monday to Friday), as in legacy.
 describe('week-day ranges', () => {
-  const legacyConvert = require('../../../legacy/server/libs/nodeCron/convert-expression') as (expression: string) => string
   const daysOf = (convert: (expression: string) => string, field: string) => [...new Set(convert(`0 0 * * ${field}`).split(' ')[5]!.split(',').map((day) => Number(day) % 7))].sort().join('')
   // rows: a, columns: b, both 0 to 7
   const DAYS = [
@@ -95,5 +95,44 @@ describe('week-day ranges', () => {
 
   test('0 at the end of a range is Sunday in the week-day field only', () => {
     expect(convertExpression('5-0 5-0 * * *').split(' ').slice(1, 3)).toEqual(['0,1,2,3,4,5', '0,1,2,3,4,5'])
+  })
+})
+
+// Upstream #5453: in a list, a step after a range or `*` applies to its own part only. Expected values are written out by hand; the last
+// column is what legacy runs, for the release note (null: legacy refuses it).
+describe('lists with steps', () => {
+  const FIELDS = ['second', 'minute', 'hour', 'day', 'month', 'weekDay'] as const
+  const valuesOf = (convert: (expression: string) => string, field: (typeof FIELDS)[number], part: string) => {
+    const expression = FIELDS.map((name) => (name === field ? part : '*')).join(' ')
+    return [...new Set(convert(expression).split(' ')[FIELDS.indexOf(field)]!.split(',').map(Number))].sort((a, b) => a - b)
+  }
+  const upTo = (last: number) => Array.from({ length: last + 1 }, (_, i) => i)
+
+  test.each([
+    ['minute', '*/20,*/30', [0, 20, 30, 40], [0, 30]],
+    ['minute', '*/30,*/20', [0, 20, 30, 40], [0, 20, 40]],
+    ['second', '*/20,*/30', [0, 20, 30, 40], [0, 30]],
+    ['hour', '*/8,*/12,5', [0, 5, 8, 12, 16], null],
+    ['day', '*/15,*/20', [1, 16, 21, 31], [20]],
+    ['month', '*/6,*/4', [1, 5, 7, 9], [4, 8, 12]],
+    ['weekDay', '*/3,*/2', [0, 2, 3, 4, 6], [0, 2, 4, 6]],
+    ['minute', '*/20,*', upTo(59), null],
+    ['minute', '8,10-20/5', [8, 10, 15, 20], [10, 15, 20]],
+    ['hour', '9,*/6', [0, 6, 9, 12, 18], [0, 6, 12, 18]],
+    ['minute', '*/15,5', [0, 5, 15, 30, 45], upTo(59)],
+    ['hour', '*/6,9', [0, 6, 9, 12, 18], upTo(23)],
+    ['hour', '1-5/2,8', [1, 3, 5, 8], [1, 2, 3, 4, 5, 8]],
+    ['hour', '1-5/2,10-20/5', [1, 3, 5, 10, 15, 20], [5, 10, 15, 20]],
+    ['minute', '10-3/5', [3, 8], [5, 10]]
+  ] as Array<[(typeof FIELDS)[number], string, number[], number[] | null]>)('%s %s', (field, part, expected, inLegacy) => {
+    const expression = FIELDS.map((name) => (name === field ? part : '*')).join(' ')
+    expect(valuesOf(convertExpression, field, part)).toEqual(expected)
+    expect(cronValidate(expression)).toBe(true)
+    expect(legacy.validate(expression)).toBe(inLegacy !== null)
+    if (inLegacy) expect(valuesOf(legacyConvert, field, part)).toEqual(inLegacy)
+  })
+
+  test.each(['** * * * *', '*5 * * * *', '5,** * * * *', '*,, * * * *'])('a stray `*` gets the same answer as in legacy: %j', (expression) => {
+    expect(cronValidate(expression)).toBe(legacy.validate(expression))
   })
 })
