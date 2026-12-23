@@ -92,7 +92,8 @@ export function NewModal({ open, onOpenChange, podcastData, podcastFeedData }: N
       language: data?.language || feed?.language || '',
       autoDownloadEpisodes: false,
       type: data?.type || feed?.type || 'episodic',
-      explicit: data?.explicit || feed?.explicit === 'yes' || feed?.explicit == 'true'
+      // Same rule as the server's OPML import; legacy takes only lower case.
+      explicit: data?.explicit || /^\s*(yes|true)\s*$/i.test(String(feed?.explicit))
     })
     if (folderItems[0]) setSelectedFolderId(folderItems[0].value)
     // Runs on open only, like the legacy `show` watcher.

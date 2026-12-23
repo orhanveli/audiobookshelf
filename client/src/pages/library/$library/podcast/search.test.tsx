@@ -119,6 +119,22 @@ describe('podcast search page', () => {
     ])
   })
 
+  it.each([
+    ['Yes', true],
+    [' TRUE ', true],
+    ['no', false],
+    ['clean', false]
+  ])('a feed with itunes:explicit %j presets Explicit as %s', async (explicit, checked) => {
+    const { user } = setup()
+    server.use(http.post(apiPath('/api/podcasts/feed'), () => HttpResponse.json({ podcast: { ...feed, metadata: { ...feed.metadata, explicit } } })))
+    await user.type(await searchInput(), 'https://feeds.example/rss')
+    await user.click(screen.getAllByRole('button', { name: 'Submit' })[0])
+    await screen.findByRole('dialog', { name: 'Feed Title' })
+    const box = screen.getByRole('checkbox', { name: 'Explicit' })
+    if (checked) expect(box).toBeChecked()
+    else expect(box).not.toBeChecked()
+  })
+
   it('OPML upload parses POST /api/podcasts/opml/parse and the OPML modal creates: POST /api/podcasts/opml/create', async () => {
     let parsed: unknown = null
     let created: unknown = null
