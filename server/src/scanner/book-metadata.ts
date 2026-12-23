@@ -62,7 +62,7 @@ export async function getBookMetadataFromScanData(
     [
       'audioMetatags',
       () => {
-        if (audioFiles.length) sc.audioFiles.setBookMetadataFromAudioMetaTags(bookMetadata.title || data.mediaMetadata.title, audioFiles, bookMetadata, log)
+        if (audioFiles.length) sc.audioFiles.setBookMetadataFromAudioMetaTags(audioFiles, bookMetadata, log)
         else if (ebookScanData?.metadata) applyBookMetadata(bookMetadata, ebookScanData.metadata)
       }
     ],

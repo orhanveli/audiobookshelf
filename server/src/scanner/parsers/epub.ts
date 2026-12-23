@@ -7,7 +7,7 @@ import { xmlToJSON, type XmlNode } from '../../lib/podcast-feed'
 import { checkZipEntry, MAX_COVER_SIZE, MAX_DOCUMENT_SIZE } from '../archive-limits'
 import { cutText, printDocument } from '../log-text'
 import type { EbookScanData } from './ebook'
-import { parseOpfMetadataJson } from './opf'
+import { childrenNamed, parseOpfMetadataJson } from './opf'
 
 async function closeZip(zip: InstanceType<typeof StreamZip.async>): Promise<void> {
   await zip.close().catch((error) => logger.error(`[parseEpubMetadata] Failed to close zip`, error))
@@ -40,9 +40,8 @@ export async function extractEpubCoverImage(epubPath: string, epubImageFilepath:
 
 /** The manifest item of the cover: the id in `<meta name="cover" content="id"/>`, else the `cover-image` property, else the first image. */
 function findCoverItem(packageJson: XmlNode): XmlNode | undefined {
-  let packageMetadata = packageJson.package?.metadata
-  if (Array.isArray(packageMetadata)) packageMetadata = packageMetadata[0]
-  const metaCoverId = packageMetadata?.meta?.find?.((meta: XmlNode) => meta.$?.name === 'cover')?.$?.content
+  const [packageMetadata] = childrenNamed(packageJson.package ?? {}, 'metadata')
+  const metaCoverId = childrenNamed(packageMetadata ?? {}, 'meta').find((meta) => meta.$?.name === 'cover')?.$?.content
 
   const items: XmlNode[] | undefined = packageJson.package?.manifest?.[0]?.item
   return (
