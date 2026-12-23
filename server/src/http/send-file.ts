@@ -166,8 +166,9 @@ export async function sendFile(c: Context<AppEnv>, absPath: string, opts: SendFi
   }
   if (!h.has('accept-ranges')) h.set('accept-ranges', 'bytes')
   if (!h.has('cache-control')) h.set('cache-control', 'public, max-age=0')
-  if (!h.has('last-modified')) h.set('last-modified', st.mtime.toUTCString())
-  if (!h.has('etag')) h.set('etag', `W/"${st.size.toString(16)}-${st.mtime.getTime().toString(16)}"`)
+  const mtime = new Date(Math.round(st.mtimeMs)) // Node's `mtime` is rounded to the millisecond, Bun's is cut off
+  if (!h.has('last-modified')) h.set('last-modified', mtime.toUTCString())
+  if (!h.has('etag')) h.set('etag', `W/"${st.size.toString(16)}-${mtime.getTime().toString(16)}"`)
   if (!h.has('content-type')) h.set('content-type', mimeTypeOf(path))
 
   const request = c.req.raw.headers

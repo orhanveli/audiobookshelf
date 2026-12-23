@@ -38,6 +38,7 @@ beforeAll(() => {
   utimesSync(file, 1_700_000_000, 1_700_000_000) // a stable Last-Modified and ETag
   empty = join(dir, 'empty.txt')
   writeFileSync(empty, '')
+  utimesSync(empty, 1_700_000_000, 1_700_000_000) // Express runs in Bun below, which cuts a fraction of a millisecond off
   mkdirSync(join(dir, 'folder'))
   writeFileSync(join(dir, '.hidden'), 'x')
   writeFileSync(join(dir, 'notes.json'), '{}')
@@ -279,6 +280,23 @@ describe('pipeFile', () => {
       errors.mockRestore()
     }
   })
+})
+
+// Node rounds `stats.mtime` to the millisecond and Bun cuts it off, so here legacy's Express runs in Node, not in this process.
+test('a file changed just before a full second has the Last-Modified and ETag legacy sends', async () => {
+  const edge = join(dir, 'edge.txt')
+  writeFileSync(edge, 'edge')
+  utimesSync(edge, 1_700_000_001.9997, 1_700_000_001.9997)
+  const script = `
+    const [express, file] = process.argv.slice(1)
+    const server = require(express)().get('/', (_req, res) => res.sendFile(file)).listen(0, async () => {
+      const { headers } = await fetch('http://localhost:' + server.address().port)
+      console.log(JSON.stringify([headers.get('last-modified'), headers.get('etag')]))
+      process.exit()
+    })`
+  const legacy = Bun.spawn(['node', '-e', script, join(import.meta.dir, '../../../legacy/node_modules/express'), edge], { stdout: 'pipe', stderr: 'inherit' })
+  const { headers } = await appFor(() => edge).request('/f')
+  expect([headers.get('last-modified'), headers.get('etag')]).toEqual(JSON.parse(await new Response(legacy.stdout).text()))
 })
 
 // Differential test: the same file, options and request headers through legacy's Express and through sendFile.
