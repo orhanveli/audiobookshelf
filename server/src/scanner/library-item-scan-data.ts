@@ -62,6 +62,8 @@ export class LibraryItemScanData {
   libraryFilesMerged: LibraryFileObject[] = []
   /** By the path a stored library file had: the scanned file it is now. */
   private readonly movedFiles = new Map<string, LibraryFileObject>()
+  /** Paths of the files written in place since the last scan. */
+  private readonly editedPaths = new Set<string>()
 
   constructor(data: LibraryItemScanDataInput) {
     this.libraryFolderId = data.libraryFolderId
@@ -201,6 +203,7 @@ export class LibraryItemScanData {
     this.libraryFilesModified = []
     this.libraryFilesMerged = []
     this.movedFiles.clear()
+    this.editedPaths.clear()
     let added = [...this.libraryFiles]
     const storedPaths = new Set(existing.libraryFiles!.map((file) => file.metadata.path))
     const taken = new Set<LibraryFileObject>()
@@ -234,6 +237,7 @@ export class LibraryItemScanData {
       const before = structuredClone(file)
       if (this.compareUpdateLibraryFile(existing.path, file, match, log)) {
         this.libraryFilesModified.push({ old: before, new: file })
+        if (before.ino === file.ino && before.metadata.ctimeMs !== file.metadata.ctimeMs) this.editedPaths.add(file.metadata.path)
         this.hasChanges = true
       }
     }
@@ -286,7 +290,8 @@ export class LibraryItemScanData {
    * had before this scan, else by inode. Podcast episodes may get the same file: each has its own progress.
    *
    * In a book the user's choices belong to a recording, so an unchanged file (size and time) is first followed by its inode, also when files
-   * swapped names. Each file then belongs to the entries found in one way: only entries with the same path may share it.
+   * swapped names. Only entries that found a file in the same way may share it, so an entry whose inode was reused does not
+   * share the file of the entry that really had it.
    */
   matchAudioFiles(audioFiles: AudioFileObject[]): Array<LibraryFileObject | undefined> {
     const isBook = this.mediaType === 'book'
@@ -314,7 +319,7 @@ export class LibraryItemScanData {
     }
     if (isBook) {
       matchRest('path', unchanged(byPath))
-      matchRest('inode', unchanged(byInode))
+      matchRest('unchanged, by inode', unchanged(byInode))
     }
     matchRest('path', byPath)
     matchRest('old path', byOldPath)
@@ -352,8 +357,7 @@ export class LibraryItemScanData {
 
   /** True when this scan found the file written in place: the same inode, but another change time. Some tag editors put size and time back. */
   isAudioFileEdited(file: LibraryFileObject): boolean {
-    const modified = this.audioLibraryFilesModified.find((lf) => lf.new.metadata.path === file.metadata.path)
-    return !!modified && modified.old.ino === modified.new.ino && modified.old.metadata.ctimeMs !== modified.new.metadata.ctimeMs
+    return this.editedPaths.has(file.metadata.path)
   }
 
   /** True when the file of a podcast episode is among the removed files, by path or else by inode, and it neither is at its path nor moved from there. */

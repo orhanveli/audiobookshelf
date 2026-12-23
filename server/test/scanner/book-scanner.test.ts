@@ -852,6 +852,18 @@ describe('stored audio files that do not fit the files on disk (not as legacy)',
     })
   })
 
+  // Legacy keeps the entry of a deleted file, and Linux gives its inode to a new one.
+  test.each(['first', 'last'])('a disabled file is renamed, and the entry of a deleted file, listed %s, has its inode: it stays disabled', async (position) => {
+    const s = await twoTracks()
+    const [one, two] = s.stored
+    const deleted = { ...two!, metadata: { ...two!.metadata, filename: '00.mp3', path: join(s.dir, 'Book/00.mp3'), relPath: '00.mp3', size: 1 } }
+    const tracks = [one!, { ...two!, exclude: true, index: -1 }]
+    await s.store(position === 'first' ? [deleted, ...tracks] : [...tracks, deleted])
+    renameAll(join(s.dir, 'Book'), { '02.mp3': '03.mp3' })
+    const { audioFiles } = await s.rescanned()
+    expect(audioFiles.map((af) => [af.metadata.path, af.exclude])).toEqual([[join(s.dir, 'Book/01.mp3'), false], [join(s.dir, 'Book/03.mp3'), true]])
+  })
+
   test('a disabled file renamed while another one takes its name: only the renamed one is disabled', async () => {
     const s = await setup()
     s.put('Book/01.mp3', taggedMp3({ TIT2: 'old' }))
