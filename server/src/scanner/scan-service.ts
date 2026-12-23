@@ -3,25 +3,56 @@ import type { LibraryScanPort, PendingFileUpdate, TaskHandle } from '../ports'
 import type { PortContext } from '../ports/context'
 import type { LibraryWithFolders } from '../services/libraries'
 import { createScanContext } from './context'
+import { FilesChangedScanner } from './files-changed'
 import { LibraryItemScanner, type UpdatedItemDetails } from './library-item-scanner'
 import { LibraryScanner } from './library-scanner'
 import { ScanResult } from './types'
 
-/** Legacy `LibraryItemScanner` and `LibraryScanner` behind the port. Watcher batches answer as the no-op port until SC2.3. */
+/** Runs what it is given for one id one after the other. */
+class Turns {
+  /** By id: settles when the last one asked for has ended. Never rejects. */
+  readonly last = new Map<string, Promise<void>>()
+
+  run = <T>(id: string, run: () => Promise<T>): Promise<T> => {
+    const result = (this.last.get(id) ?? Promise.resolve()).then(run)
+    const ended = result
+      .then(
+        () => {},
+        () => {}
+      )
+      .then(() => {
+        if (this.last.get(id) === ended) this.last.delete(id)
+      })
+    this.last.set(id, ended)
+    return ended.then(() => result)
+  }
+}
+
+/** Legacy `LibraryItemScanner` and `LibraryScanner` behind the port. */
 export class ScanService implements LibraryScanPort {
   /** How long `stop()` waits for the items being scanned; with the 4 s of the media tools and the 5 s of the cron it stays under the shutdown's 10 s. A field so tests can shorten it. */
   stopTimeoutMs = 800
   private readonly items: LibraryItemScanner
   private readonly libraries: LibraryScanner
-  /** By item id: settles when the last scan asked for has ended. Never rejects. */
-  private readonly itemScans = new Map<string, Promise<void>>()
+  private readonly batches: FilesChangedScanner
+  /** Scans of one item, library scans included: at the same time, both would add a new episode. */
+  private readonly itemTurns = new Turns()
+  /** Library scans and watcher batches: at the same time, both would add a new item. */
+  private readonly libraryTurns = new Turns()
   private readonly libraryScans = new Set<Promise<void>>()
   private stopped = false
+  private readonly stopping = Promise.withResolvers<void>()
 
   constructor(ctx: PortContext) {
     const sc = createScanContext(ctx)
     this.items = new LibraryItemScanner(sc)
-    this.libraries = new LibraryScanner(sc, this.items, (id, scan) => this.oneAtATime(id, scan))
+    this.libraries = new LibraryScanner(sc, this.items, this.itemTurns.run, this.libraryTurns.run)
+    this.batches = new FilesChangedScanner(sc, this.items, {
+      oneLibraryAtATime: this.libraryTurns.run,
+      scanItem: (id, details) => this.scanLibraryItemWithDetails(id, details),
+      isStopped: () => this.stopped,
+      stopping: this.stopping.promise
+    })
   }
 
   scanLibraryItem(libraryItemId: string): Promise<number> {
@@ -30,31 +61,16 @@ export class ScanService implements LibraryScanPort {
 
   /** `details`: where the watcher found a renamed item. */
   scanLibraryItemWithDetails(libraryItemId: string, details: UpdatedItemDetails | null): Promise<number> {
-    return this.oneAtATime(libraryItemId, async () => {
+    return this.itemTurns.run(libraryItemId, async () => {
       if (!this.stopped) return this.items.scanLibraryItem(libraryItemId, details)
       logger.warn(`[ScanService] The server is stopping - not scanning library item "${libraryItemId}"`)
       return ScanResult.NOTHING
     })
   }
 
-  /** Scans of one item, library scans included, run one after the other: at the same time, both would add a new episode. */
-  private oneAtATime<T>(libraryItemId: string, run: () => Promise<T>): Promise<T> {
-    const scan = (this.itemScans.get(libraryItemId) ?? Promise.resolve()).then(run)
-    const ended = scan
-      .then(
-        () => {},
-        () => {}
-      )
-      .then(() => {
-        if (this.itemScans.get(libraryItemId) === ended) this.itemScans.delete(libraryItemId)
-      })
-    this.itemScans.set(libraryItemId, ended)
-    return ended.then(() => scan)
-  }
-
   /** Also true while one waits, and while a library scan is at a known item. */
   isScanningLibraryItem(): boolean {
-    return this.itemScans.size > 0
+    return this.itemTurns.last.size > 0
   }
 
   async scan(library: LibraryWithFolders, forceRescan: boolean): Promise<void> {
@@ -91,16 +107,17 @@ export class ScanService implements LibraryScanPort {
     this.libraries.setCancelLibraryScan(libraryId)
   }
 
-  scanFilesChanged(_updates: PendingFileUpdate[], task: TaskHandle): Promise<void> {
-    task.setFinished()
-    return Promise.resolve()
+  /** Waits for the scans and batches of its library that were there before; those of other libraries run beside it. */
+  scanFilesChanged(updates: PendingFileUpdate[], task: TaskHandle): Promise<void> {
+    return this.batches.scan(updates, task)
   }
 
-  /** Shutdown: refuses new scans, cancels library scans and match-alls between items, and waits for the running scans, at most `stopTimeoutMs`. An item cut off then is as it was. */
+  /** Shutdown: refuses new scans, cancels library scans and match-alls between items, ends watcher batches, and waits for the running scans, at most `stopTimeoutMs`. An item cut off then is as it was. */
   async stop(): Promise<void> {
     this.stopped = true
+    this.stopping.resolve()
     this.libraries.cancelAll()
-    const running = [...this.libraryScans, ...this.itemScans.values()]
+    const running = [...this.libraryScans, ...this.itemTurns.last.values(), ...this.libraryTurns.last.values()]
     if (!running.length) return
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), this.stopTimeoutMs)))

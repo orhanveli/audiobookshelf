@@ -27,7 +27,7 @@ const CANCELED = 'Task canceled by user'
 
 async function scanSetup(mediaType: MediaType = 'book', librarySettings = {}) {
   const s = await setup({}, librarySettings, mediaType)
-  const scanner = new LibraryScanner(s.sc, new LibraryItemScanner(s.sc), (_id, scan) => scan())
+  const scanner = new LibraryScanner(s.sc, new LibraryItemScanner(s.sc), (_id, scan) => scan(), (_id, scan) => scan())
   const library = async () => (await s.deps.libraries.findByIdWithFolders(s.libraryId))!
   const scan = async (force = false) => scanner.scan(await library(), force)
   const events = () => s.calls.filter((c) => c.method === 'libraryItemsEmitter').map(({ args }) => [args[0] as string, (args[1] as LibraryItemExpanded[]).map((item) => item.relPath!)] as const)

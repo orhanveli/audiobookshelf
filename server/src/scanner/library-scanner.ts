@@ -17,8 +17,8 @@ import type { LibraryItemScanner } from './library-item-scanner'
 import { LibraryScan } from './scan-log'
 import { buildLibraryFile, getDataFromMediaDir, groupFileItemsIntoLibraryItemDirs } from './scandir'
 
-/** Runs `scan` when no other scan of this library item runs. */
-export type OneAtATime = <T>(libraryItemId: string, scan: () => Promise<T>) => Promise<T>
+/** Runs `scan` when no other scan of this library item, or library, runs. */
+export type OneAtATime = <T>(id: string, scan: () => Promise<T>) => Promise<T>
 
 interface FolderScan {
   items: LibraryItemScanData[]
@@ -47,7 +47,8 @@ export class LibraryScanner {
   constructor(
     private readonly sc: ScanContext,
     private readonly items: LibraryItemScanner,
-    private readonly oneAtATime: OneAtATime
+    private readonly oneAtATime: OneAtATime,
+    private readonly oneLibraryAtATime: OneAtATime
   ) {}
 
   isScanning(libraryId: string): boolean {
@@ -106,7 +107,8 @@ export class LibraryScanner {
     logger.info(`[LibraryScanner] Starting${forceRescan ? ' (forced)' : ''} library scan ${scan.id} for ${library.name}`)
 
     try {
-      const canceled = await this.scanLibrary(scan, forceRescan)
+      // A watcher batch may be adding an item.
+      const canceled = await this.oneLibraryAtATime(library.id, () => this.scanLibrary(scan, forceRescan))
       scan.setComplete()
       logger.info(`[LibraryScanner] Library scan "${scan.id}" ${canceled ? 'canceled after' : 'completed in'} ${scan.elapsedTimestamp} | ${scan.resultStats}`)
       if (!canceled) {

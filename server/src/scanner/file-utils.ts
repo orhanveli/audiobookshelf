@@ -201,7 +201,7 @@ export async function recurseFiles(path: string, relPathToReplace: string | null
   return { files, unread }
 }
 
-export function getFilePathItemFromFileUpdate(update: PendingFileUpdate): FilePathItem {
+export function getFilePathItemFromFileUpdate(update: Pick<PendingFileUpdate, 'path' | 'relPath'>): FilePathItem {
   const relPath = update.relPath.startsWith('/') ? update.relPath.slice(1) : update.relPath
   const directory = dirname(relPath)
   return {

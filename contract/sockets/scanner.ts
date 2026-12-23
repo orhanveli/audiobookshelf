@@ -8,6 +8,7 @@ const itemId = (title: string) => db.query<{ id: string }, [string]>('SELECT id 
 const solo = itemId('Book Solo')
 const book1 = itemId('Book 1')
 const bookLibrary = db.query<{ id: string }, []>("SELECT id FROM libraries WHERE mediaType = 'book'").get()!.id
+const bookFolder = db.query<{ id: string }, [string]>('SELECT id FROM libraryFolders WHERE libraryId = ?').get(bookLibrary)!.id
 db.close()
 
 /** Each server scans its own copy of the media: inodes and change times inside the file lists differ, and the times of the scan. File birth times differ on Linux only. */
@@ -166,5 +167,31 @@ export const socketCases: SocketCase[] = [
     record: { admin: ['task_started', 'task_finished'] },
     mutates: true,
     allow: taskValues('admin', 0, 1)
+  },
+  {
+    // The upload only writes the file: the item comes from the watcher. The file is no real epub, so its metadata cannot be read.
+    name: 'sockets: watcher batch adds an item',
+    clients: { admin: { as: 'admin' } },
+    steps: [
+      { connect: 'admin' },
+      { client: 'admin', waitFor: 'init' },
+      { http: { method: 'POST', path: '/api/upload', as: 'admin', multipart: { fields: { title: 'Watched', library: bookLibrary, folder: bookFolder }, files: [{ field: '0', filename: 'book.epub', content: 'not a zip' }] } } },
+      // The batch waits 10 s after the last event.
+      { client: 'admin', waitFor: 'item_added', timeoutMs: 20_000 },
+      { client: 'admin', waitFor: 'task_finished' }
+    ],
+    record: { admin: [...SCAN_EVENTS, 'item_added', 'item_updated'] },
+    mutates: true,
+    dbTables: ['libraryItems', 'books', 'authors', 'series'],
+    // Each server wrote its own file, so its change time differs too.
+    dbMasks: { libraryItems: [...addedFileMasks, '"mtimeMs":[\\d.]+'], books: [...addedFileMasks, '"mtimeMs":[\\d.]+'] },
+    // 0 task_started, 1 item_added, 2 task_finished. The text of the results has no time in it and is compared.
+    allow: [
+      ...taskValues('admin', 0, 2).filter((path) => !path.endsWith('/text')),
+      ...addedItemValues('/admin/1/args/0', ['id', 'libraryItemId', ...[...fileValues, 'metadata/mtimeMs'].map((key) => `ebookFile/${key}`)], [['libraryFiles', 1]]),
+      '/admin/1/args/0/libraryFiles/0/metadata/mtimeMs',
+      ...addedItemRow(4),
+      ...addedRow('books', 3)
+    ]
   }
 ]

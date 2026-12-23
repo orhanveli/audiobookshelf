@@ -18,7 +18,7 @@ export type FilenameMetadata = {
   publishedYear?: string | null
 }
 
-function isMediaFile(mediaType: 'book' | 'podcast', ext: string, audiobooksOnly: boolean): boolean {
+export function isMediaFile(mediaType: 'book' | 'podcast', ext: string, audiobooksOnly: boolean): boolean {
   const type = getLibraryFileType(ext)
   return type === 'audio' || (type === 'ebook' && mediaType !== 'podcast' && !audiobooksOnly)
 }
