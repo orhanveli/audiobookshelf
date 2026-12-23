@@ -138,25 +138,26 @@ export class LibraryScanner {
     // Finds existing authors and series.
     await ctx.deps().areas.libraries.stats.getFilterData(library.mediaType!, library.id)
 
+    // Read before the folders are listed, so that an item added meanwhile is not taken for a missing one.
+    // Without the file lists: a whole library of them would block the server while it is parsed.
+    const { id, path, ino, isFile, title, libraryFolderId } = libraryItems
+    const stored = await ctx.db.select({ id, path, ino, isFile, title, libraryFolderId }).from(libraryItems).where(eq(libraryItems.libraryId, library.id)).orderBy(sql`${libraryItems}.rowid`)
+
     const found = new Set<LibraryItemScanData>()
     const unread: string[] = []
-    const emptyFolders: LibraryFolderRow[] = []
+    const notMounted = new Set<string>()
     for (const folder of library.folders) {
       const result = await this.scanFolder(library, folder)
       scan.addLog(LogLevel.INFO, `${result.items.length} item data found in folder "${folder.path}"`)
       for (const data of result.items) found.add(data)
       unread.push(...result.unread)
-      if (result.isEmpty) emptyFolders.push(folder)
+      if (!result.isEmpty || !stored.some((item) => item.libraryFolderId === folder.id)) continue
+      notMounted.add(folder.id)
+      logger.warn(`[LibraryScanner] Library folder "${folder.path}" is empty, probably because it is not mounted - its items are left as they are`)
     }
     if (this.shouldCancel(scan)) return true
 
-    // Without the file lists: a whole library of them would block the server while it is parsed.
-    const { id, path, ino, isFile, title, libraryFolderId } = libraryItems
-    const stored = await ctx.db.select({ id, path, ino, isFile, title, libraryFolderId }).from(libraryItems).where(eq(libraryItems.libraryId, library.id)).orderBy(sql`${libraryItems}.rowid`)
-    for (const folder of emptyFolders) {
-      if (stored.some((item) => item.libraryFolderId === folder.id)) logger.warn(`[LibraryScanner] Library folder "${folder.path}" is empty, probably because it is not mounted - its items are left as they are`)
-    }
-    const matches = await matchItems(ctx.db, stored, found, scan)
+    const matches = await matchItems(ctx.db, stored, found, scan, () => this.isScanCanceled(library.id))
     if (this.shouldCancel(scan)) return true
 
     const isUnread = (path: string | null) => !!path && unread.some((other) => isAtOrBelow(path, other) || isAtOrBelow(other, path))
@@ -173,7 +174,7 @@ export class LibraryScanner {
       if (isUnread(item.path) || (data && isUnread(data.path))) {
         logger.warn(`[LibraryScanner] Library item ${label(item.title, item.path)} could not be read completely - left as it is`)
         leftAlone.push(item.path!)
-      } else if (data || !emptyFolders.some((folder) => folder.id === item.libraryFolderId)) {
+      } else if (data || !notMounted.has(item.libraryFolderId!)) {
         await this.skipOnError(scan, label(item.title, item.path), async () => {
           const libraryItem = await this.oneAtATime(item.id, () => this.updateItem(scan, item, data, forceRescan))
           if (libraryItem) changed.push(libraryItem)
@@ -185,7 +186,11 @@ export class LibraryScanner {
     }
     emit('items_updated', 1)
 
+    const added = await ctx.db.select({ path }).from(libraryItems).where(eq(libraryItems.libraryId, library.id))
+    const storedPaths = new Set(added.map((item) => item.path))
     for (const data of found) {
+      // Added by the watcher or the API since the scan started.
+      if (storedPaths.has(data.path)) continue
       // Its files belong to an item that could not be read completely.
       if (leftAlone.some((path) => isAtOrBelow(data.path, path))) continue
       await this.skipOnError(scan, label(data.mediaMetadata.title, data.path), async () => {
@@ -211,11 +216,14 @@ export class LibraryScanner {
     return true
   }
 
-  /** One bad item never ends the scan. It is as it was, so the next scan tries again. */
+  /** One bad item never ends the scan. It is as it was, so the next scan tries again. Rejects when the library was deleted. */
   private async skipOnError(scan: LibraryScan, item: string, run: () => Promise<void>): Promise<void> {
     try {
       await run()
     } catch (error) {
+      const { id, name } = scan.library
+      const isDeleted = await this.sc.ctx.db.select({ id: libraries.id }).from(libraries).where(eq(libraries.id, id)).then((rows) => !rows.length, () => false)
+      if (isDeleted) throw new Error(`Library "${name}" was deleted during its scan`, { cause: error })
       logger.error(`[LibraryScanner] Failed to scan ${item} - skipping it`, error)
       scan.addLog(LogLevel.ERROR, `Failed to scan ${item} - skipping it`, error)
     }
@@ -225,7 +233,7 @@ export class LibraryScanner {
   private async updateItem(scan: LibraryScan, { id, path }: StoredItem, data: LibraryItemScanData | undefined, forceRescan: boolean): Promise<LibraryItemExpanded | null> {
     const { ctx } = this.sc
     const [row] = await ctx.db.select({ item: libraryItems, audioFiles: books.audioFiles, ebookFile: books.ebookFile }).from(libraryItems).leftJoin(books, eq(books.id, libraryItems.mediaId)).where(eq(libraryItems.id, id))
-    // Deleted, or moved by another scan, since the folders were listed.
+    // Deleted, or moved by another scan, since the scan started.
     if (!row || row.item.path !== path) return null
     const existing = row.item
     if (!data) return this.setMissing(scan, existing)
@@ -257,11 +265,14 @@ export class LibraryScanner {
       return null
     }
     scan.addLog(LogLevel.WARN, `Library Item "${path}" (inode: ${ino}) is missing`)
-    scan.resultsMissing++
-    if (isMissing) return null
+    if (isMissing) {
+      scan.resultsMissing++
+      return null
+    }
     const item = await ctx.libraryItems.getExpandedById(id)
     const now = new Date()
     await ctx.db.update(libraryItems).set({ isMissing: true, lastScan: now, lastScanVersion: SERVER_VERSION, updatedAt: now }).where(eq(libraryItems.id, id))
+    scan.resultsMissing++
     // As legacy, the event has the last scan before this one.
     return item && { ...item, isMissing: true, updatedAt: now }
   }
@@ -284,12 +295,13 @@ export class LibraryScanner {
       // A media file in the root is an item of its own.
       const isFile = (names as unknown) === relPath
       const itemData = isFile ? { path: join(folderPath, relPath), relPath, mediaMetadata: { title: basename(relPath, extname(relPath)) } } : getDataFromMediaDir(mediaType, folderPath, relPath, scannerParseSubtitle)
-      const libraryFiles = await (isFile ? buildLibraryFile(folderPath, [relPath]) : buildLibraryFile(itemData.path, names))
+      const files = await (isFile ? buildLibraryFile(folderPath, [relPath]) : buildLibraryFile(itemData.path, names))
+      const libraryFiles = files.filter((file) => file.ino)
       const stats = await getFileTimestampsWithIno(itemData.path)
       if (!stats) logger.warn(`[LibraryScanner] Library item folder "${itemData.path}" has no inode value`)
       // Deleted since the listing, or the share failed: the next scan tells.
-      if (!stats || libraryFiles.some((file) => !file.ino)) result.unread.push(itemData.path)
-      if (!stats) continue
+      if (!stats || libraryFiles.length < files.length) result.unread.push(itemData.path)
+      if (!stats || !libraryFiles.length) continue
       const { ino, mtimeMs, ctimeMs, birthtimeMs } = stats
       result.items.push(new LibraryItemScanData({ libraryFolderId: folder.id, libraryId: library.id, mediaType, ino, mtimeMs, ctimeMs, birthtimeMs, ...itemData, isFile, libraryFiles }))
     }

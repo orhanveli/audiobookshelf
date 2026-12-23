@@ -147,14 +147,16 @@ export const socketCases: SocketCase[] = [
     allow: taskValues('root', null, 0)
   },
   {
-    // The control for the case above: the same cancel from an admin arrives while the scan runs.
+    // The control for the case above, which cannot tell when its cancel came too late: the same cancel from an admin. A second scan
+    // has something to update only when the first one was canceled in time; else `late` waits in vain, and the case fails.
     name: 'sockets: cancel_scan: from an admin cancels a running scan',
-    clients: { root: { as: 'root' } },
-    steps: [{ connect: 'root' }, { client: 'root', waitFor: 'init' }, { http: { method: 'POST', path: `/api/libraries/${bookLibrary}/scan`, as: 'root' } }, { client: 'root', waitFor: 'task_started' }, { client: 'root', emit: 'cancel_scan', args: [bookLibrary] }, { client: 'root', waitFor: 'task_finished', timeoutMs: 30_000 }],
-    record: { root: ['task_finished'] },
+    clients: { root: { as: 'root' }, late: { as: 'root' } },
+    steps: [{ connect: 'root' }, { client: 'root', waitFor: 'init' }, { http: { method: 'POST', path: `/api/libraries/${bookLibrary}/scan`, as: 'root' } }, { client: 'root', waitFor: 'task_started' }, { client: 'root', emit: 'cancel_scan', args: [bookLibrary] }, { client: 'root', waitFor: 'task_finished', timeoutMs: 30_000 },
+      { connect: 'late' }, { client: 'late', waitFor: 'init' }, { http: { method: 'POST', path: `/api/libraries/${bookLibrary}/scan`, as: 'root' } }, { client: 'late', waitFor: 'items_updated' }, { client: 'late', waitFor: 'task_finished', timeoutMs: 30_000 }],
+    record: { root: ['task_finished'], late: [] },
     mutates: true,
     // How many items were scanned when the cancel arrived depends on timing.
-    allow: [...taskValues('root', null, 0), '/root/0/args/0/data/scanResults/updated']
+    allow: [...taskValues('root', null, 0), '/root/0/args/0/data/scanResults/updated', ...taskValues('root', null, 1), '/root/1/args/0/data/scanResults/updated']
   },
   {
     name: 'sockets: tasks: match-all emits task_started and task_finished',
