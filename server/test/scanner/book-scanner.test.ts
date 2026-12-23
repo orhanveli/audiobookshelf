@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { eq } from 'drizzle-orm'
@@ -67,7 +68,6 @@ async function setup(serverSettings: object = {}, librarySettings: LibrarySettin
   }
   const rowAt = async (relPath: string) => (await deps.db.select().from(libraryItems).where(eq(libraryItems.libraryId, libraryId))).find((item) => item.relPath === relPath)!
   const add = async (relPath: string, log = new RecordingLog()) => sc.books.scanNewBookLibraryItem((await found()).find((data) => data.relPath === relPath)!, settings, log)
-  /** `force`: also when nothing on disk changed. */
   const rescan = async (relPath: string, log = new RecordingLog()) => {
     const existing = await rowAt(relPath)
     const data = (await found()).find((item) => item.path === existing.path)!
@@ -393,6 +393,44 @@ describe('a failure inside one item', () => {
   })
 })
 
+describe('the cover cache cannot be purged', () => {
+  async function withNewCover() {
+    const s = await setup()
+    s.putMedia('Book/01.mp3')
+    const { id } = (await s.add('Book'))!
+    s.putMedia('Book/01.mp3', 'tiny-chapters.m4b')
+    return { ...s, id }
+  }
+
+  test('its folder is missing: nothing to purge, the cover is saved', async () => {
+    const s = await withNewCover()
+    rmSync(join(s.deps.config.metadataPath, 'cache'), { recursive: true, force: true })
+    logs.error.mockClear()
+    logs.warn.mockClear()
+    const { libraryItem } = await s.rescan('Book')
+    expect(libraryItem.media.coverPath).toBe(join(s.metadataDir(s.id), 'cover.png'))
+    expect(existsSync(libraryItem.media.coverPath!)).toBe(true)
+    expect([logs.error.mock.calls, logs.warn.mock.calls]).toEqual([[], []])
+  })
+
+  test('another error: the scan rejects without leaving the cover, and the next scan saves it', async () => {
+    const s = await withNewCover()
+    const purge = spyOn(s.deps.areas.items.cache, 'purgeCoverCache').mockRejectedValueOnce(Object.assign(new Error('EACCES: no access'), { code: 'EACCES' }))
+    await expect(s.rescan('Book')).rejects.toThrow('EACCES')
+    expect(purge).toHaveBeenCalledTimes(1)
+    expect(readdirSync(s.metadataDir(s.id))).toEqual(['metadata.json'])
+    expect((await s.rescan('Book')).libraryItem.media.coverPath).toBe(join(s.metadataDir(s.id), 'cover.png'))
+  })
+
+  test('another error on a new item with storeCoverWithItem: no cover stays in its folder', async () => {
+    const s = await setup({ storeCoverWithItem: true })
+    s.putMedia('Book/01.m4b', 'tiny-chapters.m4b')
+    spyOn(s.deps.areas.items.cache, 'purgeCoverCache').mockRejectedValueOnce(new Error('no access'))
+    await expect(s.add('Book')).rejects.toThrow('no access')
+    expect(readdirSync(join(s.dir, 'Book'))).toEqual(['01.m4b'])
+  })
+})
+
 test('an error after the commit keeps the files of the saved item', async () => {
   const s = await setup()
   s.putMedia('Book/01.m4b', 'tiny-chapters.m4b')
@@ -423,19 +461,51 @@ describe('filter data not loaded', () => {
     await s.add('B')
     expect(await s.book('B')).toMatchObject({ authors: [{ name: 'Ann' }], series: [{ name: 'Saga', bookSeries: { sequence: '2' } }] })
     expect(await saved(s, 'B')).toEqual({ authors: ['Ann'], series: ['Saga #2'] })
+    expect(await s.rowAt('B')).toMatchObject({ authorNamesFirstLast: 'Ann', authorNamesLastFirst: 'Ann' })
   })
 
-  test('a rescan: a name in another case takes the author and series off the book (legacy bug), in metadata.json too', async () => {
+  test('a rescan: a name in another case keeps the author and series on the book, and updates the sequence', async () => {
+    const s = await setup()
+    s.putMedia('A/01.mp3')
+    s.put('A/metadata.json', metadata({}))
+    await s.add('A')
+    const before = await s.book('A')
+    s.deps.filterData.removeLibrary(s.libraryId)
+    s.calls.length = 0
+    s.put('A/metadata.json', metadata({ title: 'Other', authors: ['ann', 'Bob'], series: ['saga #2', 'More'] }))
+    const log = new RecordingLog()
+    await s.rescan('A', log)
+    await s.finish(log)
+    const after = await s.book('A')
+    expect(after).toMatchObject({ title: 'Other', authors: [{ name: 'Ann' }, { name: 'Bob' }], series: [{ name: 'Saga', bookSeries: { sequence: '2' } }, { name: 'More' }] })
+    expect([after.authors[0]!.id, after.series[0]!.id]).toEqual([before.authors[0]!.id, before.series[0]!.id])
+    expect(await saved(s, 'A')).toEqual({ authors: ['Ann', 'Bob'], series: ['Saga #2', 'More'] })
+    expect(s.events().map((e) => e.event)).toEqual(['author_added'])
+  })
+
+  test('a rescan: only the case differs, so nothing is updated', async () => {
     const s = await setup()
     s.putMedia('A/01.mp3')
     s.put('A/metadata.json', metadata({}))
     await s.add('A')
     s.deps.filterData.removeLibrary(s.libraryId)
-    s.put('A/metadata.json', metadata({ title: 'Other', authors: ['ann'], series: ['saga #1'] }))
-    await s.rescan('A')
-    expect(await s.book('A')).toMatchObject({ title: 'Other', authors: [], series: [] })
-    expect(await saved(s, 'A')).toEqual({ authors: [], series: [] })
+    // The exact name wins over a second spelling, on every scan.
+    s.put('A/metadata.json', metadata({ authors: ['ANN', 'Ann'], series: ['SAGA #7', 'Saga #1'] }))
+    const log = new RecordingLog()
+    expect((await s.rescan('A', log)).wasUpdated).toBe(false)
+    expect(await s.book('A')).toMatchObject({ authors: [{ name: 'Ann' }], series: [{ name: 'Saga', bookSeries: { sequence: '1' } }] })
+    expect([log.authorsNumBooksChangedIds.size, log.authorsRemovedFromBooks, log.seriesRemovedFromBooks]).toEqual([0, [], []])
   })
+})
+
+test('filter data loaded: a name in another case is another author, linked in place of the old one (as legacy)', async () => {
+  const s = await setup()
+  s.putMedia('A/01.mp3')
+  s.put('A/metadata.json', metadata({}))
+  await s.add('A')
+  s.put('A/metadata.json', metadata({ authors: ['ann'] }))
+  await s.rescan('A')
+  expect((await s.book('A')).authors.map((author) => author.name)).toEqual(['ann'])
 })
 
 describe('authors and series after a scan', () => {
@@ -530,6 +600,23 @@ describe('storeMetadataWithItem', () => {
     const again = await s.rowAt('Book')
     expect(again.libraryFiles!.find((lf) => lf.metadata.path === path)!.metadata.size).toBe(statSync(path).size)
     expect(await (await s.found())[0]!.checkLibraryItemData(again, new RecordingLog())).toBe(false)
+  })
+
+  test('a metadata.json gone right after it was written keeps its stored entry', async () => {
+    const s = await setup({ storeMetadataWithItem: true })
+    s.putMedia('Book/01.mp3')
+    await s.add('Book')
+    const entry = async () => (await s.rowAt('Book')).libraryFiles!.find((lf) => lf.metadata.filename === 'metadata.json')!
+    const before = await entry()
+    s.put('Book/desc.txt', 'A description')
+    const write = spyOn(fsPromises, 'writeFile').mockResolvedValueOnce(undefined)
+    const existing = await s.rowAt('Book')
+    const [data] = await s.found()
+    await data!.checkLibraryItemData(existing, new RecordingLog())
+    rmSync(join(s.dir, 'Book/metadata.json'))
+    await s.sc.books.rescanExistingBookLibraryItem(existing, data!, s.settings, new RecordingLog())
+    write.mockRestore()
+    expect(await entry()).toEqual(before)
   })
 
   test('an item that is a single file keeps it in the metadata folder', async () => {

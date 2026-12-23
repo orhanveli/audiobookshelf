@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -13,6 +13,8 @@ const legacy = (await import('../../../legacy/server/utils/parsers/parseEbookMet
   parse(file: unknown): Promise<EbookScanData | null>
   extractCoverImage(data: unknown, out: string): Promise<boolean>
 }
+
+setDefaultTimeout(30_000) // legacy needs seconds on a slow machine to overflow the stack, and does not with a smaller document
 
 const root = mkdtempSync(join(tmpdir(), 'abs-ebook-'))
 const books = join(root, 'books')

@@ -54,7 +54,8 @@ export class BookScanner {
 
   /**
    * Updates the book of `existing`, on which the caller ran `data.checkLibraryItemData`. Those changes are saved here, with the book's, in
-   * one transaction: the caller must not save the row before. When this rejects, the database is as it was and `existing` is not to be used.
+   * one transaction: the caller must not save the row before. When this rejects before the commit, the database is as it was; an error after
+   * it (an event, the reload of an item deleted meanwhile) rejects with the changes saved. In both cases `existing` is not to be used.
    */
   async rescanExistingBookLibraryItem(existing: LibraryItemRow, data: LibraryItemScanData, librarySettings: LibrarySettings, log: ScanLog): Promise<RescanResult> {
     const { ctx } = this.sc
@@ -90,20 +91,23 @@ export class BookScanner {
     }
 
     // An empty list means no source had any: what the book has stays.
-    const newAuthors = authorNames.filter((name) => !book.authors.some((author) => author.name === name))
-    const removedAuthors = authorNames.length ? book.authors.filter((author) => !authorNames.includes(author.name!)) : []
-    const newSeries = seriesList.filter(({ name }) => !book.series.some((series) => series.name === name))
-    const removedSeries = seriesList.length ? book.series.filter((series) => !seriesList.some(({ name }) => name === series.name)) : []
+    const sameName = authorNames.filter((name) => book.authors.some((author) => author.name === name))
+    const otherAuthors = await resolveAuthors(ctx, data.libraryId, authorNames.filter((name) => !sameName.includes(name)))
+    const sameSeries = seriesList.filter(({ name }) => book.series.some((series) => series.name === name))
+    const otherSeries = await resolveSeries(ctx, data.libraryId, seriesList.filter((series) => !sameSeries.includes(series)))
+    // One found under its name in another case can be on the book already: it stays.
+    const isOn = (current: Array<{ id: string }>, { id }: { id: string }) => current.some((row) => row.id === id)
+    const removedAuthors = authorNames.length ? book.authors.filter((author) => !sameName.includes(author.name!) && !isOn(otherAuthors, author)) : []
+    const removedSeries = seriesList.length ? book.series.filter((series) => !sameSeries.some(({ name }) => name === series.name) && !isOn(otherSeries, series)) : []
     const now = Date.now()
-    // One found under a name in another case is on the book already, and removed below for that name, as legacy.
-    const notOn = (current: Array<{ id: string }>) => (link: { id: string }) => !current.some(({ id }) => id === link.id)
-    const authorLinks: AuthorLink[] = (await resolveAuthors(ctx, data.libraryId, newAuthors)).filter(notOn(book.authors)).map((link, i) => ({ ...link, createdAt: new Date(now + i) }))
-    const seriesLinks: SeriesLink[] = (await resolveSeries(ctx, data.libraryId, newSeries)).filter(notOn(book.series)).map((link, i) => ({ ...link, createdAt: new Date(now + i) }))
+    const authorLinks: AuthorLink[] = otherAuthors.filter((link) => !isOn(book.authors, link)).map((link, i) => ({ ...link, createdAt: new Date(now + i) }))
+    const seriesLinks: SeriesLink[] = otherSeries.filter((link) => !isOn(book.series, link)).map((link, i) => ({ ...link, createdAt: new Date(now + i) }))
     for (const { name, isNew } of authorLinks) debug(log, `Updating book "${title}" added ${isNew ? 'new ' : ''}author "${name}"`)
     for (const { name } of removedAuthors) debug(log, `Updating book "${title}" removed author "${name}"`)
     for (const { name, isNew, sequence } of seriesLinks) debug(log, `Updating book "${title}" added ${isNew ? 'new ' : ''}series "${name}"${withSequence(sequence)}`)
     const newSequences: Array<{ id: string; sequence: string }> = []
-    for (const { name, sequence } of seriesList) {
+    // The exact name counts before one in another case.
+    for (const { name, sequence } of [...sameSeries, ...otherSeries.filter((series) => !sameSeries.some(({ name }) => name === series.name))]) {
       const link = book.series.find((series) => series.name === name)?.bookSeries
       if (!link || !sequence || link.sequence === sequence) continue
       debug(log, `Updating book "${title}" series "${name}" sequence "${link.sequence || ''}" => "${sequence}"`)
@@ -156,7 +160,6 @@ export class BookScanner {
         },
         { behavior: 'immediate' }
       )
-
     } catch (error) {
       // The next scan extracts a cover only when there is none.
       if (savedCover) await rm(savedCover, { force: true }).catch(() => {})
@@ -171,7 +174,7 @@ export class BookScanner {
     return { libraryItem: await this.loadItem(existing.id), wasUpdated: Object.keys(changes).length > 0 || itemUpdated || linksChanged }
   }
 
-  /** Null (logged) when the folder holds no usable audio file and no ebook. When this rejects, nothing was added. */
+  /** Null (logged) when the folder holds no usable audio file and no ebook. When this rejects before the commit, nothing was added; after it, the item is saved. */
   async scanNewBookLibraryItem(data: LibraryItemScanData, librarySettings: LibrarySettings, log: ScanLog): Promise<LibraryItemExpanded | null> {
     const { ctx } = this.sc
     const audioFiles = this.sc.audioFiles.runSmartTrackOrder(data.relPath, await this.sc.audioFiles.executeMediaFileScans(data.mediaType, data, data.audioLibraryFiles))
@@ -224,8 +227,8 @@ export class BookScanner {
               extraData: {},
               title,
               titleIgnorePrefix: getTitleIgnorePrefix(title, ctx.settings.serverSettings.sortingPrefixes),
-              authorNamesFirstLast: authorNames.join(', '),
-              authorNamesLastFirst: authorNames.map(nameToLastFirst).join(', '),
+              authorNamesFirstLast: authors.map(({ name }) => name).join(', '),
+              authorNamesLastFirst: authors.map(({ name }) => nameToLastFirst(name)).join(', '),
               createdAt: now,
               updatedAt: now
             })
@@ -408,13 +411,15 @@ export class BookScanner {
       await writeFile(metadataFilePath, JSON.stringify(json, null, 2))
       if (storeWithItem) {
         const libraryFiles = (item.libraryFiles ??= [])
-        const libraryFile = await libraryFileFromPath(metadataFilePath, 'metadata.json')
         const existing = libraryFiles.find((file) => file.metadata.path === metadataFilePath)
         if (existing) {
-          const { mtimeMs, ctimeMs, size } = libraryFile.metadata
-          Object.assign(existing.metadata, { mtimeMs, ctimeMs, size })
-          existing.ino = libraryFile.ino
-        } else libraryFiles.push(libraryFile)
+          const stats = await getFileTimestampsWithIno(metadataFilePath)
+          if (stats) {
+            const { mtimeMs, ctimeMs, size, ino } = stats
+            Object.assign(existing.metadata, { mtimeMs, ctimeMs, size })
+            existing.ino = ino
+          }
+        } else libraryFiles.push(await libraryFileFromPath(metadataFilePath, 'metadata.json'))
 
         const folder = await getFileTimestampsWithIno(item.path!)
         if (folder) {

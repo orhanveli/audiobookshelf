@@ -31,7 +31,15 @@ async function saveCover(sc: ScanContext, libraryItemId: string, libraryItemPath
   } finally {
     await rm(tempPath, { recursive: true, force: true }).catch(() => {})
   }
-  await deps().areas.items.cache.purgeCoverCache(libraryItemId)
+  try {
+    await deps().areas.items.cache.purgeCoverCache(libraryItemId)
+  } catch (error) {
+    // Without the cache folder there is nothing to purge. After any other error the caller has no path, and the next scan would not replace the cover.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      await rm(coverPath, { force: true }).catch(() => {})
+      throw error
+    }
+  }
   return coverPath
 }
 
