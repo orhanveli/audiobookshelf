@@ -64,7 +64,12 @@ export class NotificationService implements NotificationPort, BackgroundService 
     if (!(await this.hasActive('onPodcastEpisodeDownloaded'))) return
     const media = item.media as PodcastRow
     logger.debug(`[NotificationManager] onPodcastEpisodeDownloaded: Episode "${episode.title}" for podcast ${media.title}`)
-    const library = item.libraryId ? await this.ctx.libraries.findByIdWithFolders(item.libraryId) : null
+    const library = item.libraryId
+      ? await this.ctx.libraries.findByIdWithFolders(item.libraryId).catch((error) => {
+          logger.error(`[NotificationManager] onPodcastEpisodeDownloaded: library ${item.libraryId} cannot be read`, error)
+          return null
+        })
+      : null
     const eventData = {
       libraryItemId: item.id,
       libraryId: item.libraryId,
@@ -171,10 +176,15 @@ export class NotificationService implements NotificationPort, BackgroundService 
 
   /** Legacy `isUseable` + `getHasActiveNotificationsForEvent` guard of every `on<Event>` handler. */
   private async hasActive(eventName: string): Promise<boolean> {
-    const settings = await this.ctx.settings.getNotificationSettings()
-    if (!settings.appriseApiUrl) return false
-    if (activeFor(settings, eventName).length) return true
-    logger.debug(`[NotificationManager] ${eventName}: No active notifications`)
+    try {
+      const settings = await this.ctx.settings.getNotificationSettings()
+      if (!settings.appriseApiUrl) return false
+      if (activeFor(settings, eventName).length) return true
+      logger.debug(`[NotificationManager] ${eventName}: No active notifications`)
+    } catch (error) {
+      // Not rethrown, as in `triggerNotification`.
+      logger.error(`[NotificationManager] ${eventName}: the notification settings cannot be read`, error)
+    }
     return false
   }
 

@@ -362,3 +362,26 @@ test('a settings save or read that throws while an event is sent is logged and d
     ['[NotificationManager] triggerNotification: onTest failed', new Error('read failed')]
   ])
 })
+
+test('an event whose settings cannot be read is logged and never rejects: its callers do not wait', async () => {
+  const { service, deps } = await setup({ appriseApiUrl: 'http://127.0.0.1:1' })
+  spyOn(deps.settings, 'getNotificationSettings').mockRejectedValue(new Error('database is locked'))
+  const item = { id: 'i', libraryId: 'l', media: {} } as unknown as LibraryItemExpanded
+  await Promise.all([
+    service.onPodcastEpisodeDownloaded(item, {} as PodcastEpisodeRow),
+    service.onBackupCompleted({ createdAt: 1, fullPath: '/b', fileSize: 1 }, 1, false),
+    service.onBackupFailed('no space'),
+    service.onRSSFeedFailed('https://feed.test', 1, 'Show'),
+    service.onRSSFeedDisabled('https://feed.test', 1, 'Show')
+  ])
+  expect(errorLines()).toHaveLength(5)
+})
+
+test('an episode whose library cannot be read is sent all the same, without the library name', async () => {
+  const sink = startSink()
+  const { service, deps } = await setup({ appriseApiUrl: sink.url, notifications: [notification({ eventName: 'onPodcastEpisodeDownloaded', titleTemplate: '{{libraryName}}' })] })
+  spyOn(deps.libraries, 'findByIdWithFolders').mockRejectedValue(new Error('database is locked'))
+  await service.onPodcastEpisodeDownloaded({ id: 'i', libraryId: 'l', media: {} } as unknown as LibraryItemExpanded, {} as PodcastEpisodeRow)
+  await until(() => sink.received.length === 1)
+  expect(sink.received[0]!.body).toMatchObject({ title: 'Unknown' })
+})
