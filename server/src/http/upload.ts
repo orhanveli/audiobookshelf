@@ -1,8 +1,9 @@
 import busboy from 'busboy'
-import { createWriteStream } from 'node:fs'
+import { createReadStream, createWriteStream } from 'node:fs'
 import { copyFile, mkdir, readdir, lstat, rename, unlink } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import type { Context, MiddlewareHandler } from 'hono'
 import type { AppEnv } from '../app'
@@ -17,11 +18,13 @@ export type { UploadedFile } from '../lib/http-types'
 const UNSAFE_KEYS = new Set(Object.getOwnPropertyNames(Object.prototype))
 let tempCounter = 0
 
+/** express-fileupload's `moveFile`: when the rename fails, for any reason, the bytes go into `dest` in place. */
 async function moveFile(src: string, dest: string): Promise<void> {
   try {
     await rename(src, dest)
   } catch {
-    await copyFile(src, dest)
+    // Legacy always streams; `copyFile` is faster, but some network mounts refuse it (EPERM).
+    await copyFile(src, dest).catch(() => pipeline(createReadStream(src), createWriteStream(dest)))
     await unlink(src)
   }
 }
