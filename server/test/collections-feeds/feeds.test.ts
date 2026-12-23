@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { eq, sql } from 'drizzle-orm'
 import { FIXTURE_USERS } from '../../../contract/fixtures/users'
-import { books, bookSeries, collections, feedEpisodes, feeds, libraries, libraryItems, podcasts, series, users } from '../../src/db/schema'
+import { books, bookSeries, collectionBooks, collections, feedEpisodes, feeds, libraries, libraryItems, podcasts, series, users } from '../../src/db/schema'
 import { logger } from '../../src/lib/logger'
 import { feedToOldJSONMinified } from '../../src/serializers/feed'
 import { BASE, makeApp, post, useTempDir } from '../auth/helpers'
@@ -138,6 +138,60 @@ describe('who learns of a feed: only users who may open every item in it (legacy
       const closed = t.calls.find((c) => c.args[0] === 'rss_feed_closed')!.args[2] as (user: unknown) => boolean
       expect([change, closed(user), closed(await t.userRow('user'))]).toEqual([change, true, false])
     }
+  })
+
+  test.each(['removed from the collection', 'taken out of the series', 'audio gone', 'moved', 'deleted'])('a hidden book the stored feed still describes counts until the next rebuild: %s', async (change) => {
+    const t = await setup()
+    const { collection, series: seriesA } = await idOf(t)
+    const solo = (await t.deps.db.select().from(libraryItems).where(eq(libraryItems.id, t.ids.solo)))[0]!
+    const inSeries = change === 'taken out of the series'
+    const [type, id] = inSeries ? ['series', seriesA] : ['collection', collection]
+    if (inSeries) await t.deps.db.insert(bookSeries).values({ id: crypto.randomUUID(), seriesId: seriesA, bookId: solo.mediaId!, sequence: '9', createdAt: new Date() })
+    const open = async (slug: string) => expect((await t.request('POST', `/api/feeds/${type}/${id}/open`, body(slug))).status).toBe(200)
+    await open('stale')
+
+    if (change === 'removed from the collection') expect((await t.request('DELETE', `/api/collections/${collection}/book/${solo.id}`)).status).toBe(200)
+    else if (inSeries) await t.deps.db.delete(bookSeries).where(eq(bookSeries.bookId, solo.mediaId!))
+    else if (change === 'audio gone') await t.deps.db.update(books).set({ audioFiles: [] }).where(eq(books.id, solo.mediaId!))
+    else {
+      await t.deps.db.delete(collectionBooks).where(eq(collectionBooks.bookId, solo.mediaId!))
+      if (change === 'moved') await t.deps.db.update(libraryItems).set({ path: '/elsewhere/Solo' }).where(eq(libraryItems.id, solo.id))
+      else await t.deps.db.delete(libraryItems).where(eq(libraryItems.id, solo.id))
+    }
+
+    const read = async () => (await (await t.sendAs('user', 'GET', `/api/${type === 'series' ? 'series' : 'collections'}/${id}?include=rssfeed`)).json()) as any
+    expect((await read()).rssFeed.entityId).toBe(id) // may open every book
+    const user = await t.userRow('user')
+    await t.deps.db.update(users).set({ permissions: { ...user.permissions!, ...explicitOff } }).where(eq(users.id, user.id))
+    const restricted = await read()
+    expect([restricted.id, restricted.rssFeed ?? null]).toEqual([id, null])
+
+    // After a rebuild the feed holds nothing of the book any more.
+    expect((await t.request('GET', '/feed/stale', undefined, false)).status).toBe(200)
+    expect((await read()).rssFeed.entityId).toBe(id)
+    expect(JSON.stringify(await read())).not.toContain('Book Solo')
+  })
+
+  test('rss_feed_closed follows the stored feed too: a hidden book left the collection, the series, or lost its audio', async () => {
+    const t = await setup()
+    const { collection, series: seriesA } = await idOf(t)
+    const solo = (await t.deps.db.select().from(libraryItems).where(eq(libraryItems.id, t.ids.solo)))[0]!
+    const user = await t.userRow('user')
+    const closed = async (route: string, change: () => unknown) => {
+      expect((await t.request('POST', `/api/feeds/${route}/open`, body('closing'))).status).toBe(200)
+      await change()
+      t.calls.length = 0
+      const feed = (await t.deps.db.select().from(feeds).where(eq(feeds.slug, 'closing')))[0]!
+      expect((await t.request('POST', `/api/feeds/${feed.id}/close`)).status).toBe(200)
+      const reaches = t.calls.find((c) => c.args[0] === 'rss_feed_closed')!.args[2] as (user: unknown) => boolean
+      return [reaches(user), reaches({ ...user, permissions: { ...user.permissions!, ...explicitOff } })]
+    }
+    await t.deps.db.insert(bookSeries).values({ id: crypto.randomUUID(), seriesId: seriesA, bookId: solo.mediaId!, sequence: '9', createdAt: new Date() })
+    expect(await closed(`series/${seriesA}`, () => t.deps.db.delete(bookSeries).where(eq(bookSeries.bookId, solo.mediaId!)))).toEqual([true, false])
+    const { audioFiles } = (await t.deps.db.select().from(books).where(eq(books.id, solo.mediaId!)))[0]!
+    expect(await closed(`collection/${collection}`, () => t.deps.db.update(books).set({ audioFiles: [] }).where(eq(books.id, solo.mediaId!)))).toEqual([true, false])
+    await t.deps.db.update(books).set({ audioFiles }).where(eq(books.id, solo.mediaId!))
+    expect(await closed(`collection/${collection}`, () => t.request('DELETE', `/api/collections/${collection}/book/${solo.id}`))).toEqual([true, false])
   })
 
   test('include=rssfeed on every collection and series route; the answer is that of an entity without a feed', async () => {
