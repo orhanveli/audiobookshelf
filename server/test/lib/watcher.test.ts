@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import Watcher, { type WatcherOptions } from '../../src/lib/watcher'
+import { watcherDelivers } from '../helpers/watcher-delivers'
 
 // Legacy `Watcher.js:64-71`.
 const OPTIONS: WatcherOptions = {
@@ -34,6 +35,7 @@ beforeEach(async () => {
   sub = join(root, 'sub')
   mkdirSync(sub)
   writeFileSync(join(sub, 'existing.mp3'), 'existing')
+  writeFileSync(join(root, 'existing.txt'), 'existing')
   events = []
   watcher = new Watcher([root], OPTIONS)
   watcher
@@ -41,6 +43,7 @@ beforeEach(async () => {
     .on('unlink', (path) => events.push(['unlink', path]))
     .on('rename', (path, pathNext) => events.push(['rename', path, pathNext]))
   await new Promise<void>((ready) => watcher.on('ready', ready))
+  await watcherDelivers(watcher, [join(root, 'existing.txt'), join(sub, 'existing.mp3')])
 })
 
 afterEach(() => {
