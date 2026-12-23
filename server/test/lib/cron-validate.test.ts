@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { cronValidate } from '../../src/lib/cron-validate'
+import { convertExpression, cronValidate } from '../../src/lib/cron-validate'
 
 // @ts-expect-error legacy CommonJS, no types
 const legacy = (await import('../../../legacy/server/libs/nodeCron')).default as { validate(expression: string): boolean }
@@ -53,4 +53,47 @@ test.each(['10-20/30 * * * *', '* * * * 1-5/7', '* * * * */7'])('a step larger t
 test.each(['0-61/7 * * * *', '* 0-24/5 * * *', '* * 1-32/5 * *', '* * * 1-13/2 *', '* * * * 0-8/3'])('out-of-range endpoint with a step: legacy valid, port invalid: %j', (expression) => {
   expect(legacy.validate(expression)).toBe(true)
   expect(cronValidate(expression)).toBe(false)
+})
+
+// Upstream #5453: every week-day range `a-b`, with the days it runs on (0 is Sunday). Sunday is 7 at the end of a range and 0 at its
+// start. Other ranges over the end of the week (`fri-mon`) are read backwards (Monday to Friday), as in legacy.
+describe('week-day ranges', () => {
+  const legacyConvert = require('../../../legacy/server/libs/nodeCron/convert-expression') as (expression: string) => string
+  const daysOf = (convert: (expression: string) => string, field: string) => [...new Set(convert(`0 0 * * ${field}`).split(' ')[5]!.split(',').map((day) => Number(day) % 7))].sort().join('')
+  // rows: a, columns: b, both 0 to 7
+  const DAYS = [
+    ['0', '01', '012', '0123', '01234', '012345', '0123456', '0123456'],
+    ['0123456', '1', '12', '123', '1234', '12345', '123456', '0123456'],
+    ['023456', '12', '2', '23', '234', '2345', '23456', '023456'],
+    ['03456', '123', '23', '3', '34', '345', '3456', '03456'],
+    ['0456', '1234', '234', '34', '4', '45', '456', '0456'],
+    ['056', '12345', '2345', '345', '45', '5', '56', '056'],
+    ['06', '123456', '23456', '3456', '456', '56', '6', '06'],
+    ['0', '01', '012', '0123', '01234', '012345', '0123456', '0']
+  ]
+  const SHORT = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+  const LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+  const table = (names: string[]) => names.flatMap((a, i) => names.map((b, j): [string, string] => [`${a}-${b}`, DAYS[i]![j]!]))
+  const numbers = table(['0', '1', '2', '3', '4', '5', '6', '7'])
+
+  test.each([...numbers, ...table(SHORT), ...table(LONG)])('%s runs on %s', (range, days) => {
+    expect(daysOf(convertExpression, range)).toBe(days)
+    expect(cronValidate(`0 0 * * ${range}`)).toBe(true)
+  })
+
+  test('only these ranges run on other days than in legacy (the release note names them)', () => {
+    const moved = (ranges: Array<[string, string]>) => ranges.filter(([range, days]) => daysOf(legacyConvert, range) !== days).map(([range]) => range)
+    expect(moved(numbers)).toEqual(['0-7', '1-0', '1-7', '2-0', '2-7', '3-0', '3-7', '4-0', '4-7', '5-0', '5-7', '6-0', '6-7', '7-7'])
+    expect(moved(table(SHORT))).toEqual(['mon-sun', 'tue-sun', 'wed-sun', 'thu-sun', 'fri-sun', 'sat-sun'])
+  })
+
+  test.each([
+    ['5-0/2', '05'], ['7-5/2', '024'], ['mon-sun/2', '0135'], ['fri-sun,3', '0356'], ['07-05', '012345'], ['5-00', '056']
+  ])('with a step, in a list, with a leading zero: %s runs on %s', (field, days) => {
+    expect(daysOf(convertExpression, field)).toBe(days)
+  })
+
+  test('0 at the end of a range is Sunday in the week-day field only', () => {
+    expect(convertExpression('5-0 5-0 * * *').split(' ').slice(1, 3)).toEqual(['0,1,2,3,4,5', '0,1,2,3,4,5'])
+  })
 })

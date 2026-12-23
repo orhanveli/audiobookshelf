@@ -30,6 +30,9 @@ function convertRange(expression: string, field: number): string {
     let first = parseInt(match[1]!)
     let last = parseInt(match[2]!)
     if (first < min || first > max || last < min || last > max) throw new Error(`range ${match[0]} is outside ${min}-${max}`)
+    // Sunday is 7 at the end of a week-day range and 0 at its start (upstream #5453); legacy reads both as 0 (`fri-sun` is `0-5`).
+    if (field === 5 && first === 7 && last !== 7) first = 0
+    else if (field === 5 && last === 0 && first !== 0) last = 7
     if (first > last) [first, last] = [last, first]
     const step = match[3] === undefined ? 1 : parseInt(match[3], 10)
     const numbers: number[] = []
@@ -66,7 +69,7 @@ export function convertExpression(expression: string): string {
   ASTERISK_RANGES.forEach((range, i) => (fields[i] = fields[i]!.includes('*') ? fields[i]!.replace('*', range) : fields[i]!))
   return fields
     .map(convertRange)
-    // Week day 7 is Sunday. Third deviation (upstream #5453): legacy replaces it before the ranges are expanded (`1-7` is `1-0`).
+    // Week day 7 is Sunday. Third deviation (upstream #5453): legacy replaces the first 7 before the ranges are expanded (`1-7` is `1-0`).
     .map((field, i) => (i === 5 ? field.replace(/(?<![\d/])0*7(?!\d)/g, '0') : field))
     .map(convertStep)
     .map((field) => field.split(',').map((n) => parseInt(n)).join(','))
