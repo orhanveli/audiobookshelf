@@ -63,9 +63,13 @@ export class LibraryItemScanner {
     log.verbose = true
     log.setData('libraryItem', details?.relPath ?? libraryItem.relPath!)
 
-    const { data, unreadPath } = await this.getLibraryItemScanData(details?.path ?? libraryItem.path!, library, folder, details?.isFile ?? !!libraryItem.isFile, libraryItem)
+    const scannedPath = details?.path ?? libraryItem.path!
+    const { data, unreadPath } = await this.getLibraryItemScanData(scannedPath, library, folder, details?.isFile ?? !!libraryItem.isFile, libraryItem)
     if (!data || unreadPath) {
-      if ((await isGone(libraryItem.path!)) && (await holdsFiles(folder.path!))) return this.setMissing(libraryItem)
+      // A renamed item is still there while one of its two paths is. An empty library folder is not mounted.
+      const ownFolder = library.folders.find(({ id }) => id === libraryItem.libraryFolderId)
+      const isMissing = (await isGone(scannedPath)) && (await isGone(libraryItem.path!)) && !!ownFolder && (await holdsFiles(ownFolder.path!)) && (await holdsFiles(folder.path!))
+      if (isMissing) return this.setMissing(libraryItem)
       logger.warn(`[LibraryItemScanner] Library item "${libraryItem.relPath}" could not be read completely ("${unreadPath}") - nothing changed`)
       return ScanResult.NOTHING
     }

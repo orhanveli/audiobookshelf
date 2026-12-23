@@ -252,6 +252,55 @@ describe('scanLibraryItem with the details of the watcher', () => {
   })
 })
 
+describe('a renamed item that cannot be read completely', () => {
+  const renamed = (s: Awaited<ReturnType<typeof itemSetup>>) => ({ libraryFolderId: s.folderId, path: join(s.dir, 'Renamed'), relPath: 'Renamed', isFile: false })
+
+  test.skipIf(isRoot).each(['book', 'podcast'] as const)('%s: a folder in it cannot be read: left alone, not missing', async (mediaType) => {
+    const s = await itemSetup(mediaType)
+    const before = s.dump()
+    renameSync(join(s.dir, 'Item'), join(s.dir, 'Renamed'))
+    chmodSync(join(s.dir, 'Renamed/CD 2'), 0)
+    try {
+      expect(await s.scanner.scanLibraryItem(s.id, renamed(s))).toBe(ScanResult.NOTHING)
+    } finally {
+      chmodSync(join(s.dir, 'Renamed/CD 2'), 0o755)
+    }
+    expect(s.dump()).toEqual(before)
+    expect(s.emitted()).toEqual([])
+    expect(await s.scanner.scanLibraryItem(s.id, renamed(s))).toBe(ScanResult.UPDATED)
+    expect((await s.item()).relPath).toBe('Renamed')
+  })
+
+  test('both paths are gone: missing', async () => {
+    const s = await itemSetup()
+    renameSync(join(s.dir, 'Item'), join(s.dir, '.away'))
+    expect(await s.scanner.scanLibraryItem(s.id, renamed(s))).toBe(ScanResult.UPDATED)
+    const item = await s.item()
+    expect([item.isMissing, item.relPath]).toEqual([true, 'Item'])
+  })
+
+  /** The item is said to have moved to another folder of the library, but is in neither. */
+  test.each([
+    ['its own library folder is empty', 'own', ScanResult.NOTHING],
+    ['the other library folder is empty', 'other', ScanResult.NOTHING],
+    ['both library folders hold files', 'none', ScanResult.UPDATED]
+  ] as const)('moved to another library folder, both paths gone, and %s', async (_name, empty, result) => {
+    const s = await itemSetup()
+    const other = `${s.dir}-other`
+    const now = new Date()
+    const otherId = crypto.randomUUID()
+    await s.deps.db.insert(libraryFolders).values({ id: otherId, path: other, libraryId: s.libraryId, createdAt: now, updatedAt: now })
+    mkdirSync(other)
+    if (empty !== 'other') writeFileSync(join(other, 'file'), '')
+    if (empty === 'own') {
+      renameSync(s.dir, `${s.dir}-away`)
+      mkdirSync(s.dir)
+    } else renameSync(join(s.dir, 'Item'), join(s.dir, '.away'))
+    expect(await s.scanner.scanLibraryItem(s.id, { libraryFolderId: otherId, path: join(other, 'Item'), relPath: 'Item', isFile: false })).toBe(result)
+    expect((await s.item()).isMissing).toBe(result === ScanResult.UPDATED)
+  })
+})
+
 describe('an item that is a single file', () => {
   test('is added, rescanned as a file without details, and missing when deleted', async () => {
     const s = await itemSetup()
@@ -302,6 +351,40 @@ describe('scanPotentialNewLibraryItem', () => {
 })
 
 describe('ScanService', () => {
+  test('two scans of a podcast with a new file: one after the other, so its episode is added once', async () => {
+    const s = await itemSetup('podcast')
+    const service = new ScanService(s.sc.ctx)
+    s.putMedia('Item/03.mp3')
+    expect(await Promise.all([service.scanLibraryItem(s.id), service.scanLibraryItem(s.id)])).toEqual([ScanResult.UPDATED, ScanResult.UPTODATE])
+    expect((await s.tracks()).map((track) => track.metadata.filename).sort()).toEqual(['01.mp3', '02.mp3', '03.mp3'])
+  })
+
+  test('a waiting scan counts as running and starts after the one before it, also when that rejects; other items do not wait', async () => {
+    const s = await itemSetup()
+    const service = new ScanService(s.sc.ctx)
+    const [first, second] = [Promise.withResolvers<number>(), Promise.withResolvers<number>()]
+    const started: string[] = []
+    const scan = spyOn(LibraryItemScanner.prototype, 'scanLibraryItem').mockImplementation((id) => {
+      started.push(id)
+      if (id === 'b') return Promise.resolve(ScanResult.UPTODATE)
+      return started.includes('b') ? second.promise : first.promise
+    })
+    try {
+      const scans = [service.scanLibraryItem('a'), service.scanLibraryItem('a'), service.scanLibraryItem('b')]
+      await scans[2]
+      expect(started).toEqual(['a', 'b'])
+      first.reject(new Error('broken'))
+      await expect(scans[0]).rejects.toThrow('broken')
+      expect(service.isScanningLibraryItem()).toBe(true)
+      second.resolve(ScanResult.UPTODATE)
+      expect(await scans[1]).toBe(ScanResult.UPTODATE)
+      expect(started).toEqual(['a', 'b', 'a'])
+      expect(service.isScanningLibraryItem()).toBe(false)
+    } finally {
+      scan.mockRestore()
+    }
+  })
+
   test('says while an item is scanned, also when the scan fails', async () => {
     const s = await itemSetup()
     const service = new ScanService(s.sc.ctx)
