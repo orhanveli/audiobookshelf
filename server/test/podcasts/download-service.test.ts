@@ -8,6 +8,7 @@ import type { FfmpegResult, FfmpegRunOptions } from '../../src/media/ffmpeg'
 import type { PortContext } from '../../src/ports/context'
 import { PodcastDownloadService } from '../../src/podcasts/download-service'
 import type { PodcastEpisodeDownload } from '../../src/podcasts/episode-download'
+import type { AuthedUser } from '../../src/services/tokens'
 import type { LibraryItemExpanded } from '../../src/services/library-items'
 import { recordingPorts } from '../helpers/recording-ports'
 import { brokenFeed, podcastItem, rssEpisode } from './download-fixtures'
@@ -101,7 +102,8 @@ function setup(script: { runs?: Run[]; added?: (boolean | Error | Promise<boolea
   const ctx = {
     config: { ssrf: { disabled: false, whitelist: [], expProxySupport: false }, podcastDownloadTimeout: 5000 },
     ports: () => ports,
-    deps: () => ({ media })
+    deps: () => ({ media }),
+    libraryItems: { getExpandedById: async (id: string) => (id === 'gone' ? null : { ...podcastItem(), id }) }
   } as unknown as PortContext
   const service = new TestService(ctx, { fetchHooks: { isBlocked: () => false } })
   services.push(service)
@@ -187,6 +189,7 @@ describe('queue', () => {
     expect(t.service.getDownloadQueueDetails().queue.map((d) => d.url)).toEqual([url('/4.mp3')])
     // legacy checks the whole queue: an item with nothing queued still gets the event
     t.service.clearDownloadQueue('item-3')
+    await until(() => cleared().length === 2)
     expect<unknown>(cleared()).toEqual(['item-1', 'item-3'])
     t.service.clearDownloadQueue()
     expect(t.service.getDownloadQueueDetails().queue).toEqual([])
@@ -197,6 +200,33 @@ describe('queue', () => {
       '[PodcastManager] Clearing all downloads in queue (1)'
     ])
     expect(t.service.currentDownload()?.url).toBe(url('/1.mp3'))
+  })
+
+  test('every download event goes only to users who may access the podcast', async () => {
+    const t = setup({ runs: [0, 'hang'] })
+    const item = await tempItem() // explicit
+    t.service.downloadEpisodes(item, [episode('/1.mp3', 'One'), episode('/2.mp3', 'Two'), episode('/3.mp3', 'Three')])
+    await until(() => t.runs.length === 2)
+    t.service.clearDownloadQueue('item-1') // its item is queued
+    t.service.downloadEpisodes(await tempItem({ id: 'item-2' }), [episode('/4.mp3')])
+    t.service.clearDownloadQueue('item-1') // its item is only downloading, or not known here
+    await until(() => t.emitted('episode_download_queue_cleared').length === 2)
+
+    const user = (accessExplicitContent: boolean) => ({ type: 'user', isActive: true, permissions: { accessAllLibraries: true, accessAllTags: true, accessExplicitContent } }) as unknown as AuthedUser
+    const events = t.calls.filter((c) => c.method === 'emitter').map(({ args }) => {
+      const filter = args[2] as ((u: AuthedUser) => boolean) | undefined
+      return [args[0], filter?.(user(true)), filter?.(user(false))]
+    })
+    expect(new Set(events.map(([event]) => event))).toEqual(new Set(['episode_download_started', 'episode_download_queued', 'episode_download_finished', 'episode_download_queue_cleared']))
+    for (const event of events) expect(event).toEqual([event[0], true, false])
+  })
+
+  test('clearing the queue for an item that is gone emits nothing', async () => {
+    const t = setup({ runs: ['hang'] })
+    t.service.downloadEpisodes(await tempItem(), [episode('/1.mp3'), episode('/2.mp3')])
+    t.service.clearDownloadQueue('gone')
+    await Bun.sleep(5)
+    expect(t.emitted('episode_download_queue_cleared')).toEqual([])
   })
 
   test.each([

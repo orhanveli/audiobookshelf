@@ -119,6 +119,11 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     }
   }
 
+  /** Emits to the users who may access `item`; legacy sends these events to every user (`porting/podcasts.md`). */
+  private emitForItem(item: LibraryItemExpanded, event: string, data: unknown): void {
+    this.ctx.ports().realtime.emitter(event, data, (user) => checkCanAccessLibraryItem(user, item))
+  }
+
   getDownloadQueueDetails(libraryId?: string): DownloadQueueDetails {
     const current = libraryId && this.current?.libraryId !== libraryId ? null : this.current
     return {
@@ -142,10 +147,16 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
       this.queue = []
       return
     }
+    const known = this.queue.find((d) => d.libraryItemId === libraryItemId)
     const kept = this.queue.filter((d) => d.libraryItemId !== libraryItemId)
     logger.info(`[PodcastManager] Clearing downloads in queue for item "${libraryItemId}" (${this.queue.length - kept.length})`)
     this.queue = kept
-    this.ctx.ports().realtime.emitter('episode_download_queue_cleared', libraryItemId)
+
+    const cleared = (item: LibraryItemExpanded | null) => {
+      if (item && !this.stopped) this.emitForItem(item, 'episode_download_queue_cleared', libraryItemId)
+    }
+    if (known) cleared(known.libraryItem)
+    else this.ctx.libraryItems.getExpandedById(libraryItemId).then(cleared).catch((error) => logger.error(`[PodcastManager] Failed to report the cleared download queue of item "${libraryItemId}"`, error))
   }
 
   /** Legacy `downloadPodcastEpisodes`: an episode that cannot be set up (bad or missing enclosure URL) ends the batch there. */
@@ -268,9 +279,8 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
 
     const { notifications, realtime } = ports()
     realtime.libraryItemEmitter('item_updated', item)
-    // Legacy sends it, with the whole item, to every user (`porting/podcasts.md`)
     const added = { ...podcastEpisodeToOldJSONExpanded(episode, item.id), libraryItem: libraryItemToOldJSONExpanded(item) }
-    realtime.emitter('episode_added', added, (user) => checkCanAccessLibraryItem(user, item))
+    this.emitForItem(item, 'episode_added', added)
     if (dl.isAutoDownload) void notifications.onPodcastEpisodeDownloaded(item, episode)
     return true
   }
@@ -325,7 +335,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
   /** Legacy `startPodcastEpisodeDownload` up to its first await: queue it while another one runs, else start it. */
   private startDownload(dl: PodcastEpisodeDownload): void {
     if (this.stopped) return
-    const { realtime, tasks } = this.ctx.ports()
+    const { tasks } = this.ctx.ports()
     if (this.current) {
       // The same URL is refused per library item only: one podcast can exist in several libraries
       const isSame = (d: PodcastEpisodeDownload) => d.url === dl.url && d.libraryItem.id === dl.libraryItem.id
@@ -335,7 +345,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
         logger.warn(`[PodcastManager] Episode download already in progress for "${dl.episodeTitle}"`)
       } else {
         this.queue.push(dl)
-        realtime.emitter('episode_download_queued', dl.toJSONForClient())
+        this.emitForItem(dl.libraryItem, 'episode_download_queued', dl.toJSONForClient())
       }
       return
     }
@@ -347,7 +357,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
       false,
       { libraryId: dl.libraryId, libraryItemId: dl.libraryItemId }
     )
-    realtime.emitter('episode_download_started', dl.toJSONForClient())
+    this.emitForItem(dl.libraryItem, 'episode_download_started', dl.toJSONForClient())
     this.current = dl
     this.running = this.run(dl, task).catch((error) => logger.error('[PodcastManager] Podcast Episode download failed', error))
   }
@@ -360,7 +370,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     })
     if (this.stopped) return
 
-    const { realtime, tasks, watcher } = this.ctx.ports()
+    const { tasks, watcher } = this.ctx.ports()
     const report = () => {
       if (success) {
         logger.info(`[PodcastManager] Successfully downloaded podcast episode "${dl.episodeTitle}"`)
@@ -370,7 +380,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
       }
       dl.setFinished(success)
       tasks.taskFinished(task)
-      realtime.emitter('episode_download_finished', dl.toJSONForClient())
+      this.emitForItem(dl.libraryItem, 'episode_download_finished', dl.toJSONForClient())
     }
     // Each step on its own: a throw in one would leave the folder ignored by the watcher, or block the queue, for good
     for (const step of [report, () => watcher.removeIgnoreDir(dl.libraryItem.path!), () => watcher.unignoreDownloadingPath(dl.targetPath)]) {
