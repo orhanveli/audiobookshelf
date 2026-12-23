@@ -23,6 +23,7 @@ async function setup() {
   const calls: Array<[string, string, number, number | null | undefined]> = []
   const cache = new CacheManager({
     metadataPath,
+    media: {} as never,
     getCoverPath: async (id) => (id === ID ? source : null),
     getAuthorImagePath: async () => null,
     resize: async (input, output, width, height) => {
@@ -120,7 +121,7 @@ describe('CacheManager author images', () => {
   test('a cache hit answers before the author lookup (legacy handleAuthorCache order)', async () => {
     const metadataPath = mkdtempSync(join(tmpdir(), 'abs-images-'))
     const lookups: string[] = []
-    const cache = new CacheManager({ metadataPath, getCoverPath: async () => null, getAuthorImagePath: async (id) => (lookups.push(id), null), resize: async () => true })
+    const cache = new CacheManager({ metadataPath, media: {} as never, getCoverPath: async () => null, getAuthorImagePath: async (id) => (lookups.push(id), null), resize: async () => true })
     await cache.ensureCachePaths()
     writeFileSync(join(cache.imageCachePath, `${ID}_400.webp`), 'cached')
     expect(await cache.handleAuthorCache(ID, {})).toEqual({ path: join(cache.imageCachePath, `${ID}_400.webp`), contentType: 'image/webp' })

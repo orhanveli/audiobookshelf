@@ -1,4 +1,4 @@
-// Legacy utils/fileUtils.js `isWritable` (:467-478) and `copyToExisting` (:556-589).
+// Legacy utils/fileUtils.js `isWritable` (:468-478) and `copyToExisting` (:556-589).
 import { createReadStream, createWriteStream } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'

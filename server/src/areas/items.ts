@@ -51,7 +51,7 @@ export interface ItemsArea extends AreaBag {
 export function createItemsArea(base: BaseDeps): ItemsArea {
   const cache = new CacheManager({
     metadataPath: base.config.metadataPath,
-    ffmpegPath: base.config.ffmpegPath,
+    media: base.media,
     getCoverPath: (libraryItemId) => base.libraryItems.getCoverPath(libraryItemId),
     // `authorService` is built below; this runs per request
     getAuthorImagePath: async (authorId) => (await authorService.getById(authorId))?.imagePath ?? null

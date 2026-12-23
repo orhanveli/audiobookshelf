@@ -104,6 +104,8 @@ Three standalone `shared:` commits, pushed one by one so the coordinator can che
 
 ### Task WC2: Watcher library
 
+> **Plan note (2026-12-23, P3-R23):** besides `constants.js`, `ripstat/index.js` and `ripstat/consts.js` are changed for Bun. The test `a dotfile fires nothing` was wrong about legacy: the library reports dotfiles.
+
 **Files:**
 - Create: `server/src/lib/watcher/**` (copy of `legacy/server/libs/watcher/**`), `server/src/lib/watcher/index.d.ts`, `server/test/lib/watcher.test.ts`
 - Modify: `server/porting/watcher-cron.md` (rows below), `server/tsconfig.json` only if the copied `.js` must be excluded from type checking
