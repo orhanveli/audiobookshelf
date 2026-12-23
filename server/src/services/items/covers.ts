@@ -179,7 +179,7 @@ export class CoverService {
   }
 
   /**
-   * `fileUtils.downloadImageFile`: `safeFetchOk` (axios' non-2xx rejection, P2-R40 protocol text); the content type must be `image/*`
+   * `fileUtils.downloadImageFile`: `safeFetchOk` (axios' non-2xx rejection); the content type must be `image/*`
    * but not svg. Also used by `AuthorService.saveAuthorImage`.
    */
   async downloadImageFile(url: string, path: string): Promise<void> {

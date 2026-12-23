@@ -127,6 +127,14 @@ describe('safeFetch with the filter on', () => {
       ['GET', {}]
     ])
   })
+  test('credentials do not follow a redirect to the other protocol on the same host', async () => {
+    const seen: Seen[] = []
+    await safeFetch('https://pub.test/', { headers: { authorization: 'Bearer t', cookie: 'a=b', 'user-agent': 'abs' } }, GUARDED, {
+      lookup: resolver({ 'pub.test': ['8.8.8.8'] }),
+      request: fakeHttp([{ status: 302, headers: { location: 'http://pub.test/' } }, { status: 200 }], seen)
+    })
+    expect(seen[1]!.headers).toEqual({ 'user-agent': 'abs' })
+  })
   test('stopOnProtocolChange: a redirect to the other protocol throws with the target, same-protocol hops are followed; off, it is followed', async () => {
     const lookup = resolver({ 'pub.test': ['8.8.8.8'] })
     const hops = (location: string): Canned[] => [{ status: 301, headers: { location: '/b' } }, { status: 302, headers: { location } }, { status: 200, body: 'end' }]
@@ -371,13 +379,19 @@ describe('safeFetch with the filter off', () => {
 })
 
 describe('safeFetchOk', () => {
-  test('safeFetchOk throws axios\'s status text and the protocol text', async () => {
-    const lookup = resolver({ 'pub.test': ['8.8.8.8'] })
+  test('safeFetchOk throws axios\'s status text; a redirect to the other protocol is followed and its address checked (upstream #5230)', async () => {
+    const lookup = resolver({ 'pub.test': ['8.8.8.8'], 'priv.test': ['10.0.0.1'] })
     const seen: Seen[] = []
     const notFound = await safeFetchOk('http://pub.test/a', {}, GUARDED, { lookup, request: fakeHttp([{ status: 404, body: 'nope' }], seen) }).catch((e) => e)
     expect(notFound.message).toBe('Request failed with status code 404')
-    const redirect = await safeFetchOk('http://pub.test/a', {}, GUARDED, { lookup, request: fakeHttp([{ status: 302, headers: { location: 'https://pub.test/b' } }], seen) }).catch((e) => e)
-    expect(redirect.message).toBe('Redirected request failed: Protocol "https:" not supported. Expected "http:"')
+    for (const [from, to] of [['http', 'https'], ['https', 'http']]) {
+      const hops: Seen[] = []
+      const followed = await safeFetchOk(`${from}://pub.test/a`, {}, GUARDED, { lookup, request: fakeHttp([{ status: 302, headers: { location: `${to}://pub.test/b` } }, { status: 200, body: 'end' }], hops) })
+      expect([await followed.text(), hops.map((s) => s.url)]).toEqual(['end', [`${from}://pub.test/a`, `${to}://pub.test/b`]])
+      const blocked = await safeFetchOk(`${from}://pub.test/a`, {}, GUARDED, { lookup, request: fakeHttp([{ status: 302, headers: { location: `${to}://priv.test/b` } }], hops) }).catch((e) => e)
+      expect(blocked).toBeInstanceOf(SsrfBlockedError)
+      expect(hops).toHaveLength(3)
+    }
     const ok = await safeFetchOk('http://pub.test/a', {}, GUARDED, { lookup, request: fakeHttp([{ status: 200, body: 'fine' }], seen) })
     expect([ok.status, await ok.text()]).toEqual([200, 'fine'])
   })

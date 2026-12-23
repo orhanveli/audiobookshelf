@@ -28,7 +28,7 @@ beforeAll(() => {
       seen.push({ path: url.pathname, ua, accept: req.headers.get('accept') })
       if (url.pathname === '/itms-403.mp3') return ua === UA_ITMS ? new Response('no', { status: 403 }) : new Response(`body for ${ua}`)
       if (url.pathname === '/404.mp3') return new Response('gone', { status: 404 })
-      if (url.pathname === '/to-https.mp3') return new Response(null, { status: 302, headers: { location: `https://127.0.0.1:${feed.port}/x.mp3` } })
+      if (url.pathname === '/to-https.mp3') return new Response(null, { status: 302, headers: { location: 'https://private.test/x.mp3' } })
       if (url.pathname === '/tiny.mp3') return new Response(Bun.file(TINY_MP3))
       if (url.pathname === '/slow.mp3') return new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(10)) } })) // never ends
       return new Response('episode bytes', { headers: { 'content-length': '13' } })
@@ -127,9 +127,11 @@ describe('downloadPodcastEpisode', () => {
       // SSRF: guarded, loopback not whitelisted
       expect(await downloadPodcastEpisode(download('/a.mp3'), runner, GUARDED)).toEqual({ success: false, isRequestError: true })
       expect(String(warn.mock.calls.at(-1)![1])).toBe('Call to 127.0.0.1 is blocked.')
-      // P2-R40: an http→https redirect in guarded mode is not followed
-      expect(await downloadPodcastEpisode(download('/to-https.mp3'), runner, GUARDED_PUBLIC)).toEqual({ success: false, isRequestError: true })
-      expect(warn.mock.calls.at(-1)![1]).toBe('Redirected request failed: Protocol "https:" not supported. Expected "http:"')
+      // a redirect to the other protocol is followed (upstream #5230), its address checked like every other
+      const lookup = async () => [{ address: '10.0.0.1', family: 4 }]
+      const hooks = { lookup, isBlocked: (ip: string) => ip === '10.0.0.1' }
+      expect(await downloadPodcastEpisode(download('/to-https.mp3'), runner, { ...GUARDED, hooks })).toEqual({ success: false, isRequestError: true })
+      expect(warn.mock.calls.at(-1)![1]).toBe('Call to 10.0.0.1 is blocked.')
       expect(runs).toHaveLength(0)
     } finally {
       warn.mockRestore()

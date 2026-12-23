@@ -226,8 +226,8 @@ export async function safeFetch(url: string | URL, init: RequestInit & { timeout
       await response.body?.cancel()
       const next = new URL(location, current)
       if (stopOnProtocolChange && !unguarded && next.protocol !== current.protocol) throw new ProtocolChangeError(next)
-      // follow-redirects drops credentials when the redirect leaves the host
-      if (next.host !== current.host) headers = { ...headers, headers: Object.fromEntries([...new Headers(headers.headers)].filter(([name]) => name !== 'authorization' && name !== 'cookie')) }
+      // follow-redirects drops credentials when the redirect leaves the host; here also when it changes protocol
+      if (next.host !== current.host || next.protocol !== current.protocol) headers = { ...headers, headers: Object.fromEntries([...new Headers(headers.headers)].filter(([name]) => name !== 'authorization' && name !== 'cookie')) }
       current = next
       // follow-redirects: 303, and 301/302 for POST, become a GET without a body
       if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === 'POST')) {
@@ -243,21 +243,11 @@ export async function safeFetch(url: string | URL, init: RequestInit & { timeout
 }
 
 /**
- * axios-like guarded GET: throws `Error('Request failed with status code <n>')` for a non-2xx answer (body cancelled), and maps a
- * `ProtocolChangeError` to legacy's follow-redirects text (P2-R40). Always `stopOnProtocolChange`. `services/items/covers.ts#downloadImageFile` uses it too.
+ * axios-like guarded GET for file downloads (episode audio, covers, author images): throws `Error('Request failed with status code <n>')`
+ * for a non-2xx answer (body cancelled). Follows redirects between http and https, unlike legacy (upstream #5230, reverses P2-R40).
  */
 export async function safeFetchOk(url: string, init: RequestInit & { timeoutMs?: number }, cfg: AppConfig['ssrf'], hooks?: SafeFetchHooks): Promise<Response> {
-  let response: Response
-  try {
-    response = await safeFetch(url, { ...init, stopOnProtocolChange: true }, cfg, hooks)
-  } catch (error) {
-    // P2-R40: legacy's filter agent serves one protocol, so follow-redirects fails such a hop with Node's ERR_INVALID_PROTOCOL, no retry
-    if (error instanceof ProtocolChangeError) {
-      const expected = error.target.protocol === 'https:' ? 'http:' : 'https:'
-      throw new Error(`Redirected request failed: Protocol "${error.target.protocol}" not supported. Expected "${expected}"`)
-    }
-    throw error
-  }
+  const response = await safeFetch(url, init, cfg, hooks)
   if (!response.ok) {
     await response.body?.cancel()
     throw new Error(`Request failed with status code ${response.status}`)
