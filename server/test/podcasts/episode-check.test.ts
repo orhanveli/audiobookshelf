@@ -177,4 +177,28 @@ describe('runEpisodeCheck', () => {
     await t.service.runEpisodeCheck(t.item)
     expect((await t.podcastRow()).autoDownloadEpisodes).toBe(false)
   })
+
+  test.each([
+    ['failed', null],
+    ['new episodes', [rssEpisode()]]
+  ])('a check whose feed answers (%s) after stop() saves, emits, notifies and counts nothing', async (_name, answer) => {
+    const t = await setup([null], { media: { lastEpisodeCheck: new Date(1000) } })
+    await t.service.runEpisodeCheck(t.item) // one failure on the count
+    const rows = [await t.podcastRow(), await t.itemRow()]
+    const [notified, emitted] = [t.notifications().length, t.realtime().length]
+    const fetching = Promise.withResolvers<RssPodcastEpisode[] | null>()
+    t.check.mockImplementationOnce(() => fetching.promise)
+    const checking = t.service.runEpisodeCheck(t.item)
+    await t.service.stop()
+    for (const spy of Object.values(log)) spy.mockClear()
+    await Bun.sleep(5) // a save would move the dates
+    fetching.resolve(answer)
+
+    expect(await checking).toBe(true)
+    expect([await t.podcastRow(), await t.itemRow()]).toEqual(rows as never)
+    expect(t.notifications()).toHaveLength(notified)
+    expect(t.realtime()).toHaveLength(emitted)
+    expect([...t.service['failedChecks']]).toEqual([[t.item.id, 1]])
+    expect(Object.values(log).flatMap((spy) => spy.mock.calls)).toEqual([])
+  })
 })

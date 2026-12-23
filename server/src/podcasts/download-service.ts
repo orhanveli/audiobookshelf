@@ -103,6 +103,8 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     const dateToCheckForEpisodesAfter = latestEpisodePublishedAt || lastEpisodeCheck
     logger.debug(`[PodcastManager] runEpisodeCheck: "${media.title}" checking for episodes after ${new Date(dateToCheckForEpisodesAfter)}`)
     const newEpisodes = await checkNew.checkPodcastForNewEpisodes(item, dateToCheckForEpisodesAfter, media.maxNewEpisodesToDownload as number)
+    // Saving `lastEpisodeCheck` now would skip the new episodes for good: a stopped service downloads nothing
+    if (this.stopped) return !!media.autoDownloadEpisodes
     logger.debug(`[PodcastManager] runEpisodeCheck: ${newEpisodes?.length || 'N/A'} episodes found`)
 
     let disable = false
