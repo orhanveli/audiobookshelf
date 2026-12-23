@@ -23,6 +23,7 @@ beforeAll(() => {
       if (pathname === '/404.mp3') return new Response('gone', { status: 404 })
       if (pathname === '/silent.mp3') return new Promise<Response>(() => {}) // never answers
       const again = requests.filter((r) => r === pathname).length > 1
+      if (pathname === '/then-404.mp3' && again) return new Response('gone', { status: 404 })
       if (pathname === '/endless.mp3' || (pathname === '/then-endless.mp3' && again)) return new Response(new ReadableStream({ start: (c) => c.enqueue(new Uint8Array(10)) }))
       return new Response('episode bytes')
     }
@@ -313,6 +314,35 @@ describe('download', () => {
     } finally {
       broken.stop()
     }
+  })
+
+  test.each([
+    ['the untagged retry breaks off too', '/dropped.mp3', 1],
+    ['ffmpeg fails and the retry gets an error status', '/then-404.mp3', 1]
+  ])('a failed download leaves no file behind: %s (upstream #1977)', async (_name, path, code) => {
+    const broken = await brokenFeed()
+    try {
+      const t = setup({ runs: [code] })
+      const item = await tempItem()
+      await writeFile(join(item.path!, 'other.mp3'), 'mine')
+      const source = path === '/dropped.mp3' ? broken.url(path) : url(path)
+      t.service.downloadEpisodes(item, [rssEpisode({ title: 'One', enclosure: { url: source } })])
+      await t.idle()
+      expect(t.emitted('episode_download_finished')).toMatchObject([{ failed: true }])
+      expect(await readdir(item.path!)).toEqual(['other.mp3'])
+    } finally {
+      broken.stop()
+    }
+  })
+
+  test.each(['One', 'x'.repeat(300)])('a failed download never touches the file of an earlier episode with the same title (upstream #1977, %#)', async (title) => {
+    const t = setup({ runs: [0, 1], added: [true, false, false] })
+    const item = await tempItem()
+    t.service.downloadEpisodes(item, [episode('/1.mp3', title), episode('/then-404.mp3', title), episode('/2.mp3', title)])
+    await t.idle()
+    expect(t.emitted('episode_download_finished').map((d) => d.failed)).toEqual([false, true, true])
+    expect(await readdir(item.path!)).toEqual([basename(t.adds[0]!.target)])
+    expect(await readFile(t.adds[0]!.target, 'utf8')).toBe('tagged')
   })
 
   test('an unexpected throw is logged, fails that download and does not block the queue', async () => {

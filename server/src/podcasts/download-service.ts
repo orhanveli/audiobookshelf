@@ -1,4 +1,4 @@
-import { mkdir, rm } from 'node:fs/promises'
+import { lstat, mkdir, rm } from 'node:fs/promises'
 import type { BackgroundService } from '../background'
 import type { LibraryFolderRow } from '../db/schema'
 import { pathExists } from '../lib/legacy-utils'
@@ -214,6 +214,8 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
   private async download(dl: PodcastEpisodeDownload): Promise<boolean> {
     // e.g. "/tagesschau 20 Uhr.mp3" becomes "/tagesschau 20 Uhr (<id>).mp3": podcasts where every title is the same (legacy issue #1802)
     if (await pathExists(dl.targetPath)) dl.setAppendRandomId(true)
+    // Only a path that is surely free may be removed on failure: a storage error is not an answer
+    const isNew = await lstat(dl.targetPath).then(() => false, (error) => error.code === 'ENOENT')
 
     const { config, deps, ports } = this.ctx
     const { watcher } = ports()
@@ -228,7 +230,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     const net: DownloadNet = { ssrf: config.ssrf, podcastDownloadTimeout: config.podcastDownloadTimeout, hooks: this.opts.fetchHooks }
     const { signal } = this.abort
     const tagged = await downloadPodcastEpisode(dl, deps().media, net, signal)
-    if (tagged.success && (await this.addOrRemove(dl))) return true
+    if (tagged.success && (await this.addOrRemove(dl, isNew))) return true
     // Stopping: the abort is not a failed download, so no retry
     if (tagged.isRequestError || this.stopped) return false
 
@@ -237,18 +239,20 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     try {
       await downloadFile(dl.url, dl.targetPath, net, signal)
     } catch (error) {
-      if (!this.stopped) logger.error('[PodcastManager] Podcast Episode download failed', error)
+      if (this.stopped) return false // the partial file stays, as when legacy's process is killed
+      logger.error('[PodcastManager] Podcast Episode download failed', error)
+      if (isNew) await rm(dl.targetPath, { recursive: true, force: true })
       return false
     }
-    return this.addOrRemove(dl)
+    return this.addOrRemove(dl, isNew)
   }
 
-  private async addOrRemove(dl: PodcastEpisodeDownload): Promise<boolean> {
+  private async addOrRemove(dl: PodcastEpisodeDownload, isNew: boolean): Promise<boolean> {
     if (this.stopped) return false // the file stays, as when legacy's process is killed
     if (await this.addDownloadedEpisode(dl)) return true
     if (this.stopped) return false
     logger.error('[PodcastManager] Failed to scan and add podcast episode audio file - removing file')
-    await rm(dl.targetPath, { recursive: true, force: true })
+    if (isNew) await rm(dl.targetPath, { recursive: true, force: true })
     return false
   }
 }
