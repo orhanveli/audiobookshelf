@@ -5,6 +5,7 @@ import { access, constants, mkdir, readdir, rename, rm, stat } from 'node:fs/pro
 import { extname, join } from 'node:path'
 import type { BackgroundService } from '../background'
 import { runStartupCleanup } from '../db/startup-cleanup'
+import { type CronTask, schedule } from '../lib/cron'
 import type { UploadedFile } from '../lib/http-types'
 import { logger } from '../lib/logger'
 import StreamZip from '../lib/node-stream-zip.cjs'
@@ -34,18 +35,23 @@ const getFileInfo = (path: string): Promise<{ size: number; mtimeMs: number }> =
 /** Legacy `BackupManager` (`managers/BackupManager.js`). */
 export class BackupService implements BackupPort, BackgroundService {
   private backups: BackupJSON[] = []
-  /** The last backup, upload or apply, settled or not: they go one after the other. */
+  /** The last backup, upload or apply, settled or not: they go one after the other. Never rejects. */
   private lastRun: Promise<unknown> = Promise.resolve()
   /** Resolved by `stop()`, for the `create()` calls still waiting. */
   private stopped = Promise.withResolvers<false>()
   private isStopped = false
+  private scheduleTask: CronTask | null = null
+  /** A scheduled backup is queued and has not begun. */
+  private scheduledWaiting = false
   private readonly now: () => Date
+  private readonly schedule: typeof schedule
 
   constructor(
     private readonly ctx: PortContext,
-    opts: { now?: () => Date } = {}
+    opts: { now?: () => Date; schedule?: typeof schedule } = {}
   ) {
     this.now = opts.now ?? (() => new Date())
+    this.schedule = opts.schedule ?? schedule
   }
 
   /** Legacy `init()`. A folder that cannot be made stops the server start. */
@@ -69,6 +75,7 @@ export class BackupService implements BackupPort, BackgroundService {
     await this.removeLeftovers(path, TEMP_FILE)
     await this.removeLeftovers(this.ctx.config.configPath, TEMP_DB)
     await this.loadBackups()
+    if (!this.isStopped) this.scheduleCron()
   }
 
   /**
@@ -76,6 +83,8 @@ export class BackupService implements BackupPort, BackgroundService {
    * the HTTP server closes only when its open requests end, and a long backup would outlast the shutdown timeout.
    */
   stop(): Promise<void> {
+    this.scheduleTask?.stop()
+    this.scheduleTask = null
     this.isStopped = true
     this.stopped.resolve(false)
     return Promise.resolve()
@@ -329,13 +338,52 @@ export class BackupService implements BackupPort, BackgroundService {
     this.updateCronSchedule()
   }
 
-  /** The schedule arrives with BN6. */
-  updateCronSchedule(): void {}
+  /** Legacy `scheduleCron()`. An invalid expression is logged. */
+  private scheduleCron(): void {
+    const { backupSchedule } = this.ctx.settings.serverSettings
+    this.scheduleTask?.stop() // started twice: never two tasks
+    if (!backupSchedule) {
+      logger.info('[BackupManager] Auto Backups are disabled')
+      return
+    }
+    try {
+      this.scheduleTask = this.schedule(backupSchedule, () => this.runScheduledBackup())
+    } catch (error) {
+      logger.error(`[BackupManager] Failed to schedule backup cron ${backupSchedule}`, error)
+    }
+  }
+
+  /** Legacy `updateCronSchedule()`. After an invalid expression the stopped task stays, so the next line says `Restarting`, as legacy's. */
+  updateCronSchedule(): void {
+    if (this.isStopped) return // a request that was still open
+    const { backupSchedule } = this.ctx.settings.serverSettings
+    if (!backupSchedule) {
+      if (!this.scheduleTask) return
+      logger.info('[BackupManager] Disabling backup schedule')
+      this.scheduleTask.stop()
+      this.scheduleTask = null
+      return
+    }
+    logger.info(`[BackupManager] ${this.scheduleTask ? 'Restarting' : 'Starting'} backup schedule ${backupSchedule}`)
+    this.scheduleCron()
+  }
+
+  /** Never rejects. Left out while the scheduled backup before it still waits, e.g. behind a long upload. */
+  private async runScheduledBackup(): Promise<void> {
+    if (this.scheduledWaiting) return
+    this.scheduledWaiting = true
+    void this.lastRun.then(() => (this.scheduledWaiting = false))
+    try {
+      await this.runBackup()
+    } catch (error) {
+      logger.error('[BackupManager] Scheduled backup failed', error)
+    }
+  }
 
   /** Legacy `runBackup()`: true on success. */
   runBackup(): Promise<boolean> {
     const run = this.lastRun.then(() => this.runBackupNow())
-    this.lastRun = run
+    this.lastRun = run.catch(() => {})
     return run
   }
 
@@ -359,7 +407,7 @@ export class BackupService implements BackupPort, BackgroundService {
     return Promise.race([run, stopped])
   }
 
-  /** Never rejects: a failure is logged, sent as `onBackupFailed`, and leaves neither a partial file nor a changed older backup. */
+  /** A failure is logged, sent as `onBackupFailed`, and leaves neither a partial file nor a changed older backup. */
   private async runBackupNow(): Promise<boolean> {
     if (this.isStopped) return false
     logger.info(`[BackupManager] Running Backup`)

@@ -9,6 +9,7 @@ import type { BackupJSON } from '../../src/backups-notify/backup'
 import { BackupService } from '../../src/backups-notify/backup-service'
 import { snapshotDb } from '../../src/backups-notify/db-snapshot'
 import StreamZip from '../../src/lib/node-stream-zip.cjs'
+import type { CronTask } from '../../src/lib/cron'
 import type { UploadedFile } from '../../src/lib/http-types'
 import { logger } from '../../src/lib/logger'
 import { sanitizeFilename } from '../../src/lib/upload-path'
@@ -28,7 +29,23 @@ const ID = '2026-01-02T0304'
 const FILE = `${ID}.audiobookshelf`
 const details = (id: string, createdAt = 1000, key = 'sqlite') => `${id}\n${key}\n${createdAt}\n2.38.0`
 
-async function setup(opts: { now?: () => Date; env?: Record<string, string>; dbPath?: string } = {}) {
+/** Stands in for `lib/cron.ts`'s `schedule`: records every task; `due` runs what is still scheduled, as its timer would. */
+function fakeScheduler() {
+  const tasks: { expression: string; stopped: boolean; fn: () => unknown }[] = []
+  return {
+    tasks,
+    schedule: (expression: string, fn: () => unknown): CronTask => {
+      if (expression === 'bad') throw new Error('bad is a invalid expression for minute')
+      const task = { expression, stopped: false, fn }
+      tasks.push(task)
+      return { start: () => void (task.stopped = false), stop: () => void (task.stopped = true) }
+    },
+    active: () => tasks.filter((t) => !t.stopped).map((t) => t.expression),
+    due: () => Promise.all(tasks.filter((t) => !t.stopped).map((t) => t.fn()))
+  }
+}
+
+async function setup(opts: { now?: () => Date; env?: Record<string, string>; dbPath?: string; realSchedule?: boolean } = {}) {
   const { ports, calls } = recordingPorts()
   const { app, deps } = await makeApp({ ports, env: opts.env })
   const { configPath, metadataPath } = deps.config
@@ -39,7 +56,11 @@ async function setup(opts: { now?: () => Date; env?: Record<string, string>; dbP
     await deps.settings.save()
   }
   const config = { ...deps.config, dbPath: opts.dbPath ?? deps.config.dbPath }
-  const service = new BackupService({ ...deps, config, ports: () => ports, deps: () => deps } as unknown as PortContext, { now: opts.now ?? (() => NOW) })
+  const scheduler = fakeScheduler()
+  const service = new BackupService({ ...deps, config, ports: () => ports, deps: () => deps } as unknown as PortContext, {
+    now: opts.now ?? (() => NOW),
+    schedule: opts.realSchedule ? undefined : scheduler.schedule
+  })
   mkdirSync(join(metadataPath, 'items/li1'), { recursive: true })
   writeFileSync(join(metadataPath, 'items/li1/metadata.json'), '{"title":"T"}')
   mkdirSync(join(metadataPath, 'authors'), { recursive: true })
@@ -48,6 +69,7 @@ async function setup(opts: { now?: () => Date; env?: Record<string, string>; dbP
     app,
     deps,
     service,
+    scheduler,
     ports,
     calls,
     configPath,
@@ -70,6 +92,7 @@ const until = async (check: () => boolean, ms = 3000) => {
 }
 
 const errorLines = () => logs.error.mock.calls.map((c) => c[1])
+const scheduleLines = () => logs.info.mock.calls.map((c) => c[1] as string).filter((line) => /schedule|Auto Backups/.test(line))
 
 /** Every row of every table, in rowid order. */
 function dump(path: string) {
@@ -950,4 +973,162 @@ test('with the real watcher and crons: both follow the restored libraries', asyn
     await watcher.stop()
     await cron.stop()
   }
+})
+
+test('schedule off when backupSchedule is false', async () => {
+  const { service, scheduler } = await setup()
+  await service.start()
+  expect(scheduler.tasks).toEqual([])
+  expect(scheduleLines()).toEqual(['[BackupManager] Auto Backups are disabled'])
+})
+
+/** A started service with the schedule `expression`. */
+async function scheduled(expression = '30 1 * * *', opts: Parameters<typeof setup>[0] = {}) {
+  const s = await setup(opts)
+  s.deps.settings.serverSettings.backupSchedule = expression
+  await s.service.start()
+  return s
+}
+
+test('start schedules runBackup', async () => {
+  const { scheduler, ids } = await scheduled()
+  expect(scheduler.active()).toEqual(['30 1 * * *'])
+  expect(scheduleLines()).toEqual([])
+  expect(ids()).toEqual([])
+  await scheduler.due()
+  expect(ids()).toEqual([ID])
+})
+
+test('without a scheduler of its own the service uses the real one', async () => {
+  const s = await scheduled('* * * * * *', { realSchedule: true })
+  try {
+    await until(() => s.ids().length === 1)
+  } finally {
+    await s.service.stop()
+    await s.service.runBackup() // waits for a run in progress
+  }
+})
+
+test('updateCronSchedule: off → on → changed → off', async () => {
+  const { service, scheduler, deps } = await setup()
+  await service.start()
+  const change = (value: string | false) => {
+    deps.settings.serverSettings.backupSchedule = value
+    service.updateCronSchedule()
+    return scheduler.active()
+  }
+  expect(change('30 1 * * *')).toEqual(['30 1 * * *'])
+  expect(change('0 2 * * *')).toEqual(['0 2 * * *'])
+  expect(change(false)).toEqual([])
+  expect(change(false)).toEqual([])
+  expect(scheduleLines()).toEqual([
+    '[BackupManager] Auto Backups are disabled',
+    '[BackupManager] Starting backup schedule 30 1 * * *',
+    '[BackupManager] Restarting backup schedule 0 2 * * *',
+    '[BackupManager] Disabling backup schedule'
+  ])
+})
+
+test('invalid expression logs and does not throw', async () => {
+  const { service, scheduler, deps } = await scheduled('bad')
+  expect(errorLines()).toEqual(['[BackupManager] Failed to schedule backup cron bad'])
+  deps.settings.serverSettings.backupSchedule = '30 1 * * *'
+  service.updateCronSchedule()
+  expect(scheduler.active()).toEqual(['30 1 * * *'])
+  // The old schedule does not stay when the new one is invalid.
+  deps.settings.serverSettings.backupSchedule = 'bad'
+  expect(() => service.updateCronSchedule()).not.toThrow()
+  expect(scheduler.active()).toEqual([])
+  expect(errorLines()).toHaveLength(2)
+})
+
+test('stop stops the task; nothing is scheduled or run afterwards', async () => {
+  const { service, scheduler, ids } = await scheduled()
+  await service.stop()
+  expect(scheduler.active()).toEqual([])
+  service.updateCronSchedule() // a settings request that was still open
+  expect(scheduler.tasks).toHaveLength(1)
+  await scheduler.tasks[0]!.fn()
+  expect(ids()).toEqual([])
+  await service.start()
+  expect(scheduler.active()).toEqual(['30 1 * * *'])
+})
+
+test('a stop during start leaves no task, a second start no second one', async () => {
+  const { service, scheduler, deps } = await setup()
+  deps.settings.serverSettings.backupSchedule = '30 1 * * *'
+  const starting = service.start()
+  await service.stop()
+  await starting
+  expect(scheduler.tasks).toEqual([])
+  await service.start()
+  await service.start()
+  expect(scheduler.active()).toEqual(['30 1 * * *'])
+})
+
+test('reload (updatePath) reschedules', async () => {
+  const { service, scheduler, deps, backupDir } = await scheduled()
+  deps.settings.serverSettings.backupSchedule = '0 2 * * *'
+  await service.updatePath(backupDir)
+  expect(scheduler.active()).toEqual(['0 2 * * *'])
+  expect(scheduleLines()).toEqual(['[BackupManager] Restarting backup schedule 0 2 * * *'])
+})
+
+test('a failed scheduled backup is logged, and the next one runs', async () => {
+  let broken = true
+  const now = () => {
+    if (broken) throw new Error('no clock')
+    return NOW
+  }
+  const { scheduler, ids, metadataPath, notified } = await scheduled(undefined, { now })
+  await scheduler.due() // rejects in no case: a rejection nobody handles ends the process
+  expect(errorLines()).toEqual(['[BackupManager] Scheduled backup failed'])
+  broken = false
+  // A failure the backup reports itself.
+  const authors = join(metadataPath, 'authors')
+  renameSync(authors, `${authors}-away`)
+  writeFileSync(authors, 'a file')
+  await scheduler.due()
+  expect(notified().map(([method]) => method)).toEqual(['onBackupFailed'])
+  rmSync(authors)
+  await scheduler.due()
+  expect(ids()).toEqual([ID])
+})
+
+test('a scheduled backup waits for the one that runs; while it waits, no second one is queued', async () => {
+  const s = await scheduled()
+  const manual = s.service.runBackup()
+  const first = s.scheduler.due()
+  const skipped = s.scheduler.due()
+  await until(() => s.snapshots().length === 1)
+  expect(s.notified()).toEqual([])
+  await Promise.all([manual, first, skipped])
+  expect(s.notified().map(([method]) => method)).toEqual(['onBackupCompleted', 'onBackupCompleted'])
+
+  // Only a waiting one counts: while a scheduled one runs, the next may wait.
+  const running = s.scheduler.due()
+  await until(() => s.snapshots().length === 1)
+  await Promise.all([running, s.scheduler.due(), s.scheduler.due()])
+  expect(s.notified()).toHaveLength(4)
+})
+
+test('a scheduled backup that comes due during a restore runs after it', async () => {
+  const s = await applySetup({ change: (db) => (setSetting(db, 'language', 'restored'), setSetting(db, 'backupSchedule', '0 2 * * *')) })
+  s.deps.settings.serverSettings.backupSchedule = '30 1 * * *'
+  s.service.updateCronSchedule()
+  const apply = s.service.apply('r', 'asker')
+  const due = s.scheduler.due()
+  await until(() => s.temps().length === 1)
+  expect(s.snapshots()).toEqual([])
+  expect(await apply).toMatchObject({ ok: true })
+  await due
+  expect(s.ids()).toEqual(['r', ID])
+  expect(s.scheduler.active()).toEqual(['0 2 * * *'])
+})
+
+test('an invalid backup schedule in a restored database is logged, the restore succeeds', async () => {
+  const s = await applySetup({ change: (db) => setSetting(db, 'backupSchedule', 'bad') })
+  expect(await s.service.apply('r', 'asker')).toMatchObject({ ok: true })
+  expect(errorLines()).toEqual(['[BackupManager] Failed to schedule backup cron bad'])
+  expect(s.scheduler.active()).toEqual([])
 })
