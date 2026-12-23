@@ -433,7 +433,9 @@ export class BookFinder {
 
     let actualTitleQuery = title
     let actualAuthorQuery = author
-    books = await this.runSearch(actualTitleQuery, actualAuthorQuery, provider, asin, maxTitleDistance, maxAuthorDistance)
+    // Upstream #5729: `Title [B0XXXXXXXX]`, as Libation names files. Only for this first search: the fuzzy ones would look it up again.
+    const titleAsin = title.match(/(?: |^)\[(B0[A-Z0-9]{8})\](?= |$)/i)?.[1]?.toUpperCase()
+    books = await this.runSearch(actualTitleQuery, actualAuthorQuery, provider, asin || titleAsin, maxTitleDistance, maxAuthorDistance)
 
     if (!books.length && maxFuzzySearches > 0) {
       // Normalize title and author
