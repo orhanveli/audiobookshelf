@@ -49,6 +49,8 @@ export interface AppConfig {
   ssrf: { disabled: boolean; whitelist: string[]; expProxySupport: boolean }
   /** PODCAST_DOWNLOAD_TIMEOUT ms for podcast feed requests (legacy `global.PodcastDownloadTimeout`). */
   podcastDownloadTimeout: number
+  /** MAX_FAILED_EPISODE_CHECKS: failed feed checks in a row before auto download is turned off, 0 never (legacy `global.MaxFailedEpisodeChecks`). */
+  maxFailedEpisodeChecks: number
   /** BACKUP_PATH env; overrides the stored backupPath when a settings row exists (legacy ServerSettings.construct). */
   backupPathOverride?: string
 }
@@ -152,6 +154,7 @@ export function loadConfig(env: Env): AppConfig {
     xAccel: opt(env.USE_X_ACCEL),
     ssrf: parseSsrf(env),
     podcastDownloadTimeout: parseDownloadTimeout(env.PODCAST_DOWNLOAD_TIMEOUT),
+    maxFailedEpisodeChecks: toNumber(env.MAX_FAILED_EPISODE_CHECKS, 24)!, // never null: the fallback is a number
     backupPathOverride: opt(env.BACKUP_PATH)
   }
 }
