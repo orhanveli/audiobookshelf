@@ -892,6 +892,24 @@ describe('an ebook the user made supplementary (not as legacy)', () => {
   })
 })
 
+// Upstream #5311.
+describe('the duration of a book with disabled tracks (not as legacy)', () => {
+  test('counts the enabled tracks, also when no file changed', async () => {
+    const s = await setup()
+    s.putMedia('Book/01.mp3')
+    s.putMedia('Book/02.mp3')
+    const { media } = (await s.add('Book'))!
+    const [one, two] = (media as BookExpanded).audioFiles!
+    await s.deps.db.update(books).set({ audioFiles: [{ ...one!, exclude: true, index: -1 }, { ...two!, index: 1 }] }).where(eq(books.id, media.id))
+    expect((await s.rescan('Book')).wasUpdated).toBe(true)
+    expect((await s.book('Book')).duration).toBe(two!.duration)
+    expect((await s.rescan('Book')).wasUpdated).toBe(false)
+    s.putMedia('Book/03.mp3')
+    await s.rescan('Book')
+    expect(await s.book('Book')).toMatchObject({ duration: two!.duration * 2, audioFiles: [{ exclude: true }, {}, {}] })
+  })
+})
+
 describe('updateAudioFileFromScan (legacy AudioFile.updateFromScan)', async () => {
   // @ts-expect-error legacy CommonJS, no types
   const LegacyAudioFile = (await import('../../../legacy/server/objects/files/AudioFile')).default as new (file: unknown) => { updateFromScan(file: unknown): boolean; toJSON(): AudioFileObject }
