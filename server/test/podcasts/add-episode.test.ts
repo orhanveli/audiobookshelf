@@ -5,7 +5,7 @@ import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AudioFileObject } from '../../src/db/json-types'
-import { libraryItems, mediaProgresses, playlistMediaItems, podcastEpisodes, podcasts, type PodcastEpisodeRow } from '../../src/db/schema'
+import { libraryItems, mediaProgresses, playlistMediaItems, podcastEpisodes, podcasts, users, type PodcastEpisodeRow } from '../../src/db/schema'
 import { logger } from '../../src/lib/logger'
 import type { RssPodcastEpisode } from '../../src/lib/podcast-feed'
 import type { PortContext } from '../../src/ports/context'
@@ -158,6 +158,22 @@ describe('addDownloadedEpisode', () => {
     expect(calls[1]!.args[1]).toEqual({ ...podcastEpisodeToOldJSONExpanded(item.media.podcastEpisodes[2]!, item.id), libraryItem: json })
   })
 
+  test('episode_added, which holds the whole item, goes only to users who may access it', async () => {
+    const t = await setup()
+    await t.setPodcast({ explicit: true })
+    const user = (await t.db.select().from(users).where(eq(users.username, 'user')))[0]!
+    const withExplicit = (accessExplicitContent: boolean) => ({ ...user, permissions: { ...user.permissions!, accessAllLibraries: true, accessAllTags: true, accessExplicitContent } })
+    expect(await t.service.add(await t.downloaded())).toBe(true)
+    const [, , filter] = t.rec.calls.find((c) => c.args[0] === 'episode_added')!.args as [string, unknown, ((u: typeof user) => boolean) | undefined]
+    expect([filter?.(withExplicit(true)), filter?.(withExplicit(false))]).toEqual([true, false])
+  })
+
+  test('chapters that are no list, as a request can send them, count as none', async () => {
+    const t = await setup()
+    expect(await t.service.add(await t.downloaded({ chapters: {} as never }))).toBe(true)
+    expect((await t.item()).media.podcastEpisodes[2]!.chapters).toEqual([])
+  })
+
   test('the podcast row is saved only when numEpisodes changes', async () => {
     const t = await setup()
     const updatedAt = new Date(1000)
@@ -237,6 +253,7 @@ describe('maxEpisodesToKeep', () => {
     const item = await t.item()
     expect(titles(item)).toEqual(['Episode Two', 'New'])
     expect(files(item)).toEqual(['ep2.mp3', 'New.mp3'])
+    expect(item.size).toBe(item.libraryFiles!.reduce((sum, file) => sum + file.metadata.size, 0))
     expect(item.media.numEpisodes).toBe(2)
     expect((await readdir(t.folder)).sort()).toEqual(['New.mp3', 'ep2.mp3'])
     expect(await t.db.select().from(mediaProgresses).where(eq(mediaProgresses.mediaItemId, t.one.id))).toEqual([])
@@ -246,6 +263,7 @@ describe('maxEpisodesToKeep', () => {
     const emitted = t.rec.calls.find((c) => c.method === 'libraryItemEmitter')!.args[1] as PodcastItem
     expect(titles(emitted)).toEqual(['Episode Two', 'New'])
     expect(files(emitted)).toEqual(['ep2.mp3', 'New.mp3'])
+    expect(emitted.size).toBe(item.size)
     expect(t.notified()).toMatchObject([{ method: 'onPodcastEpisodeDownloaded', args: [{ id: item.id }, { title: 'New' }] }])
   })
 
@@ -338,6 +356,17 @@ describe('maxEpisodesToKeep', () => {
     expect(lines('error')).toEqual(['[PodcastManager] Failed to remove the oldest episode of podcast "Fixture Podcast"'])
     expect(titles(await t.item())).toEqual(['Episode One', 'Episode Two', 'New'])
     expect(await t.db.select().from(mediaProgresses).where(eq(mediaProgresses.mediaItemId, t.one.id))).toHaveLength(1)
+    expect(t.events()).toEqual(['item_updated', 'episode_added'])
+  })
+
+  test('an error while its playlist entries are removed is logged as such: the episode is gone, the events follow', async () => {
+    const t = await setup()
+    await t.setPodcast({ maxEpisodesToKeep: 1 })
+    await t.setEpisode(t.one.id, { publishedAt: day(1) })
+    t.deps.sqlite.run("CREATE TRIGGER broken BEFORE DELETE ON playlistMediaItems BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    expect(await t.service.add(await t.downloaded({}, true))).toBe(true)
+    expect(lines('error')).toEqual(['[PodcastManager] Failed to remove episode "Episode One" from playlists'])
+    expect(titles(await t.item())).toEqual(['Episode Two', 'New'])
     expect(t.events()).toEqual(['item_updated', 'episode_added'])
   })
 

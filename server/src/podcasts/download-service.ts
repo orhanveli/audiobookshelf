@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { lstat, mkdir, rm } from 'node:fs/promises'
+import { checkCanAccessLibraryItem } from '../auth/item-access'
 import type { BackgroundService } from '../background'
 import type { AudioFileObject, LibraryFileObject } from '../db/json-types'
 import { libraryItems, mediaProgresses, podcastEpisodes, podcasts, type LibraryFolderRow, type PodcastEpisodeRow } from '../db/schema'
@@ -34,11 +35,13 @@ async function removeFile(path: string): Promise<boolean> {
   }
 }
 
+const totalSize = (files: LibraryFileObject[]) => files.reduce((total, file) => total + (Number(file.metadata.size) || 0), 0)
+
 /** Legacy `PodcastEpisode.createFromRssPodcastEpisode`, not saved yet. A field that the feed (or the request) leaves out stays undefined, as in legacy's events. */
 function episodeFromRss(ep: RssPodcastEpisode, podcastId: string, audioFile: AudioFileObject, now: Date): PodcastEpisodeRow {
   const { season, episode, episodeType, title, subtitle, description, pubDate, publishedAt, enclosure, guid } = ep
   const date = new Date(publishedAt ?? Number.NaN)
-  const chapters = audioFile.chapters?.length ? audioFile.chapters : (ep.chapters ?? [])
+  const chapters = audioFile.chapters?.length ? audioFile.chapters : ep.chapters?.length ? ep.chapters : []
   return {
     id: crypto.randomUUID(),
     index: null,
@@ -243,7 +246,7 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     // The path was free, so an entry that has it is that of a deleted file
     const libraryFiles = [...(item.libraryFiles ?? []).filter((file) => file.metadata.path !== dl.targetPath), libraryFile]
     // Legacy: the size was not kept up to date for podcasts in v2.20.0 and below
-    const size = libraryFiles.reduce((total, file) => total + (Number(file.metadata.size) || 0), 0)
+    const size = totalSize(libraryFiles)
     const numEpisodes = media.podcastEpisodes.length + 1
     db.transaction(
       (tx) => {
@@ -265,7 +268,9 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
 
     const { notifications, realtime } = ports()
     realtime.libraryItemEmitter('item_updated', item)
-    realtime.emitter('episode_added', { ...podcastEpisodeToOldJSONExpanded(episode, item.id), libraryItem: libraryItemToOldJSONExpanded(item) })
+    // Legacy sends it, with the whole item, to every user (`porting/podcasts.md`)
+    const added = { ...podcastEpisodeToOldJSONExpanded(episode, item.id), libraryItem: libraryItemToOldJSONExpanded(item) }
+    realtime.emitter('episode_added', added, (user) => checkCanAccessLibraryItem(user, item))
     if (dl.isAutoDownload) void notifications.onPodcastEpisodeDownloaded(item, episode)
     return true
   }
@@ -301,18 +306,20 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
         // Read again: another request may have changed the item while the file was removed
         const row = tx.select({ libraryFiles: libraryItems.libraryFiles }).from(libraryItems).where(eq(libraryItems.id, item.id)).get()
         const libraryFiles = (row?.libraryFiles ?? []).filter(isKept)
+        const size = totalSize(libraryFiles)
         tx.delete(mediaProgresses).where(eq(mediaProgresses.mediaItemId, oldest.id)).run()
         tx.delete(podcastEpisodes).where(eq(podcastEpisodes.id, oldest.id)).run()
         const numEpisodes = tx.select({ id: podcastEpisodes.id }).from(podcastEpisodes).where(eq(podcastEpisodes.podcastId, media.id)).all().length
-        tx.update(libraryItems).set({ libraryFiles, updatedAt }).where(eq(libraryItems.id, item.id)).run()
+        tx.update(libraryItems).set({ libraryFiles, size, updatedAt }).where(eq(libraryItems.id, item.id)).run()
         tx.update(podcasts).set({ numEpisodes, updatedAt }).where(eq(podcasts.id, media.id)).run()
-        Object.assign(item, { libraryFiles, updatedAt })
+        Object.assign(item, { libraryFiles, size, updatedAt })
         Object.assign(media, { numEpisodes, updatedAt, podcastEpisodes: kept })
       },
       { behavior: 'immediate' }
     )
     // Has its own transactions and events. Entries left by a stop or an error here are not shown, and the start-up clean-up removes them.
-    if (!this.stopped) await removeMediaItemsFromPlaylists({ db, ports: ports() }, [oldest.id])
+    if (this.stopped) return
+    await removeMediaItemsFromPlaylists({ db, ports: ports() }, [oldest.id]).catch((error) => logger.error(`[PodcastManager] Failed to remove episode "${oldest.title}" from playlists`, error))
   }
 
   /** Legacy `startPodcastEpisodeDownload` up to its first await: queue it while another one runs, else start it. */
