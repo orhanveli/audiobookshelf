@@ -42,9 +42,9 @@ const BOOK_TAGS: TagMapping<'narrators' | 'description' | 'publisher' | 'publish
   { tag: 'tagAbridged', key: 'abridged' }
 ]
 
-/** Any other value says nothing. ITUNESADVISORY: 0 is not rated, 2 is clean. */
+/** Any other value says nothing. ITUNESADVISORY: 0 is not rated, 2 is clean, 4 is explicit in older iTunes files. */
 const FLAG_VALUES = {
-  explicit: new Map([['1', true], ['0', false], ['2', false]]),
+  explicit: new Map([['1', true], ['4', true], ['0', false], ['2', false]]),
   abridged: new Map([['1', true], ['true', true], ['yes', true], ['0', false], ['false', false], ['no', false]])
 }
 

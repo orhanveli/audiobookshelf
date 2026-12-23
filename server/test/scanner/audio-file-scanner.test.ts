@@ -275,6 +275,7 @@ test.each<[AudioMetaTagsJson, explicit: boolean | undefined, abridged: boolean |
   [{ tagItunesAdvisory: '1', tagAbridged: '1' }, true, true],
   [{ tagItunesAdvisory: '0', tagAbridged: '0' }, false, false],
   [{ tagItunesAdvisory: '2', tagAbridged: 'No' }, false, false],
+  [{ tagItunesAdvisory: '4' }, true, undefined],
   [{ tagAbridged: ' TRUE ' }, undefined, true],
   [{ tagAbridged: 'false' }, undefined, false],
   [{ tagItunesAdvisory: 'constructor', tagAbridged: '2' }, undefined, undefined]
