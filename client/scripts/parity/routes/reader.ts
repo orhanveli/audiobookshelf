@@ -23,11 +23,14 @@ function appBase(page: Page): string {
   return url.origin + url.pathname.slice(0, url.pathname.indexOf('/library/'))
 }
 
-let scratch: Promise<string> | null = null
+/** By server: each app may have its own. */
+const scratch = new Map<string, Promise<string>>()
 
-/** Once per run: a book library on a temp folder holding the sample pdf and cbz, scanned; resolves with its id. */
+/** Once per server: a book library on a temp folder holding the sample pdf and cbz, scanned; resolves with its id. */
 function scratchLibrary(base: string): Promise<string> {
-  scratch ??= (async () => {
+  const existing = scratch.get(base)
+  if (existing) return existing
+  const created = (async () => {
     // realpath: the scanner compares real paths (macOS `/var` is a link to `/private/var`).
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'abs-parity-readers-')))
     process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
@@ -55,7 +58,8 @@ function scratchLibrary(base: string): Promise<string> {
     }
     throw new Error(`parity reader: the scratch library in ${dir} did not scan its two samples; last items answer: ${last}`)
   })()
-  return scratch
+  scratch.set(base, created)
+  return created
 }
 
 /** Hovers the bookshelf cards and clicks the read button of the `nth` one that shows it (0: the first ebook-only book). */

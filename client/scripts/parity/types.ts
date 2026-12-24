@@ -19,3 +19,6 @@ export const VIEWPORTS: Record<ViewportName, { width: number; height: number }> 
   desktop: { width: 1440, height: 900 },
   mobile: { width: 390, height: 844 }
 }
+
+/** Chromium resolves no host name, so no page can reach the internet (the servers under test are on 127.0.0.1). */
+export const LOCAL_ONLY_ARGS = ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1']
