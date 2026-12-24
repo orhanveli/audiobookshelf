@@ -24,7 +24,7 @@
     "archiver": "8.0.0",
     "busboy": "1.6.0",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.23",
+    "hono": "^4.13.28",
     "htmlparser2": "8.0.1",
     "jose": "^6.3.0",
     "node-unrar-js": "2.0.2",

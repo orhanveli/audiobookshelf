@@ -183,6 +183,24 @@ test('create writes a legacy-shaped zip', async () => {
   expect(service.list()).toEqual(before)
 })
 
+test('create keeps hidden files and names with glob characters', async () => {
+  const { service, metadataPath, list } = await setup()
+  const names = ['li1/!x (y).json', 'li1/.hidden/a.txt', 'li1/a[1] {b}.txt', 'li1/metadata.json', 'li1/é#+@.txt']
+  for (const name of names) {
+    mkdirSync(join(metadataPath, 'items', name, '..'), { recursive: true })
+    writeFileSync(join(metadataPath, 'items', name), 'x')
+  }
+  await service.start()
+  expect((await service.create()).ok).toBe(true)
+  const zip = new StreamZip.async({ file: list()[0]!.fullPath })
+  try {
+    const files = Object.entries(await zip.entries()).filter(([name, e]) => !e.isDirectory && name.startsWith('metadata-items/'))
+    expect(files.map(([name]) => name.slice('metadata-items/'.length)).sort()).toEqual(names)
+  } finally {
+    await zip.close()
+  }
+})
+
 test('the metadata folders may be missing or empty', async () => {
   const { service, metadataPath, ids } = await setup()
   rmSync(join(metadataPath, 'items'), { recursive: true })

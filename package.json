@@ -7,6 +7,11 @@
     "client"
   ],
   "overrides": {
+    "@xmldom/xmldom": "0.8.15",
+    "domutils": "4.1.2",
+    "esbuild": "0.28.2",
+    "glob": "15.0.10",
+    "readdir-glob": "4.0.1",
     "sax": "1.2.4"
   }
 }
