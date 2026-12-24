@@ -87,11 +87,11 @@ jobs:
       - name: Contract suite, shard ${{ matrix.shard }}/4
         run: bun contract/src/run.ts --shard ${{ matrix.shard }}/4
 
-  # The same suite with both servers in containers, legacy on the new image's ffmpeg. It repeats `contract`, so only on the stack branch (and the branch that adds it).
+  # The same suite with both servers in containers, legacy on the new image's ffmpeg. It repeats `contract`, so only on the stack branch.
   contract-image:
     name: Contract suite against the image, shard ${{ matrix.shard }}/4
     needs: test
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/modernize-stack' || github.ref == 'refs/heads/modernize/p5-parity')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/modernize-stack'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
