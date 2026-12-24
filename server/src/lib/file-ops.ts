@@ -63,18 +63,20 @@ export async function takePlaceOf(target: string, file: string): Promise<void> {
 
 /**
  * express-fileupload's `moveFile`: when the rename fails (another volume, a mount that refuses it), the bytes are copied into `dest`.
- * Unlike there, only into a `dest` that is missing or empty (a reserved name): the copy can fail halfway, so a file with content is
- * either replaced as a whole (`takePlaceOf`) or left as it is.
+ * Unlike there, only into a `dest` that is missing or empty (a reserved name, or a mount that removed it before the rename failed): the
+ * copy can fail halfway, so a file with content is either replaced as a whole (`takePlaceOf`) or left as it is.
  */
 export async function moveFile(src: string, dest: string): Promise<void> {
-  const old = await stat(dest).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error
-  })
-  const replaces = old && !(old.isFile() && old.size === 0)
+  const statDest = () =>
+    stat(dest).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
   try {
-    await (replaces ? takePlaceOf(dest, src) : rename(src, dest))
+    await ((await statDest()) ? takePlaceOf(dest, src) : rename(src, dest))
   } catch (error) {
-    if (replaces || (error as NodeJS.ErrnoException).code === 'ENOENT') throw error
+    await stat(src) // a missing source must not empty `dest`
+    const left = await statDest()
+    if (left && !(left.isFile() && left.size === 0)) throw error
     // Legacy always streams; `copyFile` is faster, but some network mounts refuse it (EPERM).
     await copyFile(src, dest).catch(() => pipeline(createReadStream(src), createWriteStream(dest)))
     await unlink(src)

@@ -44,12 +44,21 @@ export type UploadResult =
   | { kind: 'text'; status: number; message: string } // res.type('text/plain'), res.status(n).send(text)
   | { kind: 'json'; status: number; body: Record<string, unknown> }
 
+/** The uploads that are running into one folder. */
+interface RunningUploads {
+  count: number
+  /** The folder and the first of its parents that they had to make. */
+  made: [folder: string, firstCreated: string][]
+  publishing: Promise<unknown>
+}
+
 /** Legacy `MiscController.handleUpload` and the `uploadPath` helpers it calls. */
 export class UploadService {
   private readonly db: Db
   private readonly libraries: LibraryService
   private readonly libraryItems: LibraryItemService
-  private publishing: Promise<unknown> = Promise.resolve()
+  /** By output folder in lower case: the mount may be case-insensitive. */
+  private readonly running = new Map<string, RunningUploads>()
 
   constructor(deps: { db: Db; libraries: LibraryService; libraryItems: LibraryItemService }) {
     this.db = deps.db
@@ -96,8 +105,8 @@ export class UploadService {
     }
 
     let outputDirectory: string | undefined
-    let firstCreated: string | null = null
     let createdOutputDirectory = true
+    let running: RunningUploads | undefined
     try {
       const library = await this.libraries.findByIdWithFolders(libraryId)
       if (!library) return { kind: 'html', status: 404, message: 'Library not found' }
@@ -114,9 +123,11 @@ export class UploadService {
       const parentParts = library.mediaType === 'podcast' ? [] : [author, series].map((part) => sanitizeFilename(part)).filter((part): part is string => !!part)
       outputDirectory = join(folder.path!, ...parentParts, sanitizedTitle)
 
+      running = this.enter(outputDirectory)
       createdOutputDirectory = !(await this.assertUploadDestination(folder.path!, outputDirectory, filenames, user, overwrite))
-      if (createdOutputDirectory) firstCreated = await createUploadDirectory(outputDirectory)
+      if (createdOutputDirectory) running.made.push([outputDirectory, (await createUploadDirectory(outputDirectory)) ?? outputDirectory])
     } catch (error) {
+      if (running) await this.leave(outputDirectory!, running)
       if (!(error instanceof UploadError)) logger.error('[MiscController] Failed to upload', outputDirectory, error)
       return respond(error)
     }
@@ -127,7 +138,7 @@ export class UploadService {
       /** Copies the files that are not in `partials` yet. Nothing has its final name before the slow part has ended. */
       const store = async (dir: string, partials: string[]): Promise<void> => {
         const file = files[partials.length]
-        if (!file) return this.publish(partials.map((partial, i) => ({ partial, target: join(dir, filenames[i] as string) })), overwrite)
+        if (!file) return this.publish(running, partials.map((partial, i) => ({ partial, target: join(dir, filenames[i] as string) })), overwrite)
         await withPartial(dir, async (partial) => {
           await file.mv(partial)
           await store(dir, [...partials, partial])
@@ -137,20 +148,36 @@ export class UploadService {
       return { kind: 'status', status: 200 }
     } catch (error) {
       if (!(error instanceof UploadError)) logger.error('[MiscController] Failed to upload', outputDirectory, error)
-      if (createdOutputDirectory) await removeEmptyCreatedDirectories(outputDirectory, firstCreated ?? outputDirectory)
       if (error instanceof UploadError) return respond(error)
       const notWritable = notWritableUploadError(error)
       if (notWritable) return respond(notWritable)
       return { kind: 'status', status: 500 }
+    } finally {
+      await this.leave(outputDirectory, running)
     }
   }
 
+  private enter(outputDirectory: string): RunningUploads {
+    const key = outputDirectory.toLowerCase()
+    const running = this.running.get(key) ?? { count: 0, made: [], publishing: Promise.resolve() }
+    running.count++
+    this.running.set(key, running)
+    return running
+  }
+
+  /** The last upload to leave removes the folders that were made for nothing: before that, another one may still need them. */
+  private async leave(outputDirectory: string, running: RunningUploads): Promise<void> {
+    if (--running.count) return
+    this.running.delete(outputDirectory.toLowerCase())
+    for (const [folder, firstCreated] of running.made) await removeEmptyCreatedDirectories(folder, firstCreated)
+  }
+
   /**
-   * Gives the copied files their names, all or none: after a failure the new ones are removed. One upload at a time, so what is removed
-   * is never a file that another upload has put under the same name. A file that was overwritten stays overwritten, as in legacy.
+   * Gives the copied files their names, all or none: after a failure the new ones are removed. One upload into a folder at a time, so what
+   * is removed is never a file that another upload has put under the same name. A file that was overwritten stays overwritten, as in legacy.
    */
-  private publish(files: { partial: string; target: string }[], overwrite: boolean): Promise<void> {
-    const run = this.publishing.then(async () => {
+  private publish(running: RunningUploads, files: { partial: string; target: string }[], overwrite: boolean): Promise<void> {
+    const run = running.publishing.then(async () => {
       const created: string[] = []
       try {
         for (const { partial, target } of files) {
@@ -168,7 +195,7 @@ export class UploadService {
         throw error
       }
     })
-    this.publishing = run.catch(() => {})
+    running.publishing = run.catch(() => {})
     return run
   }
 

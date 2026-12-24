@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import type { Server } from 'node:http'
@@ -242,7 +243,7 @@ describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
     async function racing() {
       const setup = await uploadSetup()
       const admin = await setup.as('admin', { update: true, delete: true })
-      const start = (names: string[], content: string, options: { overwrite?: boolean; fail?: boolean; early?: boolean } = {}) => {
+      const start = (names: string[], content: string, options: { overwrite?: boolean; fail?: boolean; early?: boolean; title?: string } = {}) => {
         const entered = Promise.withResolvers<void>()
         const go = Promise.withResolvers<void>()
         const files = names.map((name) => ({
@@ -255,7 +256,7 @@ describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
             writeFileSync(dest, content)
           }
         }))
-        const done = setup.upload.handleUpload(admin, setup.fields({ title: 'T', author: 'A', ...(options.overwrite ? { overwrite: '1' } : {}) }), files)
+        const done = setup.upload.handleUpload(admin, setup.fields({ title: options.title ?? 'T', author: 'A', ...(options.overwrite ? { overwrite: '1' } : {}) }), files)
         return { entered: entered.promise, go: go.resolve, done: done.then((result) => ('status' in result ? result.status : 0)) }
       }
       const book = join(setup.root, 'A/T')
@@ -305,21 +306,58 @@ describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
       expect(content()).toEqual({ '2.mp3': 'B' })
     })
 
-    test('the folder goes with the failed one that made it: the other one fails too and can be repeated', async () => {
-      const { start, content, root } = await racing()
+    test('the folder stays for the other one, which has not started to copy yet', async () => {
+      const { start, content } = await racing()
       const a = start(['1.mp3'], 'A', { fail: true })
       await a.entered
       const b = start(['1.mp3'], 'B')
       await b.entered
       a.go()
       expect(await a.done).toBe(500)
-      expect(readdirSync(root)).toEqual([])
+      b.go()
+      expect(await b.done).toBe(200)
+      expect(content()).toEqual({ '1.mp3': 'B' })
+    })
+
+    test('both fail: the folders the first one made go with the last one', async () => {
+      const { start, root } = await racing()
+      const a = start(['1.mp3'], 'A', { fail: true })
+      await a.entered
+      const b = start(['1.mp3'], 'B', { fail: true, early: true })
+      await b.entered
+      a.go()
+      expect(await a.done).toBe(500)
       b.go()
       expect(await b.done).toBe(500)
-      const again = start(['1.mp3'], 'B')
-      again.go()
-      expect(await again.done).toBe(200)
-      expect(content()).toEqual({ '1.mp3': 'B' })
+      expect(readdirSync(root)).toEqual([])
+    })
+
+    test('a mount that hangs holds up only the uploads into that folder', async () => {
+      const { start, content } = await racing()
+      const rename = fsPromises.rename
+      const reached = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const spy = spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
+        if (String(to).endsWith('/A/T/1.mp3')) {
+          reached.resolve()
+          await release.promise
+        }
+        return rename(from, to)
+      })
+      try {
+        const a = start(['1.mp3'], 'A')
+        a.go()
+        await reached.promise
+        const other = start(['1.mp3'], 'B', { title: 'Other' })
+        other.go()
+        expect(await Promise.race([other.done, Bun.sleep(1000).then(() => 'held up')])).toBe(200)
+        release.resolve()
+        expect(await a.done).toBe(200)
+        expect(content()).toEqual({ '1.mp3': 'A' })
+      } finally {
+        release.resolve()
+        spy.mockRestore()
+      }
     })
 
     test('the folder stays when the other one is already copying into it', async () => {

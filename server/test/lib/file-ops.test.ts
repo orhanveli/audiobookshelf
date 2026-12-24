@@ -206,7 +206,21 @@ describe('moveFile', () => {
     expect([readFileSync(dest(), 'utf8'), existsSync(src())]).toEqual(['new', false])
   })
 
-  test('dest keeps its mode, and its owner when the server may give files away', async () => {
+  test('a mount that removes dest and then fails the rename: the new bytes are copied', async () => {
+    const rename = spyOn(fsPromises, 'rename').mockImplementation(async (_, to) => {
+      rmSync(to as string)
+      throw Object.assign(new Error('EIO'), { code: 'EIO' })
+    })
+    try {
+      await moveFile(src(), dest())
+    } finally {
+      rename.mockRestore()
+    }
+    expect([readFileSync(dest(), 'utf8'), existsSync(src())]).toEqual(['new', false])
+  })
+
+  test.each(['original', ''])('dest with the content %p keeps its mode, and its owner when the server may give files away', async (content) => {
+    writeFileSync(dest(), content)
     chmodSync(dest(), 0o640)
     const root = process.getuid!() === 0
     if (root) chownSync(dest(), 1000, 1000)
