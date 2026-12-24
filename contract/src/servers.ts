@@ -38,6 +38,12 @@ export interface StartOpts {
   env?: Record<string, string>
   /** Give each server its own media copy (isolated groups, so a case that changes media files can't affect the other server). Default: one shared copy. */
   ownMedia?: boolean
+  /** The client build the new server serves (absolute). Default: none, so a local build cannot change the contract answers. */
+  clientDist?: string
+  /** A module the new server's Bun loads first (absolute path), e.g. a stand-in for `fetch`. */
+  preload?: string
+  /** A fixed port, for a server that takes over another one's origin. Only with `only`. Default: a free one. */
+  port?: number
   /**
    * Called with `prepare:<name>` once a server's data is copied and rewritten (with that server's dirs, so a test can plant rows
    * in its DB before it starts), `spawn:<name>` just before it starts.
@@ -226,6 +232,7 @@ async function stopRunning(running: Running): Promise<boolean> {
   return !running.killed
 }
 
+type OwnOpts = Pick<StartOpts, 'clientDist' | 'preload' | 'port'>
 export type ServerDirs = Pick<ServerHandle, 'configDir' | 'metadataDir' | 'mediaDir'>
 
 /** A temp root and the servers started in it. Everything is stopped and deleted by `stop()`, on a signal and at process exit. */
@@ -258,18 +265,18 @@ export function createRun(area: string) {
   process.on('exit', onExit)
 
   /** Start one server on existing dirs under `tmpRoot`, from its image when one is named, and wait until it is healthy. */
-  async function start(name: ServerHandle['name'], dir: string, dirs: ServerDirs, fromCase?: Record<string, string>): Promise<ServerHandle> {
+  async function start(name: ServerHandle['name'], dir: string, dirs: ServerDirs, fromCase?: Record<string, string>, own: OwnOpts = {}): Promise<ServerHandle> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await startOn(await freePort(), name, dir, dirs, fromCase)
+        return await startOn(own.port ?? (await freePort()), name, dir, dirs, fromCase, own)
       } catch (err) {
         // Another process can take the port before the server binds it, more so when a container has to start first.
-        if (attempt === 3 || !/EADDRINUSE/.test(String(err))) throw err
+        if (own.port !== undefined || attempt === 3 || !/EADDRINUSE/.test(String(err))) throw err
       }
     }
   }
 
-  async function startOn(port: number, name: ServerHandle['name'], dir: string, dirs: ServerDirs, fromCase?: Record<string, string>): Promise<ServerHandle> {
+  async function startOn(port: number, name: ServerHandle['name'], dir: string, dirs: ServerDirs, fromCase: Record<string, string> | undefined, own: OwnOpts): Promise<ServerHandle> {
     const logFile = path.join(dir, 'server.log')
     const image = imageOf(name)
     const overrides = caseEnv(fromCase, {
@@ -280,13 +287,13 @@ export function createRun(area: string) {
       CONFIG_PATH: dirs.configDir,
       METADATA_PATH: dirs.metadataDir,
       ROUTER_BASE_PATH: BASE_PATH,
-      // Does not exist: a local client build must not change the answers. Legacy ignores it.
-      CLIENT_DIST_PATH: path.join(dir, 'no-client')
+      // The default does not exist: a local client build must not change the answers. Legacy ignores it.
+      CLIENT_DIST_PATH: own.clientDist ?? path.join(dir, 'no-client')
     })
     // Answers name the source (`docker` in both images) and the time zone (UTC in a container): a source tree beside an image must agree.
     const env = imageOf('legacy') || imageOf('next') ? { SOURCE: 'docker', TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, ...overrides } : overrides
     const container = image && `abs-p5-contract-${crypto.randomUUID()}`
-    const cmd = container ? containerArgs(image, { name: container, tmpRoot, env }) : name === 'legacy' ? ['node', LEGACY_ENTRY] : ['bun', NEXT_ENTRY]
+    const cmd = container ? containerArgs(image, { name: container, tmpRoot, env }) : name === 'legacy' ? ['node', LEGACY_ENTRY] : ['bun', ...(own.preload ? ['--preload', own.preload] : []), NEXT_ENTRY]
     const child = Bun.spawn(cmd, { cwd: dir, env: container ? process.env : serverEnv(process.env, env), stdout: Bun.file(logFile), stderr: Bun.file(logFile) })
     const running: Running = { child, container, watchdog: container ? startWatchdog(container) : undefined }
     all.push(running)
@@ -336,7 +343,9 @@ export async function startServers(opts: StartOpts & { only: 'next' }): Promise<
 export async function startServers(opts?: StartOpts & { only?: undefined }): Promise<{ legacy: ServerHandle; next: ServerHandle; stop(): Promise<void> }>
 export async function startServers(opts: StartOpts & { only: 'legacy' | 'next' }): Promise<{ legacy?: ServerHandle; next?: ServerHandle; stop(): Promise<void> }>
 export async function startServers(opts: StartOpts = {}): Promise<any> {
+  if (opts.port !== undefined && !opts.only) throw new Error('startServers: `port` needs `only` (two servers cannot share one port)')
   const names = opts.only ? [opts.only] : (['legacy', 'next'] as const)
+  if ((opts.clientDist || opts.preload) && names.includes('next') && imageOf('next')) throw new Error('startServers: `clientDist` and `preload` need the source tree: unset CONTRACT_NEXT_IMAGE (an image has its own client and start command)')
   const legacyFromSource = names.includes('legacy') && !imageOf('legacy')
   if (legacyFromSource && !existsSync(LEGACY_ENTRY)) {
     throw new Error(`${LEGACY_ENTRY} is missing. Build it first: cd legacy && npm ci && npm run build:server`)
@@ -365,7 +374,7 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
     const handles: Record<string, ServerHandle> = {}
     for (const { name, dir, dirs } of prepared) {
       opts.onStep?.(`spawn:${name}`)
-      handles[name] = await run.start(name, dir, dirs, opts.env)
+      handles[name] = await run.start(name, dir, dirs, opts.env, opts)
     }
     return { ...handles, stop: run.stop }
   } catch (err) {

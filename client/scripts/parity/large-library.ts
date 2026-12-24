@@ -121,7 +121,7 @@ async function measure(browser: Browser, app: App, origin: string, apiOrigin: st
 
 const mediaRoot = generateMedia()
 console.log(`large-library: ${BOOKS} books in ${mediaRoot}`)
-const servers = await startParityServers()
+const servers = await startParityServers({ server: 'legacy' })
 // Precise heap numbers (Chromium rounds performance.memory without it)
 const browser = await chromium.launch({ args: ['--enable-precise-memory-info'] })
 const results: Result[] = []

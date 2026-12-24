@@ -161,6 +161,21 @@ describe('serverEnv', () => {
   })
 })
 
+test.each([{ clientDist: '/client' }, { preload: '/preload.ts' }])('startServers refuses %o for a server that runs from an image', async (own) => {
+  const before = process.env.CONTRACT_NEXT_IMAGE
+  process.env.CONTRACT_NEXT_IMAGE = 'abs:test'
+  try {
+    await expect(startServers({ only: 'next', ...own })).rejects.toThrow('need the source tree')
+  } finally {
+    if (before === undefined) delete process.env.CONTRACT_NEXT_IMAGE
+    else process.env.CONTRACT_NEXT_IMAGE = before
+  }
+})
+
+test('startServers refuses a fixed port for two servers', async () => {
+  await expect(startServers({ port: 1 })).rejects.toThrow('`port` needs `only`')
+})
+
 // Legacy-only smoke (Rulings R3). Skipped when legacy isn't built or FFMPEG_PATH/FFPROBE_PATH aren't set.
 const legacyBuilt = existsSync(path.resolve(import.meta.dir, '../../legacy/dist-server/index.js')) && !!process.env.FFMPEG_PATH && !!process.env.FFPROBE_PATH
 describe.skipIf(!legacyBuilt)('startServers (legacy smoke, stop, order, signals)', () => {

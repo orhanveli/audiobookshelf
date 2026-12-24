@@ -161,7 +161,7 @@ jobs:
       # Bun, Node 24, ffmpeg, libnusqlite3, `bun install --frozen-lockfile` and the legacy server build.
       - uses: ./.github/actions/setup-contract
 
-      # The legacy server serves the legacy client to the specs; sw-replace.spec.ts also loads its service worker.
+      # sw-replace.spec.ts starts from the legacy client on the legacy server.
       - name: Build legacy client
         working-directory: legacy/client
         run: npm ci && npm run generate
@@ -170,9 +170,7 @@ jobs:
         working-directory: client
         run: bunx playwright install --with-deps chromium
 
-      - name: Build client
-        run: bun --bun run --cwd client build
-
+      # The Bun server serves the client (E2E_SERVER, default `next`); e2e/global-setup.ts builds it.
       # From client/: its own @playwright/test (the root has none, so a root bunx would fetch another copy).
       - name: Smoke flows
         working-directory: client

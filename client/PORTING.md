@@ -15,6 +15,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 
 - Legacy server: `bun client/scripts/dev-legacy.ts` (Task 3; fixture data, prints origin and logins) or `cd legacy && npm run dev` (port 3333). New client: `ABS_SERVER_URL=<legacy origin> bun run --cwd client dev` (Vite on port 3000; default target `http://localhost:3333`); once Plan 2 areas land, point `ABS_SERVER_URL` at `bun server/src/index.ts`.
 - The Vite dev and preview servers proxy only the legacy server paths, with anchored RegExp keys (`^${base}/(api|public|hls|auth|feed)/`, `^${base}/(status|logout|init)(\?|$)`, `^${base}/login(\?|$)` with a bypass that leaves `GET` to the SPA, `^${base}/socket\.io/` with `ws: true`). A plain prefix key such as `${base}/login` would send the app's own login page to legacy. Gates: `bun run --cwd client test`, `bun run --cwd client typecheck`, `bunx prettier --check client` (also run in CI), `ROUTER_BASE_PATH=/abs bun --bun run --cwd client build`.
+- Browser tests (`cd client && bunx playwright test`) and the screenshot sweep (`bun client/scripts/parity/run.ts --area <area>`) run this client on the Bun server. `E2E_SERVER=legacy` puts it in front of the legacy server instead. Both need the legacy server and client builds, `FFMPEG_PATH` and `FFPROBE_PATH`. Each run builds `client/dist`, so run one at a time.
 
 ## Ledger (deviations, dropped dead code, legacy bugs kept; each task appends only under its own heading)
 
@@ -508,5 +509,13 @@ The Chromecast real-device check was dropped by the owner (2026-12-09); Cast is 
 - `config-a` `config-users-admin`: admin's "Last seen" is empty in the legacy capture and set in the new one, because admin's first login happens during the legacy capture.
 - `config-a` `api-key-created-modal`: each app creates its own key, so the new capture lists one more row and a different key.
 - Version label (side rail, config nav): masked (legacy v2.38.0, fork v2.39.0, P4-R10). `config-log` lines are masked (live server log).
+
+**Sweep on the Bun server (Plan 5 Task 5, 12 areas, 297 captures).** Legacy app on the legacy server, this client on the Bun server. 291 captures differ by at most 0.10%. The other six, none of them look:
+
+- `bookshelf` `home` and `home-detail`, `shell` `library-home` (desktop, 3.23% to 3.26%): the Discover shelf holds the same books in random order. With one legacy server its API cache gave both apps the same order.
+- `config-b` `config-backups` (mobile, 0.16%): the backup location, a temp folder per server.
+- `podcasts` `podcast-search-results` and `podcast-search-no-results` (mobile, 0.19% and 0.18%): the legacy capture caught the search box while it had focus; 0.02% and 0.01% when run again.
+
+`config-users-admin` no longer differs: each server has its own logins.
 
 **Large library (2,000 books, 4× CPU slowdown, 20 scroll steps):** passed. Same number of `/items` requests as legacy (desktop 36, mobile 41); long tasks 345 ms vs 1,621 ms (desktop) and 265 ms vs 585 ms (mobile); JS heap 22 MB vs 76 MB (desktop) and 17 MB vs 33 MB (mobile), new vs legacy.
