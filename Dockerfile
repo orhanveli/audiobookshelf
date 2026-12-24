@@ -2,6 +2,7 @@
 # docker build -t audiobookshelf .
 
 # On amd64 this image already holds the "baseline" Bun, which needs no AVX2: many NAS and mini PC processors lack it.
+# When you change the digest, compare the sha256 of /usr/local/bin/bun (amd64) with the `bun` in that release's bun-linux-x64-musl-baseline.zip.
 ARG BUN_IMAGE=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
 # The client is built for one base path, and the server must use the same one.
 ARG ROUTER_BASE_PATH=/audiobookshelf
@@ -34,8 +35,9 @@ RUN set -eu; \
   echo "$sha256  /tmp/nusqlite3.zip" | sha256sum -c -; \
   unzip /tmp/nusqlite3.zip -d /out
 
-### Server dependencies ###
-FROM ${BUN_IMAGE} AS deps
+### Server dependencies: plain JavaScript and WebAssembly, the same for every platform ###
+# A dependency with a build per processor (.node, .so) would need the target platform here.
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY server/package.json server/

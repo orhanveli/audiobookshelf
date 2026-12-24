@@ -6,7 +6,10 @@ set -euo pipefail
 [ $# -ge 1 ] || { echo "usage: $0 <image> [linux/amd64|linux/arm64]" >&2; exit 2; }
 image=$1
 platform=${2:+--platform=$2} # used unquoted: no argument when empty
-media=$(cd "$(dirname "$0")/../contract/fixtures/media" && pwd)
+root=$(cd "$(dirname "$0")/.." && pwd)
+media=$root/contract/fixtures/media
+version=$(sed -n 's/^ *"version": "\(.*\)".*/\1/p' "$root/server/package.json")
+[ -n "$version" ] || { echo "$0: no version in server/package.json" >&2; exit 2; }
 
 name=abs-p5-smoke-$$-$RANDOM
 passed=
@@ -67,7 +70,7 @@ stop() {
 }
 
 checks() {
-  docker exec -i -e PHASE="$1" "$name" bun run - <<'JS'
+  docker exec -i -e PHASE="$1" -e EXPECTED_VERSION="$version" "$name" bun run - <<'JS'
 const origin = 'http://127.0.0.1:80'
 const base = `${origin}/audiobookshelf`
 const credentials = { username: 'root', password: 'smoke-only-password' }
@@ -104,18 +107,21 @@ async function login() {
 
 async function scannedItems(libraryId: string): Promise<any[]> {
   let results: any[] = []
+  let finished = false
   for (const end = Date.now() + 60_000; Date.now() < end; await Bun.sleep(250)) {
     results = (await json(`/api/libraries/${libraryId}/items`)).results
     const { tasks } = await json('/api/tasks')
-    if (results.length >= 3 && tasks.every((task: any) => task.isFinished)) break
+    finished = results.length >= 3 && tasks.every((task: any) => task.isFinished)
+    if (finished) break
   }
-  check(results.length === 3, 'the scan finds 3 books', results.length)
+  check(finished && results.length === 3, 'the scan finishes with 3 books', { finished, items: results.length })
   return results
 }
 
 async function first() {
   const status = await json('/status')
-  check(status.serverVersion === '2.39.0' && status.isInit === false, '/status: version 2.39.0, not initialised', status)
+  const version = process.env.EXPECTED_VERSION
+  check(status.serverVersion === version && status.isInit === false, `/status: version ${version}, not initialised`, status)
   await json('/init', 'POST', { newRoot: credentials })
   check((await json('/status')).isInit === true, '/init creates the root user')
   await login()
@@ -127,7 +133,7 @@ async function first() {
   const js = await request(script)
   check(js.status === 200 && js.headers.get('content-type')?.includes('javascript'), 'its first script is JavaScript', js.headers.get('content-type'))
   const unknown = await request('/api/nope', { headers: { accept: 'text/html' } })
-  check(unknown.status >= 400, 'an unknown API path is an error', unknown.status)
+  check(unknown.status === 404, 'an unknown API path is 404', unknown.status)
 
   const library = await json('/api/libraries', 'POST', { name: 'Books', mediaType: 'book', folders: [{ fullPath: '/media/books' }] })
   await json(`/api/libraries/${library.id}/scan`, 'POST')
