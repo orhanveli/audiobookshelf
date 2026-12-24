@@ -1,0 +1,112 @@
+# What is different from 2.38.0
+
+Everything else behaves as before. This list holds what you, your users or an app can notice, one line each. The technical
+records, including differences nobody can see, are in `server/porting/*.md`.
+
+## Your files and data are safer
+
+- Cancelling an m4b encode at a bad moment no longer empties or loses the original audio.
+- Backups made before an encode or an embed no longer overwrite each other, also when two discs have files with the same name.
+- An encode stops with an error when the file it would replace cannot be backed up. Before, it went on and the original was lost.
+- A full disk or a crash while metadata is written into an audio file leaves the original whole.
+- A network share that is not connected no longer makes the books and episodes on it look deleted. The scan fails with a message, or leaves them as they are.
+- Because of that, a library folder that is completely empty counts as "not connected": after you delete the last book on disk, it is not marked as missing.
+- A book moved to another folder keeps its progress when its audio files are the same.
+- A new book no longer takes over the progress of a deleted one by accident.
+- One broken file no longer stops the scan of the whole library. The scan skips it and tries again next time.
+- A podcast download that breaks off no longer leaves half an episode behind, and no longer blocks the downloads after it.
+- Automatic deletion of old episodes no longer deletes a file that another episode still uses.
+- Importing a podcast list (OPML) can no longer create a podcast that owns your whole library folder.
+
+## Backups
+
+- A failed or unreadable backup never replaces a good one.
+- A restore checks the backup first. If something is wrong, nothing changes and a message says why.
+- While a scan, download or encode runs, a restore is refused and the message names what is running.
+- After a restore, schedules, shares, library watching and OpenID work with the restored data at once, without a restart.
+- A restore no longer deletes the original audio files that an earlier encode kept.
+- A backup made before version 2.35.0 is refused. Restore it on 2.38.0 first.
+
+## Who can see what
+
+- Search results, statistics and the narrator list no longer show books a user may not open.
+- Collections and playlists no longer show such books.
+- Public feeds and share links hold only books that the admin who made them may open. If that admin loses access, the link stops working.
+- A share made without download permission refuses downloads at once. Before, it could allow them until a restart.
+- Live updates (new items, downloads, feeds) go only to users who may see the item or library.
+- A user can no longer change another user's listening session or progress, or save a session for a hidden book.
+- An admin limited to some libraries can no longer scan or match books outside them.
+- Whoever is deactivated or deleted is disconnected at once.
+- An imported podcast marked as explicit is stored as explicit, so users without that permission no longer see it.
+- A book can become explicit from its audio tags when it is scanned, and is then hidden from users without that permission.
+- Still as before: the filter menus and some statistics show the names of authors, genres, tags and series of hidden books.
+
+## Signing in
+
+- Sign-in with OpenID must be finished within 10 minutes, else the user starts again.
+- OpenID providers that send unsigned tokens, or use very short keys (under 2048 bits), are refused.
+- A changed OpenID secret or address works at once, without a restart.
+- A password in the web address of the login request is no longer accepted. The apps do not do this.
+
+## Listening
+
+- A book marked as unfinished together with a position keeps that position. Before, it started at 0.
+- "Finished at 100 percent" now works, and an item is finished from exactly the percentage you set.
+- Books listened to offline are synced correctly the first time. Before, some sessions could be skipped.
+- The percentage follows when an app sends only the position.
+- The length of a book no longer counts tracks you switched off.
+- Bookmarks of a deleted book can be removed.
+- The description of a playlist can be cleared.
+- When playback cannot go on because the server's converter was stopped or the disk is full, the player gets an error and no longer waits for ever.
+
+## Libraries and scanning
+
+- Chapters: books of several files, of which only some have chapters, get a more complete chapter list at the next scan.
+- Chapters: files take their names from the title tags in more cases.
+- Series can also be read from the `MOVEMENTNAME` and `MOVEMENT` tags.
+- Accented letters in old `.nfo` files, and more e-book metadata files (OPF), are read correctly.
+- A second e-book you marked as supplementary stays that way after a scan.
+- A replaced cover image shows at once. Before, the old picture could stay.
+- Searching for `%` or `_` finds only those characters. Before, it found everything.
+- "Not started" no longer lists e-books somebody is reading.
+- Books without a number in a series are no longer sorted before number 1 because of an empty number.
+- A cover inside a book file that unpacks to more than 50 MB is ignored.
+- Books with equal sort values may appear in a slightly different order.
+
+## Podcasts
+
+- More feeds work: with an unescaped `&`, with a summary only, and on networks that mix IPv4 and IPv6.
+- Downloads follow redirects between http and https.
+- Spaces around titles in a feed are removed.
+- Downloaded episodes carry the podcast's author as album artist and a standard date, so players such as Plex group them correctly.
+- A deleted podcast stays deleted: its waiting downloads stop.
+
+## Schedules
+
+- Please check your own schedules: "every 2 hours from 1 to 23" now runs at 1, 3, 5 and so on, as the preview shows. Before, it ran at 2, 4, 6. The same holds for steps in days and minutes.
+- A schedule that is not valid is refused when you save it. Before, it could keep the server from starting.
+
+## Tools and matching
+
+- An OpenLibrary search gives at most 10 results. Before, it gave up to 100, and OpenLibrary then often refused the request.
+- An Audible code in brackets in a title (`[B0...]`) finds exactly that book.
+- Books with more than 255 chapters show all of them in players such as VLC. A few old players then show none.
+
+## Running the server
+
+- Requests or files that could stop the whole server now give an error, and the server goes on.
+- `docker stop` ends the server cleanly within 10 seconds, also during a scan or an encode.
+- The server is set up with environment variables only. The old start options such as `--port` are gone; the Docker image never needed them.
+- A database older than 2.35.0 is not opened. Start 2.38.0 once first; the message says so.
+- The server never downloads ffmpeg by itself. The Docker image contains it.
+- An unknown page address shows the app with its own "not found" page.
+
+## For apps and scripts that use the API
+
+- Addresses are case-sensitive: `/api/Libraries` is not found, `/api/libraries` works. No known app uses the first form.
+- A downloaded e-book now also carries its file name.
+- `GET /api/me/progress` can be limited to one item with `libraryItemId`.
+- A search for a match with the id of a hidden book answers "not found".
+- An API key answer never contains the owner's password hash or token.
+- An invalid password value for a user is refused. Before, it silently removed the password.
+- The server no longer hands out its own copy of the Socket.IO client script. The apps bring their own.

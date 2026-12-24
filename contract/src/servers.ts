@@ -9,6 +9,7 @@ import { expandRoots, replacePathRoots } from './roots'
 export const BASE_PATH = '/audiobookshelf'
 const REPO_ROOT = path.resolve(import.meta.dir, '../..')
 const FIXTURES = path.join(REPO_ROOT, 'contract/fixtures')
+const HELPERS = path.join(FIXTURES, 'bin')
 const LEGACY_ENTRY = path.join(REPO_ROOT, 'legacy/dist-server/index.js')
 const NEXT_ENTRY = path.join(REPO_ROOT, 'server/src/index.ts')
 
@@ -22,7 +23,10 @@ export interface ServerHandle {
   /** The media copy this server scans; in a read-only pair both servers share one, in an isolated group each has its own. */
   mediaDir: string
   logFile: string
+  /** The server process, or the `docker run` client when the server runs from an image. */
   pid: number
+  /** Its container, when it runs from an image. */
+  container?: string
 }
 
 export interface StartOpts {
@@ -147,36 +151,73 @@ function tail(file: string, lines = 30) {
   return existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(-lines).join('\n') : '(no log)'
 }
 
-async function stopChild(child: Child) {
-  if (child.exitCode !== null) return
-  // Legacy only shuts down gracefully on SIGINT; the new server must too.
-  child.kill('SIGINT')
-  const killer = setTimeout(() => child.kill('SIGKILL'), 5000)
-  await child.exited
-  clearTimeout(killer)
+/** The image a server runs from; unset or empty means the source tree. */
+const imageOf = (name: ServerHandle['name']) => process.env[name === 'legacy' ? 'CONTRACT_LEGACY_IMAGE' : 'CONTRACT_NEXT_IMAGE'] || undefined
+
+/**
+ * `docker run` for one server. Host network and the temp root at the same path: ports, stub origins and every path in the database
+ * mean the same inside and outside. The caller's user, so the harness can read and delete what the server wrote. `--pull never`:
+ * a mistyped name must not run a stranger's image. Only `env` is passed; the binaries are the image's own.
+ */
+export function containerArgs(image: string, run: { name: string; tmpRoot: string; env: Record<string, string> }): string[] {
+  return [
+    'docker', 'run', '--rm', '--pull', 'never', '--name', run.name, '--network', 'host',
+    '--user', `${process.getuid!()}:${process.getgid!()}`,
+    '--mount', `type=bind,source=${run.tmpRoot},target=${run.tmpRoot}`,
+    // A case's env may name a helper script there (a slow ffmpeg).
+    '--mount', `type=bind,source=${HELPERS},target=${HELPERS},readonly`,
+    ...Object.entries(run.env).flatMap(([k, v]) => ['--env', `${k}=${v}`]),
+    image
+  ]
 }
 
-export async function startServers(opts: StartOpts & { only: 'legacy' }): Promise<{ legacy: ServerHandle; stop(): Promise<void> }>
-export async function startServers(opts?: StartOpts & { only?: undefined }): Promise<{ legacy: ServerHandle; next: ServerHandle; stop(): Promise<void> }>
-export async function startServers(opts: StartOpts = {}): Promise<any> {
-  const names = opts.only ? [opts.only] : (['legacy', 'next'] as const)
-  if (names.includes('legacy') && !existsSync(LEGACY_ENTRY)) {
-    throw new Error(`${LEGACY_ENTRY} is missing. Build it first: cd legacy && npm ci && npm run build:server`)
-  }
-  if (names.includes('legacy') && !(process.env.FFMPEG_PATH && process.env.FFPROBE_PATH)) {
-    throw new Error('Set FFMPEG_PATH and FFPROBE_PATH (absolute paths): legacy refuses to start without them.')
-  }
-  if (names.includes('next') && !existsSync(NEXT_ENTRY)) throw new Error(`${NEXT_ENTRY} does not exist yet (Task 7). Use { only: 'legacy' } until then.`)
+interface Running {
+  child: Child
+  container?: string
+  /** Removes the container when its stdin closes, so also when this process is killed with SIGKILL. */
+  watchdog?: { stdin: { end(): unknown }; unref(): void }
+}
 
-  const tmpRoot = realpathSync(mkdtempSync(path.join(tmpdir(), `abs-contract-${opts.area ?? 'run'}-`)))
-  const children: Child[] = []
+function startWatchdog(container: string): Running['watchdog'] {
+  // Ctrl-C reaches the whole process group: the watchdog ignores it and waits for the end of its stdin.
+  const script = 'trap "" INT TERM HUP; read -r _; docker rm -f "$1" >/dev/null 2>&1'
+  const watchdog = Bun.spawn(['sh', '-c', script, 'sh', container], { stdin: 'pipe', stdout: 'ignore', stderr: 'ignore' })
+  watchdog.unref()
+  return watchdog
+}
+
+/** SIGKILL to the `docker run` client would leave its container running. */
+function forceKill({ child, container }: Running) {
+  if (child.exitCode !== null) return
+  if (container) Bun.spawnSync(['docker', 'rm', '-f', container])
+  child.kill('SIGKILL')
+}
+
+async function stopRunning(running: Running) {
+  if (running.child.exitCode === null) {
+    // Legacy only shuts down gracefully on SIGINT; the new server must too. `docker run` passes it on to the container.
+    running.child.kill('SIGINT')
+    const killer = setTimeout(() => forceKill(running), 5000)
+    await running.child.exited
+    clearTimeout(killer)
+  }
+  running.watchdog?.stdin.end()
+}
+
+export type ServerDirs = Pick<ServerHandle, 'configDir' | 'metadataDir' | 'mediaDir'>
+
+/** A temp root and the servers started in it. Everything is stopped and deleted by `stop()`, on a signal and at process exit. */
+export function createRun(area: string) {
+  const tmpRoot = realpathSync(mkdtempSync(path.join(tmpdir(), `abs-contract-${area}-`)))
+  const servers = new Map<ServerHandle, Running>()
+  const all: Running[] = []
   // Idempotent: concurrent and repeated calls (a second Ctrl-C included) share one shutdown, so nothing is deleted or
   // exited under a stop that is still waiting for the children. The handlers stay installed until it finishes.
   let stopping: Promise<void> | undefined
   const stop = () =>
     (stopping ??= (async () => {
       try {
-        await Promise.all(children.map(stopChild))
+        await Promise.all(all.map(stopRunning))
         rmSync(tmpRoot, { recursive: true, force: true })
       } finally {
         process.off('SIGINT', onSignal)
@@ -187,63 +228,115 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
   const onSignal = () => void exitAfter(stop, process.exit, console.error)
   // Last resort (crash, process.exit): no time to wait for graceful shutdown.
   const onExit = () => {
-    for (const c of children) c.kill('SIGKILL')
+    all.forEach(forceKill)
     rmSync(tmpRoot, { recursive: true, force: true })
   }
   process.on('SIGINT', onSignal)
   process.on('SIGTERM', onSignal)
   process.on('exit', onExit)
 
+  /** Start one server on existing dirs under `tmpRoot`, from its image when one is named, and wait until it is healthy. */
+  async function start(name: ServerHandle['name'], dir: string, dirs: ServerDirs, fromCase?: Record<string, string>): Promise<ServerHandle> {
+    const port = await freePort()
+    const logFile = path.join(dir, 'server.log')
+    const image = imageOf(name)
+    const overrides = caseEnv(fromCase, {
+      NODE_ENV: 'production',
+      SKIP_BINARIES_CHECK: '1',
+      PORT: String(port),
+      HOST: '127.0.0.1',
+      CONFIG_PATH: dirs.configDir,
+      METADATA_PATH: dirs.metadataDir,
+      ROUTER_BASE_PATH: BASE_PATH,
+      // Does not exist: a local client build must not change the answers. Legacy ignores it.
+      CLIENT_DIST_PATH: path.join(dir, 'no-client')
+    })
+    // Answers name the source (`docker` in both images) and the time zone (UTC in a container): a source tree beside an image must agree.
+    const env = imageOf('legacy') || imageOf('next') ? { SOURCE: 'docker', TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, ...overrides } : overrides
+    const container = image && `abs-p5-contract-${crypto.randomUUID()}`
+    const cmd = container ? containerArgs(image, { name: container, tmpRoot, env }) : name === 'legacy' ? ['node', LEGACY_ENTRY] : ['bun', NEXT_ENTRY]
+    const child = Bun.spawn(cmd, { cwd: dir, env: container ? process.env : serverEnv(process.env, env), stdout: Bun.file(logFile), stderr: Bun.file(logFile) })
+    const running: Running = { child, container, watchdog: container ? startWatchdog(container) : undefined }
+    all.push(running)
+    const baseUrl = `http://127.0.0.1:${port}${BASE_PATH}`
+    await waitHealthy(baseUrl, port, child, name, logFile)
+    const handle: ServerHandle = { name, baseUrl, ...dirs, logFile, pid: child.pid, container }
+    servers.set(handle, running)
+    return handle
+  }
+
+  return {
+    tmpRoot,
+    start,
+    stop,
+    /** Stop one server and keep its data. */
+    stopServer: (handle: ServerHandle) => stopRunning(servers.get(handle)!),
+    /** End one server like a power cut: no shutdown code runs. */
+    async killServer(handle: ServerHandle) {
+      const running = servers.get(handle)!
+      if (running.container) Bun.spawnSync(['docker', 'kill', '--signal', 'KILL', running.container])
+      else running.child.kill('SIGKILL')
+      await running.child.exited
+      running.watchdog?.stdin.end()
+    }
+  }
+}
+
+/** Copy the fixture's config and metadata into `dir` and point every recorded path at the copies. */
+export function copyFixture(dir: string, mediaDir: string): ServerDirs {
+  const configDir = path.join(dir, 'config')
+  const metadataDir = path.join(dir, 'metadata')
+  copyTree(path.join(FIXTURES, 'data/config'), configDir)
+  copyTree(path.join(FIXTURES, 'data/metadata'), metadataDir)
+  rewriteBuildRoots(path.join(configDir, 'absdatabase.sqlite'), {
+    [FIXTURE_BUILD_ROOTS.media]: mediaDir,
+    [FIXTURE_BUILD_ROOTS.config]: configDir,
+    [FIXTURE_BUILD_ROOTS.metadata]: metadataDir
+  })
+  return { configDir, metadataDir, mediaDir }
+}
+
+export const copyMedia = (mediaDir: string) => copyTree(path.join(FIXTURES, 'media'), mediaDir)
+
+export async function startServers(opts: StartOpts & { only: 'legacy' }): Promise<{ legacy: ServerHandle; next?: undefined; stop(): Promise<void> }>
+export async function startServers(opts: StartOpts & { only: 'next' }): Promise<{ legacy?: undefined; next: ServerHandle; stop(): Promise<void> }>
+export async function startServers(opts?: StartOpts & { only?: undefined }): Promise<{ legacy: ServerHandle; next: ServerHandle; stop(): Promise<void> }>
+export async function startServers(opts: StartOpts & { only: 'legacy' | 'next' }): Promise<{ legacy?: ServerHandle; next?: ServerHandle; stop(): Promise<void> }>
+export async function startServers(opts: StartOpts = {}): Promise<any> {
+  const names = opts.only ? [opts.only] : (['legacy', 'next'] as const)
+  const legacyFromSource = names.includes('legacy') && !imageOf('legacy')
+  if (legacyFromSource && !existsSync(LEGACY_ENTRY)) {
+    throw new Error(`${LEGACY_ENTRY} is missing. Build it first: cd legacy && npm ci && npm run build:server`)
+  }
+  if (legacyFromSource && !(process.env.FFMPEG_PATH && process.env.FFPROBE_PATH)) {
+    throw new Error('Set FFMPEG_PATH and FFPROBE_PATH (absolute paths): legacy refuses to start without them.')
+  }
+
+  const run = createRun(opts.area ?? 'run')
   try {
     // Read-only pair: one shared media copy, so both servers see byte-identical path strings (realpath: legacy scans with it).
     // Isolated group (`ownMedia`): a copy per server, because a case may change media files; the paths become <MEDIA>.
-    const sharedMedia = path.join(tmpRoot, 'media')
-    if (!opts.ownMedia) copyTree(path.join(FIXTURES, 'media'), sharedMedia)
+    const sharedMedia = path.join(run.tmpRoot, 'media')
+    if (!opts.ownMedia) copyMedia(sharedMedia)
 
     // Copy and rewrite for every server first, then start any of them (spec order).
     const prepared = names.map((name) => {
-      const dir = path.join(tmpRoot, name)
-      const configDir = path.join(dir, 'config')
-      const metadataDir = path.join(dir, 'metadata')
+      const dir = path.join(run.tmpRoot, name)
       const mediaDir = opts.ownMedia ? path.join(dir, 'media') : sharedMedia
-      if (opts.ownMedia) copyTree(path.join(FIXTURES, 'media'), mediaDir)
-      copyTree(path.join(FIXTURES, 'data/config'), configDir)
-      copyTree(path.join(FIXTURES, 'data/metadata'), metadataDir)
-      rewriteBuildRoots(path.join(configDir, 'absdatabase.sqlite'), {
-        [FIXTURE_BUILD_ROOTS.media]: mediaDir,
-        [FIXTURE_BUILD_ROOTS.config]: configDir,
-        [FIXTURE_BUILD_ROOTS.metadata]: metadataDir
-      })
-      opts.onStep?.(`prepare:${name}`, { configDir, metadataDir, mediaDir })
-      return { name, dir, configDir, metadataDir, mediaDir }
+      if (opts.ownMedia) copyMedia(mediaDir)
+      const dirs = copyFixture(dir, mediaDir)
+      opts.onStep?.(`prepare:${name}`, dirs)
+      return { name, dir, dirs }
     })
 
     const handles: Record<string, ServerHandle> = {}
-    for (const { name, dir, configDir, metadataDir, mediaDir } of prepared) {
-      const port = await freePort()
-      const logFile = path.join(dir, 'server.log')
-      const env = serverEnv(process.env, caseEnv(opts.env, {
-        NODE_ENV: 'production',
-        SKIP_BINARIES_CHECK: '1',
-        PORT: String(port),
-        HOST: '127.0.0.1',
-        CONFIG_PATH: configDir,
-        METADATA_PATH: metadataDir,
-        ROUTER_BASE_PATH: BASE_PATH,
-        // Does not exist: a local client build must not change the answers. Legacy ignores it.
-        CLIENT_DIST_PATH: path.join(dir, 'no-client')
-      }))
-      const cmd = name === 'legacy' ? ['node', LEGACY_ENTRY] : ['bun', NEXT_ENTRY]
+    for (const { name, dir, dirs } of prepared) {
       opts.onStep?.(`spawn:${name}`)
-      const child = Bun.spawn(cmd, { cwd: dir, env, stdout: Bun.file(logFile), stderr: Bun.file(logFile) })
-      children.push(child)
-      const baseUrl = `http://127.0.0.1:${port}${BASE_PATH}`
-      await waitHealthy(baseUrl, port, child, name, logFile)
-      handles[name] = { name, baseUrl, configDir, metadataDir, mediaDir, logFile, pid: child.pid }
+      handles[name] = await run.start(name, dir, dirs, opts.env)
     }
-    return { ...handles, stop }
+    return { ...handles, stop: run.stop }
   } catch (err) {
-    await stop()
+    await run.stop()
     throw err
   }
 }

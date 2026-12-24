@@ -87,6 +87,30 @@ A missing header on one side is a difference for each of the exact ones; `etag` 
 ## Running
 `bun contract/src/run.ts [--case <substring>] [--shard <i>/<n>]`. `--case` keeps the cases whose name contains the text; `--shard 2/4` runs the second of four slices. Run groups, not cases, are split (a group is the shared read-only pair, one isolated case, or one `pairGroup`), by a stable hash of the group's first case name, so a group always lands in the same shard; the two options combine (filter first). A shard with no group exits 0. CI runs the four shards as a matrix (`contract` job in `.github/workflows/modernize-ci.yml`).
 
+## Running against images
+`CONTRACT_NEXT_IMAGE` and `CONTRACT_LEGACY_IMAGE` name the Docker images to start instead of the source trees; each works alone, unset means the source tree. The images must exist (`--pull never`).
+
+```sh
+docker build -t abs-next .
+docker build -f contract/legacy.Dockerfile --build-arg NEXT_IMAGE=abs-next -t abs-legacy contract
+CONTRACT_NEXT_IMAGE=abs-next CONTRACT_LEGACY_IMAGE=abs-legacy bun contract/src/run.ts
+```
+
+- `legacy.Dockerfile` puts released legacy 2.38.0 on the new image, so both servers use one ffmpeg. With another ffmpeg on one side (the released legacy image, or a local source tree), resized images, mp3 durations and the cases that show them differ.
+- A container runs as you, on the host's network, with the run's temp root mounted at the same path, so ports, stub origins and the paths in the database mean the same inside and outside. It gets only the harness's and the case's environment; `SOURCE=docker` and the host's time zone go to both servers, since answers show them.
+- Containers are named `abs-p5-contract-<uuid>`. A watchdog process removes one when the harness ends in any way, SIGKILL included (the temp root then stays, as it does without images).
+- On macOS the host network must reach the Mac's loopback both ways. OrbStack does.
+
+## Rollback check
+`bun contract/src/rollback.ts` exits 0 when it is safe to go back to legacy 2.38.0 after the new server has used a database. It takes about a minute and uses the same two variables; use the released image for legacy (`ghcr.io/orhanveli/audiobookshelf:2.38.0`, pull it first).
+
+1. The new server gets every mutating case, except those that delete a library, item, user or API key of the fixture, and makes a backup.
+2. On two copies of that data, legacy answers the read-only GET and HEAD cases like the new server. `KNOWN` in the script lists the accepted differences with their reasons; the run prints how often each occurred.
+3. Legacy opens the database and writes progress, a playlist and a setting; the new server opens it again; legacy restores the backup.
+4. With the journal in WAL mode, legacy is killed after its writes and the new server opens the data with the unmerged `-wal` file; then the other way round.
+
+After every step a full dump of all tables is compared with the one before: no row may be gone or changed, except what `OWN_WRITES` lists.
+
 ## Case discovery
 `cases/index.ts` loads every `cases/*.ts` (not `index.ts`, not `pending/`) in file-name order; each file exports `cases: ContractCase[]`. Adding a case file registers it, there is no list to edit. `cases/pending/` is never loaded: it holds the cases of intended deviations, which differ from legacy on purpose (rows in `server/porting/*.md`).
 
