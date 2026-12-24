@@ -32,6 +32,16 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The tags of the image come from the git tag, the version that the server reports from its package.json.
+      - name: Compare the git tag with the server's version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(jq -er .version server/package.json)
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match version $version in server/package.json"
+            exit 1
+          fi
+
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
