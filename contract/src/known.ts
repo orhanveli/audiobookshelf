@@ -21,8 +21,37 @@ const withoutDiscover = (shelves: any): unknown => Array.isArray(shelves) && she
 const query = (c: ContractCase) => new URLSearchParams(c.path.split('?')[1])
 const at = (row: any, keys: string) => keys.split('.').reduce((v, k) => v?.[k], row)
 
-/** The values a list was sorted by, in the order it came. `undefined` where the answer does not show them. */
-const sortValues = (body: any, sort: string): unknown[] => (body?.results ?? []).map((row: any) => at(row, sort))
+const rowsOf = (body: any): any[] => body?.results ?? body?.sessions ?? body?.authors ?? []
+/** The answer does not show what these sort by (or they are no sort at all), so any order of the same rows passes. */
+const UNSEEN_SORTS = ['progress', 'random', 'nope', 'bogus']
+/** Do both lists show the same sort values in the same places? */
+function sameSortValues(x: any, y: any, sort: string): boolean {
+  const values = (body: any) => rowsOf(body).map((row) => at(row, sort))
+  return UNSEEN_SORTS.includes(sort) || (same(values(x), values(y)) && !(rowsOf(x).length > 1 && values(x).every((v) => v === undefined)))
+}
+
+/** The names of a book's authors in one order: legacy's search has none (libraries.md). */
+const authorsSorted = (v: unknown) => sorted(JSON.parse(JSON.stringify(v), (k, x) => (/^authorName(LF)?$/.test(k) && typeof x === 'string' ? x.split(', ') : x)))
+const withParams = (path: string, params: Record<string, string>) => {
+  const [p, q] = path.split('?')
+  const all = new URLSearchParams(q)
+  for (const [k, v] of Object.entries(params)) all.set(k, v)
+  return `${p}?${all}`
+}
+/** Is every one of these rows in that list? */
+const within = (rows: any[], list: any[]) => {
+  const all = new Set(list.map((r) => JSON.stringify(authorsSorted(r))))
+  return rows.every((r) => all.has(JSON.stringify(authorsSorted(r))))
+}
+
+export interface Context {
+  /** When the comparison began. */
+  since: number
+  /** Every id in the database before it. */
+  ids: Set<string>
+  /** Another request of the case's actor to one of the servers: its JSON, `undefined` for an error. */
+  ask(server: 'legacy' | 'next', path: string): Promise<any>
+}
 
 /** Name, checksum and size of each entry of a zip, from its central directory (no zip64: the fixture is small). */
 export function zipEntries(zip: Uint8Array): string[] {
@@ -40,11 +69,10 @@ export function zipEntries(zip: Uint8Array): string[] {
 
 const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g
 
-/** What a `setup` writes gets a random id and the time of its request on each server: ids the other answer does not have, and times after `since`. */
-function madeBySetup(r: Captured, other: Captured, since: number): Captured {
+/** What a `setup` writes gets a random id and the time of its request on each server: ids the database did not have, and times after `since`. */
+function madeBySetup(r: Captured, { ids, since }: Context): Captured {
   if (jsonBody(r) === undefined) return r
-  const theirs = new Set(new TextDecoder().decode(other.body).match(UUID))
-  const text = new TextDecoder().decode(r.body).replace(UUID, (id) => (theirs.has(id) ? id : '<ID>')).replace(/\b\d{13}\b/g, (t) => (Number(t) >= since ? '1' : t))
+  const text = new TextDecoder().decode(r.body).replace(UUID, (id) => (ids.has(id) ? id : '<ID>')).replace(/\b\d{13}\b/g, (t) => (Number(t) >= since ? '1' : t))
   return { ...r, body: new TextEncoder().encode(text) }
 }
 
@@ -57,49 +85,66 @@ const perServer = (r: Captured): Captured => {
 }
 
 /** Each is recorded in `server/porting/*.md`, or is not a server's at all. `is` gets the bodies when statuses and headers agree. */
-const KNOWN: { reason: string; is: (c: ContractCase, a: Captured, b: Captured) => boolean }[] = [
+const KNOWN: { reason: string; is: (c: ContractCase, a: Captured, b: Captured, ask: Context['ask']) => boolean | Promise<boolean> }[] = [
   { reason: 'image bytes: the two images have different ffmpeg versions', is: (_, a, b) => (a.headers['content-type'] ?? '').startsWith('image/') && a.body.length > 0 && b.body.length > 0 },
+  { reason: 'initial_padding and seek_preroll: the two images have different ffprobe versions', is: (c, a, b) => {
+    const rest = (r: Captured) => ({ ...jsonBody(r), streams: jsonBody(r)?.streams?.map(({ initial_padding: _padding, seek_preroll: _preroll, ...stream }: any) => stream) })
+    return /\/ffprobe\//.test(c.path) && !!jsonBody(a)?.streams && same(rest(a), rest(b))
+  } },
   { reason: 'the order of the files in a zip (foundation.md)', is: (_, a, b) => a.headers['content-type'] === 'application/zip' && same(zipEntries(a.body), zipEntries(b.body)) },
-  { reason: 'legacy lists the titles of items the user may not open (libraries.md, P2-R21)', is: (c, a, b) => {
+  { reason: 'legacy lists the titles of items the user may not open (libraries.md, P2-R21)', is: async (c, a, b, ask) => {
     const [x, y] = [jsonBody(a), jsonBody(b)]
     const lists = [['largestItems', 'size'], ['longestItems', 'duration']] as const
     const rest = (v: any) => sorted({ ...v, largestItems: 0, longestItems: 0 })
-    // A list holds 10 at most: without the hidden ones, the next ones move up.
-    const allowed = ([name, by]: (typeof lists)[number]) => (y?.[name] ?? []).every((i: any) => x[name].some((l: any) => same(l, i)) || (x[name].length === 10 && i[by] <= x[name].at(-1)[by]))
-    return /\/stats$/.test(c.path) && c.as !== 'root' && same(rest(x), rest(y)) && lists.every(allowed)
+    if (!/\/stats$/.test(c.path) || c.as === 'root' || !same(rest(x), rest(y))) return false
+    for (const [name, by] of lists) {
+      const [l, n]: [any[], any[]] = [x[name] ?? [], y[name] ?? []]
+      const inBoth = (i: any, other: any[]) => other.some((o) => same(o, i))
+      // A list holds 10 at most: without the hidden ones, the next ones move up.
+      if (!n.every((i) => inBoth(i, l) || (l.length === 10 && i[by] <= l.at(-1)[by]))) return false
+      // A missing one is hidden from this user, or lost its place to one of the same size.
+      for (const i of l) if (!inBoth(i, n) && !(n.length === 10 && i[by] === n.at(-1)[by]) && (await ask('legacy', `/api/items/${i.id}`)) !== undefined) return false
+    }
+    return true
   } },
   { reason: 'the order of the folders of a library (libraries.md)', is: (_, a, b) => !!jsonBody(a)?.libraries && same(folders(jsonBody(a)), folders(jsonBody(b))) },
   { reason: 'the size and version of a backup each server has made itself', is: (c, a, b) => {
     const noSize = (v: any) => v?.backups?.map((x: any) => ({ ...x, fileSize: 0, serverVersion: 0 }))
     return c.path.startsWith('/api/backups/') && !!c.setup && !!jsonBody(a)?.backups && same(noSize(jsonBody(a)), noSize(jsonBody(b)))
   } },
-  { reason: 'the random "discover" shelf (libraries.md)', is: (c, a, b) => /\/personalized/.test(c.path) && same(sorted(withoutDiscover(jsonBody(a))), sorted(withoutDiscover(jsonBody(b)))) },
+  { reason: 'the random "discover" shelf (libraries.md)', is: (c, a, b) => /\/personalized/.test(c.path) && same(withoutDiscover(jsonBody(a)), withoutDiscover(jsonBody(b))) },
   { reason: 'the order of the authors of a book in a search (libraries.md)', is: (c, a, b) => {
-    const text = (r: Captured) => sorted(JSON.parse(new TextDecoder().decode(r.body), (k, v) => (/^authorName(LF)?$/.test(k) && typeof v === 'string' ? v.split(', ') : v)))
-    return /\/search$/.test(c.path.split('?')[0]!) && jsonBody(a) !== undefined && jsonBody(b) !== undefined && same(text(a), text(b))
+    return /\/search$/.test(c.path.split('?')[0]!) && jsonBody(a) !== undefined && jsonBody(b) !== undefined && same(authorsSorted(jsonBody(a)), authorsSorted(jsonBody(b)))
   } },
   // The suite compares the order exactly, on the fixture. Here a sorted list must still show the same sort values in the same places.
   { reason: 'the order of rows that compare equal (libraries.md)', is: (c, a, b) => {
     const [x, y, sort] = [jsonBody(a), jsonBody(b), query(c).get('sort')]
-    return x !== undefined && same(sorted(x), sorted(y)) && (!sort || same(sortValues(x, sort), sortValues(y, sort)))
+    return x !== undefined && same(sorted(x), sorted(y)) && (!sort || sameSortValues(x, y, sort))
   } },
-  { reason: 'a page cut from rows without an order (libraries.md)', is: (c, a, b) => {
+  { reason: 'a page cut from rows without an order (libraries.md)', is: async (c, a, b, ask) => {
     const [x, y, q] = [jsonBody(a), jsonBody(b), query(c)]
     const counts = (v: any) => Object.entries(v ?? {}).map(([k, rows]) => [k, Array.isArray(rows) && rows.length])
-    if (/\/search$/.test(c.path.split('?')[0]!)) return q.has('limit') && same(counts(x), counts(y))
-    return q.has('page') && !q.has('sort') && x?.results?.length === y?.results?.length && same({ ...x, results: 0 }, { ...y, results: 0 })
+    const whole = (path: string) => Promise.all([ask('legacy', path), ask('next', path)])
+    if (/\/search$/.test(c.path.split('?')[0]!)) {
+      if (!q.has('limit') || !same(counts(x), counts(y))) return false
+      const [l, n] = await whole(withParams(c.path, { limit: '1000' }))
+      return !!l && !!n && Object.keys(x).every((k) => within(x[k], n[k]) && within(y[k], l[k]))
+    }
+    if (!q.has('page') || q.has('sort') || !x?.results || !same({ ...x, results: x.results.length }, { ...y, results: y?.results?.length })) return false
+    const [l, n] = await whole(withParams(c.path, { limit: '1000', page: '0' }))
+    return within(x.results, n?.results ?? []) && within(y.results, l?.results ?? [])
   } }
 ]
 
-/** The difference between two answers: `[]`, the reason why it is known, or what differs. `since`: when the comparison began. */
-export function compareKnown(a: Captured, b: Captured, c: ContractCase, since: number): { diffs: Diff[]; reason?: string } {
+/** The difference between two answers: `[]`, the reason why it is known, or what differs. */
+export async function compareKnown(a: Captured, b: Captured, c: ContractCase, context: Context): Promise<{ diffs: Diff[]; reason?: string }> {
   ;[a, b] = [perServer(a), perServer(b)]
-  if (c.setup) [a, b] = [madeBySetup(a, b, since), madeBySetup(b, a, since)]
+  if (c.setup) [a, b] = [madeBySetup(a, context), madeBySetup(b, context)]
   const diffs = compareResponses(a, b, c)
   if (!diffs.length) return { diffs }
-  // Every header but the two that follow the bytes of the body.
+  // Every header but the length; of the etag only whether there is one.
   const headersOnly = (r: Captured): Captured => {
-    const { 'content-length': _length, etag: _etag, ...headers } = r.headers
+    const { 'content-length': _length, ...headers } = r.headers
     return { ...r, headers, body: new Uint8Array() }
   }
   const others = compareResponses(headersOnly(a), headersOnly(b), c)
@@ -108,8 +153,7 @@ export function compareKnown(a: Captured, b: Captured, c: ContractCase, since: n
     const random = c.path.startsWith('/auth/openid') && others.every((d) => d.path === 'location') && noState(a) === noState(b)
     return random ? { diffs: [], reason: 'a random state in the address of the OpenID provider' } : { diffs }
   }
-  const known = KNOWN.find((k) => k.is(c, a, b))
-  if (known) return { diffs: [], reason: known.reason }
+  for (const k of KNOWN) if (await k.is(c, a, b, context.ask)) return { diffs: [], reason: k.reason }
   const first = jsonBody(a) && jsonBody(b) ? diffParsed(jsonBody(a), jsonBody(b), []) : null
   return { diffs: first ? [{ kind: 'body', ...first }] : diffs }
 }

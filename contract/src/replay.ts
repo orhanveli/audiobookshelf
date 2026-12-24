@@ -31,6 +31,8 @@ export function mutatingGroups(): RunGroup[] {
 /** What became of a case: a status below 400 (or a socket case that received every event it waits for) is a success. */
 export interface Outcome {
   ok: boolean
+  /** Tables that changed while it ran, without its `setup`. */
+  wrote: string[]
   what: string
 }
 export type Outcomes = Map<string, Outcome>
@@ -39,29 +41,60 @@ export type Outcomes = Map<string, Outcome>
 const WAIT_MS = 15_000
 const impatient = (c: SocketCase): SocketCase => ({ ...c, steps: c.steps.map((s) => ('waitFor' in s ? { ...s, timeoutMs: Math.min(s.timeoutMs ?? 5000, WAIT_MS) } : s)) })
 
+/** The new server's database while it runs: another writer may hold it for a moment. */
+function openLive(dirs: Pick<ServerDirs, 'configDir'>) {
+  const db = new Database(path.join(dirs.configDir, 'absdatabase.sqlite'), { readonly: true })
+  db.run('PRAGMA busy_timeout = 5000')
+  return db
+}
+
+/** A hash of all rows per table, without the time of a user's last request. */
+function fingerprint(server: ServerHandle): Map<string, unknown> {
+  const db = openLive(server)
+  try {
+    const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()
+    return new Map(tables.map(({ name }) => {
+      const rows = db.query<Record<string, unknown>, []>(`SELECT * FROM "${name}"`).all()
+      return [name, Bun.hash(JSON.stringify(name === 'users' ? rows.map((r) => ({ ...r, lastSeen: 0, updatedAt: 0 })) : rows))]
+    }))
+  } finally {
+    db.close()
+  }
+}
+
+/** Its `setup` only changes settings: sent twice, it writes once. */
+const patchesOnly = (c: SocketCase) => (c.setup ?? []).every((r) => r.method === 'PATCH')
+
 async function replayGroup(server: ServerHandle, group: RunGroup, stubOrigin: string, outcomes: Outcomes) {
   const tokens = await loginActors(server, group.actors)
   for (const c of group.cases) {
+    let before = fingerprint(server)
+    const wrote = () => [...fingerprint(server)].flatMap(([table, hash]) => (before.get(table) === hash ? [] : [table]))
     try {
       if (isSocketCase(c)) {
+        if (c.setup && patchesOnly(c)) {
+          await runSetup(server, tokens, c.name, c.setup, stubOrigin)
+          before = fingerprint(server)
+        }
         await runSocketCase(server, tokens, impatient(c), stubOrigin, true)
-        outcomes.set(c.name, { ok: true, what: 'socket' })
+        outcomes.set(c.name, { ok: true, wrote: wrote(), what: 'socket' })
         continue
       }
       const setup = c.setup ? await runSetup(server, tokens, c.name, c.setup, stubOrigin) : []
+      if (c.setup) before = fingerprint(server)
       for (let i = 1; i < (c.repeat ?? 1); i++) await capture(server, tokens, c, stubOrigin, setup)
       const res = await capture(server, tokens, c, stubOrigin, setup)
-      outcomes.set(c.name, { ok: res.status < 400, what: String(res.status) })
+      outcomes.set(c.name, { ok: res.status < 400, wrote: wrote(), what: String(res.status) })
       if (res.status < 400) saveCaptures(tokens, c, res)
     } catch (err) {
-      outcomes.set(c.name, { ok: false, what: String((err as Error).message ?? err) })
+      outcomes.set(c.name, { ok: false, wrote: [], what: String((err as Error).message ?? err) })
     }
   }
 }
 
 /** Who may do what: the part of the database every other case depends on. */
 function readAccess(dirs: Pick<ServerDirs, 'configDir'>) {
-  const db = new Database(path.join(dirs.configDir, 'absdatabase.sqlite'), { readonly: true })
+  const db = openLive(dirs)
   try {
     const settings = JSON.parse(db.query<{ value: string }, []>("SELECT value FROM settings WHERE key = 'server-settings'").get()!.value)
     return {

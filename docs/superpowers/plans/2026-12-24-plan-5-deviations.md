@@ -47,7 +47,7 @@ records, including differences nobody can see, are in `server/porting/*.md`.
 - An imported podcast marked as explicit is stored as explicit, so users without that permission no longer see it.
 - A book can become explicit from its audio tags when it is scanned, and is then hidden from users without that permission.
 - Still as before: the filter menus and some statistics show the names of authors, genres, tags and series of hidden books.
-- Still as before: every signed-in user can see the tasks of the server. The task of a podcast download shows the title of the episode, and a podcast list import (OPML) shows the titles of podcasts, also of podcasts hidden from that user.
+- Still as before: every signed-in user can see the tasks of the server. The task of an encode or embed shows the title of the book, a podcast download shows the title of the episode, and a podcast list import (OPML) shows the titles of podcasts it could not add. This includes books and podcasts hidden from that user.
 - Still as before: a live connection opened with an API key stays open when that key is deactivated or deleted. It is closed when the user is.
 
 ## Signing in
@@ -62,7 +62,7 @@ records, including differences nobody can see, are in `server/porting/*.md`.
 
 - A book marked as unfinished together with a position keeps that position. Before, it started at 0.
 - "Finished at 100 percent" now works, and an item is finished from exactly the percentage you set.
-- A wrong book length sent by an app no longer replaces the right one.
+- A wrong book length that an app sends while it syncs a listening session no longer replaces the right one.
 - Books listened to offline are synced correctly the first time. Before, some sessions could be skipped.
 - The percentage follows when an app sends only the position.
 - The length of a book no longer counts tracks you switched off.
@@ -98,7 +98,8 @@ records, including differences nobody can see, are in `server/porting/*.md`.
 
 ## Schedules
 
-- Please check your own schedules: "every 2 hours from 1 to 23" now runs at 1, 3, 5 and so on, as the preview shows. Before, it ran at 2, 4, 6. The same holds for steps in minutes, and for "every 2 days" or "every 3 months", which now count from 1.
+- Please check your own schedules: "every 2 hours from 1 to 23" now runs at 1, 3, 5 and so on, as the preview shows. Before, it ran at 2, 4, 6. The same holds for a step inside a range of minutes, such as every 5 minutes from 8 to 23, and for "every 2 days" or "every 3 months", which now count from 1. "Every 15 minutes" or "every 2 hours" without a range does not move.
+- Lists with a step also move: in `1-5/2,8` the step now counts for its own part only, so it runs at 1, 3, 5 and 8. Before, it ran at 1, 2, 3, 4, 5 and 8.
 - Week-day ranges that end on Sunday, such as Friday to Sunday, now run on exactly those days. Before, they ran on others.
 - A schedule that is not valid is refused when you save it. Before, it could keep the server from starting.
 - Podcasts no longer silently stop being checked after the last podcast of a schedule was removed.

@@ -12,7 +12,7 @@ import { cases } from '../cases/index'
 import { FIXTURE_USERS } from '../fixtures/users'
 import { socketCases } from '../sockets/index'
 import { startStubServer } from '../stubs/index'
-import { compareKnown } from './known'
+import { compareKnown, type Context } from './known'
 import { freshOutcomes, mutatingGroups, replay, type Outcomes } from './replay'
 import { capture, loginActors, runGroups, runSetup, runSocketPair, type RunGroup } from './run'
 import { copyFixture, copyMedia, createRun, rewriteBuildRoots, type ServerDirs, type ServerHandle } from './servers'
@@ -163,17 +163,22 @@ async function stopServer(server: ServerHandle) {
 const REALLY_WRITE = ['tools: embed a hidden item (403)', 'tools: encode a hidden item (403)', 'tools: batch embed with a hidden item (403)']
 const READS = [...cases, ...socketCases].filter((c) => !c.mutates && !REALLY_WRITE.includes(c.name) && (isSocketCase(c) || ['GET', 'HEAD', 'OPTIONS'].includes(c.method) || c.env || c.setup))
 
+/** Legacy exits when it sorts a tag that is not text, in its own databases too (admin.md, P2-R26): it cannot be asked for the tags then. */
+const stopsLegacy = (c: AnyCase, used: Dump) => !isSocketCase(c) && c.path === '/api/tags' && [...used.books!.values(), ...used.podcasts!.values()].some((r) => (JSON.parse(String(r.tags ?? '[]')) as unknown[] | null)?.some((t) => typeof t !== 'string'))
+
 /**
  * The cases that read, on two servers with a copy each. Not the refused writes among the cases that change nothing: on data that is no
  * longer the fixture's, some of them do write. Those with their own `env` or `setup` all run, on one more server start per environment.
  * Answers the cases whose setup both servers refuse in the same way, because another case took its rows away.
  */
-async function compareReads(what: string, reads: AnyCase[], from: Data, stubOrigin: string): Promise<AnyCase[]> {
-  const impossible: AnyCase[] = []
+async function compareReads(what: string, reads: AnyCase[], from: Data, used: Dump, stubOrigin: string): Promise<AnyCase[]> {
+  const impossible = reads.filter((c) => stopsLegacy(c, used))
+  if (impossible.length) console.log(`     ${what}: ${impossible.length} reads of the tags left out: one is not text, and legacy exits when it sorts it`)
   const since = Date.now()
+  const ids = new Set(Object.values(used).flatMap((rows) => [...rows.values()].flatMap((r) => JSON.stringify(r).match(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g) ?? [])))
   const failed: string[] = []
   const explained = new Map<string, number>()
-  for (const [env, groups] of Map.groupBy(runGroups(reads), (g: RunGroup) => JSON.stringify(g.env ?? {}))) {
+  for (const [env, groups] of Map.groupBy(runGroups(reads.filter((c) => !impossible.includes(c))), (g: RunGroup) => JSON.stringify(g.env ?? {}))) {
     const [legacy, next] = await Promise.all((['legacy', 'next'] as const).map((name) => {
       const copy = copyData(from, `${path.basename(from.dir)}-${name}-${++copies}`)
       return run.start(name, copy.dir, copy.dirs, { RATE_LIMIT_AUTH_MAX: '0', ...JSON.parse(env) })
@@ -194,7 +199,11 @@ async function compareReads(what: string, reads: AnyCase[], from: Data, stubOrig
         if (la.status === 'rejected') throw la.reason
         if (nb.status === 'rejected') throw nb.reason
         const [a, b] = await Promise.all([capture(legacy, lt, c, stubOrigin, la.value), capture(next, nt, c, stubOrigin, nb.value)])
-        const { diffs, reason } = compareKnown(a, b, c, since)
+        const ask: Context['ask'] = async (name, url) => {
+          const r = await capture(name === 'legacy' ? legacy : next, name === 'legacy' ? lt : nt, { ...c, path: url }, stubOrigin)
+          return r.status < 400 ? JSON.parse(new TextDecoder().decode(r.body)) : undefined
+        }
+        const { diffs, reason } = await compareKnown(a, b, c, { since, ids, ask })
         if (reason) explained.set(reason, (explained.get(reason) ?? 0) + 1)
         if (diffs.length) failed.push(`  ${c.name}: ${diffs.map((d) => `${d.kind} ${d.path ?? ''} ${JSON.stringify(d.legacy)?.slice(0, 200)} / ${JSON.stringify(d.next)?.slice(0, 200)}`).join('; ')}`)
       } catch (err) {
@@ -232,17 +241,23 @@ function checkWritten(what: string, dump: Dump, name: ServerHandle['name'], curr
   check(Object.values(found).every(Boolean), `${what}: the progress, playlist and setting ${name} wrote are there`, found)
 }
 
+/** What a server may change in a progress row for `write`'s request. Not the e-book's place, for one. */
+const WRITTEN_PROGRESS = ['currentTime', 'duration', 'extraData', 'isFinished', 'finishedAt', 'hideFromContinueListening', 'updatedAt']
+
 /** What `write` changes on purpose: root's progress row of that book when there is one, and the setting. */
 const written = (dump: Dump) => (c: RowChange) => {
   const root = [...dump.users!.values()].find((u) => u.username === FIXTURE_USERS.root!.username)!
   const progress = c.table === 'mediaProgresses' ? dump.mediaProgresses!.get(c.key) : undefined
-  return (!!c.column && !!progress && progress.userId === root.id && progress.mediaItemId === bookOf(dump).mediaId) || settingsDifferOnlyIn(c, ['version', SETTING, ...defaultText(c)])
+  return (WRITTEN_PROGRESS.includes(c.column ?? '') && !!progress && progress.userId === root.id && progress.mediaItemId === bookOf(dump).mediaId) || settingsDifferOnlyIn(c, ['version', SETTING, ...defaultText(c)])
 }
 
 /** Cases that answer 5xx when another case has taken their rows away, as legacy does then. */
 const ERRORS_WITHOUT_ITS_ROWS: Record<string, string> = {
   'sessions: local, new podcast episode session': 'the episode is gone: the answer of the case "sessions: local, podcast without that episode (500)"'
 }
+
+/** Cases a fresh server refuses, by design (the suite compares each answer with legacy's). A case that joins them no longer writes what legacy must read. */
+const REFUSED = (await Bun.file(path.join(import.meta.dir, 'refused.txt')).text()).trim().split('\n')
 
 /** Runs the groups on a new copy of the fixture and makes a backup there. */
 async function useDatabase(n: number, groups: RunGroup[], stubOrigin: string) {
@@ -256,37 +271,99 @@ async function useDatabase(n: number, groups: RunGroup[], stubOrigin: string) {
 }
 
 /** Legacy opens the database and writes, the new server opens it again, legacy restores the new server's backup. */
-async function goBack(n: number, { dir, dirs }: Data, backupId: string, fixture: Dump, used: Dump) {
-  checkVersions(`db ${n}, after the new server`, used, '2.39.0', '2.39.0')
-  for (const table of FIXTURE_ROWS) check([...fixture[table]!.keys()].every((id) => used[table]!.has(id)), `db ${n}: the cases left every fixture row of ${table}`)
+async function goBack(db: string, { dir, dirs }: Data, backupId: string, fixture: Dump, used: Dump) {
+  checkVersions(`${db}, after the new server`, used, '2.39.0', '2.39.0')
+  for (const table of FIXTURE_ROWS) check([...fixture[table]!.keys()].every((id) => used[table]!.has(id)), `${db}: the cases left every fixture row of ${table}`)
 
   let legacy = await run.start('legacy', dir, dirs)
   await write(legacy, used, 41)
   await stopServer(legacy)
-  const back = dumpOf(dirs, `db ${n}, after legacy`)
-  checkRows(`db ${n}, legacy on the new server's database`, used, back, written(used))
-  checkVersions(`db ${n}, after legacy`, back, '2.38.0', '2.39.0')
-  checkWritten(`db ${n}, after legacy`, back, 'legacy', 41)
+  const back = dumpOf(dirs, `${db}, after legacy`)
+  checkRows(`${db}, legacy on the new server's database`, used, back, written(used))
+  checkVersions(`${db}, after legacy`, back, '2.38.0', '2.39.0')
+  checkWritten(`${db}, after legacy`, back, 'legacy', 41)
 
   await stopServer(await run.start('next', dir, dirs))
-  const again = dumpOf(dirs, `db ${n}, the new server again`)
-  checkRows(`db ${n}, the new server on legacy's database`, back, again)
-  checkVersions(`db ${n}, the new server again`, again, '2.39.0', '2.39.0')
-  checkWritten(`db ${n}, the new server again`, again, 'legacy', 41)
+  const again = dumpOf(dirs, `${db}, the new server again`)
+  checkRows(`${db}, the new server on legacy's database`, back, again)
+  checkVersions(`${db}, the new server again`, again, '2.39.0', '2.39.0')
+  checkWritten(`${db}, the new server again`, again, 'legacy', 41)
 
   legacy = await run.start('legacy', dir, dirs)
   const { root } = await loginActors(legacy, new Set(['root']))
   await api(legacy, root!, 'GET', `/api/backups/${backupId}/apply`)
   await stopServer(legacy)
-  const restored = dumpOf(dirs, `db ${n}, legacy after the restore`)
-  checkRows(`db ${n}, legacy restores the new server's backup`, used, restored)
-  check([...restored.playlists!.values()].every((p) => p.name !== 'Rollback legacy 41'), `db ${n}: the restore took back what was written after the backup`)
-  checkVersions(`db ${n}, legacy after the restore`, restored, '2.38.0', '2.39.0')
+  const restored = dumpOf(dirs, `${db}, legacy after the restore`)
+  checkRows(`${db}, legacy restores the new server's backup`, used, restored)
+  check([...restored.playlists!.values()].every((p) => p.name !== 'Rollback legacy 41'), `${db}: the restore took back what was written after the backup`)
+  checkVersions(`${db}, legacy after the restore`, restored, '2.38.0', '2.39.0')
+}
+
+const OIDC = {
+  authActiveAuthMethods: ['local', 'openid'],
+  authOpenIDIssuerURL: 'http://127.0.0.1:1/issuer',
+  authOpenIDAuthorizationURL: 'http://127.0.0.1:1/authorize',
+  authOpenIDTokenURL: 'http://127.0.0.1:1/token',
+  authOpenIDUserInfoURL: 'http://127.0.0.1:1/userinfo',
+  authOpenIDJwksURL: 'http://127.0.0.1:1/jwks',
+  authOpenIDLogoutURL: 'http://127.0.0.1:1/logout',
+  authOpenIDClientID: 'rollback-client',
+  authOpenIDClientSecret: 'rollback-secret',
+  authOpenIDTokenSigningAlgorithm: 'RS512',
+  authOpenIDButtonText: 'Our login',
+  authOpenIDAutoLaunch: true,
+  authOpenIDAutoRegister: true,
+  authOpenIDMatchExistingBy: 'email',
+  authOpenIDMobileRedirectURIs: ['com.example.app:/oauth'],
+  authOpenIDGroupClaim: 'groups',
+  authOpenIDAdvancedPermsClaim: 'abs',
+  authOpenIDSubfolderForRedirectURLs: ''
+}
+
+/** Who may do what, saved by the new server and not put back (`replay` does that after each group): legacy must read it, and mean the same by it. */
+async function accessDatabase() {
+  const data = newData('access')
+  const fixture = dumpOf(data.dirs, 'access: fixture')
+  const idOf = (name: string) => [...fixture.users!.values()].find((u) => u.username === name)!.id as string
+  const [library] = fixture.libraries!.keys()
+  const [key] = fixture.apiKeys!.keys()
+  const next = await run.start('next', data.dir, data.dirs)
+  const { root } = await loginActors(next, new Set(['root']))
+  await api(next, root!, 'PATCH', '/api/auth-settings', OIDC)
+  await api(next, root!, 'PATCH', `/api/users/${idOf('user')}`, { permissions: { download: false, update: true, delete: false, upload: true, createEreader: true, accessAllLibraries: false, accessAllTags: false, accessExplicitContent: false, selectedTagsNotAccessible: true, librariesAccessible: [library], itemTagsSelected: ['hidden'] } })
+  await api(next, root!, 'PATCH', `/api/users/${idOf('guest')}`, { type: 'admin' })
+  await api(next, root!, 'PATCH', `/api/users/${idOf('restricted')}`, { isActive: false })
+  await api(next, root!, 'PATCH', `/api/api-keys/${key}`, { isActive: false })
+  const { backups } = await api(next, root!, 'POST', '/api/backups')
+  await stopServer(next)
+  const used = dumpOf(data.dirs, 'access, after the new server')
+  const settings = JSON.parse(String(used.settings!.get('server-settings')!.value))
+  const unsaved = Object.entries(OIDC).filter(([k, v]) => JSON.stringify(settings[k]) !== JSON.stringify(v)).map(([k]) => k)
+  check(!unsaved.length, 'access: the new server saved every OpenID setting', unsaved)
+  const [user, guest, restricted] = ['user', 'guest', 'restricted'].map((n) => used.users!.get(idOf(n))!)
+  check(!JSON.parse(String(user!.permissions)).download && guest!.type === 'admin' && !restricted!.isActive && !used.apiKeys!.get(key!)!.isActive, 'access: the new server saved the permissions, the type and the inactive user and key')
+
+  const seen = await Promise.all((['legacy', 'next'] as const).map(async (name) => {
+    const copy = copyData(data, `access-${name}`)
+    const server = await run.start(name, copy.dir, copy.dirs)
+    const { apikey } = await loginActors(server, new Set(['apikey']))
+    const logins = await Promise.all(Object.values(FIXTURE_USERS).map(async (login) => {
+      const res = await fetch(`${server.baseUrl}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(login) })
+      const u = res.ok ? ((await res.json()) as any).user : undefined
+      return [login.username, res.status, u?.type, u?.permissions, u?.librariesAccessible, u?.itemTagsSelected]
+    }))
+    const withKey = await fetch(`${server.baseUrl}/api/me`, { headers: { authorization: `Bearer ${apikey}` } })
+    const status = (await (await fetch(`${server.baseUrl}/status`)).json()) as any
+    await stopServer(server)
+    return JSON.stringify([logins, withKey.status, status.authMethods, status.authFormData], null, 1)
+  }))
+  check(seen[0] === seen[1], 'access: legacy lets the same users and keys in, with the same rights and sign-in methods', seen.join('\n/\n'))
+  await goBack('access', data, backups.at(-1).id, fixture, used)
 }
 
 /**
- * Every mutating case, in as few databases as they fit in. A case that is refused beside the others but succeeds on a fresh server has not
- * written what legacy must be able to read: its group runs again on the next database, until every such case has succeeded in one.
+ * Every mutating case, in as few databases as they fit in. A case that is refused beside the others, or writes nothing there, but writes on a
+ * fresh server, has not written what legacy must be able to read: its group runs again on the next database, until every such case did in one.
  */
 async function usedDatabases() {
   console.log('\n== Databases the new server has used')
@@ -295,46 +372,57 @@ async function usedDatabases() {
     const fixture = dumpOf(newData('fixture').dirs, 'fixture')
     const fresh: Outcomes = new Map()
     let groups = mutatingGroups()
-    let reads: AnyCase[] = READS
-    let checks: Promise<unknown> = Promise.resolve()
+    // The read-only cases no database could answer yet.
+    let unread: AnyCase[] = READS
+    // Two databases are looked at at a time, beside the next one's cases.
+    const checks: Promise<unknown>[] = [Promise.resolve(), Promise.resolve()]
     for (let n = 1; groups.length; n++) {
       const { data, outcomes, backupId } = await useDatabase(n, groups, stub.origin)
       const used = dumpOf(data.dirs, `db ${n}, after the new server`)
       const inThis = groups.flatMap((g) => g.cases)
-      const refused = (g: RunGroup) => g.cases.some((c) => !outcomes.get(c.name)!.ok)
-      const unknown = groups.filter((g) => refused(g) && g.cases.some((c) => !fresh.has(c.name)))
-      const [answers] = await Promise.all([freshOutcomes(unknown, stub.origin), checks])
-      for (const [name, outcome] of answers) fresh.set(name, outcome)
-      const lost = inThis.filter((c) => !outcomes.get(c.name)!.ok && fresh.get(c.name)!.ok)
+      const idle = (c: AnyCase) => !outcomes.get(c.name)!.ok || !outcomes.get(c.name)!.wrote.length
+      const unknown = groups.filter((g) => g.cases.some((c) => idle(c) && !fresh.has(c.name)))
+      for (const [name, outcome] of await freshOutcomes(unknown, stub.origin)) fresh.set(name, outcome)
+      const lost = inThis.filter((c) => idle(c) && fresh.get(c.name)!.ok && (!outcomes.get(c.name)!.ok || fresh.get(c.name)!.wrote.length))
       console.log(`     db ${n}: ${inThis.length} cases ran, ${inThis.filter((c) => outcomes.get(c.name)!.ok).length} succeeded, ${lost.length} go to the next database`)
-      for (const c of lost) console.log(`       ${c.name}: ${outcomes.get(c.name)!.what.slice(0, 200)}`)
+      for (const c of lost) console.log(`       ${c.name}: ${outcomes.get(c.name)!.ok ? `wrote nothing (fresh: ${fresh.get(c.name)!.wrote})` : outcomes.get(c.name)!.what.slice(0, 200)}`)
       const crashed = inThis.filter((c) => !(c.name in ERRORS_WITHOUT_ITS_ROWS) && /^5/.test(outcomes.get(c.name)!.what) && !/^5/.test(fresh.get(c.name)!.what))
       check(!crashed.length, `db ${n}: no case answers 5xx that does not on a fresh server`, crashed.map((c) => c.name))
       if (n === 1) {
         const broken = [...fresh].filter(([, o]) => !o.ok && !/^\d+$/.test(o.what))
         check(!broken.length, 'every case can be sent to a fresh server', broken)
+        const refused = [...fresh].filter(([, o]) => !o.ok).map(([name]) => name)
+        const [more, fewer] = [refused.filter((name) => !REFUSED.includes(name)), REFUSED.filter((name) => !refused.includes(name))]
+        check(!more.length && !fewer.length, `a fresh server refuses the ${REFUSED.length} cases of refused.txt and no other`, { more, fewer })
         const errors = [...fresh].filter(([, o]) => /^5/.test(o.what))
         console.log(`     ${errors.length} answer 5xx on a fresh server too, as legacy does: ${errors.map(([name]) => name).join('; ')}`)
         const changed = new Set(lostOrChanged(fixture, used).map((c) => c.table))
         const untouched = Object.keys(fixture).filter((t) => t !== 'migrationsMeta' && used[t]!.size === fixture[t]!.size && !changed.has(t))
         check(!untouched.length, 'the cases changed every table', untouched)
       }
-      // Beside the next database's cases.
-      checks = (async () => {
-        if (reads.length) reads = await compareReads(`db ${n}`, reads, data, stub.origin)
-        await goBack(n, data, backupId, fixture, used)
-      })()
-      checks.catch(() => {}) // awaited below; without this a failure meanwhile would end the process
+      const turn = n % checks.length
+      checks[turn] = checks[turn]!.then(async () => {
+        let refused = await compareReads(`db ${n}`, READS, data, used, stub.origin)
+        unread = unread.filter((c) => refused.includes(c))
+        // Refused only because another read's setup came first? Then a new copy of the same data lets at least one more in.
+        for (let again = unread.filter((c) => !stopsLegacy(c, used)); again.length; again = refused) {
+          refused = await compareReads(`db ${n}, on another copy`, again, data, used, stub.origin)
+          unread = unread.filter((c) => !again.includes(c) || refused.includes(c))
+          if (refused.length === again.length) break
+        }
+        await goBack(`db ${n}`, data, backupId, fixture, used)
+      })
+      checks[turn]!.catch(() => {}) // awaited below; without this a failure meanwhile would end the process
       const next = groups.filter((g) => g.cases.some((c) => lost.includes(c)))
       // The first group of a database meets fresh data, so at least that one must succeed.
       if (next.length === groups.length) {
-        check(false, 'every case that succeeds on a fresh server succeeds in one of the databases', lost.map((c) => c.name))
+        check(false, 'every case that writes on a fresh server does in one of the databases', lost.map((c) => c.name))
         break
       }
       groups = next
     }
-    await checks
-    check(!reads.length, 'every read-only case could be compared on one of the databases', reads.map((c) => c.name))
+    await Promise.all(checks)
+    check(!unread.length, 'every read-only case could be compared on one of the databases', unread.map((c) => c.name))
   } finally {
     await stub.stop()
   }
@@ -369,7 +457,7 @@ async function main(): Promise<number> {
   run = createRun('rollback')
   try {
     // Side by side: they share nothing but the images.
-    const parts = await Promise.allSettled([usedDatabases(), killedInWalMode()])
+    const parts = await Promise.allSettled([usedDatabases(), killedInWalMode().then(accessDatabase)])
     for (const p of parts) if (p.status === 'rejected') check(false, 'the check ran to its end', String(p.reason?.stack ?? p.reason))
   } finally {
     await run.stop()

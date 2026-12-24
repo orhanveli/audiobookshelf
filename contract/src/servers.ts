@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -216,7 +216,7 @@ function dismiss(watchdog: Running['watchdog']) {
 /** Longer than the new server's own limit for a stop (10 s). */
 const STOP_MS = 12_000
 
-/** False when the server had already ended, or did not stop in time and was killed. */
+/** False when the server had already ended, was killed, or did not end its stop well: the new server cuts a stuck stop off after 10 s and exits with 1. */
 async function stopRunning(running: Running): Promise<boolean> {
   if (running.child.exitCode !== null) return false
   // Legacy only shuts down gracefully on SIGINT; the new server must too. `docker run` passes it on to the container.
@@ -229,7 +229,7 @@ async function stopRunning(running: Running): Promise<boolean> {
   clearTimeout(killer)
   if (running.killed) running.watchdog?.stdin.end()
   else dismiss(running.watchdog)
-  return !running.killed
+  return !running.killed && running.child.exitCode === 0
 }
 
 type OwnOpts = Pick<StartOpts, 'clientDist' | 'preload' | 'port'>
@@ -294,6 +294,7 @@ export function createRun(area: string) {
     const env = imageOf('legacy') || imageOf('next') ? { SOURCE: 'docker', TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, ...overrides } : overrides
     const container = image && `abs-p5-contract-${crypto.randomUUID()}`
     const cmd = container ? containerArgs(image, { name: container, tmpRoot, env }) : name === 'legacy' ? ['node', LEGACY_ENTRY] : ['bun', ...(own.preload ? ['--preload', own.preload] : []), NEXT_ENTRY]
+    writeFileSync(logFile, '') // the child's output does not shorten the log of an earlier start
     const child = Bun.spawn(cmd, { cwd: dir, env: container ? process.env : serverEnv(process.env, env), stdout: Bun.file(logFile), stderr: Bun.file(logFile) })
     const running: Running = { child, container, watchdog: container ? startWatchdog(container) : undefined }
     all.push(running)

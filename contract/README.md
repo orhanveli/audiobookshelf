@@ -102,16 +102,27 @@ CONTRACT_NEXT_IMAGE=abs-next CONTRACT_LEGACY_IMAGE=abs-legacy bun contract/src/r
 - On macOS the host network must reach the Mac's loopback both ways. OrbStack does.
 
 ## Rollback check
-`bun contract/src/rollback.ts` exits 0 when it is safe to go back to legacy 2.38.0 after the new server has used a database. It takes about 3 minutes and uses the same two variables; use the released image for legacy (`ghcr.io/orhanveli/audiobookshelf:2.38.0`, pull it first).
+`bun contract/src/rollback.ts` exits 0 when it is safe to go back to legacy 2.38.0 after the new server has used a database. It takes about 4 to 5 minutes and uses the same two variables; use the released image for legacy (`ghcr.io/orhanveli/audiobookshelf:2.38.0`, pull it first).
 
-1. The new server gets every mutating case (`src/replay.ts`), except those that delete a library, item, user or API key of the fixture, or the only folder of its book library. All run on one database; after each group the logins, permissions, sign-in methods and API key are put back. A case that is refused there but succeeds on a fresh server has written nothing: its group runs again on the next copy of the fixture, until each such case has succeeded in one database (10 databases today, most of them because a book can be shared only once). The run prints these cases with their errors, and fails when one succeeds nowhere, or answers 5xx where a fresh server does not.
-2. Legacy answers the read-only cases like the new server, on two copies of the first database: every GET, HEAD, OPTIONS and socket case, and those with their own `env` or `setup`. A case whose `setup` both servers refuse, because its rows are gone, runs on the next database. `KNOWN` in `src/known.ts` lists the accepted differences with their reasons; the run prints how often each occurred, and anything else in such an answer still fails.
+1. The new server gets every mutating case (`src/replay.ts`), except those that delete a library, item, user or API key of the fixture, or the only folder of its book library. They run on one database; after each group the logins, permissions, sign-in methods and API key are put back, because every other case needs them (step 4 checks changes of those). A case that is refused there, or answers 2xx but writes nothing, while it writes on a fresh server, runs again with its group on the next copy of the fixture, until each such case has written in one database (10 today, most of them because a book can be shared only once). The run prints these cases and fails when one writes nowhere, answers 5xx where a fresh server does not, or when a fresh server refuses another set of cases than `src/refused.txt`.
+2. On copies of each of these databases, legacy answers the read-only cases like the new server: every GET, HEAD, OPTIONS and socket case, and those with their own `env` or `setup`. `KNOWN` in `src/known.ts` lists the accepted differences with their reasons; the run prints how often each occurred.
 3. On each database: legacy opens it and writes progress, a playlist and a setting; the new server opens it again; legacy restores the backup the new server made.
-4. With the journal in WAL mode, legacy is killed after its writes and the new server opens the data with the unmerged `-wal` file; then the other way round.
+4. On one more database the new server saves a full OpenID configuration, a limited user, another type, an inactive user and an inactive key. Nothing is put back: both servers must let the same logins and keys in, with the same rights and sign-in methods, and step 3 follows.
+5. With the journal in WAL mode, legacy is killed after its writes and the new server opens the data with the unmerged `-wal` file; then the other way round.
 
-After every step a full dump of all tables is compared with the one before: no row may be gone or changed, except what `OWN_WRITES` lists. A server that has to be killed at a stop fails the check.
+After every step a full dump of all tables is compared with the one before: no row may be gone or changed, except what `OWN_WRITES` lists and what the step writes itself. A server that is killed at a stop, or exits with an error, fails the check.
 
-Not compared in step 2, because on changed data they really write, a moment apart on the two servers: the refused or empty writes among the read-only cases (`POST`, `PATCH`, `DELETE` without `env` or `setup`), and the three `tools: … hidden item (403)` cases (`REALLY_WRITE`). The suite compares all of them on the fixture.
+| Proves | Does not prove |
+|---|---|
+| Each case that writes on a fresh server has written in a database that legacy then opened | That it wrote all it writes on a fresh server: one changed table is enough, and a write that lands after the answer may be counted for the next case |
+| No row or column is lost or changed, both ways and after a restore | That files on disk (covers, audio, caches) are the same: they are not compared |
+| Legacy gives the same answers about this data | The same for writes that are refused or empty on the fixture, and for the `tools: … hidden item (403)` cases: on changed data they write, a moment apart on the two servers |
+| Rows of a sorted list show the same sort values in the same places | The order for sorts whose value the answer does not show (`UNSEEN_SORTS`), and of lists without a sort |
+| Cut pages and searches hold only rows the other server has too | Which of the unordered rows are on the page |
+| Legacy reads tags that are text | `GET /api/tags` with a tag that is not text beside another tag: legacy exits, on its own databases too (`admin.md`), so that read is left out there |
+| The fixture's kinds of data | Real libraries: size, age and hand-edited rows |
+
+The contract suite compares the refused writes, the exact orders and the deletions on the fixture.
 
 ## Case discovery
 `cases/index.ts` loads every `cases/*.ts` (not `index.ts`, not `pending/`) in file-name order; each file exports `cases: ContractCase[]`. Adding a case file registers it, there is no list to edit. `cases/pending/` is never loaded: it holds the cases of intended deviations, which differ from legacy on purpose (rows in `server/porting/*.md`).
