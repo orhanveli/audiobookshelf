@@ -43,6 +43,8 @@ What a user of the legacy server (2.38) notices after the switch, from the scann
 - A podcast schedule no longer stops for good after its last podcast was removed during a check (#5090).
 - OPML import keeps the explicit flag, and a podcast without a usable title is refused instead of getting the library folder as its own.
 - Users no longer get events or queue entries of podcasts they may not open.
+- A library scan during a download no longer adds the half file, or the same episode twice.
+- Deleting a podcast ends its queued downloads. Before, its folder came back.
 
 ## Audio tools and streaming
 
@@ -51,12 +53,14 @@ What a user of the legacy server (2.38) notices after the switch, from the scann
 - An encode killed for lack of memory ends as failed instead of running for ever in the list. A stream then ends with an error instead of waiting.
 - Files with more than 255 chapters show all of them in players such as VLC (#4505). A player that reads only the older chapter list shows none.
 - `codec`, `bitrate` and `channels` of an encode accept only plain values.
+- A scan during an embed no longer adds the temporary file as a track. Temporary files now start with a dot.
 
 ## Backups, notifications and mail
 
 - An uploaded backup that is broken no longer destroys a good one of the same name.
 - A failed restore leaves your data as it was. When the database was restored but a part, such as an image, was not, the message says which.
-- A restore is refused while a scan, download, encode or embed runs.
+- A restore is refused while a scan, download, encode, embed or quick match runs.
+- A restore keeps the original audio files that an encode or embed left in the item cache. Before, it deleted them.
 - Schedules, watched folders, shares and the OpenID settings follow the restored data without a restart.
 - If the backup folder named in the backup cannot be used on this machine, the current one stays.
 
@@ -93,6 +97,8 @@ What a user of the legacy server (2.38) notices after the switch, from the scann
 - Downloads work on networks with a broken or missing IPv6 (#5827, #5431) and with NAT64 (#5288). A host name with a private address among its addresses is refused.
 - Covers and files with a `%` in their path work behind nginx with `USE_X_ACCEL` (#5420, #5258).
 - Mobile redirect addresses of the form `com.example.app:/path` are accepted (#5717). Addresses such as `javascript:` or `file:` are refused. A stored list that holds one keeps working but cannot be saved again.
+- When an admin changes, deactivates or deletes a user, open apps and browser tabs of that user follow at once: a deactivated or deleted user is disconnected.
+- Live updates about authors, series, items and libraries go only to users who may open the library.
 - The address of an RSS feed is shown only to users who may open everything in it.
 - An admin with limited access can no longer scan or match items they may not see (#5423).
 - An uploaded file, a feed or a single request can no longer stop the server in the many ways listed in the porting files: crafted epub, zip, audio and metadata files, folder names, and bad feed addresses.

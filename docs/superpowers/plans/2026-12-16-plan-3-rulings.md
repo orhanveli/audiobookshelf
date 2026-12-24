@@ -22,6 +22,8 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 - One writer per worktree. Two workers in one tree led to an amended pushed commit. Cost if wrong: more worktrees.
 - Lost events in the first milliseconds after `fs.watch` are handled in the tests, not in `lib/watcher`: only macOS loses them, and Linux is the only target. Cost if wrong: a file added within milliseconds of the start waits for the next scan.
 - While no local Linux container is available, the GitHub run is the Linux check. Cost if wrong: one more CI round.
+- A changed, deactivated or deleted user reaches the open sockets at once (`usersChanged`), also after a restore; the sockets of an inactive or deleted user are closed. Cost if wrong: one call. A socket opened with an API key that is deactivated later stays open, as in legacy.
+- Author, series, item and library events go only to users of that library. Tag and explicit limits are not looked at there. Cost if wrong: one filter.
 
 ## Scanner (SC)
 
@@ -78,6 +80,9 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 - Tasks still go to every user, episode and podcast titles included, as legacy. Cost if wrong: a shared filter later.
 - Removing the oldest episode recomputes the item's size, replaces a stale file entry, and treats an unreadable date as none. Cost if wrong: one condition each.
 - OPML import: a failed feed's task shows only the host of its address, and the feed's explicit flag is stored. Cost if wrong: a less precise message, one value.
+- An episode downloads into a dot file beside its target and gets its name and rows while no scan is at the podcast. Nothing is held during the download itself. Cost if wrong: one rename.
+- A new download at the path of an episode whose file is gone takes over that episode, with its id and everyone's progress. Cost if wrong: one condition.
+- A queued download of a deleted podcast fails before it creates the folder. Cost if wrong: one lookup.
 
 ## Media tools (MT)
 
@@ -94,6 +99,8 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 - At shutdown a running file move gets 4 s, then it is cut. Cost if wrong: one incomplete library track, its original is in the item cache.
 - An unfinished `<base>.m4b` left in the item cache by a crash is kept: nothing tells it from a backup. Cost if wrong: disk space.
 - All slots that wait for running work stop at the same time (task C): one after the other their limits add up to 12.8 s of the 10 s allowed, and none that protects data is shortened. Cost if wrong: one list in `background.ts`.
+- Every temporary file in a library folder has a leading dot: scans ignore dot files. When a failing mount leaves the temporary file as the only copy, it stays hidden, and only the log names it. Cost if wrong: one name.
+- `stream_reset` goes only to the listener: `/hls` asks for no login, so the stream id is the key. Cost if wrong: one call.
 
 ## Backups, notifications, mail (BN)
 
@@ -108,6 +115,8 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 - A restore is refused while a task runs or a single item is scanned: the job would write old rows into the restored database. Cost if wrong: the admin waits or restarts.
 - A restored backup folder that cannot be used here is not taken over: restoring on a new machine is the main use, and the next start must work. Cost if wrong: one setting.
 - Only foreign key violations the backup did not already have refuse a restore. A damaged live database gets its own message with the steps to recover; the server does not swap the file itself. Cost if wrong: a file swap is added.
+- A restore empties the image cache only: the item cache can hold the only originals of an encoded book. The admin's own purge still removes everything. Cost if wrong: disk space.
+- A running quick match refuses a restore too. The match of a single author does not count. Cost if wrong: one more counter.
 
 ## Upstream issues and security
 
