@@ -23,7 +23,7 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 - Lost events in the first milliseconds after `fs.watch` are handled in the tests, not in `lib/watcher`: only macOS loses them, and Linux is the only target. Cost if wrong: a file added within milliseconds of the start waits for the next scan.
 - While no local Linux container is available, the GitHub run is the Linux check. Cost if wrong: one more CI round.
 - A changed, deactivated or deleted user reaches the open sockets at once (`usersChanged`), also after a restore; the sockets of an inactive or deleted user are closed. Cost if wrong: one call. A socket opened with an API key that is deactivated later stays open, as in legacy.
-- Author, series, item and library events go only to users of that library. Tag and explicit limits are not looked at there. Cost if wrong: one filter.
+- Author, series, item and library events go only to users of that library. Tag and explicit limits are not looked at for `item_removed`, nor for author, series and library events; `item_added` and `item_updated` respect both. Cost if wrong: one filter.
 
 ## Scanner (SC)
 

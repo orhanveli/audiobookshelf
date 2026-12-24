@@ -97,7 +97,7 @@ What a user of the legacy server (2.38) notices after the switch, from the scann
 - Downloads work on networks with a broken or missing IPv6 (#5827, #5431) and with NAT64 (#5288). A host name with a private address among its addresses is refused.
 - Covers and files with a `%` in their path work behind nginx with `USE_X_ACCEL` (#5420, #5258).
 - Mobile redirect addresses of the form `com.example.app:/path` are accepted (#5717). Addresses such as `javascript:` or `file:` are refused. A stored list that holds one keeps working but cannot be saved again.
-- When an admin changes, deactivates or deletes a user, open apps and browser tabs of that user follow at once: a deactivated or deleted user is disconnected.
+- A user who is deactivated or deleted is disconnected at once. Before, they went on receiving live updates.
 - Live updates about authors, series, items and libraries go only to users who may open the library.
 - The address of an RSS feed is shown only to users who may open everything in it.
 - An admin with limited access can no longer scan or match items they may not see (#5423).

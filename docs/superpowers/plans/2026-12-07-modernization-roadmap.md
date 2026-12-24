@@ -9,7 +9,7 @@ The spec spans several subsystems, so it is delivered as a sequence of plans. Ea
 | 0 | GHCR publishing + legacy `2.38.0` rollback image | `chore/ghcr-publish` → `master` | — | 1 | written |
 | 1 | Backend foundation: layout move, Bun workspace, config, SQLite/Drizzle, contract harness + fixtures, HTTP skeleton, auth, first endpoints, porting guide, CI | `feat/modernize-stack` | — | 1 (sequential) | done (2026-12-08, head 08e0e4ce) |
 | 2 | Backend API areas: every remaining `/api`, `/hls`, `/public`, `/feed`, OIDC route ported to contract parity; shared SSRF-safe `fetch` wrapper and the static/media Range helper come first | sub-branches of `feat/modernize-stack` | 1 | one worker per area (≈6–8) | done (2026-12-15, head b0bb375d) |
-| 3 | Realtime + background: Socket.IO service, scanner, watcher, cron, tasks, podcasts, backups, ffmpeg, email/notifications | sub-branches | 1 (parts of 2) | 3–4 | done (2026-12-24, head 30965a29) |
+| 3 | Realtime + background: Socket.IO service, scanner, watcher, cron, tasks, podcasts, backups, ffmpeg, email/notifications | sub-branches | 1 (parts of 2) | 3–4 | done (2026-12-24, head 15901f2c) |
 | 4 | Frontend: React rewrite of `legacy/client` (Vite SPA, shadcn/ui, TanStack Query/Router, Zustand; same look) | sub-branches | 1 (runs against legacy server; API unchanged) | 3–5 | done (2026-12-15, head 989de143) |
 | 5 | Docker image, full parity sweep, rollback check, cutover | `feat/modernize-stack` → `master` | 2, 3, 4 | 1 | last. At cutover re-check `.github/workflows/ghcr-publish.yml`: its `paths` filter and build context still use the pre-move layout (`client/**`, `server/**`, `index.js`, `tsconfig.server.json`, `Dockerfile`) |
 
