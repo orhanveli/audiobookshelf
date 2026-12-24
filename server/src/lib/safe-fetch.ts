@@ -5,6 +5,7 @@ import net, { BlockList, isIP } from 'node:net'
 import { pipeline, Readable } from 'node:stream'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import type { AppConfig } from '../config'
+import { outgoingSignal } from './outgoing'
 
 /** Legacy's message (ssrf-req-filter@1.1.0): `Call to <address> is blocked.` */
 export class SsrfBlockedError extends Error {
@@ -218,7 +219,7 @@ export async function safeFetch(url: string | URL, init: RequestInit & { timeout
   let body = await bodyBytes(rest.body)
   let headers = rest
 
-  const idle = idleTimeout(timeoutMs, init.signal)
+  const idle = idleTimeout(timeoutMs, outgoingSignal(init.signal))
   const signal = idle.signal
   try {
     for (let redirects = 0; ; redirects++) {

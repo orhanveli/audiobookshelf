@@ -3,6 +3,7 @@ import { startBackground, stopBackground } from './background'
 import { assertCoreServices, buildDeps } from './composition'
 import { loadConfig, type AppConfig } from './config'
 import { LogLevel, logger } from './lib/logger'
+import { abortOutgoing } from './lib/outgoing'
 import { warnWithoutClient } from './routes/client'
 import { listeningMessage, socketAwareFetch, startServer, stopServer } from './serve'
 import { createShutdown, installProcessHandlers, SHUTDOWN_TIMEOUT_MS } from './shutdown'
@@ -25,6 +26,7 @@ async function main() {
     stop: async () => {
       // Background first (watcher and sockets close before HTTP, as legacy `Server.stop`); services never started stop at once.
       if (deps) await stopBackground(deps.background)
+      abortOutgoing()
       if (server) await stopServer(server)
       deps?.shares.close()
       deps?.sqlite.close()
