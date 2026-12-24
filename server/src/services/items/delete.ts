@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { canDelete, checkCanAccessLibraryItem } from '../../auth/item-access'
+import { usersOfLibrary } from '../../auth/library-access'
 import type { AppConfig } from '../../config'
 import type { Db } from '../../db'
 import type { LibraryFileObject } from '../../db/json-types'
@@ -69,7 +70,7 @@ export class ItemDeleteService {
       { behavior: 'immediate' }
     )
 
-    ports.realtime.emitter('item_removed', { id: libraryItemId, libraryId })
+    ports.realtime.emitter('item_removed', { id: libraryItemId, libraryId }, usersOfLibrary(libraryId))
   }
 
   /** `ApiRouter.checkRemoveEmptySeries` (`:419`): series left with no book are deleted, then `series_removed` and their feeds closed. */
@@ -100,7 +101,7 @@ export class ItemDeleteService {
       for (const { id, name, libraryId } of seriesToRemove) {
         logger.info(`[ApiRouter] Series "${name}" is now empty. Removing series`)
         filterData.removeSeriesFromFilterData(libraryId!, id)
-        ports.realtime.emitter('series_removed', { id, libraryId })
+        ports.realtime.emitter('series_removed', { id, libraryId }, usersOfLibrary(libraryId))
       }
       if (seriesToRemove.length) await feeds.closeFeedsForEntityIds(seriesToRemove.map((s) => s.id))
     } catch (error) {
@@ -136,7 +137,7 @@ export class ItemDeleteService {
       )
       for (const { id, name, libraryId } of authorsToRemove) {
         filterData.removeAuthorFromFilterData(libraryId!, id)
-        ports.realtime.emitter('author_removed', { id, libraryId })
+        ports.realtime.emitter('author_removed', { id, libraryId }, usersOfLibrary(libraryId))
         logger.info(`[ApiRouter] Removed author "${name}" with no books`)
       }
     } catch (error) {

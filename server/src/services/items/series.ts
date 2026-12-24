@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { usersOfLibrary } from '../../auth/library-access'
 import type { Db } from '../../db'
 import { mediaProgresses, series as seriesTable, type SeriesRow, type UserRow } from '../../db/schema'
 import type { Plan3Ports } from '../../ports'
@@ -64,7 +65,7 @@ export class SeriesService {
         .set({ ...changes, updatedAt })
         .where(eq(seriesTable.id, series.id))
       Object.assign(series, changes, { updatedAt })
-      this.deps.ports.realtime.emitter('series_updated', seriesToOldJSON(series))
+      this.deps.ports.realtime.emitter('series_updated', seriesToOldJSON(series), usersOfLibrary(series.libraryId))
     }
     return { kind: 'json', body: seriesToOldJSON(series) }
   }

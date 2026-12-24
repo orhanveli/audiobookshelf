@@ -3,6 +3,7 @@ import { Hono, type MiddlewareHandler } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AppEnv } from '../../app'
 import { checkCanAccessLibraryItem } from '../../auth/item-access'
+import { usersOfLibrary } from '../../auth/library-access'
 import { authors, bookAuthors } from '../../db/schema'
 import { requireAuthor } from '../../http/author'
 import { requireLibraryItem } from '../../http/library-item'
@@ -171,7 +172,7 @@ export function metadataRoutes(deps: AppDeps): Hono<AppEnv> {
               .where(eq(authors.id, author.id))
           }
           const numBooks = (await deps.db.select({ n: count() }).from(bookAuthors).where(eq(bookAuthors.authorId, author.id)))[0]!.n
-          deps.ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, numBooks))
+          deps.ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, numBooks), usersOfLibrary(author.libraryId))
         }
         return json(c, { updated: hasUpdates, author: authorToOldJSON(author) })
       })

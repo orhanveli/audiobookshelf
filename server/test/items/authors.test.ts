@@ -1,10 +1,10 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { and, eq } from 'drizzle-orm'
 import { authors, bookAuthors, bookSeries, libraries, series, users } from '../../src/db/schema'
 import { useTempDir } from '../auth/helpers'
-import { recordingPorts } from '../helpers/recording-ports'
+import { recordingPorts, wrongRecipients } from '../helpers/recording-ports'
 import { signedInApp } from './helpers'
 
 useTempDir()
@@ -47,6 +47,7 @@ describe('authors (legacy AuthorController)', () => {
     // AuthorController.update: items_updated (with the new author on the book), then author_removed, then author_updated
     const events = calls.filter((c) => c.method === 'emitter' || c.method === 'libraryItemsEmitter').map((c) => c.args[0])
     expect(events).toEqual(['items_updated', 'author_removed', 'author_updated'])
+    expect(wrongRecipients(calls)).toEqual([])
     const updatedItems = calls.find((c) => c.args[0] === 'items_updated')!.args[1] as Array<{ id: string; media: { authors: Array<{ id: string }> } }>
     expect(updatedItems.map((li) => [li.id, li.media.authors.map((a) => a.id)])).toEqual([[ids.ebook, [two.id]]])
     expect(calls.find((c) => c.args[0] === 'author_removed')!.args[1]).toMatchObject({ id: three.id, name: 'Author Three' })
@@ -60,6 +61,7 @@ describe('authors (legacy AuthorController)', () => {
     expect(await res.json()).toMatchObject({ author: { id: two.id, name: 'New Name' }, updated: true })
     const events = calls.filter((c) => c.method === 'emitter' || c.method === 'libraryItemsEmitter').map((c) => c.args[0])
     expect(events).toEqual(['items_updated', 'author_updated'])
+    expect(wrongRecipients(calls)).toEqual([])
     expect((calls[0]!.args[1] as Array<{ id: string }>).map((li) => li.id)).toEqual([ids.solo])
     expect(calls[1]!.args[1]).toMatchObject({ name: 'New Name', numBooks: 1 })
   })
@@ -139,6 +141,18 @@ describe('authors (legacy AuthorController)', () => {
       expect(await res.text()).toContain('Internal Server Error')
     }
   })
+
+  test('a new and a removed image and a removal tell only the users of the library', async () => {
+    const { request, deps, byName, calls } = await fixture()
+    const two = await byName('Author Two')
+    const path = join(deps.config.metadataPath, 'authors', 'a.jpg')
+    spyOn(deps.areas.items.authors, 'saveAuthorImage').mockResolvedValue({ path })
+    expect((await request('root', `/authors/${two.id}/image`, { ...json({ url: 'https://covers.test/a.jpg' }), method: 'POST' })).status).toBe(200)
+    expect((await request('root', `/authors/${two.id}/image`, { method: 'DELETE' })).status).toBe(200)
+    expect((await request('root', `/authors/${two.id}`, { method: 'DELETE' })).status).toBe(200)
+    expect(calls.filter((c) => c.method === 'emitter').map((c) => c.args[0])).toEqual(['author_updated', 'author_updated', 'author_removed'])
+    expect(wrongRecipients(calls)).toEqual([])
+  })
 })
 
 describe('series (legacy SeriesController)', () => {
@@ -170,5 +184,6 @@ describe('series (legacy SeriesController)', () => {
     expect(calls).toEqual([])
     const body = await (await request('admin', `/series/${seriesA.id}`, json({ description: 'D' }))).json()
     expect(calls.map((c) => [c.method, c.args[0], c.args[1]])).toEqual([['emitter', 'series_updated', body]])
+    expect(wrongRecipients(calls)).toEqual([])
   })
 })

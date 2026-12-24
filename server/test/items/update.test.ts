@@ -4,7 +4,7 @@ import { books, podcasts, series, users } from '../../src/db/schema'
 import type { Plan3Ports } from '../../src/ports'
 import type { BookExpanded } from '../../src/services/library-items'
 import { logPrefix, logs, useTempDir } from '../auth/helpers'
-import { recordingPorts, type PortCall } from '../helpers/recording-ports'
+import { recordingPorts, type PortCall, wrongRecipients } from '../helpers/recording-ports'
 import { signedInApp, type Who } from './helpers'
 
 useTempDir()
@@ -77,6 +77,7 @@ describe('item writes (legacy LibraryItemController)', () => {
       ['Author Two', 2]
     ])
     expect(named(calls, 'emitter', 'author_removed')).toHaveLength(0)
+    expect(wrongRecipients(calls)).toEqual([])
   })
 
   test('batch update and batch delete refuse an item the user cannot see (403), before writing anything', async () => {
@@ -200,6 +201,7 @@ describe('item writes (legacy LibraryItemController)', () => {
     expect(res.status).toBe(200)
     const events = calls.filter((c) => c.method === 'emitter' || c.method === 'libraryItemEmitter').map((c) => c.args[0])
     expect(events.filter((e) => ['series_removed', 'author_added', 'item_updated'].includes(e as string))).toEqual(['series_removed', 'author_added', 'item_updated'])
+    expect(wrongRecipients(calls)).toEqual([])
   })
 
   test('on the null-author crash, the series emptied just before is already deleted (legacy order)', async () => {

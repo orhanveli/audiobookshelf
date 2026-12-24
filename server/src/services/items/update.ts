@@ -1,5 +1,6 @@
 import { and, count, eq, sql } from 'drizzle-orm'
 import { canUpdate, checkCanAccessLibraryItem } from '../../auth/item-access'
+import { usersOfLibrary } from '../../auth/library-access'
 import type { Db } from '../../db'
 import type { AudioFileObject, ChapterObject, EBookFileObject, LibraryFileObject } from '../../db/json-types'
 import { authors, bookAuthors, books, bookSeries, libraryItems, podcasts, series, type AuthorRow, type UserRow } from '../../db/schema'
@@ -415,7 +416,7 @@ export class ItemUpdateService {
     for (const author of authorsRemoved) {
       await db.delete(bookAuthors).where(and(eq(bookAuthors.authorId, author.id), eq(bookAuthors.bookId, book.id)))
       const numBooks = await this.countBooksForAuthor(author.id)
-      if (numBooks > 0) ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, numBooks))
+      if (numBooks > 0) ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, numBooks), usersOfLibrary(author.libraryId))
       logger.debug(`[Book] "${book.title}" Removed author "${author.name}"`)
       book.authors = book.authors.filter((au) => au.id !== author.id)
     }
@@ -429,8 +430,8 @@ export class ItemUpdateService {
         book.authors.push(author)
         continue
       }
-      if (created) ports.realtime.emitter('author_added', authorToOldJSON(author))
-      else ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, await this.countBooksForAuthor(author.id)))
+      if (created) ports.realtime.emitter('author_added', authorToOldJSON(author), usersOfLibrary(author.libraryId))
+      else ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, await this.countBooksForAuthor(author.id)), usersOfLibrary(author.libraryId))
       logger.debug(`[Book] "${book.title}" Added author "${author.name}"`)
       book.authors.push(author)
       authorsAdded.push(author)

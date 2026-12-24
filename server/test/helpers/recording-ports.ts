@@ -2,11 +2,27 @@ import type { AppConfig } from '../../src/config'
 import type { Plan3Ports } from '../../src/ports'
 import { noopPorts } from '../../src/ports/noop'
 import type { SettingsService } from '../../src/services/settings'
+import type { AuthedUser } from '../../src/services/tokens'
 
 export type PortCall = { port: keyof Plan3Ports; method: string; args: unknown[] }
 
 /** Backup path the recording `backups.backupPath()` answers. */
 export const RECORDING_BACKUP_PATH = '/metadata/backups'
+
+const LIBRARY_EVENT = /^(authors?|series|item|library)_/
+
+/** The library events (authors, series, items) that a user without access to the library got, or one with access did not. Expected: []. */
+export function wrongRecipients(calls: PortCall[]): string[] {
+  const user = (librariesAccessible: string[]) => ({ permissions: { accessAllLibraries: false, librariesAccessible } }) as unknown as AuthedUser
+  return calls
+    .filter((c) => c.port === 'realtime' && c.method === 'emitter' && LIBRARY_EVENT.test(String(c.args[0])))
+    .filter(({ args: [event, data, filter] }) => {
+      const { id, libraryId } = data as { id: string; libraryId?: string }
+      const own = String(event).startsWith('library_') ? id : libraryId!
+      return typeof filter !== 'function' || !filter(user([own])) || filter(user(['another library']))
+    })
+    .map((c) => String(c.args[0]))
+}
 
 /**
  * Ports that record every call in order (`calls`) and then answer like the no-op ports: idle reads, `PortNotReadyError` for

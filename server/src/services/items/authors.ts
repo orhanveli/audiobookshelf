@@ -3,6 +3,7 @@ import { mkdir, unlink } from 'node:fs/promises'
 import { posix } from 'node:path'
 import { and, count, eq, isNull, ne } from 'drizzle-orm'
 import { canUpload } from '../../auth/item-access'
+import { usersOfLibrary } from '../../auth/library-access'
 import type { Db } from '../../db'
 import { authors, bookAuthors, libraryItems, type AuthorRow, type UserRow } from '../../db/schema'
 import type { AppConfig } from '../../config'
@@ -147,7 +148,7 @@ export class AuthorService {
       } else {
         numBooksForAuthor = await this.countBooks(author.id)
       }
-      ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, numBooksForAuthor))
+      ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, numBooksForAuthor), usersOfLibrary(author.libraryId))
     }
     return { kind: 'json', body: { author: authorToOldJSON(author), updated: hasUpdated } }
   }
@@ -176,11 +177,11 @@ export class AuthorService {
 
     const oldAuthorJSON = authorToOldJSON(author)
     await db.delete(authors).where(eq(authors.id, author.id))
-    ports.realtime.emitter('author_removed', oldAuthorJSON)
+    ports.realtime.emitter('author_removed', oldAuthorJSON, usersOfLibrary(oldAuthorJSON.libraryId))
     this.deps.filterData.removeAuthorFromFilterData(oldAuthorJSON.libraryId!, oldAuthorJSON.id)
 
     const numBooks = await this.countBooks(existingAuthor.id)
-    ports.realtime.emitter('author_updated', authorToOldJSONExpanded(existingAuthor, numBooks))
+    ports.realtime.emitter('author_updated', authorToOldJSONExpanded(existingAuthor, numBooks), usersOfLibrary(existingAuthor.libraryId))
     return { kind: 'json', body: { author: authorToOldJSON(existingAuthor), merged: true } }
   }
 
@@ -196,7 +197,7 @@ export class AuthorService {
     // bookAuthors rows go with the author (ON DELETE CASCADE)
     await this.deps.db.delete(authors).where(eq(authors.id, author.id))
     for (const item of items) await this.deps.libraryItems.saveMetadataFile(item)
-    this.deps.ports.realtime.emitter('author_removed', authorToOldJSON(author))
+    this.deps.ports.realtime.emitter('author_removed', authorToOldJSON(author), usersOfLibrary(author.libraryId))
     this.deps.filterData.removeAuthorFromFilterData(author.libraryId!, author.id)
   }
 
@@ -243,7 +244,7 @@ export class AuthorService {
     if (author.imagePath) await this.deps.cache.purgeImageCache(author.id)
     // Saved even when the path is the same, so `updatedAt` busts the image cache
     await this.save(author, { imagePath: result.path })
-    this.deps.ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, await this.countBooks(author.id)))
+    this.deps.ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, await this.countBooks(author.id)), usersOfLibrary(author.libraryId))
     return { kind: 'json', body: { author: authorToOldJSON(author) } }
   }
 
@@ -259,7 +260,7 @@ export class AuthorService {
     if (!existsSync(author.imagePath)) logger.warn(`[CoverManager] Attempting to remove file that does not exist ${author.imagePath}`)
     else await unlink(author.imagePath)
     await this.save(author, { imagePath: null })
-    this.deps.ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, await this.countBooks(author.id)))
+    this.deps.ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, await this.countBooks(author.id)), usersOfLibrary(author.libraryId))
     return { kind: 'json', body: { author: authorToOldJSON(author) } }
   }
 }

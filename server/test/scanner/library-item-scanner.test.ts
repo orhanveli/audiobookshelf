@@ -10,6 +10,7 @@ import { ScanResult } from '../../src/scanner/types'
 import type { BookExpanded, LibraryItemExpanded, PodcastExpanded } from '../../src/services/library-items'
 import { logPrefix, logs, useTempDir } from '../auth/helpers'
 import { setup, useScanRoot } from './scan-setup'
+import { wrongRecipients } from '../helpers/recording-ports'
 
 setDefaultTimeout(30_000) // starts the real ffmpeg and ffprobe
 useTempDir()
@@ -95,6 +96,7 @@ describe('scanLibraryItem', () => {
     s.calls.length = 0
     expect(await scanner.scanLibraryItem(row.id)).toBe(ScanResult.UPDATED)
     expect(s.calls.filter((c) => c.port === 'realtime').map((c) => c.args[0])).toEqual(['author_added', 'item_updated', 'author_removed', 'series_removed'])
+    expect(wrongRecipients(s.calls)).toEqual([])
   })
 
   test.each(['book', 'podcast'] as const)('%s: a file replaced by rename (embed) keeps its one item, with the new inode', async (mediaType) => {
@@ -329,6 +331,7 @@ describe('scanPotentialNewLibraryItem', () => {
     const item = (await scanner.scanPotentialNewLibraryItem(join(s.dir, 'Author/Two'), library, library.folders[0]!, false))!
     expect(item.relPath).toBe('Author/Two')
     expect(s.events()).toEqual([{ event: 'authors_num_books_updated', data: { libraryId: s.libraryId, authors: [{ id: (item.media as BookExpanded).authors[0]!.id, numBooks: 2 }] } }])
+    expect(wrongRecipients(s.calls)).toEqual([])
   })
 
   test('a podcast', async () => {

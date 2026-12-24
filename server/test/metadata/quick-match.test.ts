@@ -8,7 +8,7 @@ import { Audnexus } from '../../src/services/metadata/providers/audnexus'
 import { MatchCrash, QuickMatch, type MatchItems, type PodcastFeedReader } from '../../src/services/metadata/quick-match'
 import { isPodcastMedia, type BookExpanded, type LibraryItemExpanded } from '../../src/services/library-items'
 import { BASE, login, makeApp, post, useTempDir } from '../auth/helpers'
-import { recordingPorts } from '../helpers/recording-ports'
+import { recordingPorts, wrongRecipients } from '../helpers/recording-ports'
 import { replay } from './record'
 
 useTempDir()
@@ -69,6 +69,7 @@ describe('Scanner.quickMatchLibraryItem', () => {
     ])
     // item_updated carries the same (changed) instance
     expect(calls.at(-1)!.args[1]).toBe(one)
+    expect(wrongRecipients(calls)).toEqual([])
   })
 
   test('a series the book already has: only its sequence is updated', async () => {
@@ -336,6 +337,7 @@ describe('match routes', () => {
     const emit = calls.find((c) => c.method === 'emitter')!
     expect(emit.args[0]).toBe('author_updated')
     expect((emit.args[1] as { numBooks: number }).numBooks).toBe(1)
+    expect(wrongRecipients(calls)).toEqual([])
   })
 
   test('author match: no finder answer is a 404 text, and an answer that changes nothing is updated: false without emit or write', async () => {

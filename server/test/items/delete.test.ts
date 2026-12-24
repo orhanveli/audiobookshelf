@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm'
 import { authors, books, feeds, libraryItems, series } from '../../src/db/schema'
 import type { BookExpanded } from '../../src/services/library-items'
 import { useTempDir } from '../auth/helpers'
-import { recordingPorts, type PortCall } from '../helpers/recording-ports'
+import { recordingPorts, type PortCall, wrongRecipients } from '../helpers/recording-ports'
 import { signedInApp } from './helpers'
 
 useTempDir()
@@ -31,6 +31,7 @@ describe('item deletion (legacy ApiRouter helpers)', () => {
     expect(await deps.db.select().from(feeds).where(eq(feeds.entityId, seriesA.id))).toEqual([])
     expect(await deps.db.select().from(feeds).where(eq(feeds.entityId, ids.book1))).toEqual([])
     expect(emitted(calls, 'item_removed')).toEqual([{ id: ids.book1, libraryId: seriesA.libraryId }])
+    expect(wrongRecipients(calls)).toEqual([])
     // Author One has an image, so they stay
     expect(emitted(calls, 'author_removed')).toEqual([])
   })
@@ -41,6 +42,7 @@ describe('item deletion (legacy ApiRouter helpers)', () => {
     const authorTwo = (await deps.db.select().from(authors).where(eq(authors.name, 'Author Two')))[0]!
     expect((await request('root', `/items/${ids.solo}`, { method: 'DELETE' })).status).toBe(200)
     expect(emitted(calls, 'author_removed')).toEqual([{ id: authorTwo.id, libraryId: authorTwo.libraryId }])
+    expect(wrongRecipients(calls)).toEqual([])
     expect(await deps.db.select().from(authors).where(eq(authors.id, authorTwo.id))).toEqual([])
   })
 

@@ -1,5 +1,6 @@
 // The authors and series of scanner/BookScanner.js: links made with a book, and what is left without books after a scan.
 import { and, count, eq, isNull, or, sql, type AnyColumn } from 'drizzle-orm'
+import { usersOfLibrary } from '../auth/library-access'
 import type { Db } from '../db'
 import { authors, bookAuthors, bookSeries, series, type AuthorRow } from '../db/schema'
 import { LogLevel } from '../lib/logger'
@@ -83,7 +84,7 @@ export function announceAdded(ctx: PortContext, libraryId: string, added: AddedR
   for (const { id, name, createdAt, updatedAt } of added.authors) {
     ctx.filterData.addAuthorToFilterData(libraryId, name!, id)
     // Legacy's `toOldJSON` of an author it has just created: no asin, description or image keys.
-    ctx.ports().realtime.emitter('author_added', { id, name, libraryId, addedAt: createdAt.valueOf(), updatedAt: updatedAt.valueOf() })
+    ctx.ports().realtime.emitter('author_added', { id, name, libraryId, addedAt: createdAt.valueOf(), updatedAt: updatedAt.valueOf() }, usersOfLibrary(libraryId))
   }
   for (const id of added.linkedAuthorIds) log.authorsNumBooksChangedIds.add(id)
 }
@@ -97,7 +98,7 @@ export async function emitAuthorsNumBooksUpdated(ctx: PortContext, libraryId: st
   const ids = [...log.authorsNumBooksChangedIds]
   log.authorsNumBooksChangedIds.clear()
   const counts = await ctx.db.select({ id: bookAuthors.authorId, numBooks: count() }).from(bookAuthors).where(idIn(bookAuthors.authorId, ids)).groupBy(bookAuthors.authorId)
-  if (counts.length) ctx.ports().realtime.emitter('authors_num_books_updated', { libraryId, authors: counts })
+  if (counts.length) ctx.ports().realtime.emitter('authors_num_books_updated', { libraryId, authors: counts }, usersOfLibrary(libraryId))
 }
 
 /** Deletes the authors a scan took from books when they have no book left, unless they have an asin, a description or an image. */
@@ -110,7 +111,7 @@ export async function checkAuthorsRemovedFromBooks(ctx: PortContext, libraryId: 
   if (!removed.length) return
   for (const { id } of removed) {
     ctx.filterData.removeAuthorFromFilterData(libraryId, id)
-    ctx.ports().realtime.emitter('author_removed', { id, libraryId })
+    ctx.ports().realtime.emitter('author_removed', { id, libraryId }, usersOfLibrary(libraryId))
   }
   log.addLog(LogLevel.INFO, `Removed ${removed.length} authors`)
 }
@@ -125,7 +126,7 @@ export async function checkSeriesRemovedFromBooks(ctx: PortContext, libraryId: s
   await ctx.deps().feeds.closeFeedsForEntityIds(removed.map(({ id }) => id))
   for (const { id } of removed) {
     ctx.filterData.removeSeriesFromFilterData(libraryId, id)
-    ctx.ports().realtime.emitter('series_removed', { id, libraryId })
+    ctx.ports().realtime.emitter('series_removed', { id, libraryId }, usersOfLibrary(libraryId))
   }
   log.addLog(LogLevel.INFO, `Removed ${removed.length} series`)
 }

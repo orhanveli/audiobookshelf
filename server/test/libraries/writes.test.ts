@@ -4,7 +4,7 @@ import { authors, books, collections, libraries, libraryFolders, libraryItems, p
 import type { LibraryItemCleanup } from '../../src/services/libraries/writes'
 import { login, makeApp, useTempDir } from '../auth/helpers'
 import { fixtureItemIds, fixtureUser } from '../helpers/fixture-items'
-import { recordingPorts } from '../helpers/recording-ports'
+import { recordingPorts, wrongRecipients } from '../helpers/recording-ports'
 import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -220,7 +220,8 @@ describe('delete', () => {
     expect(sessionsBefore.length).toBeGreaterThan(0)
     for (const before of sessionsBefore) expect((await deps.db.select({ at: playbackSessions.updatedAt }).from(playbackSessions).where(eq(playbackSessions.id, before.id)))[0]!.at!.getTime()).toBeGreaterThan(before.at!.getTime())
     const removed = rec.calls.find((c) => c.method === 'emitter')!
-    expect([removed.args[0], removed.args[2]]).toEqual(['library_removed', undefined]) // legacy sends it to everyone
+    expect(removed.args[0]).toBe('library_removed')
+    expect(wrongRecipients([removed])).toEqual([])
     expect(deps.filterData.get(book.id)).toBeUndefined()
     // the remaining library moves up to display order 1
     expect((await deps.db.select().from(libraries))[0]!.displayOrder).toBe(1)

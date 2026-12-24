@@ -3,7 +3,7 @@ import { mkdir, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { and, asc, eq, or, sql } from 'drizzle-orm'
 import { isAdminOrUp } from '../../auth/item-access'
-import { canAccessLibrary } from '../../auth/library-access'
+import { canAccessLibrary, usersOfLibrary } from '../../auth/library-access'
 import type { Db } from '../../db'
 import { bookAuthors, bookSeries, books, collections, customMetadataProviders, libraries, libraryFolders, libraryItems, playbackSessions, podcastEpisodes, podcasts, type LibraryRow, type UserRow } from '../../db/schema'
 import type { LibrarySettings } from '../../db/json-types'
@@ -406,7 +406,7 @@ export class LibraryWritesService {
     await this.db.delete(libraries).where(eq(libraries.id, library.id))
     await this.resetDisplayOrder()
 
-    this.ports.realtime.emitter('library_removed', libraryJson)
+    this.ports.realtime.emitter('library_removed', libraryJson, usersOfLibrary(library.id))
     this.filterData.removeLibrary(library.id)
     return { ok: true, value: libraryJson }
   }

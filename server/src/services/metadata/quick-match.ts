@@ -1,4 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
+import { usersOfLibrary } from '../../auth/library-access'
 import type { Db } from '../../db'
 import { authors, bookAuthors, books, bookSeries, libraryItems, podcastEpisodes, podcasts, series, type AuthorRow, type PodcastEpisodeRow } from '../../db/schema'
 import { elapsedPretty } from '../../lib/elapsed-pretty'
@@ -286,7 +287,7 @@ export class QuickMatch {
                 .values({ id: crypto.randomUUID(), name: authorName, lastFirst: authorName ? nameToLastFirst(authorName) : null, libraryId: item.libraryId, createdAt: now, updatedAt: now })
                 .returning()
             )[0]!
-            ports.realtime.emitter('author_added', authorToOldJSON(author))
+            ports.realtime.emitter('author_added', authorToOldJSON(author), usersOfLibrary(author.libraryId))
             // Update filter data
             filterData.addAuthorToFilterData(item.libraryId!, author.name!, author.id)
           }
@@ -350,7 +351,7 @@ export class QuickMatch {
             if (inserted[0]) {
               // Update filter data
               filterData.addSeriesToFilterData(item.libraryId!, seriesItem.name!, seriesItem.id)
-              ports.realtime.emitter('series_added', seriesToOldJSON(seriesItem))
+              ports.realtime.emitter('series_added', seriesToOldJSON(seriesItem), usersOfLibrary(seriesItem.libraryId))
             }
           }
           const created = await db
