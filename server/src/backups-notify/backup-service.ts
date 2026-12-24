@@ -80,7 +80,7 @@ export class BackupService implements BackupPort, BackgroundService {
 
   /**
    * A running backup is left as legacy leaves it on exit, queued ones do not start. Waiting `create()` calls answer 500 now:
-   * the HTTP server closes only when its open requests end, and a long backup would outlast the shutdown timeout.
+   * the HTTP server waits for handlers that are working (`stopServer`), and a long backup would outlast the shutdown timeout.
    */
   stop(): Promise<void> {
     this.scheduleTask?.stop()

@@ -1,6 +1,7 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import type { AppEnv } from '../app'
 import { errorPage } from './not-found'
+import { readFromClient } from './working-requests'
 
 /** Thrown for a request body Express's body-parser would reject; `parseBody` callers turn it into `badBodyResponse`. */
 export class BadBodyError extends Error {
@@ -44,7 +45,7 @@ export async function parseBody(c: Context): Promise<Record<string, unknown>> {
   const limit = LIMITS[type]!
   const declared = Number(c.req.header('content-length'))
   if (declared > limit) throw new BadBodyError(413)
-  const text = await readLimited(c.req.raw.body, limit)
+  const text = await readFromClient(c, () => readLimited(c.req.raw.body, limit))
   if (!text) return {}
   if (type === 'application/x-www-form-urlencoded') return Object.fromEntries(new URLSearchParams(text))
   try {

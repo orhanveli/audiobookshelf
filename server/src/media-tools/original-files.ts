@@ -1,9 +1,11 @@
 // File steps shared by the encode and the embed: a kill, a full disk or an odd mount must never cost the user an audio file.
 import { closeSync, constants, existsSync, openSync } from 'node:fs'
-import { chmod, chown, copyFile, link, lstat, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, link, lstat, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
-import { copyFileOver } from '../lib/file-ops'
+import { copyFileOver, takePlaceOf } from '../lib/file-ops'
 import { logger } from '../lib/logger'
+import { UUID_V4, withPartial } from '../lib/partial-files'
+import { fitFilename } from '../lib/upload-path'
 
 /** Library or item cache may be on a case-insensitive mount (SMB share): paths that differ only in case count as one file. */
 export const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -95,8 +97,6 @@ export async function copyBackup(src: string, path: string, logPrefix: string): 
   }
 }
 
-/** The names `crypto.randomUUID()` makes. Decides what is deleted at start: here and for the stream folders. */
-export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const isPartialBackup = (name: string) => name.endsWith('.partial') && UUID_V4.test(name.slice(0, -'.partial'.length))
 
 /** Startup: removes what a crash or a shutdown left of `copyBackup`, by its exact name, directly in the item folders of `itemsCachePath`. Never rejects. */
@@ -118,23 +118,11 @@ export async function removePartialBackups(itemsCachePath: string): Promise<void
   }
 }
 
-/** Renames `file` over `target` with `target`'s owner and mode, as far as the mount and the user allow. */
-async function takePlaceOf(target: string, file: string): Promise<void> {
-  const [old, own] = await Promise.all([stat(target), stat(file)])
-  const refused = (error: unknown) => logger.warn(`[ffmpegHelpers] Failed to keep the owner or mode of "${target}"`, error)
-  if (old.uid !== own.uid || old.gid !== own.gid) {
-    // Only root may give a file away; anyone may hand it to a group of theirs.
-    await chown(file, old.uid, old.gid)
-      .catch(() => chown(file, own.uid, old.gid))
-      .catch(refused)
-  }
-  await chmod(file, old.mode & 0o7777).catch(refused)
-  await rename(file, target)
-}
-
 /**
  * Puts the complete file `src` in the place of `original` by a rename, so `original` is whole at every moment. A symlink stays, the
  * file it points to is replaced; when that is on another volume, `src` is first copied next to it.
+ * Scans and the watcher ignore the copy: `.<uuid>.partial`, then `.<name of src>` once it is complete. A mount can remove the target and fail
+ * the rename, so nothing ever deletes the complete copy that a crash leaves in that moment.
  */
 export async function replaceOriginal(src: string, original: string): Promise<void> {
   const target = await realpath(original)
@@ -142,9 +130,13 @@ export async function replaceOriginal(src: string, original: string): Promise<vo
     await takePlaceOf(target, src)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
-    const copy = freePath(join(dirname(target), basename(src)))
+    const ext = extname(src)
+    const copy = freePath(join(dirname(target), fitFilename(`.${basename(src, ext).replace(/^\./, '')}`, ext)))
+    await withPartial(dirname(target), async (partial) => {
+      await copyFile(src, partial, constants.COPYFILE_EXCL)
+      await rename(partial, copy)
+    })
     try {
-      await copyFile(src, copy, constants.COPYFILE_EXCL)
       await takePlaceOf(target, copy)
     } catch (copyError) {
       await rm(copy, { force: true })
