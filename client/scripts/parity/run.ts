@@ -86,7 +86,7 @@ async function capture(browser: Browser, app: App, origin: string, apiOrigin: st
     await page.addStyleTag({ content: STABILIZE_CSS })
     // A prepare step (open a menu, type a search) may fetch data or load fonts: settle again after it.
     if (route.prepare) {
-      await route.prepare(page, app)
+      await route.prepare(page, app, apiOrigin + basePath)
       await settle()
     }
     await page.waitForTimeout(300)

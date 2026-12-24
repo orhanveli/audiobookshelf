@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test'
 import { FIXTURE_USERS } from '../../../../contract/fixtures/users.ts'
 import type { App, ParityRoute } from '../types.ts'
 
-// The fixture's book library holds the only epub ("Ebook Only"); pdf and cbz samples go into a scratch library made per run.
+// The fixture's book library holds the only epub ("Ebook Only"); pdf and cbz samples go into a scratch library made once per server.
 const db = new Database(fileURLToPath(new URL('../../../../contract/fixtures/data/config/absdatabase.sqlite', import.meta.url)), { readonly: true })
 const row = db.query("SELECT id FROM libraries WHERE mediaType = 'book' ORDER BY displayOrder LIMIT 1").get() as { id: string } | null
 db.close()
@@ -17,13 +17,13 @@ const assets = fileURLToPath(new URL('../assets/', import.meta.url))
 
 const hook = (app: App, id: string) => (app === 'legacy' ? `[cy-id="${id}"]` : `[data-testid="${id}"]`)
 
-/** `origin + basePath` of the app the page shows (the API is reachable through either app's origin). */
+/** `origin + basePath` of the app the page shows. */
 function appBase(page: Page): string {
   const url = new URL(page.url())
   return url.origin + url.pathname.slice(0, url.pathname.indexOf('/library/'))
 }
 
-/** By server: each app may have its own. */
+/** By server (origin and base path): both apps can share one. */
 const scratch = new Map<string, Promise<string>>()
 
 /** Once per server: a book library on a temp folder holding the sample pdf and cbz, scanned; resolves with its id. */
@@ -188,6 +188,6 @@ export const routes: ParityRoute[] = [
   },
   { name: 'epub-player-open', path: bookshelf, actor: 'user', prepare: withPlayer },
   // Title order in the scratch library: "Parity 1" (the cbz, titled by its ComicInfo.xml), then "Parity Pdf".
-  { name: 'comic', path: bookshelf, actor: 'user', prepare: async (page, app) => openReader(page, app, comicDrawn, await scratchLibrary(appBase(page)), 0) },
-  { name: 'pdf', path: bookshelf, actor: 'user', prepare: async (page, app) => openReader(page, app, pdfDrawn, await scratchLibrary(appBase(page)), 1) }
+  { name: 'comic', path: bookshelf, actor: 'user', prepare: async (page, app, api) => openReader(page, app, comicDrawn, await scratchLibrary(api), 0) },
+  { name: 'pdf', path: bookshelf, actor: 'user', prepare: async (page, app, api) => openReader(page, app, pdfDrawn, await scratchLibrary(api), 1) }
 ]

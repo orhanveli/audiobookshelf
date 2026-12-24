@@ -9,8 +9,8 @@ export interface ParityRoute {
   name: string
   path: string
   actor: Actor
-  /** Runs after the page settles and before the screenshot (open a menu, scroll, …), once per app. */
-  prepare?: (page: Page, app: App) => Promise<void>
+  /** Runs after the page settles and before the screenshot (open a menu, scroll, …), once per app. `api`: origin and base path of the server behind the app. */
+  prepare?: (page: Page, app: App, api: string) => Promise<void>
   /** Default: both. */
   viewports?: ViewportName[]
 }

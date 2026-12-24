@@ -166,6 +166,7 @@ export async function startServers(opts: StartOpts & { only: 'legacy' }): Promis
 export async function startServers(opts: StartOpts & { only: 'next' }): Promise<{ next: ServerHandle; stop(): Promise<void> }>
 export async function startServers(opts?: StartOpts & { only?: undefined }): Promise<{ legacy: ServerHandle; next: ServerHandle; stop(): Promise<void> }>
 export async function startServers(opts: StartOpts = {}): Promise<any> {
+  if (opts.port !== undefined && !opts.only) throw new Error('startServers: `port` needs `only` (two servers cannot share one port)')
   const names = opts.only ? [opts.only] : (['legacy', 'next'] as const)
   if (names.includes('legacy') && !existsSync(LEGACY_ENTRY)) {
     throw new Error(`${LEGACY_ENTRY} is missing. Build it first: cd legacy && npm ci && npm run build:server`)
