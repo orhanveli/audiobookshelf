@@ -1,16 +1,18 @@
 import { createApp } from './app'
 import { startBackground, stopBackground } from './background'
 import { assertCoreServices, buildDeps } from './composition'
-import { ConfigError, loadConfig } from './config'
-import { SchemaVersionError } from './db/schema-version'
+import { loadConfig, type AppConfig } from './config'
 import { LogLevel, logger } from './lib/logger'
 import { warnWithoutClient } from './routes/client'
 import { listeningMessage, socketAwareFetch, startServer, stopServer } from './serve'
 import { createShutdown, installProcessHandlers, SHUTDOWN_TIMEOUT_MS } from './shutdown'
+import { startFailure } from './start-failure'
 import { SERVER_VERSION } from './version'
 
+let startConfig: AppConfig | undefined
+
 async function main() {
-  const config = loadConfig(process.env)
+  const config = (startConfig = loadConfig(process.env))
   // Until the settings are loaded (buildDeps takes over): legacy's default, trace in development, info in production.
   logger.useLevel(() => (config.isDev ? LogLevel.TRACE : LogLevel.INFO))
   logger.info(`[Server] Init v${SERVER_VERSION}`)
@@ -51,7 +53,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  // Config and schema-version errors carry an actionable message; anything else keeps its stack.
-  logger.fatal(...(error instanceof ConfigError || error instanceof SchemaVersionError ? [`[Server] ${error.message}`] : [error]))
+  logger.fatal(startFailure(error, startConfig))
   process.exit(1)
 })
