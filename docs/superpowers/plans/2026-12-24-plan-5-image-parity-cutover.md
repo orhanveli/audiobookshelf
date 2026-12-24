@@ -130,7 +130,7 @@ Environment of the runtime stage: `PORT=80`, `NODE_ENV=production`, `CONFIG_PATH
 ### Task 4: The image under load
 
 **Files:**
-- Create: `contract/test/p5-image-stop.test.ts` (skipped unless `ABS_IMAGE` is set)
+- Create: `contract/test/p5-image-stop.test.ts` (skipped unless `CONTRACT_NEXT_IMAGE` is set, the name Task 6 uses too)
 - Modify: `server/porting/media-tools.md`, `server/porting/media.md`; code only where a check fails
 
 - [ ] **Step 1:** `docker stop` during (a) a library scan of 300 generated files, (b) an episode download from a slow stub, (c) an m4b encode, (d) an open transcode stream. Each: exit code 0, under 10 s, originals byte-identical, no partial file that a scan would add, next start clean and the same job can run again.
