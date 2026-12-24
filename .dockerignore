@@ -1,16 +1,19 @@
-.env
-node_modules
-npm-debug.log
-.git
-.gitignore
-/config
-/audiobooks
-/audiobooks2
-/media/
-/metadata
-dev.js
-test/
-/client/.nuxt/
-/client/dist/
-/dist/
-/deploy/
+# Deny by default: only what the Dockerfile copies.
+*
+!package.json
+!bun.lock
+!server/package.json
+!server/src
+# `bun install --frozen-lockfile` needs the package.json of every workspace.
+!contract/package.json
+!client
+client/node_modules
+client/dist
+client/e2e
+client/.parity
+client/test-results
+client/playwright-report
+**/*.test.ts
+**/*.test.tsx
+**/.env*
+**/.DS_Store
