@@ -70,7 +70,7 @@ export class LibraryItemListService {
     if (isPodcastMedia(li.media)) {
       // Legacy never loads the episodes here: the count is the column, the size the item's.
       json.media.numEpisodes = li.media.numEpisodes || 0
-      json.media.size = li.size || undefined
+      json.media.size = li.size || 0
     }
     if (li.numEpisodesIncomplete) json.numEpisodesIncomplete = li.numEpisodesIncomplete
     if (includeShare) {
