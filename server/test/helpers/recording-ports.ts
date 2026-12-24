@@ -1,8 +1,8 @@
 import type { AppConfig } from '../../src/config'
 import type { Plan3Ports } from '../../src/ports'
-import { noopPorts } from '../../src/ports/noop'
 import type { SettingsService } from '../../src/services/settings'
 import type { AuthedUser } from '../../src/services/tokens'
+import { noopPorts } from './noop-ports'
 
 export type PortCall = { port: keyof Plan3Ports; method: string; args: unknown[] }
 

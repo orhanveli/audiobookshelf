@@ -1,11 +1,10 @@
 import { expect, spyOn, test } from 'bun:test'
 import * as itemsArea from '../../src/areas/items'
 import { makeApp, useTempDir } from '../auth/helpers'
-import { PortNotReadyError } from '../../src/ports'
-import { noopPorts } from '../../src/ports/noop'
 import type { AppConfig } from '../../src/config'
 import type { SettingsService } from '../../src/services/settings'
-import { RECORDING_BACKUP_PATH, recordingPorts } from '../helpers/recording-ports'
+import { RECORDING_BACKUP_PATH, recordingPorts } from './recording-ports'
+import { noopPorts, PortNotReadyError } from './noop-ports'
 
 useTempDir()
 

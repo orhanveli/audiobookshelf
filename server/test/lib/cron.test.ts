@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { cronMatches, schedule, type CronTask } from '../../src/lib/cron'
+import { schedule, timeMatcher, type CronTask } from '../../src/lib/cron'
 import { validatePattern } from '../../src/lib/cron-validate'
 
 type LegacyTimeMatcher = new (expression: string) => { match(date: Date): boolean }
@@ -18,7 +18,7 @@ const thrownMessage = (fn: () => void): string => {
   throw new Error('did not throw')
 }
 
-describe('cronMatches', () => {
+describe('timeMatcher', () => {
   // A Wednesday, 1 Jan, 29 Feb 2028 and a Sunday; every minute, at seconds 0 and 30.
   const days = [new Date(2026, 11, 16), new Date(2028, 0, 1), new Date(2028, 1, 29), new Date(2026, 11, 20)]
   const dates = days.flatMap((day) =>
@@ -27,7 +27,7 @@ describe('cronMatches', () => {
 
   test.each(['30 0 * * *', '0 * * * *', '*/15 * * * *', '0 0 1 1 *', '0 12 * * mon-fri', '5,10 */2 * * sun'])('%s equals legacy TimeMatcher.match', (expression) => {
     const legacy = new LegacyMatcher(expression)
-    const ours = dates.map((date) => cronMatches(expression, date))
+    const ours = dates.map(timeMatcher(expression))
     expect(ours).toEqual(dates.map((date) => legacy.match(date)))
     expect(ours.some(Boolean)).toBe(true)
   })
@@ -55,7 +55,7 @@ describe('cronMatches', () => {
     ['0 0 * * 3,7', '0 0 0 * * 0,3']
   ])('a step counts from the start of its range: %s', (expression, listed) => {
     const legacy = new LegacyMatcher(listed)
-    expect(dates.map((date) => cronMatches(expression, date))).toEqual(dates.map((date) => legacy.match(date)))
+    expect(dates.map(timeMatcher(expression))).toEqual(dates.map((date) => legacy.match(date)))
   })
 })
 

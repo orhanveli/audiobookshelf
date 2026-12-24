@@ -4,14 +4,13 @@ import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { PendingFileUpdate } from '../../src/ports'
-import { getFilePathItemFromFileUpdate, getFileTimestampsWithIno, getIno, readTextFile, recurseFiles, type FilePathItem } from '../../src/scanner/file-utils'
+import { getFilePathItemFromFileUpdate, getFileTimestampsWithIno, readTextFile, recurseFiles, type FilePathItem } from '../../src/scanner/file-utils'
 import { silenceConsole, warningsOf } from './log-lines'
 
 // @ts-expect-error legacy CommonJS, no types
 const legacy = (await import('../../../legacy/server/utils/fileUtils')).default as {
   recurseFiles(path: string, relPathToReplace?: string | null): Promise<FilePathItem[]>
   getFileTimestampsWithIno: typeof getFileTimestampsWithIno
-  getIno: typeof getIno
   readTextFile: typeof readTextFile
   getFilePathItemFromFileUpdate: typeof getFilePathItemFromFileUpdate
 }
@@ -224,14 +223,14 @@ describe('recurseFiles', () => {
 
 describe('oracle: single file helpers', () => {
   for (const name of ['file.txt', 'missing.txt']) {
-    test(`getFileTimestampsWithIno, getIno and readTextFile on ${name}`, async () => {
+    test(`getFileTimestampsWithIno and readTextFile on ${name}`, async () => {
       write('file.txt')
       const path = join(root, name)
-      const run = (impl: Pick<typeof legacy, 'getFileTimestampsWithIno' | 'getIno' | 'readTextFile'>) => warningsOf(async () => [await impl.getFileTimestampsWithIno(path), await impl.getIno(path), await impl.readTextFile(path)])
-      const port = await run({ getFileTimestampsWithIno, getIno, readTextFile })
+      const run = (impl: Pick<typeof legacy, 'getFileTimestampsWithIno' | 'readTextFile'>) => warningsOf(async () => [await impl.getFileTimestampsWithIno(path), await impl.readTextFile(path)])
+      const port = await run({ getFileTimestampsWithIno, readTextFile })
       expect(port).toEqual(await run(legacy))
-      if (name === 'missing.txt') expect(port.result).toEqual([false, null, ''])
-      else expect(port.result.slice(1)).toEqual([expect.stringMatching(/^\d+$/), 'file.txt'])
+      if (name === 'missing.txt') expect(port.result).toEqual([false, ''])
+      else expect(port.result.slice(1)).toEqual(['file.txt'])
     })
   }
 

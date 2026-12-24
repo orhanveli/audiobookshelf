@@ -5,7 +5,7 @@ import { basename, dirname, extname, join } from 'node:path'
 import { logger } from '../lib/logger'
 import { AUDIO_MIME_TYPES } from '../lib/mime'
 import { fitFilename } from '../lib/upload-path'
-import { extractError, type FfmpegResult, type FfmpegRunner, type FfmpegRunOptions } from '../media/ffmpeg'
+import { fluentErrorText, type FfmpegResult, type FfmpegRunner, type FfmpegRunOptions } from '../media/ffmpeg'
 import type { EncodeOptions } from './encode-options'
 import { freePath, replaceOriginal } from './original-files'
 
@@ -94,11 +94,9 @@ export function embedArgs(input: EmbedInput, tempFilePath = embedTempPath(input.
   return args
 }
 
-/** Legacy fluent error text: `ffmpeg exited with code <n>: <extractError(last 100 stderr lines)>`, `ffmpeg was killed with signal <signal>`, or null on success. */
+/** `fluentErrorText` of the last 100 stderr lines, or null on success. */
 export function fluentErrorMessage(result: FfmpegResult, stderrLines: string[]): string | null {
-  if (result.signal) return `ffmpeg was killed with signal ${result.signal}`
-  if (result.code === 0) return null
-  return `ffmpeg exited with code ${result.code}: ${extractError(stderrLines)}`
+  return result.code === 0 && !result.signal ? null : fluentErrorText(result, stderrLines)
 }
 
 const FLUENT_STDERR_LINES = 100 // fluent's default `stdoutLines`, which also sizes its stderr ring

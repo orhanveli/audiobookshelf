@@ -13,7 +13,7 @@ export interface CronTask {
 const matchPattern = (pattern: string, value: number): boolean => (pattern.includes(',') ? pattern.split(',').includes(String(value)) : pattern === String(value))
 
 /** Legacy `new TimeMatcher(expression)`: validates (throws legacy's message), then answers its `match`. */
-function timeMatcher(expression: string): (date: Date) => boolean {
+export function timeMatcher(expression: string): (date: Date) => boolean {
   validatePattern(expression)
   const [second, minute, hour, day, month, weekDay] = convertExpression(expression).split(' ') as [string, string, string, string, string, string]
   return (date) =>
@@ -23,11 +23,6 @@ function timeMatcher(expression: string): (date: Date) => boolean {
     matchPattern(day, date.getDate()) &&
     matchPattern(month, date.getMonth() + 1) &&
     matchPattern(weekDay, date.getDay())
-}
-
-/** Legacy `TimeMatcher.match` without time zone: six fields after `convertExpression`, comma lists, local `getSeconds/Minutes/Hours/Date/Month+1/Day`. */
-export function cronMatches(expression: string, date: Date): boolean {
-  return timeMatcher(expression)(date)
 }
 
 /** Legacy `cron.schedule(expression, func)`: validates (throws legacy's message), starts at once, checks every 1000 ms (timer from `setTimeout`, re-armed each check), runs `fn` when the current second matches and is later than the last run (no missed-run recovery). A throwing or rejecting `fn` is swallowed, as legacy's `Task` emits `task-failed` with no listener. */

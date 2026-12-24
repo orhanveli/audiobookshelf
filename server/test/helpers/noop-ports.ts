@@ -1,14 +1,22 @@
-import type { AppConfig } from '../config'
-import { PortNotReadyError, type Plan3Ports } from '../ports'
-import { Task } from '../realtime/task-service'
-import type { SettingsService } from '../services/settings'
+import type { AppConfig } from '../../src/config'
+import type { Plan3Ports } from '../../src/ports'
+import { Task } from '../../src/realtime/task-service'
+import type { SettingsService } from '../../src/services/settings'
+
+/** Rejection of a port method whose result legacy awaits before answering; `app.onError` turns it into the 500 page. */
+export class PortNotReadyError extends Error {
+  constructor(port: keyof Plan3Ports, method: string) {
+    super(`${port}.${method} has no answer in the no-op ports`)
+    this.name = 'PortNotReadyError'
+  }
+}
 
 const nothing = (): void => {}
 const resolved = (): Promise<void> => Promise.resolve()
 const notReady = (port: keyof Plan3Ports, method: string) => () => Promise.reject(new PortNotReadyError(port, method))
 
 /**
- * Idle ports, used only by tests (`test/helpers/recording-ports.ts`): fire-and-forget methods do nothing, reads answer what legacy answers at
+ * Idle ports, behind `recordingPorts`: fire-and-forget methods do nothing, reads answer what legacy answers at
  * idle (nothing running, nothing queued), and methods whose result legacy awaits before answering reject with `PortNotReadyError`.
  */
 export function noopPorts(cfg: AppConfig, settings: SettingsService): Plan3Ports {

@@ -1,5 +1,5 @@
 import type { AudioFileObject, ChapterObject, EBookFileObject, FileMetadataJson, LibraryFileObject } from '../db/json-types'
-import { SUPPORTED_IMAGE_TYPES } from '../lib/file-types'
+import { SUPPORTED_AUDIO_TYPES, SUPPORTED_IMAGE_TYPES } from '../lib/file-types'
 import { AUDIO_MIME_TYPES } from '../lib/mime'
 
 // Legacy `objects/files/*.js` toJSON methods. Key order is part of the contract with clients and the parity suite.
@@ -7,7 +7,6 @@ import { AUDIO_MIME_TYPES } from '../lib/mime'
 // these functions are for the places where legacy goes through the class (`libraryFiles`, scanner results, tracks).
 
 // Legacy `utils/globals.js`.
-const AUDIO_TYPES = ['m4b', 'mp3', 'm4a', 'flac', 'opus', 'ogg', 'oga', 'mp4', 'aac', 'wma', 'aiff', 'aif', 'wav', 'webm', 'webma', 'mka', 'awb', 'caf', 'mpg', 'mpeg']
 const EBOOK_TYPES = ['epub', 'pdf', 'mobi', 'azw3', 'cbr', 'cbz']
 const TEXT_TYPES = ['txt', 'nfo']
 const METADATA_TYPES = ['opf', 'abs', 'xml', 'json']
@@ -28,7 +27,7 @@ export type LibraryFileType = 'image' | 'audio' | 'ebook' | 'text' | 'metadata' 
 export function getLibraryFileType(ext: string): LibraryFileType {
   const format = formatOf({ ext })
   if (SUPPORTED_IMAGE_TYPES.includes(format)) return 'image'
-  if (AUDIO_TYPES.includes(format)) return 'audio'
+  if (SUPPORTED_AUDIO_TYPES.includes(format)) return 'audio'
   if (EBOOK_TYPES.includes(format)) return 'ebook'
   if (TEXT_TYPES.includes(format)) return 'text'
   if (METADATA_TYPES.includes(format)) return 'metadata'

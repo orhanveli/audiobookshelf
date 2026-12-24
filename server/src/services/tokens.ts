@@ -174,10 +174,7 @@ export class TokenService {
     return { user }
   }
 
-  /**
-   * Brief signature was `(user, req)`; it takes the already-extracted `ClientInfo` instead so no Express/Hono request
-   * leaks into the service. Callers (login route, Task 9, OIDC later) build it with `getClientIp` and the user-agent.
-   */
+  /** `client` is built by the route with `getClientIp` and the user agent: no request reaches the service. */
   async createSessionTokens(user: UserRow, client: ClientInfo): Promise<Tokens> {
     const accessToken = await this.generateTempAccessToken(user)
     const refreshToken = await this.generateRefreshToken(user)

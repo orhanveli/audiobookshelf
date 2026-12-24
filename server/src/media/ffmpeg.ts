@@ -67,8 +67,11 @@ export function parseProgress(line: string): FfmpegProgress | null {
 export const extractError = (lines: string[]) => lines.reduce<string[]>((messages, line) => (line.startsWith(' ') || line.startsWith('[') ? [] : [...messages, line]), []).join('\n')
 
 /** The `Error` fluent passes to its 'error' event for a failed run, as legacy's `${err}` prints it. */
-export const fluentError = (result: FfmpegResult) =>
-  result.signal ? `Error: ffmpeg was killed with signal ${result.signal}` : `Error: ffmpeg exited with code ${result.code}: ${extractError(result.stderrTail)}`
+export const fluentError = (result: FfmpegResult) => `Error: ${fluentErrorText(result, result.stderrTail)}`
+
+/** The message of that `Error`. */
+export const fluentErrorText = (result: FfmpegResult, stderrLines: string[]) =>
+  result.signal ? `ffmpeg was killed with signal ${result.signal}` : `ffmpeg exited with code ${result.code}: ${extractError(stderrLines)}`
 
 async function readLines(stream: ReadableStream<Uint8Array>, onLine: (line: string) => void): Promise<void> {
   const decoder = new TextDecoder()

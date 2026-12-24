@@ -1,6 +1,6 @@
 // The Plan 3 seam (plan index, "The Plan 3 seam"): Plan 2 handlers reach Socket.IO, the scanner, watcher, cron, task manager,
 // podcast downloads, transcoding, ffmpeg tools, backups, notifications and email only through these ports (`deps.ports`).
-// Each method is named after the legacy call it replaces. `ports/real.ts` builds the implementations; `ports/noop.ts` is left for the tests' recording ports.
+// Each method is named after the legacy call it replaces. `ports/real.ts` builds the implementations.
 import type { EreaderDevice, Notification } from './db/json-types'
 import type { LibraryFolderRow, PodcastEpisodeRow } from './db/schema'
 import type { UploadedFile } from './lib/http-types'
@@ -269,12 +269,4 @@ export interface Plan3Ports {
   backups: BackupPort
   notifications: NotificationPort
   email: EmailPort
-}
-
-/** Rejection of a port method whose result legacy awaits before answering; `app.onError` turns it into the 500 page. */
-export class PortNotReadyError extends Error {
-  constructor(port: keyof Plan3Ports, method: string) {
-    super(`${port}.${method} is not available until Plan 3`)
-    this.name = 'PortNotReadyError'
-  }
 }

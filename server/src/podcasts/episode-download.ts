@@ -1,11 +1,9 @@
 import { extname, posix } from 'node:path'
+import { SUPPORTED_AUDIO_TYPES } from '../lib/file-types'
 import type { RssPodcastEpisode } from '../lib/podcast-feed'
 import { fitFilename, sanitizeFilename } from '../lib/upload-path'
 import type { EpisodeDownloadJSON } from '../ports'
 import type { LibraryItemExpanded, PodcastExpanded } from '../services/library-items'
-
-/** Legacy `globals.SupportedAudioTypes` (`utils/globals.js:3`). */
-const SUPPORTED_AUDIO_TYPES = ['m4b', 'mp3', 'm4a', 'flac', 'opus', 'ogg', 'oga', 'mp4', 'aac', 'wma', 'aiff', 'aif', 'wav', 'webm', 'webma', 'mka', 'awb', 'caf', 'mpg', 'mpeg']
 
 /** Legacy `objects/PodcastEpisodeDownload`. */
 export class PodcastEpisodeDownload {

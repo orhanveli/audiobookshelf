@@ -33,15 +33,6 @@ export async function getFileTimestampsWithIno(path: string): Promise<{ size: nu
   }
 }
 
-export async function getIno(path: string): Promise<string | null> {
-  try {
-    return String((await stat(path, { bigint: true })).ino)
-  } catch (err) {
-    logger.warn(`[Utils] Failed to get ino for path "${path}"`, err)
-    return null
-  }
-}
-
 /** Nothing is at this path; false when that cannot be told. */
 export const isGone = (path: string): Promise<boolean> =>
   stat(path).then(
