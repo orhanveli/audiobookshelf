@@ -1,4 +1,6 @@
-# Plan 3 release notes (draft)
+# Plan 3 release notes: detailed record
+
+Merged into the [upgrade guide](../../upgrade-to-2.39.md), which is what users read. This file keeps the details and the upstream issue numbers.
 
 What a user of the legacy server (2.38) notices after the switch, from the scanner, watcher, schedules, podcasts, audio tools, streaming, backups, notifications and mail, and the upstream issues fixed on the way. Every item has a row with the details in `server/porting/*.md` or `client/PORTING.md`. Numbers are upstream audiobookshelf issues.
 
@@ -42,7 +44,7 @@ What a user of the legacy server (2.38) notices after the switch, from the scann
 - Long Chinese, Japanese or Korean titles no longer fail on download, upload or when a podcast is added (#4121).
 - A podcast schedule no longer stops for good after its last podcast was removed during a check (#5090).
 - OPML import keeps the explicit flag, and a podcast without a usable title is refused instead of getting the library folder as its own.
-- Users no longer get events or queue entries of podcasts they may not open.
+- Users no longer get the download events or queue entries of podcasts they may not open. The tasks of downloads and podcast imports still go to every user, as before.
 - A library scan during a download no longer adds the half file, or the same episode twice.
 - Deleting a podcast ends its queued downloads. Before, its folder came back.
 
@@ -102,4 +104,4 @@ What a user of the legacy server (2.38) notices after the switch, from the scann
 - The address of an RSS feed is shown only to users who may open everything in it.
 - An admin with limited access can no longer scan or match items they may not see (#5423).
 - An uploaded file, a feed or a single request can no longer stop the server in the many ways listed in the porting files: crafted epub, zip, audio and metadata files, folder names, and bad feed addresses.
-- `docker stop` ends the server cleanly within 10 seconds: running scans, downloads and encodes are stopped and no ffmpeg process stays behind. A file move that takes longer than 4 seconds is cut; its original is in the item cache.
+- `docker stop` ends the server cleanly within 10 seconds: running scans, downloads and encodes are stopped and no ffmpeg process stays behind. Work that needs longer is cut off; the original audio files are then in the library or in the item cache.

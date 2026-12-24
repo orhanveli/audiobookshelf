@@ -18,6 +18,8 @@ records, including differences nobody can see, are in `server/porting/*.md`.
 - One broken file no longer stops the scan of the whole library. The scan skips it and tries again next time.
 - A scan no longer hangs for ever on a file that cannot be read. After 10 minutes it goes on without that file.
 - Uploads and downloads with a long Chinese, Japanese or Korean name no longer fail. The name is shortened.
+- Uploaded files appear in the library only once the whole upload has been copied, so a stop or a crash leaves no cut-off book there.
+- Replacing files by an upload needs free space for the new files next to the old ones. On the rare network drive that does not allow a file to be replaced by renaming, such an upload fails and the old file stays. Before, the server wrote over it.
 - A podcast download that breaks off no longer leaves half an episode behind, and no longer blocks the downloads after it.
 - An episode is no longer added twice when a scan runs during its download.
 - Automatic deletion of old episodes no longer deletes a file that another episode still uses.
@@ -74,7 +76,7 @@ records, including differences nobody can see, are in `server/porting/*.md`.
 
 - Chapters: books of several files, of which only some have chapters, get a more complete chapter list at the next scan.
 - Chapters: files take their names from the title tags in more cases.
-- Series can also be read from the `MOVEMENTNAME` and `MOVEMENT` tags.
+- Series can also be read from the `MOVEMENTNAME` and `MOVEMENT` tags, and from the `mvnm` and `mvin` fields of m4b and m4a files. Such books can gain a series at the next scan that reads them again.
 - Accented letters in old `.nfo` files, and more e-book metadata files (OPF), are read correctly.
 - A second e-book you marked as supplementary stays that way after a scan.
 - New books are found without a full library scan in more cases, for example in a folder named `1984` or beside a cover image in the author's folder.

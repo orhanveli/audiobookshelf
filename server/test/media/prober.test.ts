@@ -118,6 +118,17 @@ test('movementname and movement are the last names for series and series part', 
   expect(await probedTags({ MOVEMENTNAME: 'M', MOVEMENT: '9', series: 'Saga', PART: '2' })).toEqual({ tagSeries: 'Saga', tagSeriesPart: '2' })
 })
 
+// Difference (porting/media.md): FFmpeg 9.1 adds the language of an ID3 comment to its name, and before it the description if there is one.
+test('a comment is found with and without its language in the name', async () => {
+  const comment = async (tags: Record<string, string>) => (await probedTags(tags)).tagComment
+  expect(await comment({ comment: 'plain' })).toBe('plain')
+  expect(await comment({ 'comment-eng': 'with language' })).toBe('with language')
+  expect(await comment({ 'comment-   ': 'three spaces' })).toBe('three spaces')
+  expect(await comment({ 'comment-deu': 'first', 'comment-eng': 'second' })).toBe('first')
+  expect(await comment({ 'comment-eng': 'with language', comment: 'plain' })).toBe('plain')
+  expect(await comment({ 'comment-iTunNORM-eng': '0000' })).toBeUndefined()
+})
+
 // Difference (porting/media.md, upstream #5250).
 describe('explicit and abridged tags', () => {
   test('ITUNESADVISORY and ABRIDGED', async () => {
