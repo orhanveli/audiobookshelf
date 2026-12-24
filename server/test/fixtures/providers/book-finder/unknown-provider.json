@@ -1,0 +1,42 @@
+{
+  "call": {
+    "provider": "BookFinder",
+    "method": "search",
+    "args": [
+      null,
+      "nope",
+      "Elantris",
+      "Brandon Sanderson",
+      null,
+      null,
+      {
+        "maxFuzzySearches": 0
+      }
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://www.googleapis.com/books/v1/volumes?q=intitle:Elantris+inauthor:Brandon%20Sanderson",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"items\":[{\"id\":\"g-Elantris\",\"volumeInfo\":{\"title\":\"Elantris\",\"authors\":[\"Brandon Sanderson\"],\"publisher\":\"Pub\",\"publisherDate\":\"2010-01-01\",\"description\":\"<p>About <b>it</b><script>x</script></p>\",\"industryIdentifiers\":[{\"type\":\"ISBN_10\",\"identifier\":\"0000000000\"}],\"categories\":[\"Fiction\"],\"imageLinks\":{\"smallThumbnail\":\"http://books.example/s.jpg\",\"thumbnail\":\"http://books.example/t.jpg\"}}}]}"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "id": "g-Elantris",
+      "title": "Elantris",
+      "subtitle": null,
+      "author": "Brandon Sanderson",
+      "publisher": "Pub",
+      "publishedYear": "2010",
+      "description": "<p>About <b>it</b></p>",
+      "cover": "https://books.example/t.jpg",
+      "genres": [
+        "Fiction"
+      ],
+      "isbn": "0000000000",
+      "descriptionPlain": "About it"
+    }
+  ]
+}

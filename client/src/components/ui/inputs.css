@@ -1,0 +1,35 @@
+/* Legacy <style scoped> blocks of ui/TextInput.vue, ui/TextareaInput.vue, ui/EditableText.vue, ui/MultiSelect.vue and
+   ui/MultiSelectQueryInput.vue, scoped by one class per component. */
+.abs-text-input {
+  border-style: inherit !important;
+}
+.abs-text-input:read-only {
+  color: #bbb;
+  background-color: #444;
+}
+.abs-text-input::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+
+.abs-textarea-input {
+  border-style: inherit !important;
+}
+.abs-textarea-input:read-only {
+  color: #aaa;
+  background-color: #444;
+}
+
+.abs-editable-text {
+  border-style: inherit !important;
+}
+.abs-editable-text:read-only {
+  background-color: #444;
+}
+
+.abs-multi-select-input {
+  border-style: inherit !important;
+}
+.abs-multi-select-input:read-only {
+  color: #aaa;
+  background-color: #444;
+}

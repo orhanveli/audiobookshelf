@@ -5,21 +5,25 @@ on:
     branches: ['master']
     # Only build when files in these directories have been changed
     paths:
-      - client/**
+      - legacy/client/**
+      - legacy/server/**
+      - legacy/test/**
+      - legacy/index.js
+      - legacy/package.json
       - server/**
-      - test/**
-      - index.js
-      - package.json
+      - contract/**
   pull_request:
     # The branches below must be a subset of the branches above
     branches: ['master']
     # Only build when files in these directories have been changed
     paths:
-      - client/**
+      - legacy/client/**
+      - legacy/server/**
+      - legacy/test/**
+      - legacy/index.js
+      - legacy/package.json
       - server/**
-      - test/**
-      - index.js
-      - package.json
+      - contract/**
   schedule:
     - cron: '16 5 * * 4'
 

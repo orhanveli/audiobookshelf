@@ -1,0 +1,109 @@
+{
+  "call": {
+    "provider": "BookFinder",
+    "method": "search",
+    "args": [
+      {
+        "media": {
+          "duration": 163800
+        }
+      },
+      "audible",
+      "The Way of Kings: The Stormlight Archive",
+      "Brandon Sanderson",
+      null,
+      null,
+      {}
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://api.audible.com/1.0/catalog/products?num_results=10&products_sort_by=Relevance&title=The+Way+of+Kings%3A+The+Stormlight+Archive&author=Brandon+Sanderson",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"products\":[{\"asin\":\"B003P2WO5E\"},{\"asin\":\"B00IPCR5TQ\"},{\"asin\":\"B0000NOPE0\"}]}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B003P2WO5E",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"asin\":\"B003P2WO5E\",\"title\":\"The Way of Kings\",\"subtitle\":\"The Stormlight Archive\",\"authors\":[{\"name\":\"Brandon Sanderson\"}],\"narrators\":[{\"name\":\"Michael Kramer\"},{\"name\":\"Kate Reading\"}],\"publisherName\":\"Macmillan Audio\",\"summary\":\"<p>Epic</p>\",\"releaseDate\":\"2010-08-31\",\"image\":\"https://img.example/B003P2WO5E.jpg\",\"genres\":[{\"type\":\"genre\",\"name\":\"Fantasy\"},{\"type\":\"tag\",\"name\":\"Epic\"},{\"type\":\"tag\",\"name\":\"Epic\"}],\"seriesPrimary\":{\"name\":\"The Stormlight Archive\",\"position\":\"Book 1\"},\"language\":\"english\",\"runtimeLengthMin\":2734,\"formatType\":\"unabridged\",\"region\":\"us\",\"rating\":\"4.8\",\"isAdult\":false}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B00IPCR5TQ",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"asin\":\"B00IPCR5TQ\",\"title\":\"Words of Radiance\",\"subtitle\":\"The Stormlight Archive\",\"authors\":[{\"name\":\"Brandon Sanderson, Kate Reading\"}],\"narrators\":[{\"name\":\"Michael Kramer\"},{\"name\":\"Kate Reading\"}],\"publisherName\":\"Macmillan Audio\",\"summary\":\"<p>Epic</p>\",\"releaseDate\":\"2010-08-31\",\"image\":\"https://img.example/B00IPCR5TQ.jpg\",\"genres\":[{\"type\":\"genre\",\"name\":\"Fantasy\"},{\"type\":\"tag\",\"name\":\"Epic\"},{\"type\":\"tag\",\"name\":\"Epic\"}],\"seriesPrimary\":{\"name\":\"The Stormlight Archive\",\"position\":\"Book 1\"},\"language\":\"english\",\"runtimeLengthMin\":2890,\"formatType\":\"unabridged\",\"region\":\"us\",\"rating\":\"4.8\",\"isAdult\":false}"
+    },
+    {
+      "url": "https://api.audnex.us/books/B0000NOPE0",
+      "status": 404,
+      "contentType": "application/json",
+      "body": "{\"error\":\"not found\"}"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "title": "The Way of Kings",
+      "subtitle": "The Stormlight Archive",
+      "author": "Brandon Sanderson",
+      "narrator": "Michael Kramer, Kate Reading",
+      "publisher": "Macmillan Audio",
+      "publishedYear": "2010",
+      "description": "<p>Epic</p>",
+      "cover": "https://img.example/B003P2WO5E.jpg",
+      "asin": "B003P2WO5E",
+      "genres": [
+        "Fantasy"
+      ],
+      "tags": [
+        "Epic"
+      ],
+      "series": [
+        {
+          "series": "The Stormlight Archive",
+          "sequence": "1"
+        }
+      ],
+      "language": "English",
+      "duration": 2734,
+      "region": "us",
+      "rating": "4.8",
+      "abridged": false,
+      "explicit": false,
+      "descriptionPlain": "Epic",
+      "matchConfidence": 0.7899999999999999
+    },
+    {
+      "title": "Words of Radiance",
+      "subtitle": "The Stormlight Archive",
+      "author": "Brandon Sanderson, Kate Reading",
+      "narrator": "Michael Kramer, Kate Reading",
+      "publisher": "Macmillan Audio",
+      "publishedYear": "2010",
+      "description": "<p>Epic</p>",
+      "cover": "https://img.example/B00IPCR5TQ.jpg",
+      "asin": "B00IPCR5TQ",
+      "genres": [
+        "Fantasy"
+      ],
+      "tags": [
+        "Epic"
+      ],
+      "series": [
+        {
+          "series": "The Stormlight Archive",
+          "sequence": "1"
+        }
+      ],
+      "language": "English",
+      "duration": 2890,
+      "region": "us",
+      "rating": "4.8",
+      "abridged": false,
+      "explicit": false,
+      "descriptionPlain": "Epic",
+      "matchConfidence": 0.23658536585365852
+    }
+  ]
+}

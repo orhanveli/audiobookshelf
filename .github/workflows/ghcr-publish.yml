@@ -6,11 +6,10 @@ on:
     paths:
       - client/**
       - server/**
-      - index.js
       - package.json
-      - package-lock.json
-      - tsconfig.server.json
+      - bun.lock
       - Dockerfile
+      - .dockerignore
       - .github/workflows/ghcr-publish.yml
     tags:
       - 'v*.*.*'
@@ -31,11 +30,21 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The tags of the image come from the git tag, the version that the server reports from its package.json.
+      - name: Compare the git tag with the server's version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(jq -er .version server/package.json)
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match version $version in server/package.json"
+            exit 1
+          fi
 
       - name: Docker meta
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/orhanveli/audiobookshelf
           # flavor latest=auto (default): only stable semver tags get `latest`
@@ -45,20 +54,34 @@ jobs:
             type=raw,value=edge,enable={{is_default_branch}}
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the amd64 image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: abs-smoke
+          cache-from: type=gha
+
+      # A failure here ends the job: nothing is pushed, there was not even a login.
+      - name: Smoke-test the amd64 image
+        run: scripts/docker-smoke.sh abs-smoke linux/amd64
 
       - name: Log in to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Same builder: the amd64 layers tested above come from its cache, only arm64 is built here.
       - name: Build and push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64

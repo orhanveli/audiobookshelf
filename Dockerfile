@@ -1,82 +1,75 @@
-ARG NUSQLITE3_DIR="/usr/local/lib/nusqlite3"
-ARG NUSQLITE3_PATH="${NUSQLITE3_DIR}/libnusqlite3.so"
+# Audiobookshelf: Bun server and React client, for linux/amd64 and linux/arm64.
+# docker build -t audiobookshelf .
 
-### STAGE 0: Build client ###
-FROM node:24-alpine AS build-client
+# On amd64 this image already holds the "baseline" Bun, which needs no AVX2: many NAS and mini PC processors lack it.
+# When you change the digest, compare the sha256 of /usr/local/bin/bun (amd64) with the `bun` in that release's bun-linux-x64-musl-baseline.zip.
+ARG BUN_IMAGE=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
+# The client is built for one base path, and the server must use the same one.
+ARG ROUTER_BASE_PATH=/audiobookshelf
 
-WORKDIR /client
-COPY /client /client
-RUN npm ci && npm cache clean --force
-RUN npm run generate
-
-### STAGE 1: Compile server on the builder CPU (avoid QEMU SIGILL from tsc on arm64) ###
-FROM --platform=$BUILDPLATFORM node:24-alpine AS compile-server
-
-WORKDIR /server
-COPY index.js package* tsconfig.server.json /server
-COPY /server /server/server
-RUN npm ci --include=dev --ignore-scripts && npm run build:server
-
-### STAGE 2: Install native server deps for the target arch ###
-FROM node:24-alpine AS build-server
-
-ARG NUSQLITE3_DIR
-ARG TARGETPLATFORM
-
-ENV NODE_ENV=production
-
-RUN apk add --no-cache --update \
-  curl \
-  make \
-  python3 \
-  g++ \
-  unzip
-
-WORKDIR /server
-COPY index.js package* /server
-COPY /server /server/server
-COPY --from=compile-server /server/dist-server /server/dist-server
-
-RUN case "$TARGETPLATFORM" in \
-  "linux/amd64") \
-  curl -L -o /tmp/library.zip "https://github.com/mikiher/nunicode-sqlite/releases/download/v1.2/libnusqlite3-linux-musl-x64.zip" ;; \
-  "linux/arm64") \
-  curl -L -o /tmp/library.zip "https://github.com/mikiher/nunicode-sqlite/releases/download/v1.2/libnusqlite3-linux-musl-arm64.zip" ;; \
-  *) echo "Unsupported platform: $TARGETPLATFORM" && exit 1 ;; \
-  esac && \
-  unzip /tmp/library.zip -d $NUSQLITE3_DIR && \
-  rm /tmp/library.zip
-
-RUN npm ci --omit=dev
-
-### STAGE 3: Create minimal runtime image ###
-FROM node:24-alpine
-
-ARG NUSQLITE3_DIR
-ARG NUSQLITE3_PATH
-
-# Install only runtime dependencies
-RUN apk add --no-cache --update \
-  tzdata \
-  ffmpeg \
-  tini
-
+### Client, built on the builder's own processor (the result is the same for every platform) ###
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS client
+ARG ROUTER_BASE_PATH
 WORKDIR /app
+COPY package.json bun.lock ./
+COPY server/package.json server/
+COPY contract/package.json contract/
+COPY client/package.json client/
+RUN bun install --frozen-lockfile --filter @abs/client
+COPY client client
+RUN bun --bun run --cwd client build
 
-# Copy compiled frontend and server from build stages
-COPY --from=build-client /client/dist /app/client/dist
-COPY --from=build-server /server /app
-COPY --from=build-server ${NUSQLITE3_PATH} ${NUSQLITE3_PATH}
+### nusqlite3 for the target processor ###
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS nusqlite3
+ARG TARGETARCH
+RUN apk add --no-cache curl
+# The release publishes no checksum file: both sha256 were computed from the v1.2 assets.
+RUN set -eu; \
+  case "$TARGETARCH" in \
+    amd64) arch=x64; sha256=6fdd092b6ba471d9bd1d5c3b01da4ca2bd84f41b03c91ccc0db6d75f1d97e52d ;; \
+    arm64) arch=arm64; sha256=91e2fc92e473f07c59df9b430e6ff120e1b56cd9a6317e61ea123259669788a7 ;; \
+    *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+  esac; \
+  curl --fail --silent --show-error --location --retry 3 -o /tmp/nusqlite3.zip \
+    "https://github.com/mikiher/nunicode-sqlite/releases/download/v1.2/libnusqlite3-linux-musl-$arch.zip"; \
+  echo "$sha256  /tmp/nusqlite3.zip" | sha256sum -c -; \
+  unzip /tmp/nusqlite3.zip -d /out
+
+### Server dependencies: plain JavaScript and WebAssembly, the same for every platform ###
+# A dependency with a build per processor (.node, .so) would need the target platform here: the check below then fails the build.
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS deps
+WORKDIR /app
+COPY package.json bun.lock ./
+COPY server/package.json server/
+COPY contract/package.json contract/
+COPY client/package.json client/
+# Without --omit=peer, Bun also installs optional peers such as typescript.
+RUN bun install --production --omit=peer --frozen-lockfile --filter @abs/server && \
+  native=$(find . -name '*.node' -o -name '*.so' -o -name '*.so.*') && \
+  if [ -n "$native" ]; then echo "Built for one processor: $native" >&2; exit 1; fi
+
+### Runtime ###
+FROM ${BUN_IMAGE}
+ARG ROUTER_BASE_PATH
+RUN apk add --no-cache tzdata ffmpeg tini
+WORKDIR /app
+COPY --from=nusqlite3 /out/libnusqlite3.so /usr/local/lib/nusqlite3/libnusqlite3.so
+COPY --from=deps /app/node_modules node_modules
+COPY --from=deps /app/server server
+COPY server/src server/src
+COPY --from=client /app/client/dist client/dist
+
+ENV PORT=80 \
+  NODE_ENV=production \
+  CONFIG_PATH=/config \
+  METADATA_PATH=/metadata \
+  SOURCE=docker \
+  ROUTER_BASE_PATH=${ROUTER_BASE_PATH} \
+  NUSQLITE3_DIR=/usr/local/lib/nusqlite3 \
+  NUSQLITE3_PATH=/usr/local/lib/nusqlite3/libnusqlite3.so \
+  FFMPEG_PATH=/usr/bin/ffmpeg \
+  FFPROBE_PATH=/usr/bin/ffprobe
 
 EXPOSE 80
-
-ENV PORT=80
-ENV NODE_ENV=production
-ENV CONFIG_PATH="/config"
-ENV METADATA_PATH="/metadata"
-ENV SOURCE="docker"
-ENV NUSQLITE3_DIR=${NUSQLITE3_DIR}
-ENV NUSQLITE3_PATH=${NUSQLITE3_PATH}
-
 ENTRYPOINT ["tini", "--"]
-CMD ["node", "dist-server/index.js"]
+CMD ["bun", "server/src/index.ts"]

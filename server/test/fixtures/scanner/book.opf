@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uuid_id" version="2.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+    <dc:title opf:file-as="Example Book, The">The Example Book</dc:title>
+    <dc:subtitle>A Tale of Fixtures</dc:subtitle>
+    <dc:creator opf:role="aut" opf:file-as="Author, Alice">  Alice Author </dc:creator>
+    <dc:creator opf:role="aut" opf:file-as="Writer, Bob">Bob Writer</dc:creator>
+    <dc:creator opf:role="aut">Alice Author</dc:creator>
+    <dc:creator opf:role="nrt">Nora Narrator</dc:creator>
+    <dc:creator>No Role Person</dc:creator>
+    <dc:date>2019-03-04T00:00:00+00:00</dc:date>
+    <dc:publisher>Fixture Press</dc:publisher>
+    <dc:identifier opf:scheme="ISBN">9780000000002</dc:identifier>
+    <dc:identifier opf:scheme="ASIN">B000000000</dc:identifier>
+    <dc:identifier opf:scheme="uuid" id="uuid_id">00000000-0000-0000-0000-000000000000</dc:identifier>
+    <dc:description>&lt;p&gt;A &lt;b&gt;bold&lt;/b&gt; story &amp;amp; more.&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror="alert(2)"&gt;&lt;a href="javascript:alert(3)"&gt;link&lt;/a&gt; &amp;quot;quoted&amp;quot;</dc:description>
+    <dc:subject>Fantasy</dc:subject>
+    <dc:subject>Adventure</dc:subject>
+    <dc:subject>Fantasy</dc:subject>
+    <dc:language>en</dc:language>
+    <dc:tag>favorite</dc:tag>
+    <dc:tag>favorite</dc:tag>
+    <dc:tag>to-read</dc:tag>
+    <meta name="calibre:series" content="Example Saga"/>
+    <meta name="calibre:series_index" content="2.5"/>
+    <meta name="calibre:title_sort" content="Example Book, The"/>
+  </metadata>
+</package>

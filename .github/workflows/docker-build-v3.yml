@@ -88,7 +88,7 @@ jobs:
           context: .
           build-contexts: |
             abs-client=client-react
-            abs-server=.
+            abs-server=legacy
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           platforms: linux/amd64,linux/arm64

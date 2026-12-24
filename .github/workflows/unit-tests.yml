@@ -30,8 +30,10 @@ jobs:
         with:
           node-version: 24
           cache: 'npm'
+          cache-dependency-path: legacy/package-lock.json
 
       - name: Install dependencies
+        working-directory: legacy
         run: npm ci
 
       - name: Install libnusqlite3
@@ -42,7 +44,9 @@ jobs:
           rm /tmp/libnusqlite3.zip
 
       - name: Run lint
+        working-directory: legacy
         run: npm run lint
 
       - name: Run tests
+        working-directory: legacy
         run: npm test

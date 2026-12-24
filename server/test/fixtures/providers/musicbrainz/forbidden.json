@@ -1,0 +1,22 @@
+{
+  "call": {
+    "provider": "MusicBrainz",
+    "method": "searchTrack",
+    "args": [
+      {
+        "artist": "Ludwig van Beethoven",
+        "title": "Für Elise",
+        "limit": 2
+      }
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://musicbrainz.org/ws/2/recording?query=artist:Ludwig+van+Beethoven+AND+recording:F%C3%BCr+Elise&limit=2&fmt=json",
+      "status": 403,
+      "contentType": "application/json",
+      "body": "{\"error\": \"Your requests are being throttled by MusicBrainz because the application you are using has not identified itself. Please update your application, and see http://musicbrainz.org/doc/XML_Web_Service/Rate_Limiting for more information.\"}\n"
+    }
+  ],
+  "legacyOutput": []
+}

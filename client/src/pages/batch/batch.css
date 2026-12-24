@@ -1,0 +1,18 @@
+/* Legacy `pages/batch/index.vue` `<transition name="slide">` on the map-details panel: in, transform 0.2s ease; out, the
+   `.slide-leave-to` rule wins (150ms ease-in), from/to translateY(-100%). */
+@keyframes batch-map-slide-in {
+  from {
+    transform: translateY(-100%);
+  }
+}
+@keyframes batch-map-slide-out {
+  to {
+    transform: translateY(-100%);
+  }
+}
+.batch-map-panel[data-state='open'] {
+  animation: batch-map-slide-in 0.2s ease;
+}
+.batch-map-panel[data-state='closing'] {
+  animation: batch-map-slide-out 150ms ease-in forwards;
+}

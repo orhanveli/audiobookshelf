@@ -1,0 +1,18 @@
+{
+  "call": {
+    "provider": "iTunes",
+    "method": "searchAudiobooks",
+    "args": [
+      "qzxv wprtk blorft"
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://itunes.apple.com/search?term=qzxv+wprtk+blorft&media=audiobook&entity=audiobook",
+      "status": 200,
+      "contentType": "text/javascript; charset=utf-8",
+      "body": "\n\n\n{\n \"resultCount\":0,\n \"results\": []\n}\n\n\n"
+    }
+  ],
+  "legacyOutput": []
+}

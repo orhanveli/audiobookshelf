@@ -1,0 +1,20 @@
+{
+  "call": {
+    "provider": "Storytel",
+    "method": "search",
+    "args": [
+      "qzxv wprtk blorft",
+      "",
+      "se"
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://www.storytel.com/api/search.action?request_locale=sv&q=qzxv%20wprtk%20blorft",
+      "status": 200,
+      "contentType": "application/json;charset=UTF-8",
+      "body": "{\"books\":[],\"suggestions\":[]}"
+    }
+  ],
+  "legacyOutput": []
+}

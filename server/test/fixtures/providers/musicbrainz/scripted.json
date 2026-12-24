@@ -1,0 +1,29 @@
+{
+  "call": {
+    "provider": "MusicBrainz",
+    "method": "searchTrack",
+    "args": [
+      {
+        "artist": "Ludwig van Beethoven",
+        "isrc": "X1",
+        "title": "Für Elise",
+        "album": "Bagatelles: 1",
+        "limit": "x"
+      }
+    ]
+  },
+  "requests": [
+    {
+      "url": "https://musicbrainz.org/ws/2/recording?query=artist:Ludwig+van+Beethoven+AND+isrc:X1+AND+recording:F%C3%BCr+Elise+AND+release:Bagatelles:+1&limit=15&fmt=json",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"recordings\":[{\"id\":\"r1\",\"title\":\"Für Elise\"}]}"
+    }
+  ],
+  "legacyOutput": [
+    {
+      "id": "r1",
+      "title": "Für Elise"
+    }
+  ]
+}
