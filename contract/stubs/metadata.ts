@@ -5,7 +5,7 @@ import type { StubHandler } from '.'
 const coverJpg = readFileSync(path.resolve(import.meta.dir, '../fixtures/media/books/Author Two/Book Solo/cover.jpg'))
 
 /**
- * A custom metadata provider (`legacy/custom-metadata-provider-specification.yaml`) at `{{stubOrigin}}/metadata`. It echoes
+ * A custom metadata provider (`docs/api/custom-metadata-provider-specification.yaml`) at `{{stubOrigin}}/metadata`. It echoes
  * what the server sent (query, author, isbn, mediaType, Authorization) into the match, so a case also compares the request,
  * and mixes value types legacy's adapter converts or drops. The first match's cover is this stub's own `/metadata/cover.jpg`, so a
  * quick match that downloads it stays on the machine (SSRF refuses it unless the case whitelists 127.0.0.1).

@@ -1,40 +1,27 @@
 name: API linting
 
-# Run on pull requests or pushes when there is a change to any OpenAPI files in docs/
 on:
   pull_request:
+    paths:
+      - docs/api/**
+      - .github/workflows/lint-openapi.yml
   push:
     paths:
-      - 'legacy/docs/**'
+      - docs/api/**
+      - .github/workflows/lint-openapi.yml
 
-# This action only needs read permissions
 permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  lint:
+    runs-on: ubuntu-24.04
     steps:
-      # Check out the repository
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Set up node to run the javascript
-      - name: Set up node
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: 'npm'
-          cache-dependency-path: legacy/package-lock.json
 
-      # Install Redocly CLI
-      - name: Install Redocly CLI
-        run: npm install -g @redocly/cli@latest
-
-      # Perform linting for exploded spec
-      - name: Run linting for exploded spec
-        run: redocly lint legacy/docs/root.yaml --format=github-actions
-
-      # Perform linting for bundled spec
-      - name: Run linting for bundled spec
-        run: redocly lint legacy/docs/openapi.json --format=github-actions
+      # The exploded spec, the bundled one, and what a custom metadata provider has to answer.
+      - run: npx --yes @redocly/cli@2.99.0 lint docs/api/root.yaml docs/api/openapi.json docs/api/custom-metadata-provider-specification.yaml --format=github-actions
