@@ -344,7 +344,9 @@ describe.skipIf(!image)('the image is stopped while it works', () => {
       const library = await server.addLibrary('book', '/media/books')
       const [{ id }] = await server.scan(library.id)
       await server.tool(id, 'encode-m4b')
-      await server.exec(`i=0; while [ -e '${folder}/002.wav' ]; do sleep 0.01; i=$((i + 1)); [ $i -lt 6000 ]; done`)
+      // The first track goes last, so at most 291 of 300 are left here. For the kill, the server is frozen the moment the move is seen: `docker kill` can take longer than the rest of the move.
+      const freeze = how === 'kill' ? '; pkill -STOP -P 1' : ''
+      await server.exec(`i=0; while [ -e '${folder}/010.wav' ]; do sleep 0.01; i=$((i + 1)); [ $i -lt 6000 ] || exit 1; done${freeze}`)
       await server.end(how)
 
       const left = await server.files('/media')
