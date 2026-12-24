@@ -4,6 +4,7 @@ import { chmod, chown, copyFile, link, lstat, readdir, realpath, rename, rm, sta
 import { basename, dirname, extname, join } from 'node:path'
 import { copyFileOver } from '../lib/file-ops'
 import { logger } from '../lib/logger'
+import { fitFilename } from '../lib/upload-path'
 
 /** Library or item cache may be on a case-insensitive mount (SMB share): paths that differ only in case count as one file. */
 export const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -134,7 +135,8 @@ async function takePlaceOf(target: string, file: string): Promise<void> {
 
 /**
  * Puts the complete file `src` in the place of `original` by a rename, so `original` is whole at every moment. A symlink stays, the
- * file it points to is replaced; when that is on another volume, `src` is first copied next to it.
+ * file it points to is replaced; when that is on another volume, `src` is first copied next to it,
+ * under a name with a dot: scans and the watcher ignore it.
  */
 export async function replaceOriginal(src: string, original: string): Promise<void> {
   const target = await realpath(original)
@@ -142,7 +144,8 @@ export async function replaceOriginal(src: string, original: string): Promise<vo
     await takePlaceOf(target, src)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
-    const copy = freePath(join(dirname(target), basename(src)))
+    const ext = extname(src)
+    const copy = freePath(join(dirname(target), fitFilename(`.${basename(src, ext).replace(/^\./, '')}`, ext)))
     try {
       await copyFile(src, copy, constants.COPYFILE_EXCL)
       await takePlaceOf(target, copy)

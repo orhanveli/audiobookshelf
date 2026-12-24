@@ -6,10 +6,10 @@ import { loadConfig } from '../../src/config'
 import type { AudioFileObject } from '../../src/db/json-types'
 import { FfmpegRunner, type FfmpegResult, type FfmpegRunOptions } from '../../src/media/ffmpeg'
 import { rawProbe } from '../../src/media/prober'
-import * as fileOps from '../../src/lib/file-ops'
 import { AbMerge } from '../../src/media-tools/ab-merge'
 import * as ffmetadata from '../../src/media-tools/ffmetadata'
 import { MediaToolsService } from '../../src/media-tools/media-tools-service'
+import * as originalFiles from '../../src/media-tools/original-files'
 import type { TaskHandle, TaskString } from '../../src/ports'
 import type { PortContext } from '../../src/ports/context'
 import type { BookExpanded } from '../../src/services/library-items'
@@ -313,15 +313,15 @@ describe('AbMerge', () => {
   test('a cancel while the files are being moved is ignored: the task finishes, isEncoding stays true until then', async () => {
     const { ctx, item, calls, finished, libraryItemDir, itemCachePath, target } = await setup()
     const tools = new MediaToolsService(ctx)
-    const copy = fileOps.copyToExisting
+    const replace = originalFiles.replaceOriginal
     let duringMove: { before: boolean; after: boolean; finished: number } | undefined
-    const spy = spyOn(fileOps, 'copyToExisting').mockImplementation(async (src, dest) => {
+    const spy = spyOn(originalFiles, 'replaceOriginal').mockImplementation(async (src, dest) => {
       if (dest === join(libraryItemDir, '01.mp3')) {
         const before = tools.isEncoding(item.id)
         await tools.cancelEncode(item.id)
         duringMove = { before, after: tools.isEncoding(item.id), finished: finished().length }
       }
-      return copy(src, dest)
+      return replace(src, dest)
     })
     try {
       tools.encodeM4b({ id: 'user-1' } as AuthedUser, item, {})
@@ -637,13 +637,43 @@ describe('AbMerge', () => {
     try {
       await merge.startAudiobookMerge('user-1', item, {})
       await until(() => finished().length > 0)
-      expect(spies[0]!.mock.calls).toHaveLength(3) // the embedded file and both backups
+      expect(spies[0]!.mock.calls).toHaveLength(4) // the embedded file, both backups and the m4b in the first track's place
     } finally {
       for (const spy of spies) spy.mockRestore()
     }
     expect(finished()).toMatchObject([{ isFailed: false }])
     expect(['01.mp3', '02.mp3'].map((name) => trackIn(join(itemCachePath, name)))).toEqual([0, 1])
     expect(readdirSync(libraryItemDir)).toEqual(["It's ü #1.m4b"])
+  })
+
+  test('a library disk that is full when the m4b comes: the first track is whole, and nothing cut off is left for a scan', async () => {
+    const { merge, item, finished, itemCachePath, libraryItemDir } = await setup()
+    const { copyFile, rename } = fsPromises
+    const entersLibrary = (from: unknown, to: unknown) => realpathSync(dirname(String(to))) === realpathSync(libraryItemDir) && dirname(String(from)) !== dirname(String(to))
+    const copies: string[] = []
+    const spies = [
+      spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
+        if (entersLibrary(from, to)) throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' })
+        return rename(from, to)
+      }),
+      spyOn(fsPromises, 'copyFile').mockImplementation(async (from, to, mode) => {
+        if (!entersLibrary(from, to)) return copyFile(from, to, mode)
+        copies.push(basename(String(to)))
+        writeFileSync(String(to), 'half')
+        throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+      })
+    ]
+    try {
+      await merge.startAudiobookMerge('user-1', item, {})
+      await until(() => finished().length > 0)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+    expect(finished()).toMatchObject([{ isFailed: true, error: 'Failed to move m4b file' }])
+    expect(copies).toEqual([".It's ü #1.m4b"]) // hidden from scans, also when a kill leaves it
+    expect(readdirSync(libraryItemDir)).toEqual(['01.mp3'])
+    expect(trackIn(join(libraryItemDir, '01.mp3'))).toBe(0)
+    expect(['01.mp3', '02.mp3'].map((name) => trackIn(join(itemCachePath, name)))).toEqual([0, 1])
   })
 
   // The folders may be on a case-insensitive mount (SMB share), where names that differ only in case are one file.
