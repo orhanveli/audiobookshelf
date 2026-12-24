@@ -1,10 +1,10 @@
 import { Database } from 'bun:sqlite'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { loginActors } from '../src/run'
-import { caseEnv, exitAfter, rewriteBuildRoots, serverEnv, startServers, type ServerHandle } from '../src/servers'
+import { caseEnv, copyFixture, copyMedia, createRun, exitAfter, rewriteBuildRoots, serverEnv, startServers, type ServerHandle } from '../src/servers'
 
 describe('rewriteBuildRoots', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'abs-rewrite-test-'))
@@ -160,6 +160,47 @@ describe('serverEnv', () => {
     expect(serverEnv(ambient, { HOME: '/other' }).HOME).toBe('/other')
   })
 })
+
+test.each([{ clientDist: '/client' }, { preload: '/preload.ts' }])('startServers refuses %o for a server that runs from an image', async (own) => {
+  const before = process.env.CONTRACT_NEXT_IMAGE
+  process.env.CONTRACT_NEXT_IMAGE = 'abs:test'
+  try {
+    await expect(startServers({ only: 'next', ...own })).rejects.toThrow('need the source tree')
+  } finally {
+    if (before === undefined) delete process.env.CONTRACT_NEXT_IMAGE
+    else process.env.CONTRACT_NEXT_IMAGE = before
+  }
+})
+
+// The preload needs the source tree.
+test.skipIf(!!process.env.CONTRACT_NEXT_IMAGE)('stopServer answers false when the server ends its stop with an error', async () => {
+  const run = createRun('exit')
+  try {
+    const stopped = await Promise.all([undefined, path.join(import.meta.dir, 'fixtures/failing-stop.ts')].map(async (preload, i) => {
+      const dir = path.join(run.tmpRoot, String(i))
+      copyMedia(path.join(dir, 'media'))
+      return run.stopServer(await run.start('next', dir, copyFixture(dir, path.join(dir, 'media')), {}, { preload }))
+    }))
+    expect(stopped).toEqual([true, false])
+  } finally {
+    await run.stop()
+  }
+}, 60_000)
+
+// A restart finds the log of the server before it; an error (a taken port) must not hide behind those lines.
+test('a server starts with an empty log', async () => {
+  const run = createRun('log')
+  try {
+    const dir = path.join(run.tmpRoot, 'a')
+    copyMedia(path.join(dir, 'media'))
+    const dirs = copyFixture(dir, path.join(dir, 'media'))
+    writeFileSync(path.join(dir, 'server.log'), 'old line\n'.repeat(5000))
+    const server = await run.start('next', dir, dirs)
+    expect(readFileSync(server.logFile, 'utf8')).not.toContain('old line')
+  } finally {
+    await run.stop()
+  }
+}, 60_000)
 
 test('startServers refuses a fixed port for two servers', async () => {
   await expect(startServers({ port: 1 })).rejects.toThrow('`port` needs `only`')

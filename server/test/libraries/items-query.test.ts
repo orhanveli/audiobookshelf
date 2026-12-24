@@ -403,6 +403,13 @@ describe('LibraryItemListService.getByFilterAndSort: podcasts', () => {
     expect([item.media.numEpisodes, item.media.size, item.size]).toEqual([2, 12940, 12940])
   })
 
+  test('a podcast without files has size 0, as legacy answers, not a missing key', async () => {
+    const { deps, list, podcastLibrary, user } = await setup()
+    await deps.db.update(libraryItems).set({ size: 0 }).where(eq(libraryItems.libraryId, podcastLibrary.id))
+    const result = await list.getByFilterAndSort(podcastLibrary, await user('root'), opts())
+    expect((result.libraryItems[0] as { media: { size?: number } }).media.size).toBe(0)
+  })
+
   test('a page request cuts the page in SQL and counts separately', async () => {
     const { deps, list, podcastLibrary, user } = await setup()
     const root = await user('root')

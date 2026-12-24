@@ -87,6 +87,65 @@ jobs:
       - name: Contract suite, shard ${{ matrix.shard }}/4
         run: bun contract/src/run.ts --shard ${{ matrix.shard }}/4
 
+  # The same suite with both servers in containers, legacy on the new image's ffmpeg. It repeats `contract`, so only on the stack branch.
+  contract-image:
+    name: Contract suite against the image, shard ${{ matrix.shard }}/4
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/modernize-stack'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      NUSQLITE3_PATH: ${{ github.workspace }}/.ci/nusqlite3/libnusqlite3.so
+      FFMPEG_PATH: /usr/bin/ffmpeg
+      FFPROBE_PATH: /usr/bin/ffprobe
+      CONTRACT_NEXT_IMAGE: abs-next
+      CONTRACT_LEGACY_IMAGE: abs-legacy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-contract
+
+      - name: Build both images
+        run: |
+          docker build -t abs-next .
+          docker build -f contract/legacy.Dockerfile --build-arg NEXT_IMAGE=abs-next -t abs-legacy contract
+
+      - name: Contract suite, shard ${{ matrix.shard }}/4
+        run: bun contract/src/run.ts --shard ${{ matrix.shard }}/4
+
+  rollback:
+    name: Rollback to legacy 2.38.0, with the images
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NUSQLITE3_PATH: ${{ github.workspace }}/.ci/nusqlite3/libnusqlite3.so
+      FFMPEG_PATH: /usr/bin/ffmpeg
+      FFPROBE_PATH: /usr/bin/ffprobe
+      CONTRACT_NEXT_IMAGE: abs-next
+      CONTRACT_LEGACY_IMAGE: ghcr.io/orhanveli/audiobookshelf:2.38.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-contract
+
+      # The legacy image is public: no login. The harness never pulls by itself.
+      - name: Get both images
+        run: |
+          docker build -t abs-next .
+          docker pull "$CONTRACT_LEGACY_IMAGE"
+
+      - name: Containers of the harness are removed on every exit
+        working-directory: contract
+        run: bun test test/servers-image.test.ts
+
+      - name: Rollback check
+        run: bun contract/src/rollback.ts
+
   client-e2e:
     name: Client smoke flows and service-worker swap (Playwright)
     needs: test
