@@ -115,14 +115,14 @@ mkdir -p "$HOME/abs-backup" &&
 docker stop audiobookshelf &&
 docker run --rm --volumes-from audiobookshelf:ro -v "$HOME/abs-backup:/backup" alpine sh -c '
   f=/backup/audiobookshelf-$(date +%Y%m%d-%H%M%S).tar.gz &&
-  tar czf "$f.part" -C / config metadata &&
+  tar czf "$f.part" -C / --exclude "config/replaced-*" --exclude "metadata/replaced-*" config metadata &&
   gzip -t "$f.part" &&
   tar tzf "$f.part" | grep -qx config/absdatabase.sqlite &&
   mv "$f.part" "$f" &&
   echo "The backup is complete: ${f##*/}"'
 ```
 
-The last line must say `The backup is complete` and name the file. Its name contains the date and time (UTC), so a new backup never replaces an older one. If that line is missing, you don't have a backup: a file that ends in `.part` isn't complete. Read the error, for example "No space left on device", and run the block again.
+The last line must say `The backup is complete` and name the file. Its name contains the date and time (UTC), so a new backup never replaces an older one. If that line is missing, you don't have a backup: a file that ends in `.part` isn't complete, and you can always delete it. Read the error, for example "No space left on device", and run the block again.
 
 This file doesn't contain your audiobooks and podcasts. Your usual backup of those files must exist too.
 
@@ -281,19 +281,21 @@ docker compose up -d
 Remove the new container and start the old one again. Your data isn't in the container, so removing it deletes nothing. The first line stops the block if there is no old container to go back to:
 
 ```sh
-docker container inspect -f 'Found {{.Name}}' audiobookshelf-2.38 &&
-docker stop audiobookshelf &&
-docker rm audiobookshelf &&
-docker rename audiobookshelf-2.38 audiobookshelf &&
-docker update --restart=unless-stopped audiobookshelf &&
-docker start audiobookshelf
+docker container inspect -f 'Found {{.Name}}' audiobookshelf-2.38 && {
+  docker stop audiobookshelf && docker rm audiobookshelf
+  docker rename audiobookshelf-2.38 audiobookshelf &&
+  docker update --restart=unless-stopped audiobookshelf &&
+  docker start audiobookshelf
+}
 ```
+
+If the new container was never created, Docker reports `No such container: audiobookshelf` and the block goes on. If Docker reports `No such container: audiobookshelf-2.38`, the old container already has its old name, or you deleted it. Check with `docker ps -a`: if `audiobookshelf` is there with the image `2.38.0`, run `docker update --restart=unless-stopped audiobookshelf` and `docker start audiobookshelf`.
 
 If you deleted the old container, remove the new one with `docker stop audiobookshelf` and `docker rm audiobookshelf`. Then use the `docker run` command from step 3 with `2.38.0` at the end.
 
 ### Put a backup file back
 
-You need this only if the data itself is damaged. **Everything since that backup is lost**, including listening progress. List your backups, and choose the newest one from before the damage:
+You need this only if the data itself is damaged. **Everything since that backup is lost**, including listening progress. The block puts back the database, the covers, the author images, and the metadata files of your books. List your backups, and choose the newest one from before the damage:
 
 ```sh
 ls -lh "$HOME/abs-backup"
@@ -306,20 +308,46 @@ docker stop audiobookshelf &&
 docker run --rm --volumes-from audiobookshelf --mount "type=bind,source=$HOME/abs-backup,target=/backup,readonly" \
   -e FILE=audiobookshelf-DATE-TIME.tar.gz \
   alpine sh -c '
-  f="/backup/$FILE" && gzip -t "$f" &&
-  d=/config/replaced-$(date +%Y%m%d-%H%M%S) && mkdir "$d" &&
-  tar xzf "$f" -C "$d" --exclude "config/replaced-*" config &&
-  [ -s "$d/config/absdatabase.sqlite" ] &&
-  tar xzf "$f" -C / --exclude config --exclude metadata/cache &&
-  for x in /config/absdatabase.sqlite*; do [ ! -e "$x" ] || mv "$x" "$d/" || exit 1; done &&
-  mv "$d"/config/absdatabase.sqlite* /config/ &&
-  echo "Restored $FILE. The replaced database is in $d"' &&
+  set -e
+  if grep -qE " /metadata/(items|authors) " /proc/mounts; then echo "Your items or authors folder has its own volume. This block does not work for your setup."; exit 1; fi
+  file="/backup/$FILE"
+  gzip -t "$file"
+
+  # Unpack everything next to the live files. After an error, remove only what was unpacked.
+  name=replaced-$(date +%Y%m%d-%H%M%S)
+  c="/config/$name"
+  m="/metadata/$name"
+  mkdir "$c"
+  trap "rm -r $c" EXIT
+  mkdir "$m"
+  trap "rm -r $c $m" EXIT
+  tar xzf "$file" -C "$c" --exclude "config/replaced-*" config
+  tar xzf "$file" -C "$m" --exclude config --exclude "metadata/replaced-*" --exclude metadata/cache --exclude metadata/backups --exclude metadata/logs
+  test -s "$c/config/absdatabase.sqlite"
+
+  # Swap. From here on, nothing is deleted.
+  trap - EXIT
+  for x in /config/absdatabase.sqlite*; do if [ -e "$x" ]; then mv "$x" "$c/"; fi; done
+  mv "$c"/config/absdatabase.sqlite* /config/
+  for x in items authors; do
+    if [ -d "$m/metadata/$x" ]; then
+      if [ -e "/metadata/$x" ]; then mv "/metadata/$x" "$m/"; fi
+      mv "$m/metadata/$x" /metadata/
+    fi
+  done
+  echo "Restored $FILE. The replaced files are in $c and $m"' &&
 docker start audiobookshelf
 ```
 
-The block checks the whole backup before it changes the database. The database it replaces isn't deleted: it moves to a new folder in `/config`, and the last lines name that folder. Each run makes its own folder, so you can run the block again. The files in `/metadata/cache` stay as they are.
+The block needs free space for the unpacked backup, both in `/config` and in `/metadata`. It changes nothing until it has unpacked all of it. If the line `Restored` is missing, the server stays stopped. Read the error, correct it, and run the block again. If the error came from `gzip`, `tar`, `mkdir`, or Docker, for example "No space left on device", your current files are unchanged, and you can also start the server with `docker start audiobookshelf`.
 
-If the line `Restored` is missing, the server stays stopped and your current database is still in its place. Read the error, correct it, and run the block again, or start the server with `docker start audiobookshelf`.
+The block doesn't delete the files it replaces. It moves them to the two new folders that the `Restored` line names, and each run makes its own. Your own backups in `/metadata/backups` and the files in `/metadata/cache` stay as they are.
+
+When the server works and you no longer need the replaced files, you can delete these folders. Put the date and time from the `Restored` line in both names:
+
+```sh
+docker run --rm --volumes-from audiobookshelf alpine rm -r /config/replaced-DATE-TIME /metadata/replaced-DATE-TIME
+```
 
 ## Troubleshooting
 
