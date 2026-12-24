@@ -6,7 +6,7 @@ import { io } from 'socket.io-client'
 import { startBackground } from '../src/background'
 import { assertCoreServices } from '../src/composition'
 import { loadConfig } from '../src/config'
-import { listeningMessage, socketAwareFetch, startServer } from '../src/serve'
+import { listeningMessage, socketAwareFetch, startServer, stopServer } from '../src/serve'
 import { BASE, makeApp, useTempDir } from './auth/helpers'
 
 let dir: string
@@ -75,6 +75,28 @@ describe('startServer', () => {
       await server.stop(true)
     }
     expect(existsSync(socket)).toBe(false) // removed on stop, so a restart can bind again
+  })
+})
+
+describe('stopServer', () => {
+  const slow = (ms: number) => startServer(() => Bun.sleep(ms).then(() => new Response('pong')), loadConfig({ PORT: '0', HOST: '127.0.0.1' }))
+
+  test('a request that ends in time gets its answer', async () => {
+    const server = slow(100)
+    const answer = fetch(`http://127.0.0.1:${server.port}/`).then((res) => res.text())
+    await Bun.sleep(30)
+    await stopServer(server, 5000)
+    expect(await answer).toBe('pong')
+  })
+
+  test('a client that does not read its download is cut off', async () => {
+    const server = startServer(() => new Response(new Uint8Array(64 * 1024 * 1024)), loadConfig({ PORT: '0', HOST: '127.0.0.1' }))
+    const reader = (await fetch(`http://127.0.0.1:${server.port}/`)).body!.getReader()
+    await reader.read()
+    const begin = performance.now()
+    await stopServer(server, 200)
+    expect(performance.now() - begin).toBeWithin(190, 2000)
+    await reader.cancel().catch(() => {})
   })
 })
 

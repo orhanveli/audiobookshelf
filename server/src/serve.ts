@@ -25,6 +25,16 @@ export function startServer(handler: (request: Request, server: Bun.Server<undef
   return Bun.serve({ port: config.port, hostname: config.host, fetch: handler, maxRequestBodySize, ...socket } as Options)
 }
 
+/** The background services take up to 5 s of the shutdown's 10 (`SHUTDOWN_TIMEOUT_MS`). */
+const HTTP_STOP_MS = 2000
+
+/** Accepts nothing more and lets the open requests end; what is still open after `graceMs` (a paused download) is cut off. */
+export async function stopServer(server: Bun.Server<undefined>, graceMs = HTTP_STOP_MS): Promise<void> {
+  const timer = setTimeout(() => void server.stop(true), graceMs)
+  await server.stop()
+  clearTimeout(timer)
+}
+
 /** The production `fetch`: Socket.IO requests (both mount paths) go to the socket engines, everything else to Hono. */
 export function socketAwareFetch(sockets: SocketService, app: { fetch: (request: Request, env: { server: Bun.Server<undefined> }) => Response | Promise<Response> }) {
   return (request: Request, server: Bun.Server<undefined>) => sockets.handleRequest(request, server) ?? app.fetch(request, { server })
