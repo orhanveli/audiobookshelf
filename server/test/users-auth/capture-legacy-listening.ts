@@ -1,6 +1,6 @@
 // Captures the legacy response `listening.test.ts` compares against: `GET /api/me/listening-stats` as `user` (who holds the
 // fixture's playback sessions), with legacy running in TZ=UTC. Never edit the JSON by hand; regenerate it (needs
-// `cd legacy && npm ci && npm run build:server` first):
+// `scripts/fetch-legacy.sh && cd legacy && npm ci && npm run build:server` first):
 //
 //   FFMPEG_PATH=/abs/ffmpeg FFPROBE_PATH=/abs/ffprobe NUSQLITE3_PATH=/abs/libnusqlite3.<so|dylib> \
 //   bun server/test/users-auth/capture-legacy-listening.ts

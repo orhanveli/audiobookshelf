@@ -1,5 +1,5 @@
 // Captures `test/fixtures/feed.xml`, legacy's `GET /feed/fixture-feed`, which test/collections-feeds/feed-xml.test.ts compares against.
-// Never edit the XML by hand; regenerate it (needs `cd legacy && npm ci && npm run build:server` first), with the same
+// Never edit the XML by hand; regenerate it (needs `scripts/fetch-legacy.sh && cd legacy && npm ci && npm run build:server` first), with the same
 // environment as test/fixtures/capture-legacy-items.ts:
 //
 //   FFMPEG_PATH=/abs/ffmpeg FFPROBE_PATH=/abs/ffprobe NUSQLITE3_PATH=/abs/libnusqlite3.<so|dylib> \

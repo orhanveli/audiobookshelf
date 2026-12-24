@@ -169,7 +169,7 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
   if (opts.port !== undefined && !opts.only) throw new Error('startServers: `port` needs `only` (two servers cannot share one port)')
   const names = opts.only ? [opts.only] : (['legacy', 'next'] as const)
   if (names.includes('legacy') && !existsSync(LEGACY_ENTRY)) {
-    throw new Error(`${LEGACY_ENTRY} is missing. Build it first: cd legacy && npm ci && npm run build:server`)
+    throw new Error(`${LEGACY_ENTRY} is missing. Build it first: scripts/fetch-legacy.sh && cd legacy && npm ci && npm run build:server`)
   }
   if (names.includes('legacy') && !(process.env.FFMPEG_PATH && process.env.FFPROBE_PATH)) {
     throw new Error('Set FFMPEG_PATH and FFPROBE_PATH (absolute paths): legacy refuses to start without them.')

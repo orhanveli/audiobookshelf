@@ -1,4 +1,4 @@
-// Captures what server/test/podcasts/*.test.ts compares against, by running legacy's own code (needs `cd legacy && npm ci` first):
+// Captures what server/test/podcasts/*.test.ts compares against, by running legacy's own code (needs `scripts/fetch-legacy.sh && cd legacy && npm ci` first):
 //
 //   bun server/test/podcasts/capture-legacy-podcast.ts
 //

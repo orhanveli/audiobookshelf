@@ -1,6 +1,6 @@
 /**
  * Starts only the legacy server on a temp copy of the contract fixture, for `ABS_SERVER_URL=<origin> bun run --cwd client dev`.
- * Needs `cd legacy && npm ci && npm run build:server` and FFMPEG_PATH/FFPROBE_PATH. Stops on Ctrl-C.
+ * Needs `scripts/fetch-legacy.sh && cd legacy && npm ci && npm run build:server` and FFMPEG_PATH/FFPROBE_PATH. Stops on Ctrl-C.
  * Run: `bun client/scripts/dev-legacy.ts`
  */
 import { FIXTURE_USERS } from '../../contract/fixtures/users.ts'

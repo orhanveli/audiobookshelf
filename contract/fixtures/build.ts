@@ -1,5 +1,5 @@
 // Builds the contract fixture by driving the legacy server over HTTP, so the DB is exactly what legacy produces.
-// Run: FFMPEG_PATH=... FFPROBE_PATH=... bun contract/fixtures/build.ts   (needs `cd legacy && npm run build:server` first)
+// Run: FFMPEG_PATH=... FFPROBE_PATH=... bun contract/fixtures/build.ts   (needs `scripts/fetch-legacy.sh && cd legacy && npm run build:server` first)
 import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -332,7 +332,7 @@ async function buildViaLegacy(base: string, authorImageUrl: string): Promise<{ c
 
 generateMedia()
 
-if (!existsSync(LEGACY_ENTRY)) throw new Error(`${LEGACY_ENTRY} missing: run \`cd legacy && npm ci && npm run build:server\``)
+if (!existsSync(LEGACY_ENTRY)) throw new Error(`${LEGACY_ENTRY} missing: run \`scripts/fetch-legacy.sh && cd legacy && npm ci && npm run build:server\``)
 
 // Fixed (not random) names so rebuilds on one machine don't churn the paths legacy stores in the DB (e.g. serverSettings.backupPath).
 const configDir = BUILD_ROOTS.config

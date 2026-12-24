@@ -79,19 +79,22 @@ bun run --cwd client typecheck
 bun run --cwd client test
 ```
 
-The server tests in `server/` and the comparison with 2.38.0 in `contract/` also need the old server. Build it once with Node.js 24, then run the tests:
+The server tests in `server/` and the comparison with 2.38.0 in `contract/` also need the old server. `scripts/fetch-legacy.sh` unpacks it from the tag `v2.38.0` into `legacy/`, which Git ignores. Build it once with Node.js 24, then run the tests:
 
 ```sh
+git fetch origin tag v2.38.0
+scripts/fetch-legacy.sh
 (cd legacy && npm ci && npm run build:server)
 (cd server && bun test)
 ```
 
-The code is in four folders:
+The code is in three folders:
 
 - `server/` is the server. Read [server/PORTING.md](server/PORTING.md) before you change it.
 - `client/` is the web app. Its conventions are in [client/PORTING.md](client/PORTING.md).
 - `contract/` compares the new server with 2.38.0. See [contract/README.md](contract/README.md).
-- `legacy/` is the original 2.38.0 code, kept only for that comparison.
+
+[docs/api](docs/api/README.md) describes part of the HTTP API as OpenAPI, and what a custom metadata provider has to answer.
 
 ## Security
 

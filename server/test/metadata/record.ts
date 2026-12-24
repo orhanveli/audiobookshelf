@@ -5,7 +5,7 @@
  *   bun server/test/metadata/record.ts --record   call the real hosts (once), then as above
  *   --only <text>                                 just the cases whose file name contains <text>
  *
- * Needs `cd legacy && npm ci`. Legacy runs with its own axios 0.27 (URL building, JSON parsing, status checks); only the
+ * Needs `scripts/fetch-legacy.sh && cd legacy && npm ci`. Legacy runs with its own axios 0.27 (URL building, JSON parsing, status checks); only the
  * adapter is swapped, to one that serves (or records) each request. `providers.test.ts` and `book-finder.test.ts` run the
  * new modules on the same recordings and compare with `legacyOutput`. Finder scenarios (`book-finder/*`, `custom/*`) use
  * scripted answers (`SCENARIOS`), never the network. Scraped pages are cut to what their parser reads (`trimBody`); recordings

@@ -13,7 +13,7 @@ How `legacy/client` (Nuxt 2 / Vue 2) maps to `client/` (React 19, Vite, TanStack
 
 ## Dev workflow
 
-- Legacy server: `bun client/scripts/dev-legacy.ts` (Task 3; fixture data, prints origin and logins) or `cd legacy && npm run dev` (port 3333). New client: `ABS_SERVER_URL=<legacy origin> bun run --cwd client dev` (Vite on port 3000; default target `http://localhost:3333`); once Plan 2 areas land, point `ABS_SERVER_URL` at `bun server/src/index.ts`.
+- Legacy server: `bun client/scripts/dev-legacy.ts` (Task 3; fixture data, prints origin and logins) or `cd legacy && npm run dev` (port 3333; `scripts/fetch-legacy.sh` unpacks `legacy/`). New client: `ABS_SERVER_URL=<legacy origin> bun run --cwd client dev` (Vite on port 3000; default target `http://localhost:3333`); once Plan 2 areas land, point `ABS_SERVER_URL` at `bun server/src/index.ts`.
 - The Vite dev and preview servers proxy only the legacy server paths, with anchored RegExp keys (`^${base}/(api|public|hls|auth|feed)/`, `^${base}/(status|logout|init)(\?|$)`, `^${base}/login(\?|$)` with a bypass that leaves `GET` to the SPA, `^${base}/socket\.io/` with `ws: true`). A plain prefix key such as `${base}/login` would send the app's own login page to legacy. Gates: `bun run --cwd client test`, `bun run --cwd client typecheck`, `bunx prettier --check client` (also run in CI), `ROUTER_BASE_PATH=/abs bun --bun run --cwd client build`.
 - Browser tests (`cd client && bunx playwright test`) and the screenshot sweep (`bun client/scripts/parity/run.ts --area <area>`) run this client on the Bun server. `E2E_SERVER=legacy` puts it in front of the legacy server instead. Both need the legacy server and client builds, `FFMPEG_PATH` and `FFPROBE_PATH`. Each run builds `client/dist`, so run one at a time.
 

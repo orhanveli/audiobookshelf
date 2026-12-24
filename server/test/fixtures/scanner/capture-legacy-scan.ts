@@ -1,5 +1,5 @@
 // Captures what legacy writes when it scans a book library and a podcast library twice; `test/scanner/{book,podcast}-scanner.test.ts` compare
-// the port with it. Never edit legacy-scan-{books,podcasts}.json by hand; regenerate them (needs `cd legacy && npm ci && npm run build:server` first):
+// the port with it. Never edit legacy-scan-{books,podcasts}.json by hand; regenerate them (needs `scripts/fetch-legacy.sh && cd legacy && npm ci && npm run build:server` first):
 //
 //   FFMPEG_PATH=/abs/ffmpeg FFPROBE_PATH=/abs/ffprobe NUSQLITE3_PATH=/abs/libnusqlite3.<so|dylib> \
 //   bun server/test/fixtures/scanner/capture-legacy-scan.ts

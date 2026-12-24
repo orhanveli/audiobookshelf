@@ -2,7 +2,6 @@
 # by scripts/worktree-setup.sh. One path or glob per line, relative to the repo root.
 # Existing files in the worktree are never overwritten.
 .env
-dev.js
 config
 metadata
 ffmpeg

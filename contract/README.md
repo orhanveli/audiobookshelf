@@ -4,7 +4,7 @@ Parity suite: the same HTTP requests run against the legacy and the new server, 
 
 ## Fixture
 
-`bun contract/fixtures/build.ts` drives the legacy server over HTTP, so the DB is exactly what legacy produces. Needs `cd legacy && npm ci && npm run build:server` first, the `sqlite3` CLI on `PATH` (the builder backs up the DB and runs its post-build checks with it), plus:
+`bun contract/fixtures/build.ts` drives the legacy server over HTTP, so the DB is exactly what legacy produces. Needs `scripts/fetch-legacy.sh && cd legacy && npm ci && npm run build:server` first, the `sqlite3` CLI on `PATH` (the builder backs up the DB and runs its post-build checks with it), plus:
 
 ```sh
 FFMPEG_PATH=/abs/path/ffmpeg FFPROBE_PATH=/abs/path/ffprobe bun contract/fixtures/build.ts
@@ -34,7 +34,7 @@ Root spellings that are rewritten (the new path is written the same way): as is;
 Only needed when the fixture's content must change; the committed one works on any OS. The builder runs legacy under `$CONTRACT_BUILD_TMP` (default `os.tmpdir()`), resolved with `realpath`, in `abs-contract-media/` and `abs-contract-build/{config,metadata}`. It recreates those two dirs, so point it at a base you don't mind it using.
 
 ```sh
-cd legacy && npm ci && npm run build:server && cd ..
+scripts/fetch-legacy.sh && cd legacy && npm ci && npm run build:server && cd ..
 # Linux: /tmp is not a symlink, nothing else to set
 FFMPEG_PATH=/abs/ffmpeg FFPROBE_PATH=/abs/ffprobe bun contract/fixtures/build.ts
 # macOS: os.tmpdir() is /var/folders/... (a symlink); realpath turns it into /private/var/folders/..., so the default works too.
@@ -85,7 +85,7 @@ With `allow` set on a JSON response, if no allowed value actually differs the bo
 A missing header on one side is a difference for each of the exact ones; `etag` stays presence-only.
 
 ## Running
-`bun contract/src/run.ts [--case <substring>] [--shard <i>/<n>]`. `--case` keeps the cases whose name contains the text; `--shard 2/4` runs the second of four slices. Run groups, not cases, are split (a group is the shared read-only pair, one isolated case, or one `pairGroup`), by a stable hash of the group's first case name, so a group always lands in the same shard; the two options combine (filter first). A shard with no group exits 0. CI runs the four shards as a matrix (`contract` job in `.github/workflows/modernize-ci.yml`).
+`bun contract/src/run.ts [--case <substring>] [--shard <i>/<n>]`. `--case` keeps the cases whose name contains the text; `--shard 2/4` runs the second of four slices. Run groups, not cases, are split (a group is the shared read-only pair, one isolated case, or one `pairGroup`), by a stable hash of the group's first case name, so a group always lands in the same shard; the two options combine (filter first). A shard with no group exits 0. CI runs the four shards as a matrix (`contract` job in `.github/workflows/ci.yml`).
 
 ## Case discovery
 `cases/index.ts` loads every `cases/*.ts` (not `index.ts`, not `pending/`) in file-name order; each file exports `cases: ContractCase[]`. Adding a case file registers it, there is no list to edit. `cases/pending/` is never loaded: it holds the cases of intended deviations, which differ from legacy on purpose (rows in `server/porting/*.md`).

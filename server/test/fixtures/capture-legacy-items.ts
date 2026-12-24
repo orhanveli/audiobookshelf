@@ -1,5 +1,5 @@
 // Captures the legacy responses that test/serializers/*.test.ts and test/services/library-items.test.ts compare against.
-// Never edit the JSON files by hand; regenerate them (needs `cd legacy && npm ci && npm run build:server` first):
+// Never edit the JSON files by hand; regenerate them (needs `scripts/fetch-legacy.sh && cd legacy && npm ci && npm run build:server` first):
 //
 //   FFMPEG_PATH=/abs/ffmpeg FFPROBE_PATH=/abs/ffprobe NUSQLITE3_PATH=/abs/libnusqlite3.<so|dylib> \
 //   bun server/test/fixtures/capture-legacy-items.ts

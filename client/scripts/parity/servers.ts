@@ -13,8 +13,8 @@ export const NO_NETWORK = path('../../e2e/no-network.ts')
 
 /** What has to exist before the legacy server can serve its own client, with the command that builds it. */
 const PREREQUISITES = [
-  { file: path('../../../legacy/client/dist/index.html'), build: 'cd legacy/client && npm ci && npm run generate' },
-  { file: path('../../../legacy/dist-server/index.js'), build: 'cd legacy && npm ci && npm run build:server' }
+  { file: path('../../../legacy/client/dist/index.html'), build: 'scripts/fetch-legacy.sh && cd legacy/client && npm ci && npm run generate' },
+  { file: path('../../../legacy/dist-server/index.js'), build: 'scripts/fetch-legacy.sh && cd legacy && npm ci && npm run build:server' }
 ]
 
 function freePort(): Promise<number> {
