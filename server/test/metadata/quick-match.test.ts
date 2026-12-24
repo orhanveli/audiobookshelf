@@ -300,6 +300,23 @@ describe('match routes', () => {
     }
   })
 
+  test('isMatching is true during an author match, and false again when it finds nobody or fails', async () => {
+    const { app, deps } = await setup()
+    const user = await token(app)
+    const { metadata } = deps.areas
+    const seen: boolean[] = []
+    const find = spyOn(metadata.authorFinder, 'findAuthorByName').mockImplementation(async () => (seen.push(metadata.isMatching()), null))
+    const match = async () => (await post(app, `/api/authors/${AUTHOR_TWO}/match`, { q: 'Nobody' }, { authorization: `Bearer ${user.accessToken}` })).status
+    expect(await match()).toBe(404)
+    expect(metadata.isMatching()).toBe(false)
+    find.mockImplementation(async () => {
+      seen.push(metadata.isMatching())
+      throw new Error('no provider')
+    })
+    expect(await match()).toBe(500)
+    expect([seen, metadata.isMatching()]).toEqual([[true, true], false])
+  })
+
   test('batch quickmatch with ids Sequelize cannot take answers 400 (legacy throws and exits, P2-R26)', async () => {
     const { app } = await setup()
     const user = await token(app)

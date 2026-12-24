@@ -123,59 +123,61 @@ export function metadataRoutes(deps: AppDeps): Hono<AppEnv> {
         }
       })
       // AuthorController.match (ApiRouter.js:221)
-      .post('/authors/:id/match', requireAuthor, async (c) => {
-        const body = c.get('body')
-        const author = c.get('author')!
-        const { authorFinder } = deps.areas.metadata
-        const region = (body.region || 'us') as string
-        const asin = body.asin as { toUpperCase?: () => string } | undefined
-        const authorData = asin && isValidASIN(asin.toUpperCase?.() as string) ? await authorFinder.findAuthorByASIN(body.asin as string, region) : await authorFinder.findAuthorByName(body.q as string, region)
-        if (!authorData) return sendText(c, 'Author not found', 404)
-        logger.debug(`[AuthorController] match author with "${body.q || body.asin}"`, authorData)
+      .post('/authors/:id/match', requireAuthor, (c) =>
+        deps.areas.metadata.whileMatching(async () => {
+          const body = c.get('body')
+          const author = c.get('author')!
+          const { authorFinder } = deps.areas.metadata
+          const region = (body.region || 'us') as string
+          const asin = body.asin as { toUpperCase?: () => string } | undefined
+          const authorData = asin && isValidASIN(asin.toUpperCase?.() as string) ? await authorFinder.findAuthorByASIN(body.asin as string, region) : await authorFinder.findAuthorByName(body.q as string, region)
+          if (!authorData) return sendText(c, 'Author not found', 404)
+          logger.debug(`[AuthorController] match author with "${body.q || body.asin}"`, authorData)
 
-        const changes: Record<string, unknown> = {}
-        let hasUpdates = false
-        if (authorData.asin && author.asin !== authorData.asin) {
-          author.asin = changes.asin = authorData.asin
-          hasUpdates = true
-        }
-
-        // Only updates image if there was no image before or the author ASIN was updated
-        if (authorData.image && (!author.imagePath || hasUpdates)) {
-          await deps.areas.items.purgeImageCache(author.id)
-          const imageData = await deps.areas.items.saveAuthorImage(author, authorData.image)
-          if ('path' in imageData && imageData.path) {
-            if (author.imagePath !== imageData.path) changes.imagePath = imageData.path
-            author.imagePath = imageData.path
+          const changes: Record<string, unknown> = {}
+          let hasUpdates = false
+          if (authorData.asin && author.asin !== authorData.asin) {
+            author.asin = changes.asin = authorData.asin
             hasUpdates = true
           }
-        }
 
-        if (authorData.description) {
-          // `sanitizeAuthorDescription` (AuthorController.js:24)
-          const sanitized = sanitize(authorData.description)
-          if (sanitized !== authorData.description) logger.debug(`[AuthorController] Sanitized description from "${authorData.description}" to "${sanitized}"`)
-          const description = sanitized || null
-          if (author.description !== description) {
-            author.description = changes.description = description
-            hasUpdates = true
+          // Only updates image if there was no image before or the author ASIN was updated
+          if (authorData.image && (!author.imagePath || hasUpdates)) {
+            await deps.areas.items.purgeImageCache(author.id)
+            const imageData = await deps.areas.items.saveAuthorImage(author, authorData.image)
+            if ('path' in imageData && imageData.path) {
+              if (author.imagePath !== imageData.path) changes.imagePath = imageData.path
+              author.imagePath = imageData.path
+              hasUpdates = true
+            }
           }
-        }
 
-        if (hasUpdates) {
-          // `author.save()`: only the changed columns, with `updatedAt`, and nothing when nothing changed
-          if (Object.keys(changes).length) {
-            author.updatedAt = new Date()
-            await deps.db
-              .update(authors)
-              .set({ ...changes, updatedAt: author.updatedAt })
-              .where(eq(authors.id, author.id))
+          if (authorData.description) {
+            // `sanitizeAuthorDescription` (AuthorController.js:24)
+            const sanitized = sanitize(authorData.description)
+            if (sanitized !== authorData.description) logger.debug(`[AuthorController] Sanitized description from "${authorData.description}" to "${sanitized}"`)
+            const description = sanitized || null
+            if (author.description !== description) {
+              author.description = changes.description = description
+              hasUpdates = true
+            }
           }
-          const numBooks = (await deps.db.select({ n: count() }).from(bookAuthors).where(eq(bookAuthors.authorId, author.id)))[0]!.n
-          deps.ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, numBooks), usersOfLibrary(author.libraryId))
-        }
-        return json(c, { updated: hasUpdates, author: authorToOldJSON(author) })
-      })
+
+          if (hasUpdates) {
+            // `author.save()`: only the changed columns, with `updatedAt`, and nothing when nothing changed
+            if (Object.keys(changes).length) {
+              author.updatedAt = new Date()
+              await deps.db
+                .update(authors)
+                .set({ ...changes, updatedAt: author.updatedAt })
+                .where(eq(authors.id, author.id))
+            }
+            const numBooks = (await deps.db.select({ n: count() }).from(bookAuthors).where(eq(bookAuthors.authorId, author.id)))[0]!.n
+            deps.ports.realtime.emitter('author_updated', authorToOldJSONExpanded(author, numBooks), usersOfLibrary(author.libraryId))
+          }
+          return json(c, { updated: hasUpdates, author: authorToOldJSON(author) })
+        })
+      )
       .get('/search/providers', async (c) => json(c, { providers: await deps.areas.metadata.customProviders.getAllProviders() }))
       .get('/custom-metadata-providers', providersMiddleware, async (c) => {
         const providers = await deps.areas.metadata.customProviders.findAll()

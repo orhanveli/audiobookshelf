@@ -28,7 +28,7 @@ export interface MetadataArea extends AreaBag {
   matchLibraryItems(items: MatchItems, library: LibraryWithFolders): Promise<void>
   /** Counts `run` as one match in `isMatching`: a batch also between its items. */
   whileMatching<T>(run: () => Promise<T>): Promise<T>
-  /** True while any of the matches above runs: a restore is refused meanwhile, since a match writes rows it read before. */
+  /** True while any of the matches above or an author match runs: a restore is refused meanwhile, since a match writes rows it read before. */
   isMatching(): boolean
 }
 
