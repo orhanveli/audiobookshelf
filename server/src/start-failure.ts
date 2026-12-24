@@ -1,4 +1,5 @@
 import { accessSync, constants } from 'node:fs'
+import { join } from 'node:path'
 import { ConfigError, type AppConfig } from './config'
 import { SchemaVersionError } from './db/schema-version'
 
@@ -13,11 +14,13 @@ const isDenied = (path: string, mode: number): boolean => {
   }
 }
 
+const isIn = (folder: string, path = ''): boolean => `${path}/`.startsWith(join(folder, '/'))
+
 /** The path below /config or /metadata that the server may not use, when that is why `error` was thrown. */
 function deniedPath(error: unknown, { configPath, metadataPath, dbPath }: AppConfig): string | undefined {
   for (let cause = error; cause instanceof Error; cause = cause.cause) {
     const { code, path } = cause as NodeJS.ErrnoException
-    if (code === 'EACCES' && (path?.startsWith(configPath) || path?.startsWith(metadataPath))) return path
+    if (code === 'EACCES' && (isIn(configPath, path) || isIn(metadataPath, path))) return path
     // SQLite says only that it could not open or write its file.
     if (code?.startsWith('SQLITE_CANTOPEN') || code?.startsWith('SQLITE_READONLY')) return isDenied(configPath, R_OK | W_OK | X_OK) ? configPath : isDenied(dbPath, R_OK | W_OK) ? dbPath : undefined
   }
