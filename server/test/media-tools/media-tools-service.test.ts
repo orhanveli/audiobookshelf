@@ -3,10 +3,10 @@ import * as fsPromises from 'node:fs/promises'
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { loadConfig } from '../../src/config'
-import * as fileOps from '../../src/lib/file-ops'
 import { FfmpegRunner, type FfmpegResult, type FfmpegRunOptions } from '../../src/media/ffmpeg'
 import { ffMetadataObject } from '../../src/media-tools/ffmetadata'
 import { MediaToolsService } from '../../src/media-tools/media-tools-service'
+import * as originalFiles from '../../src/media-tools/original-files'
 import type { Stream } from '../../src/media-tools/stream'
 import type { PortContext } from '../../src/ports/context'
 import { createPorts } from '../../src/ports/real'
@@ -130,7 +130,7 @@ describe('MediaToolsService', () => {
       expect(tools.stopTimeoutMs).toBeLessThan(5000) // the whole shutdown has 10 s, open HTTP requests included
       tools.stopTimeoutMs = 50
       let moving = false
-      const spy = spyOn(fileOps, 'copyToExisting').mockImplementation(() => ((moving = true), new Promise(() => {})))
+      const spy = spyOn(originalFiles, 'replaceOriginal').mockImplementation(() => ((moving = true), new Promise(() => {})))
       try {
         tools.encodeM4b(user, solo, {})
         await until(() => moving)

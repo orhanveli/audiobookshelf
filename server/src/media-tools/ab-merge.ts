@@ -2,8 +2,9 @@
 import { mkdirSync } from 'node:fs'
 import { lstat, readdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
-import { copyToExisting, isWritable } from '../lib/file-ops'
+import { isWritable } from '../lib/file-ops'
 import { logger } from '../lib/logger'
+import { removePartialsNextTo } from '../lib/partial-files'
 import type { TaskHandle } from '../ports'
 import type { PortContext } from '../ports/context'
 import { bookIncludedAudioFiles } from '../serializers/book'
@@ -11,7 +12,7 @@ import type { BookExpanded, LibraryItemExpanded } from '../services/library-item
 import { validateEncodeOptions } from './encode-options'
 import { ffMetadataObject, writeFFMetadataFile } from './ffmetadata'
 import { embedFile, mergeAudioFiles } from './ffmpeg-helpers'
-import { copyBackup, placeBackup, reserveFile, samePath, withSuffix } from './original-files'
+import { copyBackup, placeBackup, replaceOriginal, reserveFile, samePath, withSuffix } from './original-files'
 import { TrackProgressMonitor } from './track-progress'
 
 interface PendingMerge {
@@ -153,6 +154,8 @@ export class AbMerge {
       return this.removeTask(task, true)
     }
 
+    await removePartialsNextTo(data.originalTrackPaths)
+
     if (!(await writeFFMetadataFile(data.ffmetadataObject, data.chapters ?? null, data.ffmetadataPath))) {
       logger.error(`[AudioMetadataManager] Failed to write ffmetadata file for audiobook "${data.libraryItemId}"`)
       task.setFailed({ text: 'Failed to write metadata file', key: 'MessageTaskFailedToWriteMetadataFile' })
@@ -234,13 +237,12 @@ export class AbMerge {
       if (index === 0 && this.stopped) return this.removeTask(task, true)
     }
 
-    // Move m4b to target, preserving the original track's permissions
+    // Move m4b to target, preserving the original track's owner and permissions
     logger.debug(`[AbMergeManager] Moving m4b from ${data.tempFilepath} to ${data.targetFilepath}`)
     try {
       const firstTrackPath = data.originalTrackPaths[0]!
-      await copyToExisting(data.tempFilepath, firstTrackPath)
+      await replaceOriginal(data.tempFilepath, firstTrackPath)
       await rename(firstTrackPath, data.targetFilepath)
-      await rm(data.tempFilepath, { force: true })
     } catch (err) {
       logger.error(`[AbMergeManager] Failed to move m4b from ${data.tempFilepath} to ${data.targetFilepath}`, err)
       task.setFailed({ text: 'Failed to move m4b file', key: 'MessageTaskFailedToMoveM4bFile' })

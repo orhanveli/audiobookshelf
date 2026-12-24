@@ -1,6 +1,6 @@
-// Legacy utils/fileUtils.js `isWritable` (:468-478) and `copyToExisting` (:556-589), and fs-extra's file copy.
+// Legacy utils/fileUtils.js `isWritable` (:468-478), and fs-extra's file copy.
 import { createReadStream, createWriteStream } from 'node:fs'
-import { chmod, copyFile, lstat, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { chmod, chown, copyFile, lstat, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { logger } from './logger'
@@ -16,32 +16,6 @@ export async function isWritable(directory: string): Promise<boolean> {
     logger.info(`[fileUtils] Directory is not writable "${directory}"`, err)
     return false
   }
-}
-
-/** Overwrites `destPath` in place (flags 'w'), so it keeps its inode and mode. As legacy, `destPath` is truncated before a missing `srcPath` rejects. */
-export function copyToExisting(srcPath: string, destPath: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const readStream = createReadStream(srcPath)
-    const writeStream = createWriteStream(destPath, { flags: 'w' })
-    readStream.pipe(writeStream)
-
-    writeStream.on('finish', () => {
-      logger.debug(`[copyToExisting] Successfully copied file from ${srcPath} to ${destPath}`)
-      resolve()
-    })
-    readStream.on('error', (error) => {
-      logger.error(`[copyToExisting] Error reading from source file ${srcPath}: ${error.message}`)
-      readStream.close()
-      writeStream.close()
-      reject(error)
-    })
-    writeStream.on('error', (error) => {
-      logger.error(`[copyToExisting] Error writing to destination file ${destPath}: ${error.message}`)
-      readStream.close()
-      writeStream.close()
-      reject(error)
-    })
-  })
 }
 
 /**
@@ -71,4 +45,40 @@ export async function copyFileOver(src: string, dest: string): Promise<void> {
     }
   }
   await chmod(dest, Number(srcStat.mode) & 0o7777)
+}
+
+/** Renames `file` over `target` with `target`'s owner and mode, as far as the mount and the user allow. */
+export async function takePlaceOf(target: string, file: string): Promise<void> {
+  const [old, own] = await Promise.all([stat(target), stat(file)])
+  const refused = (error: unknown) => logger.warn(`[fileUtils] Failed to keep the owner or mode of "${target}"`, error)
+  if (old.uid !== own.uid || old.gid !== own.gid) {
+    // Only root may give a file away; anyone may hand it to a group of theirs.
+    await chown(file, old.uid, old.gid)
+      .catch(() => chown(file, own.uid, old.gid))
+      .catch(refused)
+  }
+  await chmod(file, old.mode & 0o7777).catch(refused)
+  await rename(file, target)
+}
+
+/**
+ * express-fileupload's `moveFile`: when the rename fails (another volume, a mount that refuses it), the bytes are copied into `dest`.
+ * Unlike there, only into a `dest` that is missing or empty (a reserved name, or a mount that removed it before the rename failed): the
+ * copy can fail halfway, so a file with content is either replaced as a whole (`takePlaceOf`) or left as it is.
+ */
+export async function moveFile(src: string, dest: string): Promise<void> {
+  const statDest = () =>
+    stat(dest).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+  try {
+    await ((await statDest()) ? takePlaceOf(dest, src) : rename(src, dest))
+  } catch (error) {
+    await stat(src) // a missing source must not empty `dest`
+    const left = await statDest()
+    if (left && !(left.isFile() && left.size === 0)) throw error
+    // Legacy always streams; `copyFile` is faster, but some network mounts refuse it (EPERM).
+    await copyFile(src, dest).catch(() => pipeline(createReadStream(src), createWriteStream(dest)))
+    await unlink(src)
+  }
 }

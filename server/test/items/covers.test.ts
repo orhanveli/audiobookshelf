@@ -223,8 +223,12 @@ describe('cover writes through the app', () => {
     const covers = deps.areas.items.covers
     const book1 = (await deps.libraryItems.getExpandedById(ids.book1))!
     const file = { name: 'up.jpg', size: 1, mimetype: 'image/jpeg', tempFilePath: '', mv: async (dest: string) => copyFileSync(JPG, dest) }
+    const coverFolder = join(deps.config.metadataPath, 'items', ids.book1)
+    mkdirSync(coverFolder, { recursive: true })
+    writeFileSync(join(coverFolder, `.${crypto.randomUUID()}.partial`), 'left by a crash')
     expect(await covers.uploadCover(book1, file)).toEqual({ cover: join(deps.config.metadataPath, 'items', ids.book1, 'cover.jpg') })
     expect(purged.mock.calls).toEqual([[ids.book1]])
+    expect(readdirSync(coverFolder).filter((name) => name.endsWith('.partial'))).toEqual([])
 
     // An image library file that is not the current cover is copied into <METADATA>/items/<id> (the fixture's media
     // folder is not on this machine, so the item gets a library file in a temp folder)

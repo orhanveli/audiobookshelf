@@ -5,12 +5,13 @@ import { eq } from 'drizzle-orm'
 import type { AppConfig } from '../../config'
 import type { Db } from '../../db'
 import { books, libraryItems, podcasts, type UserRow } from '../../db/schema'
-import { copyFileOver } from '../../lib/file-ops'
+import { copyFileOver, moveFile } from '../../lib/file-ops'
 import { SUPPORTED_IMAGE_TYPES } from '../../lib/file-types'
 import type { UploadedFile } from '../../lib/http-types'
 import { canUpload } from '../../auth/item-access'
 import imageType from '../../lib/image-type.cjs'
 import { logger } from '../../lib/logger'
+import { removePartials, withPartial } from '../../lib/partial-files'
 import { safeFetchOk, type SafeFetchHooks } from '../../lib/safe-fetch'
 import { untilAborted } from '../../lib/until-aborted'
 import type { Plan3Ports } from '../../ports'
@@ -88,9 +89,13 @@ export class CoverService {
     if (!ext || !SUPPORTED_IMAGE_TYPES.includes(ext.slice(1))) return { error: `Invalid image type ${ext} (Supported: ${SUPPORTED})` }
     const dir = this.coverDirectory(item)
     await mkdir(dir, { recursive: true })
+    await removePartials(dir)
     const coverPath = posix.join(dir, `cover${ext}`)
     try {
-      await file.mv(coverPath)
+      await withPartial(dir, async (partial) => {
+        await file.mv(partial)
+        await moveFile(partial, coverPath)
+      })
     } catch (error) {
       logger.error('[CoverManager] Failed to move cover file', coverPath, error)
       return { error: 'Failed to move cover into destination' }

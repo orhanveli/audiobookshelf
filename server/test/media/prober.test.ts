@@ -132,16 +132,19 @@ describe('explicit and abridged tags', () => {
     expect(await probedTags({ rating: '1' }, 'flac')).toEqual({})
   })
 
-  test('a real m4b with an rtng atom', async () => {
+  // Difference (porting/media.md, upstream #5670).
+  test('a real m4b with an rtng atom and the series atoms mvnm and mvin', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'abs-prober-'))
     const file = join(dir, 'book.m4b')
-    // ffmpeg does not write rtng: write its one-byte neighbour hdvd and rename it.
-    expect((await runner.ffmpeg(['-i', TINY_MP3, '-metadata', 'hd_video=1', file])).code).toBe(0)
+    // ffmpeg does not write these atoms: write others of the same kind and rename them.
+    expect((await runner.ffmpeg(['-i', TINY_MP3, '-metadata', 'hd_video=1', '-metadata', 'composer=Saga', '-metadata', 'grouping=2', file])).code).toBe(0)
     const bytes = await readFile(file)
-    const atom = bytes.indexOf('hdvd')
-    expect(atom).toBeGreaterThan(0)
-    bytes.write('rtng', atom)
+    for (const [written, wanted] of [['hdvd', 'rtng'], ['\xa9wrt', 'mvnm'], ['\xa9grp', 'mvin']] as const) {
+      const atom = bytes.indexOf(written, 0, 'latin1')
+      expect(atom).toBeGreaterThan(0)
+      bytes.write(wanted, atom)
+    }
     await writeFile(file, bytes)
-    expect(((await probe(runner, file)) as MediaProbeData).audioMetaTags!.toJSON()).toMatchObject({ tagTitle: 'Tiny', tagItunesAdvisory: '1' })
+    expect(((await probe(runner, file)) as MediaProbeData).audioMetaTags!.toJSON()).toMatchObject({ tagTitle: 'Tiny', tagItunesAdvisory: '1', tagSeries: 'Saga', tagSeriesPart: '2' })
   })
 })

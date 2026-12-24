@@ -1,16 +1,17 @@
 import busboy from 'busboy'
-import { createReadStream, createWriteStream, type WriteStream } from 'node:fs'
-import { copyFile, mkdir, readdir, lstat, rename, unlink } from 'node:fs/promises'
+import { createWriteStream, type WriteStream } from 'node:fs'
+import { mkdir, readdir, lstat, unlink } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import type { Context, MiddlewareHandler } from 'hono'
 import type { AppEnv } from '../app'
 import type { UploadedFile } from '../lib/http-types'
+import { moveFile } from '../lib/file-ops'
 import { logger } from '../lib/logger'
 import { disableIdleTimeout } from './send-file'
 import { sendStatus } from './send-status'
+import { readFromClient } from './working-requests'
 
 export type { UploadedFile } from '../lib/http-types'
 
@@ -31,17 +32,6 @@ async function discard(out: WriteStream, path: string): Promise<void> {
   } catch (error) {
     // ENOENT: an empty file input is already gone
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') logger.warn(`[FileUpload] Failed to remove upload temp file "${path}": ${(error as Error).message}`)
-  }
-}
-
-/** express-fileupload's `moveFile`: when the rename fails, for any reason, the bytes go into `dest` in place. */
-async function moveFile(src: string, dest: string): Promise<void> {
-  try {
-    await rename(src, dest)
-  } catch {
-    // Legacy always streams; `copyFile` is faster, but some network mounts refuse it (EPERM).
-    await copyFile(src, dest).catch(() => pipeline(createReadStream(src), createWriteStream(dest)))
-    await unlink(src)
   }
 }
 
@@ -114,12 +104,16 @@ export async function receiveUpload(c: Context<AppEnv>, opts: { tmpDir: string }
 
   const source = Readable.fromWeb(body as unknown as NodeReadableStream)
   try {
-    await new Promise<void>((resolve, reject) => {
-      fail = reject
-      parser.on('error', reject)
-      parser.on('close', resolve)
-      source.on('error', reject).pipe(parser)
-    })
+    await readFromClient(
+      c,
+      () =>
+        new Promise<void>((resolve, reject) => {
+          fail = reject
+          parser.on('error', reject)
+          parser.on('close', resolve)
+          source.on('error', reject).pipe(parser)
+        })
+    )
     await Promise.all(writes)
   } catch (error) {
     source.unpipe(parser)

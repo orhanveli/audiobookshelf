@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { createConnection } from 'node:net'
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Hono } from 'hono'
 import { io } from 'socket.io-client'
 import { startBackground } from '../src/background'
 import { assertCoreServices } from '../src/composition'
 import { loadConfig } from '../src/config'
-import { listeningMessage, socketAwareFetch, startServer } from '../src/serve'
+import type { AppEnv } from '../src/app'
+import { bodyParser } from '../src/http/body'
+import { receiveUpload } from '../src/http/upload'
+import type { SocketService } from '../src/realtime/socket-service'
+import { listeningMessage, socketAwareFetch, startServer, stopServer } from '../src/serve'
 import { BASE, makeApp, useTempDir } from './auth/helpers'
 
 let dir: string
@@ -75,6 +81,93 @@ describe('startServer', () => {
       await server.stop(true)
     }
     expect(existsSync(socket)).toBe(false) // removed on stop, so a restart can bind again
+  })
+})
+
+describe('stopServer', () => {
+  const noSockets = { handleRequest: () => undefined } as unknown as SocketService
+  const serve = (fetch: (request: Request) => Response | Promise<Response>) => startServer(socketAwareFetch(noSockets, { fetch }), loadConfig({ PORT: '0', HOST: '127.0.0.1' }))
+  const timed = async (run: Promise<void>) => {
+    const begin = performance.now()
+    await run
+    return performance.now() - begin
+  }
+
+  test('a handler that works longer than the grace period is waited for, and its answer arrives', async () => {
+    const server = serve(() => Bun.sleep(500).then(() => new Response('pong')))
+    const answer = fetch(`http://127.0.0.1:${server.port}/`).then((res) => res.text(), String)
+    await Bun.sleep(30)
+    await stopServer(server, 100)
+    expect(await answer).toBe('pong')
+  })
+
+  test('also when its client has gone: the work goes on', async () => {
+    let ended = false
+    const server = serve(async () => {
+      await Bun.sleep(500)
+      ended = true
+      return new Response('pong')
+    })
+    const client = new AbortController()
+    const answer = fetch(`http://127.0.0.1:${server.port}/`, { signal: client.signal }).catch(() => {})
+    await Bun.sleep(30)
+    client.abort()
+    await answer
+    await stopServer(server, 100)
+    expect(ended).toBe(true)
+  })
+
+  test('a client that does not read its download is cut off', async () => {
+    const server = serve(() => new Response(new Uint8Array(64 * 1024 * 1024)))
+    const reader = (await fetch(`http://127.0.0.1:${server.port}/`)).body!.getReader()
+    await reader.read()
+    expect(await timed(stopServer(server, 200))).toBeWithin(190, 2000)
+    await reader.cancel().catch(() => {})
+  })
+
+  /** A server that takes an upload and then works on it for 500 ms, and a connection to it. */
+  async function uploading(head: string, start: string) {
+    const app = new Hono<AppEnv>()
+    let received!: () => void
+    const complete = new Promise<void>((resolve) => (received = resolve))
+    app.use(bodyParser)
+    app.post('/', async (c) => {
+      if (c.req.header('content-type')!.startsWith('multipart')) await receiveUpload(c, { tmpDir: join(dir, 'tmp') })
+      received()
+      await Bun.sleep(500)
+      return c.text('stored')
+    })
+    app.onError((_error, c) => c.text('failed', 500))
+    const server = startServer(socketAwareFetch(noSockets, app), loadConfig({ PORT: '0', HOST: '127.0.0.1' }))
+    const socket = createConnection({ port: server.port!, host: '127.0.0.1' })
+    let answer = ''
+    socket.on('data', (data) => (answer += data)).on('error', () => {})
+    socket.write(`POST / HTTP/1.1\r\nHost: x\r\n${head}\r\n\r\n${start}`)
+    await Bun.sleep(100)
+    return { server, socket, complete, answer: () => answer }
+  }
+  const part = '--x\r\nContent-Disposition: form-data; name="f"; filename="a.txt"\r\n\r\nhalf'
+  const end = '\r\n--x--\r\n'
+
+  test.each([
+    ['an upload', 'Content-Type: multipart/form-data; boundary=x\r\nContent-Length: 1000', part],
+    ['a JSON body', 'Content-Type: application/json\r\nContent-Length: 1000', '{"a":']
+  ])('%s that stalls is cut off', async (_label, head, start) => {
+    const { server, socket } = await uploading(head, start)
+    expect(await timed(stopServer(server, 200))).toBeWithin(190, 2000)
+    socket.destroy()
+  })
+
+  test('an upload that has arrived is waited for while the server works on it', async () => {
+    const { server, socket, complete, answer } = await uploading(`Content-Type: multipart/form-data; boundary=x\r\nContent-Length: ${part.length + end.length}`, part)
+    const stopped = stopServer(server, 300)
+    await Bun.sleep(100)
+    socket.write(end)
+    await complete
+    await stopped
+    await Bun.sleep(20)
+    expect(answer()).toEndWith('stored')
+    socket.destroy()
   })
 })
 
