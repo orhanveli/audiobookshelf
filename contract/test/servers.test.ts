@@ -172,7 +172,8 @@ test.each([{ clientDist: '/client' }, { preload: '/preload.ts' }])('startServers
   }
 })
 
-test('stopServer answers false when the server ends its stop with an error', async () => {
+// The preload needs the source tree.
+test.skipIf(!!process.env.CONTRACT_NEXT_IMAGE)('stopServer answers false when the server ends its stop with an error', async () => {
   const run = createRun('exit')
   try {
     const stopped = await Promise.all([undefined, path.join(import.meta.dir, 'fixtures/failing-stop.ts')].map(async (preload, i) => {
