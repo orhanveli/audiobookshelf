@@ -86,6 +86,13 @@ describe.each([BASE, ''])('client serving with ROUTER_BASE_PATH=%j', (base) => {
     }
   })
 
+  test('a segment too long for a file name is no error', async () => {
+    const { get } = await client(env)
+    const long = 'a'.repeat(5000)
+    await expectIndex(await get(`${base}/${long}`, HTML))
+    await expectNotFound(await get(`${base}/${long}.txt`))
+  })
+
   test('a missing file under assets never falls back', async () => {
     const { get } = await client(env)
     for (const path of ['/assets/old.js', '/assets/old', '/assets', '/x/..%2fassets/old']) await expectNotFound(await get(`${base}${path}`, HTML))
@@ -113,6 +120,8 @@ describe.each([BASE, ''])('client serving with ROUTER_BASE_PATH=%j', (base) => {
     }
     expect((await get(`${base}/api/nope`, HTML)).status).toBe(401)
     await expectNotFound(await get(`${base}/api/nope`, HTML, { headers: { authorization: `Bearer ${legacyTokens.accessToken}` } }))
+    // `..` behind an encoded slash must not lead out of a server path into a page of the app.
+    for (const accept of [HTML, '*/*']) await expectNotFound(await get(`${base}/public/..%2fitem/abc`, accept))
     // Only the whole first segment counts.
     await expectIndex(await get(`${base}/statuses`, HTML))
   })

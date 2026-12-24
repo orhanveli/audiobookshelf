@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import { Hono } from 'hono'
 import type { AppEnv } from '../app'
@@ -17,7 +18,7 @@ export function warnWithoutClient(config: AppConfig): void {
   if (!existsSync(indexOf(config))) logger.warn(`[Server] No client build in "${config.clientDistPath}": the web client is not served`)
 }
 
-/** The normalised path below `root` that a request path names ('' is `root` itself), or null when it does not decode or leaves `root`. */
+/** The normalised path below `root` that a request path names ('' is `root` itself), or null when it does not decode or has a `..` segment (only an encoded one gets here). */
 function pathInside(root: string, requestPath: string): string | null {
   let decoded: string
   try {
@@ -25,10 +26,16 @@ function pathInside(root: string, requestPath: string): string | null {
   } catch {
     return null
   }
-  if (decoded.includes('\0')) return null
-  const path = relative(root, resolve(root, `./${decoded}`))
-  return path.split(sep)[0] === '..' ? null : path
+  if (decoded.includes('\0') || decoded.split('/').includes('..')) return null
+  return relative(root, resolve(root, `./${decoded}`))
 }
+
+/** Not `Bun.file(path).exists()`: that throws for a path that is too long. */
+const isFile = (path: string): Promise<boolean> =>
+  stat(path).then(
+    (st) => st.isFile(),
+    () => false
+  )
 
 /**
  * The client build (`config.clientDistPath`) at `<base>`: its files, and `index.html` for every page of the app. Mount it last.
@@ -52,7 +59,7 @@ export function clientRoutes({ config }: AppDeps): Hono<AppEnv> {
     if (SERVER_SEGMENTS.has(first)) return next()
 
     const filePath = join(clientDistPath, path)
-    if (!segments.some((segment) => segment.startsWith('.')) && (await Bun.file(filePath).exists())) return sendFile(c, filePath)
+    if (!segments.some((segment) => segment.startsWith('.')) && (await isFile(filePath))) return sendFile(c, filePath)
 
     // A missing script must be an error: after an update, an open page would run `index.html` as code.
     if (first === 'assets') return next()
