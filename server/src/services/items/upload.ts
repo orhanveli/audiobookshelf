@@ -1,6 +1,6 @@
 import { eq, inArray } from 'drizzle-orm'
 import { STATUS_CODES } from 'node:http'
-import { lstat } from 'node:fs/promises'
+import { lstat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { checkCanAccessLibraryItem, canDelete, canUpdate, canUpload } from '../../auth/item-access'
 import { canAccessLibrary } from '../../auth/library-access'
@@ -13,11 +13,11 @@ import {
   createUploadDirectory,
   errorCode,
   isStrictSubPath,
-  notWritableUploadError,
   libraryItemContainingUpload,
+  notWritableUploadError,
   PLAIN_TEXT_UPLOAD_ERRORS,
+  removeEmptyCreatedDirectories,
   reserveUploadFile,
-  rollbackFailedUpload,
   sanitizeFilename,
   UPLOAD_DUPLICATE_FILENAME_MESSAGE,
   UPLOAD_ERROR_CODE,
@@ -49,6 +49,7 @@ export class UploadService {
   private readonly db: Db
   private readonly libraries: LibraryService
   private readonly libraryItems: LibraryItemService
+  private publishing: Promise<unknown> = Promise.resolve()
 
   constructor(deps: { db: Db; libraries: LibraryService; libraryItems: LibraryItemService }) {
     this.db = deps.db
@@ -97,7 +98,6 @@ export class UploadService {
     let outputDirectory: string | undefined
     let firstCreated: string | null = null
     let createdOutputDirectory = true
-    let existingFiles = new Set<string>()
     try {
       const library = await this.libraries.findByIdWithFolders(libraryId)
       if (!library) return { kind: 'html', status: 404, message: 'Library not found' }
@@ -114,37 +114,30 @@ export class UploadService {
       const parentParts = library.mediaType === 'podcast' ? [] : [author, series].map((part) => sanitizeFilename(part)).filter((part): part is string => !!part)
       outputDirectory = join(folder.path!, ...parentParts, sanitizedTitle)
 
-      const destination = await this.assertUploadDestination(folder.path!, outputDirectory, filenames, user, overwrite)
-      createdOutputDirectory = !destination.directoryExists
-      existingFiles = destination.existingFiles
+      createdOutputDirectory = !(await this.assertUploadDestination(folder.path!, outputDirectory, filenames, user, overwrite))
       if (createdOutputDirectory) firstCreated = await createUploadDirectory(outputDirectory)
     } catch (error) {
       if (!(error instanceof UploadError)) logger.error('[MiscController] Failed to upload', outputDirectory, error)
       return respond(error)
     }
 
-    const createdFiles: string[] = []
     try {
       logger.info(`Uploading ${files.length} files to`, outputDirectory)
       if (!createdOutputDirectory) await removePartials(outputDirectory)
-      const names = filenames as string[]
-      /** Copies file `i` and all after it, then gives file `i` its name: nothing is visible before the slow part has ended. */
-      const store = async (i: number, dir: string): Promise<void> => {
-        if (i === files.length) return
+      /** Copies the files that are not in `partials` yet. Nothing has its final name before the slow part has ended. */
+      const store = async (dir: string, partials: string[]): Promise<void> => {
+        const file = files[partials.length]
+        if (!file) return this.publish(partials.map((partial, i) => ({ partial, target: join(dir, filenames[i] as string) })), overwrite)
         await withPartial(dir, async (partial) => {
-          await files[i]!.mv(partial)
-          await store(i + 1, dir)
-          const targetPath = join(dir, names[i]!)
-          if (!overwrite) await reserveUploadFile(targetPath)
-          if (!overwrite || !existingFiles.has(names[i]!)) createdFiles.push(targetPath)
-          await moveFile(partial, targetPath)
+          await file.mv(partial)
+          await store(dir, [...partials, partial])
         })
       }
-      await store(0, outputDirectory)
+      await store(outputDirectory, [])
       return { kind: 'status', status: 200 }
     } catch (error) {
       if (!(error instanceof UploadError)) logger.error('[MiscController] Failed to upload', outputDirectory, error)
-      await rollbackFailedUpload(outputDirectory, firstCreated, createdOutputDirectory, createdFiles)
+      if (createdOutputDirectory) await removeEmptyCreatedDirectories(outputDirectory, firstCreated ?? outputDirectory)
       if (error instanceof UploadError) return respond(error)
       const notWritable = notWritableUploadError(error)
       if (notWritable) return respond(notWritable)
@@ -152,8 +145,35 @@ export class UploadService {
     }
   }
 
-  /** Legacy `assertUploadDestination`: throws an `UploadError` when this upload must not be written. */
-  private async assertUploadDestination(folderPath: string, outputDirectory: string, filenames: Array<string | false>, user: UserRow, overwrite: boolean): Promise<{ directoryExists: boolean; existingFiles: Set<string> }> {
+  /**
+   * Gives the copied files their names, all or none: after a failure the new ones are removed. One upload at a time, so what is removed
+   * is never a file that another upload has put under the same name. A file that was overwritten stays overwritten, as in legacy.
+   */
+  private publish(files: { partial: string; target: string }[], overwrite: boolean): Promise<void> {
+    const run = this.publishing.then(async () => {
+      const created: string[] = []
+      try {
+        for (const { partial, target } of files) {
+          if (!overwrite) await reserveUploadFile(target)
+          const existed = overwrite && (await lstat(target).then(() => true, (error) => errorCode(error) !== 'ENOENT'))
+          if (!existed) created.push(target)
+          await moveFile(partial, target)
+        }
+      } catch (error) {
+        for (const path of created) {
+          await unlink(path).catch((unlinkError) => {
+            if (errorCode(unlinkError) !== 'ENOENT') logger.error('[MiscController] Failed to remove partial upload file', path, unlinkError)
+          })
+        }
+        throw error
+      }
+    })
+    this.publishing = run.catch(() => {})
+    return run
+  }
+
+  /** Legacy `assertUploadDestination`: throws an `UploadError` when this upload must not be written. Tells whether the directory exists. */
+  private async assertUploadDestination(folderPath: string, outputDirectory: string, filenames: Array<string | false>, user: UserRow, overwrite: boolean): Promise<boolean> {
     // The library folder itself is not a valid item directory, even when every name sanitized away.
     if (!isStrictSubPath(folderPath, outputDirectory)) throw new UploadError(400, UPLOAD_INVALID_PATH_MESSAGE)
 
@@ -178,7 +198,7 @@ export class UploadService {
       if (errorCode(error) === 'ENOTDIR') throw new UploadError(409, UPLOAD_PATH_EXISTS_MESSAGE, UPLOAD_ERROR_CODE.pathExists)
       if (errorCode(error) !== 'ENOENT') throw notWritableUploadError(error) ?? error
     }
-    if (!dirStat) return { directoryExists: false, existingFiles: new Set() }
+    if (!dirStat) return false
     if (!dirStat.isDirectory()) throw new UploadError(409, UPLOAD_PATH_EXISTS_MESSAGE, UPLOAD_ERROR_CODE.pathExists)
     if (!canUpdate(user)) throw new UploadError(403, UPLOAD_FORBIDDEN_MESSAGE)
 
@@ -186,7 +206,6 @@ export class UploadService {
     const existingLibraryItem = existingId ? await this.libraryItems.getExpandedById(existingId) : null
     if (existingLibraryItem && !checkCanAccessLibraryItem(user, existingLibraryItem)) throw new UploadError(403, UPLOAD_FORBIDDEN_MESSAGE)
 
-    const existingFiles = new Set<string>()
     for (const name of filenames as string[]) {
       let targetStat: Awaited<ReturnType<typeof lstat>>
       try {
@@ -196,8 +215,7 @@ export class UploadService {
         throw notWritableUploadError(error) ?? error
       }
       if (targetStat.isDirectory() || targetStat.isSymbolicLink() || !overwrite) throw new UploadError(409, UPLOAD_PATH_EXISTS_MESSAGE, UPLOAD_ERROR_CODE.pathExists)
-      existingFiles.add(name)
     }
-    return { directoryExists: true, existingFiles }
+    return true
   }
 }

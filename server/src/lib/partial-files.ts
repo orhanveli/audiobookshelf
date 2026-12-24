@@ -7,6 +7,7 @@ import { logger } from './logger'
 export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const PARTIAL = '.partial'
 
+/** By name, which is unique: one folder can have several paths. */
 const inUse = new Set<string>()
 
 /**
@@ -15,13 +16,14 @@ const inUse = new Set<string>()
  * must never be the only copy: rename it before anything happens to the file it replaces.
  */
 export async function withPartial<T>(dir: string, write: (partial: string) => Promise<T>): Promise<T> {
-  const partial = join(dir, `.${crypto.randomUUID()}${PARTIAL}`)
-  inUse.add(partial)
+  const name = `.${crypto.randomUUID()}${PARTIAL}`
+  const partial = join(dir, name)
+  inUse.add(name)
   try {
     return await write(partial)
   } finally {
     await rm(partial, { force: true }).catch((error) => logger.error(`[partialFiles] Failed to remove "${partial}"`, error))
-    inUse.delete(partial)
+    inUse.delete(name)
   }
 }
 
@@ -33,7 +35,7 @@ export async function removePartials(dir: string): Promise<void> {
   })
   for (const { name, isFile } of entries.map((entry) => ({ name: entry.name, isFile: entry.isFile() }))) {
     const path = join(dir, name)
-    if (!isFile || !name.startsWith('.') || !name.endsWith(PARTIAL) || !UUID_V4.test(name.slice(1, -PARTIAL.length)) || inUse.has(path)) continue
+    if (!isFile || !name.startsWith('.') || !name.endsWith(PARTIAL) || !UUID_V4.test(name.slice(1, -PARTIAL.length)) || inUse.has(name)) continue
     logger.info(`[partialFiles] Removing unfinished file "${path}"`)
     await rm(path, { force: true }).catch((error) => logger.error(`[partialFiles] Failed to remove "${path}"`, error))
   }

@@ -1,6 +1,6 @@
 // Legacy utils/fileUtils.js `isWritable` (:468-478), and fs-extra's file copy.
 import { createReadStream, createWriteStream } from 'node:fs'
-import { chmod, copyFile, lstat, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { chmod, chown, copyFile, lstat, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { logger } from './logger'
@@ -47,11 +47,34 @@ export async function copyFileOver(src: string, dest: string): Promise<void> {
   await chmod(dest, Number(srcStat.mode) & 0o7777)
 }
 
-/** express-fileupload's `moveFile`: when the rename fails, for any reason, the bytes go into `dest` in place. */
+/** Renames `file` over `target` with `target`'s owner and mode, as far as the mount and the user allow. */
+export async function takePlaceOf(target: string, file: string): Promise<void> {
+  const [old, own] = await Promise.all([stat(target), stat(file)])
+  const refused = (error: unknown) => logger.warn(`[fileUtils] Failed to keep the owner or mode of "${target}"`, error)
+  if (old.uid !== own.uid || old.gid !== own.gid) {
+    // Only root may give a file away; anyone may hand it to a group of theirs.
+    await chown(file, old.uid, old.gid)
+      .catch(() => chown(file, own.uid, old.gid))
+      .catch(refused)
+  }
+  await chmod(file, old.mode & 0o7777).catch(refused)
+  await rename(file, target)
+}
+
+/**
+ * express-fileupload's `moveFile`: when the rename fails (another volume, a mount that refuses it), the bytes are copied into `dest`.
+ * Unlike there, only into a `dest` that is missing or empty (a reserved name): the copy can fail halfway, so a file with content is
+ * either replaced as a whole (`takePlaceOf`) or left as it is.
+ */
 export async function moveFile(src: string, dest: string): Promise<void> {
+  const old = await stat(dest).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  const replaces = old && !(old.isFile() && old.size === 0)
   try {
-    await rename(src, dest)
-  } catch {
+    await (replaces ? takePlaceOf(dest, src) : rename(src, dest))
+  } catch (error) {
+    if (replaces || (error as NodeJS.ErrnoException).code === 'ENOENT') throw error
     // Legacy always streams; `copyFile` is faster, but some network mounts refuse it (EPERM).
     await copyFile(src, dest).catch(() => pipeline(createReadStream(src), createWriteStream(dest)))
     await unlink(src)

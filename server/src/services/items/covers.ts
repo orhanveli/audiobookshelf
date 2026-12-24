@@ -11,7 +11,7 @@ import type { UploadedFile } from '../../lib/http-types'
 import { canUpload } from '../../auth/item-access'
 import imageType from '../../lib/image-type.cjs'
 import { logger } from '../../lib/logger'
-import { withPartial } from '../../lib/partial-files'
+import { removePartials, withPartial } from '../../lib/partial-files'
 import { safeFetchOk, type SafeFetchHooks } from '../../lib/safe-fetch'
 import { untilAborted } from '../../lib/until-aborted'
 import type { Plan3Ports } from '../../ports'
@@ -89,6 +89,7 @@ export class CoverService {
     if (!ext || !SUPPORTED_IMAGE_TYPES.includes(ext.slice(1))) return { error: `Invalid image type ${ext} (Supported: ${SUPPORTED})` }
     const dir = this.coverDirectory(item)
     await mkdir(dir, { recursive: true })
+    await removePartials(dir)
     const coverPath = posix.join(dir, `cover${ext}`)
     try {
       await withPartial(dir, async (partial) => {

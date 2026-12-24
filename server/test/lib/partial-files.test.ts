@@ -50,3 +50,13 @@ test('looks next to the file a symlink points to', async () => {
   await removePartialsNextTo([join(dir, 'book/01.mp3')])
   expect(readdirSync(join(dir, 'elsewhere'))).toEqual(['real.mp3'])
 })
+
+test('a file that is being written stays when its folder is cleaned through another path', async () => {
+  mkdirSync(join(dir, 'book'))
+  symlinkSync(join(dir, 'book'), join(dir, 'link'))
+  await withPartial(join(dir, 'link'), async (partial) => {
+    writeFileSync(partial, 'half')
+    await removePartials(join(dir, 'book'))
+    expect(readdirSync(join(dir, 'book'))).toEqual([basename(partial)])
+  })
+})

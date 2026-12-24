@@ -322,7 +322,7 @@ describe('file.mv when rename fails (another mount)', () => {
 
   test.each([undefined, 'EPERM', 'ENOTSUP'])('copyFile failing with %p: the bytes land in dest in place and the temp file goes', async (copyCode) => {
     const dest = join(dir, `mount-${copyCode}.txt`)
-    writeFileSync(dest, 'reserved, longer than the upload')
+    writeFileSync(dest, '') // reserved
     const { ino } = statSync(dest)
     expect(await moveAcrossMounts(dest, copyCode)).toEqual({ error: null, tempLeft: false })
     expect(readFileSync(dest, 'utf8')).toBe('new bytes')
