@@ -51,6 +51,19 @@ Gotchas that cost time before:
 - The ETag middleware (`http/etag.ts`) reads the whole body into memory to hash it. A streamed or file response must set `skipEtag` or its own `ETag` (R26); legacy's `res.pipe` downloads, zips and HLS segments carry no ETag at all.
 - A case that needs a setting or an env var (`ALLOW_CORS`, local auth off, `allowedOrigins`) uses the case fields `env` / `setup` (contract/README.md); it gets its own server pair.
 
+## Dependency overrides
+
+The `overrides` in the root `package.json` apply to the whole workspace. Remove one when its parent asks for a fixed version, then run `bun audit`. `sax` is the exception: it is pinned for parity.
+
+| Package | Version | Parent and the range it asks | Why |
+|---|---|---|---|
+| `@xmldom/xmldom` | 0.8.15 | `epubjs` 0.3.93: `^0.7.5` | Advisories with no fix in 0.7. epubjs uses it only where the platform has no `DOMParser`. |
+| `domutils` | 4.1.2 | `htmlparser2` 8.0.1: `^3.0.1` | Advisories with no fix in 3.x. `htmlparser2` stays at legacy's 8.0.1 for parity; its parser does not use `domutils`. |
+| `esbuild` | 0.28.2 | `@esbuild-kit/core-utils` 3.3.2 (below `drizzle-kit`): `~0.18.20` | Advisory in the development server of 0.24.2 and older. Development only. |
+| `glob` | 15.0.10 | `workbox-build` 7.4.1: `^11.0.1` | Advisories in `glob` 11 and its `minimatch` 10. Client build only. |
+| `readdir-glob` | 4.0.1 | `archiver` 8.0.0: `^3.0.0` | Brings `minimatch` 11; advisories in 10. |
+| `sax` | 1.2.4 | `xml2js` 0.5.0: `>=0.6.0` | Parity (P2-R37): 1.6.1 rejects numeric references that legacy's 1.2.4 parses, so a podcast feed with one would answer 404. Keep it as long as parity with legacy counts. |
+
 ## Deliberate deviations
 
 One file per area, each a table (what legacy does, what this server does, why). Anything not listed in them is meant to match legacy exactly; a contract diff that no row covers is a bug.
