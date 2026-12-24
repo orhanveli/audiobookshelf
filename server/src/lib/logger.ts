@@ -1,5 +1,6 @@
 import { inspect } from 'node:util'
 import type { LogEntry } from './log-sinks'
+import { isStopReason } from './outgoing'
 
 /** Same numbers as legacy `LogLevel` (`utils/constants.js`); `serverSettings.logLevel` stores one of them. */
 export const LogLevel = { TRACE: 0, DEBUG: 1, INFO: 2, WARN: 3, ERROR: 4, FATAL: 5, NOTE: 6 } as const
@@ -78,7 +79,9 @@ export class Logger {
   warn(...args: unknown[]): void {
     this.write(LogLevel.WARN, 'WARN', 'warn', args)
   }
+  /** A request that the stop has ended is no error: debug. */
   error(...args: unknown[]): void {
+    if (args.some(isStopReason)) return this.write(LogLevel.DEBUG, 'DEBUG', 'debug', args)
     this.write(LogLevel.ERROR, 'ERROR', 'error', args)
   }
   fatal(...args: unknown[]): void {

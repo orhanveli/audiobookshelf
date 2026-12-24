@@ -6,6 +6,7 @@ import { pipeline, Readable } from 'node:stream'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import type { AppConfig } from '../config'
 import { outgoingSignal } from './outgoing'
+import { untilAborted } from './until-aborted'
 
 /** Legacy's message (ssrf-req-filter@1.1.0): `Call to <address> is blocked.` */
 export class SsrfBlockedError extends Error {
@@ -233,7 +234,9 @@ export async function safeFetch(url: string | URL, init: RequestInit & { timeout
         if (isIP(host)) {
           if (isBlocked(host)) throw new SsrfBlockedError(host)
         } else {
-          addresses = await lookup(host, { all: true })
+          // The lookup itself cannot be aborted: its late answer is dropped, and nothing is connected to.
+          addresses = await untilAborted(lookup(host, { all: true }), signal)
+          if (!addresses) throw signal.reason
           if (!addresses.length) throw new Error(`getaddrinfo ENOTFOUND ${host}`)
           const blocked = addresses.find((a) => isBlocked(a.address))
           if (blocked) throw new SsrfBlockedError(blocked.address)

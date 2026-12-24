@@ -442,3 +442,17 @@ describe('safeFetchOk', () => {
     expect([ok.status, await ok.text()]).toEqual([200, 'fine'])
   })
 })
+
+test('an abort or the timeout ends the wait for a name lookup, and the address that arrives later is never connected to', async () => {
+  for (const init of [{ timeoutMs: 50 }, { signal: AbortSignal.timeout(50) }]) {
+    const answer = Promise.withResolvers<Address[]>()
+    const seen: Seen[] = []
+    const begin = performance.now()
+    const result = safeFetch('http://pub.test/', init, GUARDED, { lookup: () => answer.promise, request: fakeHttp([{ status: 200 }], seen) }).catch((e) => e)
+    setTimeout(() => answer.resolve([{ address: '8.8.8.8', family: 4 }]), 400)
+    expect((await result).name).toBe('TimeoutError')
+    expect(performance.now() - begin).toBeLessThan(300)
+    await Bun.sleep(400)
+    expect(seen).toEqual([])
+  }
+})
