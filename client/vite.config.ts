@@ -53,6 +53,8 @@ export default defineConfig({
   ],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   define: { __ROUTER_BASE_PATH__: JSON.stringify(base) },
+  // The largest chunks (PDF reader, player) are loaded on demand.
+  build: { chunkSizeWarningLimit: 700 },
   server: { port: 3000, proxy },
   preview: { proxy },
   // e2e/ holds the Playwright specs.

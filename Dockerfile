@@ -36,7 +36,7 @@ RUN set -eu; \
   unzip /tmp/nusqlite3.zip -d /out
 
 ### Server dependencies: plain JavaScript and WebAssembly, the same for every platform ###
-# A dependency with a build per processor (.node, .so) would need the target platform here.
+# A dependency with a build per processor (.node, .so) would need the target platform here: the check below then fails the build.
 FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
@@ -44,7 +44,9 @@ COPY server/package.json server/
 COPY contract/package.json contract/
 COPY client/package.json client/
 # Without --omit=peer, Bun also installs optional peers such as typescript.
-RUN bun install --production --omit=peer --frozen-lockfile --filter @abs/server
+RUN bun install --production --omit=peer --frozen-lockfile --filter @abs/server && \
+  native=$(find . -name '*.node' -o -name '*.so' -o -name '*.so.*') && \
+  if [ -n "$native" ]; then echo "Built for one processor: $native" >&2; exit 1; fi
 
 ### Runtime ###
 FROM ${BUN_IMAGE}
