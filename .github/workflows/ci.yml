@@ -1,20 +1,18 @@
-name: Modernize CI
+name: CI
 
 on:
   push:
     branches:
+      - master
       - feat/modernize-stack
       - modernize/**
   pull_request:
-    branches:
-      - feat/modernize-stack
-      - modernize/**
 
 permissions:
   contents: read
 
 concurrency:
-  group: modernize-ci-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,6 +33,9 @@ jobs:
         run: |
           scripts/check-no-macos.test.sh
           scripts/check-no-macos.sh
+
+      - name: Fetch script of the legacy app
+        run: scripts/fetch-legacy.test.sh
 
       - uses: ./.github/actions/setup-contract
 

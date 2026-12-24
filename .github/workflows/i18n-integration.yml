@@ -3,30 +3,23 @@ name: Verify all i18n files are alphabetized
 on:
   pull_request:
     paths:
-      - legacy/client/strings/** # Should only check if any strings changed
+      - client/src/strings/**
+      - .github/workflows/i18n-integration.yml
   push:
     paths:
-      - legacy/client/strings/** # Should only check if any strings changed
+      - client/src/strings/**
+      - .github/workflows/i18n-integration.yml
+
+permissions:
+  contents: read
 
 jobs:
-  update_translations:
-    runs-on: ubuntu-latest
+  alphabetized:
+    runs-on: ubuntu-24.04
     steps:
-      # Check out the repository
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Set up node to run the javascript
-      - name: Set up node
-        uses: actions/setup-node@v4
+      # Only checks the order of the keys; it changes no file.
+      - uses: audiobookshelf/audiobookshelf-i18n-updater@f827a936bfaae6ceee4babf807bf8b5cc20efab4 # v1.3.0
         with:
-          node-version: 24
-          cache: 'npm'
-          cache-dependency-path: legacy/package-lock.json
-
-      # The only argument is the `directory`, which is where the i18n files are
-      # stored.
-      - name: Run Update JSON Files action
-        uses: audiobookshelf/audiobookshelf-i18n-updater@v1.3.0
-        with:
-          directory: 'legacy/client/strings/' # Adjust the directory path as needed
+          directory: client/src/strings/
