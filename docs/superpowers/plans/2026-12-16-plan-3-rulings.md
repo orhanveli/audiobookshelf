@@ -9,7 +9,7 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 - 2026-12-23: open upstream issues that fit are fixed in the rewrite. Nothing is posted upstream.
 - 2026-12-23: a finished area branch is merged into `feat/modernize-stack` once its CI is green. `master` stays with the owner.
 - 2026-12-23: work stops after Plan 3. Plan 5 starts only on the owner's word.
-- Open: whether the Apprise URL gets a private-address guard. Until then it has none, as in legacy.
+- 2026-12-24: the Apprise URL gets no private-address guard, as in legacy.
 
 ## Shared (SH)
 

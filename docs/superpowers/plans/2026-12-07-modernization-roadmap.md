@@ -11,7 +11,7 @@ The spec spans several subsystems, so it is delivered as a sequence of plans. Ea
 | 2 | Backend API areas: every remaining `/api`, `/hls`, `/public`, `/feed`, OIDC route ported to contract parity; shared SSRF-safe `fetch` wrapper and the static/media Range helper come first | sub-branches of `feat/modernize-stack` | 1 | one worker per area (≈6–8) | done (2026-12-15, head b0bb375d) |
 | 3 | Realtime + background: Socket.IO service, scanner, watcher, cron, tasks, podcasts, backups, ffmpeg, email/notifications | sub-branches | 1 (parts of 2) | 3–4 | done (2026-12-24, head 15901f2c) |
 | 4 | Frontend: React rewrite of `legacy/client` (Vite SPA, shadcn/ui, TanStack Query/Router, Zustand; same look) | sub-branches | 1 (runs against legacy server; API unchanged) | 3–5 | done (2026-12-15, head 989de143) |
-| 5 | Docker image, full parity sweep, rollback check, cutover | `feat/modernize-stack` → `master` | 2, 3, 4 | 1 | last. At cutover re-check `.github/workflows/ghcr-publish.yml`: its `paths` filter and build context still use the pre-move layout (`client/**`, `server/**`, `index.js`, `tsconfig.server.json`, `Dockerfile`) |
+| 5 | Docker image, full parity sweep, rollback check, cutover | `feat/modernize-stack` → `master` | 2, 3, 4 | 2–3 | in progress since 2026-12-24 (`2026-12-24-plan-5-image-parity-cutover.md`). At cutover re-check `.github/workflows/ghcr-publish.yml`: its `paths` filter and build context still use the pre-move layout (`client/**`, `server/**`, `index.js`, `tsconfig.server.json`, `Dockerfile`) |
 
 **Gates between plans:** contract suite green for everything ported so far; `bun test` green; no macOS-specific code (`grep` gate from Plan 1 Task 10).
 
@@ -66,7 +66,7 @@ All ports are real services. Differences from legacy are rows in `server/porting
 
 For the owner to know or decide:
 
-- **Apprise URL:** still without a private-address guard, as in legacy.
+- **Apprise URL:** no private-address guard, as in legacy. Decided by the owner on 2026-12-24.
 - **The live legacy server** has the faults fixed here: by reading and parser tests, one crafted upload (audio tags, epub, zip, a folder name) or feed can stop it; an m4b encode can lose an original; a bad library schedule keeps it from starting. This also holds for the `2.38.0` rollback image.
 - **Kept as in legacy:** `/hls` needs only the session id; task titles (podcast and episode names) go to every user; a file move is cut 4 s after a shutdown begins, with the original in the item cache.
 - **A damaged live database** is not replaced by a restore; the message gives the steps. Swapping the file would be a decision of its own.
