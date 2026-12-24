@@ -1,0 +1,378 @@
+# Upgrade from 2.38.0 to 2.39.0
+
+This guide is for you if you run one Audiobookshelf container at home. You make a backup, try the new version on a copy of your data, and then switch. You can go back to 2.38.0 at any time.
+
+Version 2.39.0 has a new server and a new web app. They look and work like 2.38.0, and your database keeps its format.
+
+- [What changes](#what-changes)
+- [Before you start](#before-you-start)
+- [1. Make a backup](#1-make-a-backup)
+- [2. Try the new version on a copy](#2-try-the-new-version-on-a-copy)
+- [3. Switch](#3-switch)
+- [4. Go back to 2.38.0](#4-go-back-to-2380)
+- [Troubleshooting](#troubleshooting)
+- [Test list](#test-list)
+
+## What changes
+
+### Schedules can run at other times
+
+Check your schedules for backups, library scans, and podcast downloads. Simple ones, such as "every day at 1:00", stay the same. These forms change:
+
+- Steps inside a range count from the start of the range. Hours `1-23/2` ran at 2, 4, 6, and so on; they now run at 1, 3, 5, and so on.
+- `*/2` in the day-of-month field ran on even days and now runs on odd days. Steps in the month field also count from 1, so `*/3` means January, April, July, and October.
+- In a list, each step applies only to its own part. Minutes `*/15,5` ran every minute; they now run at 0, 5, 15, 30, and 45.
+- Weekday ranges can end on Sunday: `fri-sun` means Friday to Sunday.
+
+The server skips a stored library scan schedule that isn't valid and writes a line in the log. It refuses a new one when you save it.
+
+### Data from before 2.35.0 needs a stop at 2.38.0
+
+- The new server doesn't open a database from a version before 2.35.0. Start 2.38.0 once with that database, then switch.
+- The new server refuses a backup from a version before 2.35.0. Restore that backup on 2.38.0, make a new backup there, and use the new one.
+
+### Some OpenID providers no longer work
+
+This matters only if you sign in through a provider such as Authentik or Keycloak. The new server refuses a provider that sends unsigned tokens (signing algorithm `none`) or signs with an RSA key shorter than 2048 bits. Fix the provider's settings first, and make sure that one admin can sign in with a password.
+
+### Only environment variables configure the server
+
+Start options such as `--port` and the `dev.js` file have no effect. The Docker image never needed them. Your existing environment variables keep their names.
+
+### Restores are stricter
+
+- The server refuses a restore while a scan, download, encode, or other task runs, and the message names the task. After an upload, wait about 10 seconds, because the server is still looking at the new files.
+- The server checks a backup before it changes anything.
+- A large database makes the server silent for a few seconds during a restore. In our test with 20,000 books and 200,000 progress entries, the health check got no answer for about 4 seconds. If you have your own health check, give it a timeout of 30 seconds.
+
+### `docker stop` needs its 10 seconds
+
+Docker waits 10 seconds by default before it ends a container by force. Don't set a shorter time. The server uses the wait to finish or cancel its work, and work that needs longer is cut off.
+
+You can read the other changes in the [full list of differences](superpowers/plans/2026-12-24-plan-5-deviations.md). The [detailed notes](superpowers/plans/2026-12-16-plan-3-release-notes.md) name the original project's issue numbers.
+
+### What we haven't tested
+
+- A real power cut. We ended the server by force during downloads and encodes, and every original audio file was still in the library or in the item cache under `/metadata`. A power cut can lose more, because the disk might not have written everything yet.
+- A real old processor. The image contains a build for processors without AVX2, such as many Celeron and Atom models, but nobody has started it on one yet.
+- The phone apps, casting, and a real OpenID provider. The [test list](#test-list) covers them.
+
+## Before you start
+
+You need a terminal on the computer that runs Docker. If Docker answers "permission denied", put `sudo` in front of each `docker` command.
+
+The commands assume that your container is named `audiobookshelf` and that you open it on port 13378. Look up your own values:
+
+```sh
+docker ps
+```
+
+Then list the folders and volumes your container uses. The left side is the folder or volume on your computer, and the right side is the folder inside the container. Keep the output; you need it in steps 2 and 3.
+
+```sh
+docker inspect -f '{{range .Mounts}}{{if .Name}}{{.Name}}{{else}}{{.Source}}{{end}}{{println " ->" .Destination}}{{end}}' audiobookshelf
+```
+
+The list must contain `/config` and `/metadata`. If one is missing, stop here: that data lives inside the container, and the commands in this guide don't copy it.
+
+Open the web app and look up the version at the bottom of the side bar. If it's older than 2.38.0, first move to `ghcr.io/orhanveli/audiobookshelf:2.38.0`, sign in once, and continue from there. If it's newer than 2.38.0, don't switch, because nobody has tested that database with this version.
+
+### If 2.39.0 isn't published yet
+
+You can build the image yourself. This gives it the same name, so the other commands stay the same:
+
+```sh
+git clone --branch feat/modernize-stack https://github.com/orhanveli/audiobookshelf.git audiobookshelf-source
+docker build -t ghcr.io/orhanveli/audiobookshelf:2.39.0 audiobookshelf-source
+```
+
+With an image you built yourself, skip each `docker pull` and `docker compose pull`.
+
+## 1. Make a backup
+
+Stop the server, so that the database doesn't change during the copy:
+
+```sh
+docker stop audiobookshelf
+```
+
+Save `/config` and `/metadata` to one file in a new folder, `abs-backup`:
+
+```sh
+mkdir -p abs-backup
+docker run --rm --volumes-from audiobookshelf:ro -v "$PWD/abs-backup:/backup" alpine tar czf /backup/before-2.39.tar.gz -C / config metadata
+```
+
+Check the file. The command must print `config/absdatabase.sqlite`:
+
+```sh
+tar tzf abs-backup/before-2.39.tar.gz | grep 'absdatabase.sqlite$'
+```
+
+This file doesn't contain your audiobooks and podcasts. Your usual backup of those files must exist too.
+
+## 2. Try the new version on a copy
+
+Make the copy while the old server is still stopped:
+
+```sh
+docker volume create abs-test-config
+docker volume create abs-test-metadata
+docker run --rm --volumes-from audiobookshelf:ro -v abs-test-config:/copy/config -v abs-test-metadata:/copy/metadata alpine sh -c 'cp -a /config/. /copy/config/ && cp -a /metadata/. /copy/metadata/'
+```
+
+Start your old server again. You can keep using it during the test:
+
+```sh
+docker start audiobookshelf
+```
+
+Now start the new version next to it, on port 13379. Replace `/path/to/audiobooks` and `/path/to/podcasts` with your own folders. The folder after the first colon must be the same as in your list from [Before you start](#before-you-start), or the server can't find your books. Keep `:ro` at the end: it makes the folder read-only, so the test can't change your files.
+
+```sh
+mkdir -p abs-test-media
+docker pull ghcr.io/orhanveli/audiobookshelf:2.39.0
+docker run -d --name abs-test -p 13379:80 \
+  -v abs-test-config:/config \
+  -v abs-test-metadata:/metadata \
+  -v /path/to/audiobooks:/audiobooks:ro \
+  -v /path/to/podcasts:/podcasts:ro \
+  -v "$PWD/abs-test-media:/test-media" \
+  ghcr.io/orhanveli/audiobookshelf:2.39.0
+```
+
+If your old container has environment variables, such as `TZ`, add each one with `-e NAME=value`.
+
+After a few seconds, look at the log. It must say `Init v2.39.0` and `Listening on`:
+
+```sh
+docker logs abs-test
+```
+
+Open `http://<address of your server>:13379/audiobookshelf` in a private browser window and sign in with your usual name and password. In a normal window, the two servers share a sign-in cookie and sign each other out.
+
+The copy is a full server with your settings:
+
+- It sends notifications and email like the real one. Turn off your notifications in the copy under Settings > Notifications.
+- What you listen to on the copy doesn't reach your real server.
+- If your backups are in a folder outside `/metadata`, don't add that folder to the copy. Two servers must not share one backup folder, because each one removes unfinished backup files there when it starts.
+- Uploads, podcast downloads, and encodes can't write to your read-only folders. For these tests, add a library in the copy that uses `/test-media`.
+
+Work through the [test list](#test-list). Then remove the copy. These commands delete only the test container and its two volumes:
+
+```sh
+docker stop abs-test
+docker rm abs-test
+docker volume rm abs-test-config abs-test-metadata
+```
+
+## 3. Switch
+
+If you used your old server after step 1, repeat step 1 with a new file name, such as `before-switch.tar.gz`. Wait until no scan, download, or encode runs.
+
+Never run the old and the new server on the same folders at the same time.
+
+### With Docker Compose
+
+Change only the `image` line in your `docker-compose.yml`:
+
+```yaml
+    image: ghcr.io/orhanveli/audiobookshelf:2.39.0
+```
+
+Then run these commands in the folder of that file:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+If you don't have a compose file, you can start from the [example](../docker-compose.yml). It creates new, empty volumes for `/config` and `/metadata`; to keep your data, put your own folders there.
+
+### With `docker run`
+
+Stop the old container and keep it under another name:
+
+```sh
+docker stop audiobookshelf
+docker rename audiobookshelf audiobookshelf-2.38
+```
+
+Start the new one with your own folders, port, and environment variables. The folders are the ones in your list from [Before you start](#before-you-start):
+
+```sh
+docker pull ghcr.io/orhanveli/audiobookshelf:2.39.0
+docker run -d --name audiobookshelf --restart unless-stopped -p 13378:80 \
+  -v /path/to/config:/config \
+  -v /path/to/metadata:/metadata \
+  -v /path/to/audiobooks:/audiobooks \
+  -v /path/to/podcasts:/podcasts \
+  ghcr.io/orhanveli/audiobookshelf:2.39.0
+```
+
+### After the switch
+
+Open the web app and reload the page once, because your browser might still show the old app. Then check three places:
+
+1. The side bar shows v2.39.0.
+2. Your libraries and your listening progress are there.
+3. Settings > Backups shows the next backup at the time you expect.
+
+## 4. Go back to 2.38.0
+
+Your database works with both versions. We switched a test database from 2.39.0 to 2.38.0 and back, also after a forced stop, and no entry was lost. What you did on 2.39.0, such as listening progress and new books, stays. A backup made on 2.39.0 also restores on 2.38.0.
+
+Your schedules run at their old times again. If you encoded or embedded files, don't restore a backup on 2.38.0 before you save the originals: a restore there empties `/metadata/cache`, where they are kept.
+
+### With Docker Compose
+
+Change the `image` line back:
+
+```yaml
+    image: ghcr.io/orhanveli/audiobookshelf:2.38.0
+```
+
+```sh
+docker compose up -d
+```
+
+### With `docker run`
+
+Remove the new container and start the old one again. Your data isn't in the container, so removing it deletes nothing:
+
+```sh
+docker stop audiobookshelf
+docker rm audiobookshelf
+docker rename audiobookshelf-2.38 audiobookshelf
+docker start audiobookshelf
+```
+
+If you deleted the old container, use the `docker run` command from step 3 with `2.38.0` at the end.
+
+### Put the backup file back
+
+You need this only if the data itself is damaged. **Everything since that backup is lost**, including listening progress. The commands move the current database to the folder `/config/replaced` and then unpack the file from step 1:
+
+```sh
+docker stop audiobookshelf
+docker run --rm --volumes-from audiobookshelf -v "$PWD/abs-backup:/backup:ro" alpine sh -c 'mkdir -p /config/replaced && mv /config/absdatabase.sqlite* /config/replaced/ && tar xzf /backup/before-2.39.tar.gz -C /'
+docker start audiobookshelf
+```
+
+## Troubleshooting
+
+### The container stops right after the start
+
+Read the last lines of the log:
+
+```sh
+docker logs --tail 20 audiobookshelf
+```
+
+If the log says that the database is older than the minimum supported 2.35.0, start 2.38.0 once with the same folders, then try again.
+
+### An encode failed because the disk was full
+
+When you encode a book to M4B, the server first moves the original files to `/metadata/cache/items`. If the disk with your library fills up during the encode, only the first file might still be in the book's folder. The others are safe in the cache, but you have to put them back yourself.
+
+Until the book is complete again, don't click Purge Items Cache or Purge All Cache in the settings: both delete these originals.
+
+1. Free some space on the disk.
+2. Open the book in the web app. The last part of the address, after `/item/`, is the item ID.
+3. List the saved files. Replace `ITEM_ID` with the ID:
+
+   ```sh
+   docker exec audiobookshelf ls -l /metadata/cache/items/ITEM_ID
+   ```
+
+4. Copy them to the book's folder. Replace the ID, the file type, and the folder; `-n` keeps files that are already there:
+
+   ```sh
+   docker exec audiobookshelf sh -c 'cp -n /metadata/cache/items/ITEM_ID/*.mp3 "/audiobooks/Author/Book/"'
+   ```
+
+5. In the menu of the book, click Re-Scan, and check that all files are there and play.
+
+If the book has folders such as `CD1` and `CD2`, copy each file to its own folder instead. Files with the same name have a number in the cache, for example `01 (2).mp3`; rename them when you copy them.
+
+## Test list
+
+Do this on the copy from step 2. **By hand only** means that no automatic test covers the point, so your check is the only one.
+
+### Start and data
+
+- [ ] The log shows `Init v2.39.0` and no line with `ERROR` or `FATAL`.
+- [ ] Every library is there, with the same number of items as on the old server.
+- [ ] Your progress in a book you are listening to is the same as on the old server.
+- [ ] A user with limited access sees only their own libraries and books.
+- [ ] `docker stop abs-test` ends within 10 seconds, and after `docker start abs-test` everything is still there.
+- [ ] If your server has an old Celeron, Atom, or similar processor, the container starts and a book plays. **By hand only**
+
+### The 15 screens
+
+Open each screen on the old and the new server, once in a wide window and once on a phone. Layout, colors, text, and icons must be the same.
+
+- [ ] Sign-in page: you can sign in, and a wrong password shows a message.
+- [ ] Home: the shelves have the same names. Discover shows random books, so its content differs.
+- [ ] Library: covers, sorting, and filters give the same result, and scrolling loads more books.
+- [ ] Series: each series shows its books in the right order.
+- [ ] Page of a book: cover, details, chapters, and files are complete.
+- [ ] Page of a podcast: the episodes are listed, and the newest ones are there.
+- [ ] Edit window of a book, Details tab: a changed title is saved and shown at once.
+- [ ] Player: it opens at the bottom, plays, skips, and changes the speed.
+- [ ] EPUB reader with the dark theme: the text is readable, and the page is kept after you close it.
+- [ ] Podcast search: a search shows results with covers.
+- [ ] Settings: the switches have the same positions, and the help text appears when you point at an icon.
+- [ ] Settings > Users: all users are listed.
+- [ ] Upload, with files chosen but not sent: title, author, and files are listed.
+- [ ] Your account page: name and type are right.
+- [ ] Settings > Backups: the schedule and the list of backups are right.
+
+### Schedules
+
+- [ ] Settings > Backups: the next run is at the time you expect.
+- [ ] Each library with automatic scans: its Schedule tab shows the times you expect.
+- [ ] Each podcast with automatic downloads: its Schedule tab shows the times you expect.
+- [ ] Set the backup schedule in the copy to a few minutes from now: a new backup appears at that time.
+
+### Backup and restore
+
+- [ ] Click Create Backup: the new backup appears in the list with a size.
+- [ ] Change the title of a book, then restore that backup: the old title is back, and you can still use the server.
+- [ ] Start a library scan and restore a backup while it runs: the server refuses, and the message names the scan. On a small library the scan might end too soon.
+
+### Uploads and tools, in the `/test-media` library
+
+- [ ] Upload a book: it appears in the library after a short wait.
+- [ ] Encode a book with several files to M4B: the book has one file, and it plays with its chapters.
+- [ ] Add a podcast and download an episode: it appears and plays.
+
+### Search for metadata
+
+Open the Match tab of a book and search with each provider you use. Automatic tests cover the last three with recorded answers only, so they can't notice a change on the real site.
+
+- [ ] Your usual provider finds a book you know.
+- [ ] Storytel finds a book, with its title, author, and cover. **By hand only**
+- [ ] D&R finds a book, with its title, author, and cover. **By hand only**
+- [ ] Kitapyurdu finds a book, with its title, author, and cover. **By hand only**
+
+### Phone apps
+
+Add the copy as a second server in the app: `http://<address of your server>:13379`. All points in this group are **by hand only**.
+
+- [ ] You can sign in.
+- [ ] A book streams, also after you lock the phone.
+- [ ] After a minute of listening, the web app shows the new position.
+- [ ] Mark a finished book as not finished in the app: the web app shows the same, and a kept position doesn't jump to 0 (issue 5844 of the original project).
+- [ ] Download a book, turn on airplane mode, listen for a few minutes, and turn it off again: the web app shows the new position and the listening time.
+- [ ] Download several podcast episodes in one go: all of them finish.
+- [ ] Cast a book, if you use casting. Also try a file that your device can't play directly, so that the server has to convert it: both play and can skip.
+
+### OpenID sign-in, if you use it
+
+At your provider, first add the copy's address as a second allowed callback: `http://<address of your server>:13379/audiobookshelf/auth/openid/callback`. Automatic tests use a stand-in for the provider, so all points here are **by hand only**.
+
+- [ ] You can sign in through the provider in the web app, and you get your own account.
+- [ ] You can sign out, and you can sign in again.
+- [ ] You can sign in through the provider in the phone app.
+- [ ] An admin can still sign in with a password.

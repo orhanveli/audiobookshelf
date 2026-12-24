@@ -1,0 +1,31 @@
+# Example for one home server. Upgrading from 2.38.0? Read docs/upgrade-to-2.39.md first.
+services:
+  audiobookshelf:
+    # Change the version by hand when you want to update.
+    image: ghcr.io/orhanveli/audiobookshelf:2.39.0
+    container_name: audiobookshelf
+    ports:
+      # Open http://<address of your server>:13378. To use another port, change only the first number.
+      - "13378:80"
+    volumes:
+      # Left of the colon: the folder on your computer. Change it. Right of the colon: the folder you choose in the web app.
+      - /path/to/audiobooks:/audiobooks
+      - /path/to/podcasts:/podcasts
+      # Your users, progress, settings, covers and backups. Already have folders for these? Put them left of the colon.
+      # /config holds the database: keep it on a disk of this computer, not on a network share.
+      - config:/config
+      - metadata:/metadata
+    # environment:
+    #   TZ: Europe/Istanbul # your time zone, for the schedules
+    restart: unless-stopped
+    healthcheck:
+      # Keep the long timeout: while a large backup is restored, the server gives no answer for some seconds.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/audiobookshelf/healthcheck"]
+      interval: 1m
+      timeout: 30s
+      retries: 3
+      start_period: 1m
+
+volumes:
+  config:
+  metadata:
