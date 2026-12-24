@@ -96,20 +96,22 @@ docker build -f contract/legacy.Dockerfile --build-arg NEXT_IMAGE=abs-next -t ab
 CONTRACT_NEXT_IMAGE=abs-next CONTRACT_LEGACY_IMAGE=abs-legacy bun contract/src/run.ts
 ```
 
-- `legacy.Dockerfile` puts released legacy 2.38.0 on the new image, so both servers use one ffmpeg. With another ffmpeg on one side (the released legacy image, or a local source tree), resized images, mp3 durations and the cases that show them differ.
+- `legacy.Dockerfile` puts released legacy 2.38.0 on the new image, so both servers use one ffmpeg. With another ffmpeg on one side (the released legacy image, or a local source tree), resized images, mp3 durations and the cases that show them differ. With only one server in a container on a Mac, its inode numbers are shorter and birth times are 0, so four `podcasts: create…` cases differ in `content-length`, and `filesystem: root` lists another `/`.
 - A container runs as you, on the host's network, with the run's temp root mounted at the same path, so ports, stub origins and the paths in the database mean the same inside and outside. It gets only the harness's and the case's environment; `SOURCE=docker` and the host's time zone go to both servers, since answers show them.
-- Containers are named `abs-p5-contract-<uuid>`. A watchdog process removes one when the harness ends in any way, SIGKILL included (the temp root then stays, as it does without images).
+- Containers are named `abs-p5-contract-<uuid>`. A watchdog process removes one when the harness ends in any way, SIGKILL included, also while the container is still being made (the temp root then stays, as it does without images).
 - On macOS the host network must reach the Mac's loopback both ways. OrbStack does.
 
 ## Rollback check
-`bun contract/src/rollback.ts` exits 0 when it is safe to go back to legacy 2.38.0 after the new server has used a database. It takes about a minute and uses the same two variables; use the released image for legacy (`ghcr.io/orhanveli/audiobookshelf:2.38.0`, pull it first).
+`bun contract/src/rollback.ts` exits 0 when it is safe to go back to legacy 2.38.0 after the new server has used a database. It takes about 3 minutes and uses the same two variables; use the released image for legacy (`ghcr.io/orhanveli/audiobookshelf:2.38.0`, pull it first).
 
-1. The new server gets every mutating case, except those that delete a library, item, user or API key of the fixture, and makes a backup.
-2. On two copies of that data, legacy answers the read-only GET and HEAD cases like the new server. `KNOWN` in the script lists the accepted differences with their reasons; the run prints how often each occurred.
-3. Legacy opens the database and writes progress, a playlist and a setting; the new server opens it again; legacy restores the backup.
+1. The new server gets every mutating case (`src/replay.ts`), except those that delete a library, item, user or API key of the fixture, or the only folder of its book library. All run on one database; after each group the logins, permissions, sign-in methods and API key are put back. A case that is refused there but succeeds on a fresh server has written nothing: its group runs again on the next copy of the fixture, until each such case has succeeded in one database (10 databases today, most of them because a book can be shared only once). The run prints these cases with their errors, and fails when one succeeds nowhere, or answers 5xx where a fresh server does not.
+2. Legacy answers the read-only cases like the new server, on two copies of the first database: every GET, HEAD, OPTIONS and socket case, and those with their own `env` or `setup`. A case whose `setup` both servers refuse, because its rows are gone, runs on the next database. `KNOWN` in `src/known.ts` lists the accepted differences with their reasons; the run prints how often each occurred, and anything else in such an answer still fails.
+3. On each database: legacy opens it and writes progress, a playlist and a setting; the new server opens it again; legacy restores the backup the new server made.
 4. With the journal in WAL mode, legacy is killed after its writes and the new server opens the data with the unmerged `-wal` file; then the other way round.
 
-After every step a full dump of all tables is compared with the one before: no row may be gone or changed, except what `OWN_WRITES` lists.
+After every step a full dump of all tables is compared with the one before: no row may be gone or changed, except what `OWN_WRITES` lists. A server that has to be killed at a stop fails the check.
+
+Not compared in step 2, because on changed data they really write, a moment apart on the two servers: the refused or empty writes among the read-only cases (`POST`, `PATCH`, `DELETE` without `env` or `setup`), and the three `tools: … hidden item (403)` cases (`REALLY_WRITE`). The suite compares all of them on the fixture.
 
 ## Case discovery
 `cases/index.ts` loads every `cases/*.ts` (not `index.ts`, not `pending/`) in file-name order; each file exports `cases: ContractCase[]`. Adding a case file registers it, there is no list to edit. `cases/pending/` is never loaded: it holds the cases of intended deviations, which differ from legacy on purpose (rows in `server/porting/*.md`).
@@ -140,4 +142,4 @@ Remote resources a route fetches (podcast feeds, cover URLs, a custom metadata p
 A server only gets `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_ALL`, `FFMPEG_PATH`, `FFPROBE_PATH`, `NUSQLITE3_PATH` and `SQLITE_CUSTOM_LIB_PATH` from the ambient environment, plus a case's own `env` and the harness's own settings (`NODE_ENV=production`, `PORT`, `HOST`, `CONFIG_PATH`, `METADATA_PATH`, `ROUTER_BASE_PATH`, `SKIP_BINARIES_CHECK`, `CLIENT_DIST_PATH` naming a folder that does not exist). An ambient `ALLOW_CORS`, `ALLOW_IFRAME`, `BACKUP_PATH`, `JWT_SECRET_KEY` etc. therefore can't change a run (`serverEnv` in `src/servers.ts`).
 
 ## Shutdown
-`startServers().stop()` is idempotent: repeated and concurrent calls (a second Ctrl-C included) share one shutdown. Each child gets SIGINT, then SIGKILL after 5s; the temp dir is removed after the children exit. A server counts as started only when it logged `Listening on http://127.0.0.1:<port>` for the port the harness picked and answers `/healthcheck`, so a stranger that grabbed the port between probing and spawn can't be mistaken for it.
+`startServers().stop()` is idempotent: repeated and concurrent calls (a second Ctrl-C included) share one shutdown. Each child gets SIGINT, then SIGKILL after 12 s (the new server's own limit is 10 s); the temp dir is removed after the children exit. A server counts as started only when it logged `Listening on http://127.0.0.1:<port>` for the port the harness picked and answers `/healthcheck`, so a stranger that grabbed the port between probing and spawn can't be mistaken for it.

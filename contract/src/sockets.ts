@@ -16,7 +16,7 @@ const escapePointer = (key: string) => key.replace(/~/g, '~0').replace(/\//g, '~
  * Run one socket case against one server: its `setup`, then its steps, then `settleMs` for trailing events. Then every client
  * is disconnected and the harness waits `settleMs` again, so no socket (or its disconnect handling) leaks into the next case.
  */
-export async function runSocketCase(server: ServerHandle, tokens: Tokens, c: SocketCase, stubOrigin?: string): Promise<SocketTranscript> {
+export async function runSocketCase(server: ServerHandle, tokens: Tokens, c: SocketCase, stubOrigin?: string, strict = server.name === 'legacy'): Promise<SocketTranscript> {
   const setupBodies = await runSetup(server, tokens, c.name, c.setup ?? [], stubOrigin)
   const filler = (name: string) => placeholderFiller(tokens, spec(name).as, c.name, stubOrigin, server.mediaDir, setupBodies)
   const roots = rootPlaceholders(server)
@@ -39,9 +39,9 @@ export async function runSocketCase(server: ServerHandle, tokens: Tokens, c: Soc
     if (!socket) throw new Error(`${c.name}: client ${name} is used before its connect step`)
     return socket
   }
-  /** On legacy a missing event means the case is wrong; on the new server it is recorded, and compared as a diff. */
+  /** `strict` (legacy): a missing event means the case is wrong. On the new server it is recorded, and compared as a diff. */
   const missed = (name: string, event: string, ms: number) => {
-    if (server.name === 'legacy') throw new Error(`${c.name}: legacy: client ${name} got no "${event}" within ${ms} ms`)
+    if (strict) throw new Error(`${c.name}: ${server.name}: client ${name} got no "${event}" within ${ms} ms`)
     transcript[name]!.push({ event: NOT_RECEIVED, args: [event, ms] })
   }
 

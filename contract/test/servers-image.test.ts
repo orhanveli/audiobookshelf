@@ -62,4 +62,15 @@ describe.skipIf(!process.env.CONTRACT_NEXT_IMAGE)('startServers with CONTRACT_NE
     expect(await gone(container)).toBe(true)
     if (signal !== 'SIGKILL') expect(existsSync(tmpRoot)).toBe(false)
   }, 90_000)
+  // The kill may come before Docker has made the container: a single removal would find nothing and leave it behind.
+  test.concurrent.each([5, 30, 60, 120])('gone when the harness is killed %d ms into the start', async (ms) => {
+    const proc = Bun.spawn(['bun', path.resolve(import.meta.dir, 'fixtures/early-kill.ts'), String(ms)], { env: process.env, stdout: 'pipe', stderr: 'inherit' })
+    const tmpRoot = (await new Response(proc.stdout).text()).trim()
+    await proc.exited
+    expect(proc.signalCode).toBe('SIGKILL')
+    const left = () => Bun.spawnSync(['docker', 'ps', '-aq', '--filter', `volume=${tmpRoot}`]).stdout.toString().trim()
+    await Bun.sleep(3000) // by now a late container exists
+    for (const end = Date.now() + 15_000; Date.now() < end && left(); ) await Bun.sleep(200)
+    expect(left()).toBe('')
+  }, 60_000)
 })

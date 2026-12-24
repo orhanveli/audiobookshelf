@@ -12,11 +12,12 @@ import { cases } from '../cases/index'
 import { FIXTURE_USERS } from '../fixtures/users'
 import { socketCases } from '../sockets/index'
 import { startStubServer } from '../stubs/index'
-import { compareResponses } from './compare'
-import { capture, loginActors, runGroups, runSetup, saveCaptures, type RunGroup, type Tokens } from './run'
+import { compareKnown } from './known'
+import { freshOutcomes, mutatingGroups, replay, type Outcomes } from './replay'
+import { capture, loginActors, runGroups, runSetup, runSocketPair, type RunGroup } from './run'
 import { copyFixture, copyMedia, createRun, rewriteBuildRoots, type ServerDirs, type ServerHandle } from './servers'
-import { runSocketCase } from './sockets'
-import { isSocketCase, type AnyCase, type Captured, type ContractCase, type ContractRequest, type SocketCase } from './types'
+import { compareTranscripts } from './sockets'
+import { isSocketCase, type AnyCase } from './types'
 
 type Row = Record<string, unknown>
 /** Per table its rows, by primary key. */
@@ -60,11 +61,13 @@ function settingsDifferOnlyIn(c: RowChange, keys: string[]): boolean {
   return rest(c.before) === rest(c.after)
 }
 
+/** Legacy stores its default text for an empty button text, also in its own databases (ServerSettings.js:166). Any other change of it is a loss. */
+const defaultText = (c: RowChange) => (!jsonObject(c.before)?.authOpenIDButtonText && jsonObject(c.after)?.authOpenIDButtonText === 'Login with OpenId' ? ['authOpenIDButtonText'] : [])
+
 /** What a server writes by itself when it starts, or when somebody logs in. Anything else is a lost change. */
-const OWN_WRITES: { reason: string; is: (c: RowChange) => boolean }[] = [
+export const OWN_WRITES: { reason: string; is: (c: RowChange) => boolean }[] = [
   { reason: 'each server records its own version (checked on its own)', is: (c) => c.table === 'migrationsMeta' && c.column === 'value' },
-  // `authOpenIDButtonText`: legacy stores its default text for an empty one, also in its own databases (ServerSettings.js:166).
-  { reason: 'the version inside the server settings, and the default button text', is: (c) => (c.table === 'settings' && c.key === 'server-settings' && c.column === 'updatedAt') || settingsDifferOnlyIn(c, ['version', 'authOpenIDButtonText']) },
+  { reason: 'the version inside the server settings, and the default button text', is: (c) => (c.table === 'settings' && c.key === 'server-settings' && c.column === 'updatedAt') || settingsDifferOnlyIn(c, ['version', ...defaultText(c)]) },
   { reason: 'the time of the last request of a user', is: (c) => c.table === 'users' && (c.column === 'lastSeen' || c.column === 'updatedAt') }
 ]
 
@@ -107,6 +110,7 @@ function checkVersions(what: string, dump: Dump, version: string, maxVersion: st
 
 let run: ReturnType<typeof createRun>
 let dumps = 0
+let copies = 0
 
 /** Reads a copy (with its `-wal`), so the check itself never merges or changes anything. Only for a server that is stopped. */
 function dumpOf(dirs: ServerDirs, what: string): Dump {
@@ -123,14 +127,19 @@ function dumpOf(dirs: ServerDirs, what: string): Dump {
   }
 }
 
-function newData(name: string): { dir: string; dirs: ServerDirs } {
+interface Data {
+  dir: string
+  dirs: ServerDirs
+}
+
+function newData(name: string): Data {
   const dir = path.join(run.tmpRoot, name)
   const mediaDir = path.join(dir, 'media')
   copyMedia(mediaDir)
   return { dir, dirs: copyFixture(dir, mediaDir) }
 }
 
-function copyData(from: { dir: string; dirs: ServerDirs }, name: string): { dir: string; dirs: ServerDirs } {
+function copyData(from: Data, name: string): Data {
   const dir = path.join(run.tmpRoot, name)
   cpSync(from.dir, dir, { recursive: true, preserveTimestamps: true })
   const dirs: ServerDirs = { configDir: path.join(dir, 'config'), metadataDir: path.join(dir, 'metadata'), mediaDir: path.join(dir, 'media') }
@@ -145,102 +154,74 @@ async function api(server: ServerHandle, token: string, method: string, url: str
   return text.startsWith('{') ? JSON.parse(text) : text
 }
 
-/** Would this request delete a library, item or user of the fixture, or the API key the read-only cases use? */
-const deletesFixture = (r: ContractRequest) => (r.method === 'DELETE' && /^\/api\/(libraries|items|users|api-keys)\/[^/]+$/.test(r.path.split('?')[0]!)) || /^\/api\/items\/batch\/delete/.test(r.path)
-
-/** Takes the only folder of the fixture's book library away, and with it every book. */
-const REMOVES_ITEMS = 'libraries: update, remove a folder and its items'
-
-/** An event that comes at all comes soon; the ones that no longer can (another case took their file away) must not cost 30 s each. */
-const impatient = (c: SocketCase): SocketCase => ({ ...c, steps: c.steps.map((s) => ('waitFor' in s ? { ...s, timeoutMs: 3000 } : s)) })
-
-/** Every mutating case on one server, one group after the other on the same data. Only what they leave in the database matters. */
-async function mutate(server: ServerHandle, tokens: Tokens, stubOrigin: string) {
-  const selected = [...cases, ...socketCases].filter((c) => c.mutates && (isSocketCase(c) || !(deletesFixture(c) || c.name === REMOVES_ITEMS)))
-  // A restore undoes what ran before it, and a deletion leaves less for the others.
-  const rank = (g: RunGroup) => (g.cases.some((c) => !isSocketCase(c) && c.path.endsWith('/apply')) ? 0 : g.cases.some((c) => !isSocketCase(c) && c.method === 'DELETE') ? 2 : 1)
-  const answers: Record<string, number> = {}
-  const count = (what: string) => (answers[what] = (answers[what] ?? 0) + 1)
-  for (const group of runGroups(selected).sort((a, b) => rank(a) - rank(b))) {
-    for (const c of group.cases) {
-      try {
-        if (isSocketCase(c)) {
-          await runSocketCase(server, tokens, impatient(c), stubOrigin)
-          count('socket')
-          continue
-        }
-        const setup = c.setup ? await runSetup(server, tokens, c.name, c.setup, stubOrigin) : []
-        const res = await capture(server, tokens, c, stubOrigin, setup)
-        count(`${Math.floor(res.status / 100)}xx`)
-        if (res.status < 400) saveCaptures(tokens, c, res)
-      } catch {
-        // Written for a fresh server: after the other cases its setup, or a value it captures, may no longer be there.
-        count('not possible any more')
-      }
-    }
-  }
-  return { cases: selected.length, answers }
+/** Stops a server whose data is looked at next: a kill would test something else than the label says. */
+async function stopServer(server: ServerHandle) {
+  if (!(await run.stopServer(server))) check(false, `${server.name} (${path.basename(path.dirname(server.configDir))}) stops by itself`)
 }
 
-/** Every array in one fixed order. */
-const sorted = (v: unknown): unknown =>
-  Array.isArray(v) ? v.map(sorted).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sorted(x)])) : v
-
-const jsonBody = (r: Captured): any => {
-  try {
-    return JSON.parse(new TextDecoder().decode(r.body))
-  } catch {
-    return undefined
-  }
-}
-const sameRows = (a: any, b: any) => a !== undefined && b !== undefined && JSON.stringify(sorted(a)) === JSON.stringify(sorted(b))
-
-/** Differences between the two servers that say nothing about the database, each recorded in `server/porting/*.md` or none of a server's. */
-const KNOWN: { reason: string; is: (c: ContractCase, a: Captured, b: Captured) => boolean }[] = [
-  { reason: 'image bytes: the two images have different ffmpeg versions', is: (_, a) => (a.headers['content-type'] ?? '').startsWith('image/') },
-  { reason: 'the order of the files in a zip (foundation.md)', is: (_, a) => a.headers['content-type'] === 'application/zip' },
-  { reason: 'a random state in the address of the OpenID provider', is: (c, a) => c.path.startsWith('/auth/openid') && a.status === 302 },
-  { reason: 'legacy lists the titles of items the user may not open (libraries.md, P2-R21)', is: (c) => /\/stats$/.test(c.path) && (c.as === 'guest' || c.as === 'tagged' || c.as === 'restricted') },
-  // The suite itself compares the order exactly, on the fixture.
-  { reason: 'the order of rows that compare equal (libraries.md)', is: (_, a, b) => sameRows(jsonBody(a), jsonBody(b)) },
-  { reason: 'a page cut from rows without an order (libraries.md)', is: (c, a, b) => /[?&]limit=\d+&page=/.test(c.path) && !/[?&]sort=/.test(c.path) && jsonBody(a)?.total === jsonBody(b)?.total && jsonBody(a)?.results?.length === jsonBody(b)?.results?.length }
-]
+/** Refused with the fixture's tags. On changed data they start a job that writes into the audio files, and each server is at another point of it. */
+const REALLY_WRITE = ['tools: embed a hidden item (403)', 'tools: encode a hidden item (403)', 'tools: batch embed with a hidden item (403)']
+const READS = [...cases, ...socketCases].filter((c) => !c.mutates && !REALLY_WRITE.includes(c.name) && (isSocketCase(c) || ['GET', 'HEAD', 'OPTIONS'].includes(c.method) || c.env || c.setup))
 
 /**
- * The cases that read, on two servers with a copy each. Not the refused or empty writes among the read-only cases: on data that is
- * no longer the fixture's, some of them do write, a millisecond apart on the two servers.
+ * The cases that read, on two servers with a copy each. Not the refused writes among the cases that change nothing: on data that is no
+ * longer the fixture's, some of them do write. Those with their own `env` or `setup` all run, on one more server start per environment.
+ * Answers the cases whose setup both servers refuse in the same way, because another case took its rows away.
  */
-async function compareReadOnly(legacy: ServerHandle, next: ServerHandle, stubOrigin: string) {
-  const group = runGroups([...cases, ...socketCases] as AnyCase[]).find((g) => g.area === 'ro')!
-  const reads = group.cases.filter((c): c is ContractCase => !isSocketCase(c) && (c.method === 'GET' || c.method === 'HEAD'))
-  const [lt, nt] = [await loginActors(legacy), await loginActors(next)]
+async function compareReads(what: string, reads: AnyCase[], from: Data, stubOrigin: string): Promise<AnyCase[]> {
+  const impossible: AnyCase[] = []
+  const since = Date.now()
   const failed: string[] = []
   const explained = new Map<string, number>()
-  for (const c of reads) {
-    const [a, b] = await Promise.all([capture(legacy, lt, c, stubOrigin), capture(next, nt, c, stubOrigin)])
-    const diffs = compareResponses(a, b, c)
-    if (!diffs.length) continue
-    const known = a.status === b.status ? KNOWN.find((k) => k.is(c, a, b)) : undefined
-    if (known) explained.set(known.reason, (explained.get(known.reason) ?? 0) + 1)
-    else failed.push(`  ${c.name}: ${diffs.map((d) => `${d.kind} ${d.path ?? ''} ${JSON.stringify(d.legacy)?.slice(0, 200)} / ${JSON.stringify(d.next)?.slice(0, 200)}`).join('; ')}`)
+  for (const [env, groups] of Map.groupBy(runGroups(reads), (g: RunGroup) => JSON.stringify(g.env ?? {}))) {
+    const [legacy, next] = await Promise.all((['legacy', 'next'] as const).map((name) => {
+      const copy = copyData(from, `${path.basename(from.dir)}-${name}-${++copies}`)
+      return run.start(name, copy.dir, copy.dirs, { RATE_LIMIT_AUTH_MAX: '0', ...JSON.parse(env) })
+    })) as [ServerHandle, ServerHandle]
+    const [lt, nt] = await Promise.all([loginActors(legacy), loginActors(next)])
+    for (const c of groups.flatMap((g) => g.cases)) {
+      try {
+        if (isSocketCase(c)) {
+          const diffs = compareTranscripts(...(await runSocketPair(legacy, next, lt, nt, c, stubOrigin)), c)
+          if (diffs.length) failed.push(`  ${c.name}: ${JSON.stringify(diffs).slice(0, 400)}`)
+          continue
+        }
+        const [la, nb] = await Promise.allSettled([runSetup(legacy, lt, c.name, c.setup ?? [], stubOrigin), runSetup(next, nt, c.name, c.setup ?? [], stubOrigin)])
+        if (la.status === 'rejected' && nb.status === 'rejected' && String(la.reason).replace(/legacy$/, '') === String(nb.reason).replace(/next$/, '')) {
+          impossible.push(c)
+          continue
+        }
+        if (la.status === 'rejected') throw la.reason
+        if (nb.status === 'rejected') throw nb.reason
+        const [a, b] = await Promise.all([capture(legacy, lt, c, stubOrigin, la.value), capture(next, nt, c, stubOrigin, nb.value)])
+        const { diffs, reason } = compareKnown(a, b, c, since)
+        if (reason) explained.set(reason, (explained.get(reason) ?? 0) + 1)
+        if (diffs.length) failed.push(`  ${c.name}: ${diffs.map((d) => `${d.kind} ${d.path ?? ''} ${JSON.stringify(d.legacy)?.slice(0, 200)} / ${JSON.stringify(d.next)?.slice(0, 200)}`).join('; ')}`)
+      } catch (err) {
+        failed.push(`  ${c.name}: ${(err as Error).message}`)
+      }
+    }
+    await Promise.all([stopServer(legacy), stopServer(next)])
   }
-  check(failed.length === 0, `legacy answers ${reads.length} read-only cases like the new server`, failed.join('\n'))
+  check(failed.length === 0, `${what}: legacy answers ${reads.length - impossible.length} read-only cases like the new server`, failed.join('\n'))
   for (const [reason, n] of explained) console.log(`     ${n} differ only in: ${reason}`)
+  return impossible
 }
 
-const itemOf = (dump: Dump, title: string) => [...dump.libraryItems!.values()].find((r) => r.title === title)!
+/** "Book Solo" of the fixture, by id: a case may have renamed it. */
+const bookOf = (dump: Dump) => dump.libraryItems!.get('9275ed7d-aa96-41ba-a0dd-f71f665031c8')!
 
 /** Progress, a playlist and a setting, by root; the rows are in the dumps that follow. */
 async function write(server: ServerHandle, dump: Dump, currentTime: number) {
   const { root } = await loginActors(server, new Set(['root']))
-  const item = itemOf(dump, 'Book Solo')
+  const item = bookOf(dump)
   await api(server, root!, 'PATCH', `/api/me/progress/${item.id}`, { currentTime, duration: 100, progress: currentTime / 100 })
   await api(server, root!, 'POST', '/api/playlists', { name: `Rollback ${server.name} ${currentTime}`, libraryId: item.libraryId, items: [{ libraryItemId: item.id }] })
   await api(server, root!, 'PATCH', '/api/settings', { [SETTING]: currentTime })
 }
 
 function checkWritten(what: string, dump: Dump, name: ServerHandle['name'], currentTime: number) {
-  const item = itemOf(dump, 'Book Solo')
+  const item = bookOf(dump)
   const root = [...dump.users!.values()].find((u) => u.username === FIXTURE_USERS.root!.username)!
   const settings = JSON.parse(String(dump.settings!.get('server-settings')!.value))
   const found = {
@@ -255,70 +236,105 @@ function checkWritten(what: string, dump: Dump, name: ServerHandle['name'], curr
 const written = (dump: Dump) => (c: RowChange) => {
   const root = [...dump.users!.values()].find((u) => u.username === FIXTURE_USERS.root!.username)!
   const progress = c.table === 'mediaProgresses' ? dump.mediaProgresses!.get(c.key) : undefined
-  return (!!c.column && !!progress && progress.userId === root.id && progress.mediaItemId === itemOf(dump, 'Book Solo').mediaId) || settingsDifferOnlyIn(c, ['version', 'authOpenIDButtonText', SETTING])
+  return (!!c.column && !!progress && progress.userId === root.id && progress.mediaItemId === bookOf(dump).mediaId) || settingsDifferOnlyIn(c, ['version', SETTING, ...defaultText(c)])
 }
 
-async function usedDatabase() {
-  console.log('\n== A database the new server has used')
-  const a = newData('used')
-  const fixture = dumpOf(a.dirs, 'fixture')
-  const env = Object.assign({}, ...cases.map((c) => c.env ?? {}).filter((e) => e.SSRF_REQUEST_FILTER_WHITELIST), { RATE_LIMIT_AUTH_MAX: '0' }) as Record<string, string>
+/** Cases that answer 5xx when another case has taken their rows away, as legacy does then. */
+const ERRORS_WITHOUT_ITS_ROWS: Record<string, string> = {
+  'sessions: local, new podcast episode session': 'the episode is gone: the answer of the case "sessions: local, podcast without that episode (500)"'
+}
+
+/** Runs the groups on a new copy of the fixture and makes a backup there. */
+async function useDatabase(n: number, groups: RunGroup[], stubOrigin: string) {
+  const data = newData(`db${n}`)
+  const outcomes = await replay(groups, stubOrigin, (env) => run.start('next', data.dir, data.dirs, env), stopServer)
+  const next = await run.start('next', data.dir, data.dirs)
+  const { root } = await loginActors(next, new Set(['root']))
+  const { backups } = await api(next, root!, 'POST', '/api/backups')
+  await stopServer(next)
+  return { data, outcomes, backupId: backups.at(-1).id as string }
+}
+
+/** Legacy opens the database and writes, the new server opens it again, legacy restores the new server's backup. */
+async function goBack(n: number, { dir, dirs }: Data, backupId: string, fixture: Dump, used: Dump) {
+  checkVersions(`db ${n}, after the new server`, used, '2.39.0', '2.39.0')
+  for (const table of FIXTURE_ROWS) check([...fixture[table]!.keys()].every((id) => used[table]!.has(id)), `db ${n}: the cases left every fixture row of ${table}`)
+
+  let legacy = await run.start('legacy', dir, dirs)
+  await write(legacy, used, 41)
+  await stopServer(legacy)
+  const back = dumpOf(dirs, `db ${n}, after legacy`)
+  checkRows(`db ${n}, legacy on the new server's database`, used, back, written(used))
+  checkVersions(`db ${n}, after legacy`, back, '2.38.0', '2.39.0')
+  checkWritten(`db ${n}, after legacy`, back, 'legacy', 41)
+
+  await stopServer(await run.start('next', dir, dirs))
+  const again = dumpOf(dirs, `db ${n}, the new server again`)
+  checkRows(`db ${n}, the new server on legacy's database`, back, again)
+  checkVersions(`db ${n}, the new server again`, again, '2.39.0', '2.39.0')
+  checkWritten(`db ${n}, the new server again`, again, 'legacy', 41)
+
+  legacy = await run.start('legacy', dir, dirs)
+  const { root } = await loginActors(legacy, new Set(['root']))
+  await api(legacy, root!, 'GET', `/api/backups/${backupId}/apply`)
+  await stopServer(legacy)
+  const restored = dumpOf(dirs, `db ${n}, legacy after the restore`)
+  checkRows(`db ${n}, legacy restores the new server's backup`, used, restored)
+  check([...restored.playlists!.values()].every((p) => p.name !== 'Rollback legacy 41'), `db ${n}: the restore took back what was written after the backup`)
+  checkVersions(`db ${n}, legacy after the restore`, restored, '2.38.0', '2.39.0')
+}
+
+/**
+ * Every mutating case, in as few databases as they fit in. A case that is refused beside the others but succeeds on a fresh server has not
+ * written what legacy must be able to read: its group runs again on the next database, until every such case has succeeded in one.
+ */
+async function usedDatabases() {
+  console.log('\n== Databases the new server has used')
   const stub = await startStubServer()
   try {
-    let next = await run.start('next', a.dir, a.dirs, { SSRF_REQUEST_FILTER_WHITELIST: env.SSRF_REQUEST_FILTER_WHITELIST!, RATE_LIMIT_AUTH_MAX: '0' })
-    const tokens = await loginActors(next)
-    const done = await mutate(next, tokens, stub.origin)
-    console.log(`     ${done.cases} mutating cases ran:`, JSON.stringify(done.answers))
-    // The cases change logins, permissions and the API key. The read-only cases need the fixture's: with more rights, a request they
-    // expect to be refused would really delete a book.
-    await api(next, tokens.root!, 'PATCH', '/api/auth-settings', { authActiveAuthMethods: ['local'] })
-    for (const user of fixture.users!.values()) {
-      const login = Object.values(FIXTURE_USERS).find((u) => u.username === user.username)
-      if (login && user.type !== 'root') await api(next, tokens.root!, 'PATCH', `/api/users/${user.id}`, { username: login.username, password: login.password, isActive: true, type: user.type, permissions: JSON.parse(String(user.permissions)) })
+    const fixture = dumpOf(newData('fixture').dirs, 'fixture')
+    const fresh: Outcomes = new Map()
+    let groups = mutatingGroups()
+    let reads: AnyCase[] = READS
+    let checks: Promise<unknown> = Promise.resolve()
+    for (let n = 1; groups.length; n++) {
+      const { data, outcomes, backupId } = await useDatabase(n, groups, stub.origin)
+      const used = dumpOf(data.dirs, `db ${n}, after the new server`)
+      const inThis = groups.flatMap((g) => g.cases)
+      const refused = (g: RunGroup) => g.cases.some((c) => !outcomes.get(c.name)!.ok)
+      const unknown = groups.filter((g) => refused(g) && g.cases.some((c) => !fresh.has(c.name)))
+      const [answers] = await Promise.all([freshOutcomes(unknown, stub.origin), checks])
+      for (const [name, outcome] of answers) fresh.set(name, outcome)
+      const lost = inThis.filter((c) => !outcomes.get(c.name)!.ok && fresh.get(c.name)!.ok)
+      console.log(`     db ${n}: ${inThis.length} cases ran, ${inThis.filter((c) => outcomes.get(c.name)!.ok).length} succeeded, ${lost.length} go to the next database`)
+      for (const c of lost) console.log(`       ${c.name}: ${outcomes.get(c.name)!.what.slice(0, 200)}`)
+      const crashed = inThis.filter((c) => !(c.name in ERRORS_WITHOUT_ITS_ROWS) && /^5/.test(outcomes.get(c.name)!.what) && !/^5/.test(fresh.get(c.name)!.what))
+      check(!crashed.length, `db ${n}: no case answers 5xx that does not on a fresh server`, crashed.map((c) => c.name))
+      if (n === 1) {
+        const broken = [...fresh].filter(([, o]) => !o.ok && !/^\d+$/.test(o.what))
+        check(!broken.length, 'every case can be sent to a fresh server', broken)
+        const errors = [...fresh].filter(([, o]) => /^5/.test(o.what))
+        console.log(`     ${errors.length} answer 5xx on a fresh server too, as legacy does: ${errors.map(([name]) => name).join('; ')}`)
+        const changed = new Set(lostOrChanged(fixture, used).map((c) => c.table))
+        const untouched = Object.keys(fixture).filter((t) => t !== 'migrationsMeta' && used[t]!.size === fixture[t]!.size && !changed.has(t))
+        check(!untouched.length, 'the cases changed every table', untouched)
+      }
+      // Beside the next database's cases.
+      checks = (async () => {
+        if (reads.length) reads = await compareReads(`db ${n}`, reads, data, stub.origin)
+        await goBack(n, data, backupId, fixture, used)
+      })()
+      checks.catch(() => {}) // awaited below; without this a failure meanwhile would end the process
+      const next = groups.filter((g) => g.cases.some((c) => lost.includes(c)))
+      // The first group of a database meets fresh data, so at least that one must succeed.
+      if (next.length === groups.length) {
+        check(false, 'every case that succeeds on a fresh server succeeds in one of the databases', lost.map((c) => c.name))
+        break
+      }
+      groups = next
     }
-    const adminId = [...fixture.users!.values()].find((u) => u.username === FIXTURE_USERS.admin!.username)!.id
-    for (const id of fixture.apiKeys!.keys()) await api(next, tokens.root!, 'PATCH', `/api/api-keys/${id}`, { isActive: true, userId: adminId })
-    const { backups } = await api(next, tokens.root!, 'POST', '/api/backups')
-    const backupId = backups.at(-1).id as string
-    await run.stopServer(next)
-    const used = dumpOf(a.dirs, 'after the new server')
-    checkVersions('after the new server', used, '2.39.0', '2.39.0')
-    for (const table of FIXTURE_ROWS) check([...fixture[table]!.keys()].every((id) => used[table]!.has(id)), `the cases left every fixture row of ${table}`)
-    const touched = Object.keys(fixture).filter((t) => t !== 'migrationsMeta' && (used[t]!.size !== fixture[t]!.size || lostOrChanged(fixture, used).some((c) => c.table === t)))
-    const untouched = Object.keys(fixture).filter((t) => t !== 'migrationsMeta' && !touched.includes(t))
-    check(untouched.length === 0, 'the cases changed every table', untouched)
-
-    // On two copies: some reads write too (a podcast check, a test notification).
-    const pair = await Promise.all((['legacy', 'next'] as const).map((name) => {
-      const copy = copyData(a, `copy-${name}`)
-      return run.start(name, copy.dir, copy.dirs)
-    }))
-    await compareReadOnly(pair[0]!, pair[1]!, stub.origin)
-    await Promise.all(pair.map(run.stopServer))
-
-    let legacy = await run.start('legacy', a.dir, a.dirs)
-    await write(legacy, used, 41)
-    await run.stopServer(legacy)
-    const back = dumpOf(a.dirs, 'after legacy')
-    checkRows('legacy on the new server\'s database', used, back, written(used))
-    checkVersions('after legacy', back, '2.38.0', '2.39.0')
-    checkWritten('after legacy', back, 'legacy', 41)
-
-    next = await run.start('next', a.dir, a.dirs)
-    await run.stopServer(next)
-    const again = dumpOf(a.dirs, 'the new server again')
-    checkRows('the new server on legacy\'s database', back, again)
-    checkVersions('the new server again', again, '2.39.0', '2.39.0')
-    checkWritten('the new server again', again, 'legacy', 41)
-
-    legacy = await run.start('legacy', a.dir, a.dirs)
-    const { root } = await loginActors(legacy, new Set(['root']))
-    await api(legacy, root!, 'GET', `/api/backups/${backupId}/apply`)
-    await run.stopServer(legacy)
-    const restored = dumpOf(a.dirs, 'legacy after the restore')
-    checkRows('legacy restores the new server\'s backup', used, restored)
-    check([...restored.playlists!.values()].every((p) => p.name !== 'Rollback legacy 41'), 'the restore took back what was written after the backup')
-    checkVersions('legacy after the restore', restored, '2.38.0', '2.39.0')
+    await checks
+    check(!reads.length, 'every read-only case could be compared on one of the databases', reads.map((c) => c.name))
   } finally {
     await stub.stop()
   }
@@ -342,7 +358,7 @@ async function killedInWalMode() {
     const killed = dumpOf(a.dirs, `${from} killed`)
     checkRows(`${from} killed`, before, killed, written(before))
     checkWritten(`${from} killed`, killed, from, time)
-    await run.stopServer(await run.start(to, a.dir, a.dirs))
+    await stopServer(await run.start(to, a.dir, a.dirs))
     before = dumpOf(a.dirs, `${to} after the killed ${from}`)
     checkRows(`${to} after the killed ${from}`, killed, before)
     checkWritten(`${to} after the killed ${from}`, before, from, time)
@@ -353,7 +369,7 @@ async function main(): Promise<number> {
   run = createRun('rollback')
   try {
     // Side by side: they share nothing but the images.
-    const parts = await Promise.allSettled([usedDatabase(), killedInWalMode()])
+    const parts = await Promise.allSettled([usedDatabases(), killedInWalMode()])
     for (const p of parts) if (p.status === 'rejected') check(false, 'the check ran to its end', String(p.reason?.stack ?? p.reason))
   } finally {
     await run.stop()

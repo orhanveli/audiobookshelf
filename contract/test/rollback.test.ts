@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
-import { dumpDb, lostOrChanged } from '../src/rollback'
+import { dumpDb, lostOrChanged, OWN_WRITES } from '../src/rollback'
 
 function dumpAfter(change: string) {
   const db = new Database(':memory:')
@@ -28,4 +28,12 @@ describe('lostOrChanged', () => {
   ] as const)('%s', (_name, change, expected) => {
     expect(lostOrChanged(dumpAfter(''), dumpAfter(change))).toEqual(expected as never)
   })
+})
+
+test('legacy may fill an empty OpenID button text, a custom one must stay', () => {
+  const settings = (authOpenIDButtonText: string | null) => JSON.stringify({ version: '2.39.0', authOpenIDButtonText })
+  const own = (before: string | null, after: string | null) => OWN_WRITES.some((o) => o.is({ table: 'settings', key: 'server-settings', column: 'value', before: settings(before), after: settings(after) }))
+  expect(own(null, 'Login with OpenId')).toBe(true)
+  expect(own('Our login', 'Login with OpenId')).toBe(false)
+  expect(own(null, 'Other')).toBe(false)
 })

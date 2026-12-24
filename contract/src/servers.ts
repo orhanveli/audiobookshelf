@@ -174,13 +174,21 @@ export function containerArgs(image: string, run: { name: string; tmpRoot: strin
 interface Running {
   child: Child
   container?: string
-  /** Removes the container when its stdin closes, so also when this process is killed with SIGKILL. */
-  watchdog?: { stdin: { end(): unknown }; unref(): void }
+  /** Ended by a kill, not by its own shutdown. */
+  killed?: boolean
+  /** Removes the container when its stdin closes without a line, so also when this process is killed with SIGKILL. */
+  watchdog?: { stdin: { write(line: string): unknown; end(): unknown }; unref(): void }
 }
 
 function startWatchdog(container: string): Running['watchdog'] {
-  // Ctrl-C reaches the whole process group: the watchdog ignores it and waits for the end of its stdin.
-  const script = 'trap "" INT TERM HUP; read -r _; docker rm -f "$1" >/dev/null 2>&1'
+  // Ctrl-C reaches the whole process group: the watchdog ignores it and waits for its stdin. A line means the container has ended.
+  // It tries for 10 s: a kill during `docker run` can come before the container exists (`docker rm -f` answers 0 for a missing one).
+  const script = `trap "" INT TERM HUP
+read -r _ && exit
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  docker container inspect "$1" && docker rm -f "$1" && exit
+  sleep 0.5
+done >/dev/null 2>&1`
   const watchdog = Bun.spawn(['sh', '-c', script, 'sh', container], { stdin: 'pipe', stdout: 'ignore', stderr: 'ignore' })
   watchdog.unref()
   return watchdog
@@ -193,15 +201,29 @@ function forceKill({ child, container }: Running) {
   child.kill('SIGKILL')
 }
 
-async function stopRunning(running: Running) {
-  if (running.child.exitCode === null) {
-    // Legacy only shuts down gracefully on SIGINT; the new server must too. `docker run` passes it on to the container.
-    running.child.kill('SIGINT')
-    const killer = setTimeout(() => forceKill(running), 5000)
-    await running.child.exited
-    clearTimeout(killer)
-  }
-  running.watchdog?.stdin.end()
+/** The container has ended by itself: its watchdog has nothing to do. */
+function dismiss(watchdog: Running['watchdog']) {
+  watchdog?.stdin.write('done\n')
+  watchdog?.stdin.end()
+}
+
+/** Longer than the new server's own limit for a stop (10 s). */
+const STOP_MS = 12_000
+
+/** False when the server had already ended, or did not stop in time and was killed. */
+async function stopRunning(running: Running): Promise<boolean> {
+  if (running.child.exitCode !== null) return false
+  // Legacy only shuts down gracefully on SIGINT; the new server must too. `docker run` passes it on to the container.
+  running.child.kill('SIGINT')
+  const killer = setTimeout(() => {
+    running.killed = true
+    forceKill(running)
+  }, STOP_MS)
+  await running.child.exited
+  clearTimeout(killer)
+  if (running.killed) running.watchdog?.stdin.end()
+  else dismiss(running.watchdog)
+  return !running.killed
 }
 
 export type ServerDirs = Pick<ServerHandle, 'configDir' | 'metadataDir' | 'mediaDir'>
@@ -237,7 +259,17 @@ export function createRun(area: string) {
 
   /** Start one server on existing dirs under `tmpRoot`, from its image when one is named, and wait until it is healthy. */
   async function start(name: ServerHandle['name'], dir: string, dirs: ServerDirs, fromCase?: Record<string, string>): Promise<ServerHandle> {
-    const port = await freePort()
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await startOn(await freePort(), name, dir, dirs, fromCase)
+      } catch (err) {
+        // Another process can take the port before the server binds it, more so when a container has to start first.
+        if (attempt === 3 || !/EADDRINUSE/.test(String(err))) throw err
+      }
+    }
+  }
+
+  async function startOn(port: number, name: ServerHandle['name'], dir: string, dirs: ServerDirs, fromCase?: Record<string, string>): Promise<ServerHandle> {
     const logFile = path.join(dir, 'server.log')
     const image = imageOf(name)
     const overrides = caseEnv(fromCase, {
@@ -269,15 +301,16 @@ export function createRun(area: string) {
     tmpRoot,
     start,
     stop,
-    /** Stop one server and keep its data. */
+    /** Stop one server and keep its data. False when it had ended before, or had to be killed. */
     stopServer: (handle: ServerHandle) => stopRunning(servers.get(handle)!),
     /** End one server like a power cut: no shutdown code runs. */
     async killServer(handle: ServerHandle) {
       const running = servers.get(handle)!
+      running.killed = true
       if (running.container) Bun.spawnSync(['docker', 'kill', '--signal', 'KILL', running.container])
       else running.child.kill('SIGKILL')
       await running.child.exited
-      running.watchdog?.stdin.end()
+      dismiss(running.watchdog)
     }
   }
 }

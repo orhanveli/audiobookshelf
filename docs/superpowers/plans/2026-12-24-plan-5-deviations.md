@@ -9,12 +9,17 @@ records, including differences nobody can see, are in `server/porting/*.md`.
 - Backups made before an encode or an embed no longer overwrite each other, also when two discs have files with the same name.
 - An encode stops with an error when the file it would replace cannot be backed up. Before, it went on and the original was lost.
 - A full disk or a crash while metadata is written into an audio file leaves the original whole.
+- Writing metadata into an audio file now replaces the file. A hard link to it (some people seed the same file as a torrent) keeps the old content.
+- Every encode, and every embed with a backup, keeps its own set of original files in the items cache. It grows until you purge the items cache.
 - A network share that is not connected no longer makes the books and episodes on it look deleted. The scan fails with a message, or leaves them as they are.
 - Because of that, a library folder that is completely empty counts as "not connected": after you delete the last book on disk, it is not marked as missing.
 - A book moved to another folder keeps its progress when its audio files are the same.
 - A new book no longer takes over the progress of a deleted one by accident.
 - One broken file no longer stops the scan of the whole library. The scan skips it and tries again next time.
+- A scan no longer hangs for ever on a file that cannot be read. After 10 minutes it goes on without that file.
+- Uploads and downloads with a long Chinese, Japanese or Korean name no longer fail. The name is shortened.
 - A podcast download that breaks off no longer leaves half an episode behind, and no longer blocks the downloads after it.
+- An episode is no longer added twice when a scan runs during its download.
 - Automatic deletion of old episodes no longer deletes a file that another episode still uses.
 - Importing a podcast list (OPML) can no longer create a podcast that owns your whole library folder.
 
@@ -33,25 +38,31 @@ records, including differences nobody can see, are in `server/porting/*.md`.
 - Collections and playlists no longer show such books.
 - Public feeds and share links hold only books that the admin who made them may open. If that admin loses access, the link stops working.
 - A share made without download permission refuses downloads at once. Before, it could allow them until a restart.
-- Live updates (new items, downloads, feeds) go only to users who may see the item or library.
+- Live updates about new items, episodes and feeds go only to users who may see the item. Updates about authors and series go only to users who may open the library.
+- The address of a public feed is shown only to users who may open everything in it.
+- When a playlist holds a book its owner may no longer open, the owner cannot change its order. The server answers with an error.
 - A user can no longer change another user's listening session or progress, or save a session for a hidden book.
 - An admin limited to some libraries can no longer scan or match books outside them.
 - Whoever is deactivated or deleted is disconnected at once.
 - An imported podcast marked as explicit is stored as explicit, so users without that permission no longer see it.
 - A book can become explicit from its audio tags when it is scanned, and is then hidden from users without that permission.
 - Still as before: the filter menus and some statistics show the names of authors, genres, tags and series of hidden books.
+- Still as before: every signed-in user can see the tasks of the server. The task of a podcast download shows the title of the episode, and a podcast list import (OPML) shows the titles of podcasts, also of podcasts hidden from that user.
+- Still as before: a live connection opened with an API key stays open when that key is deactivated or deleted. It is closed when the user is.
 
 ## Signing in
 
 - Sign-in with OpenID must be finished within 10 minutes, else the user starts again.
 - OpenID providers that send unsigned tokens, or use very short keys (under 2048 bits), are refused.
 - A changed OpenID secret or address works at once, without a restart.
+- The addresses that apps use to come back after an OpenID sign-in can have more forms, such as `com.example.app:/path`. Dangerous ones such as `javascript:` are refused.
 - A password in the web address of the login request is no longer accepted. The apps do not do this.
 
 ## Listening
 
 - A book marked as unfinished together with a position keeps that position. Before, it started at 0.
 - "Finished at 100 percent" now works, and an item is finished from exactly the percentage you set.
+- A wrong book length sent by an app no longer replaces the right one.
 - Books listened to offline are synced correctly the first time. Before, some sessions could be skipped.
 - The percentage follows when an app sends only the position.
 - The length of a book no longer counts tracks you switched off.
@@ -66,7 +77,9 @@ records, including differences nobody can see, are in `server/porting/*.md`.
 - Series can also be read from the `MOVEMENTNAME` and `MOVEMENT` tags.
 - Accented letters in old `.nfo` files, and more e-book metadata files (OPF), are read correctly.
 - A second e-book you marked as supplementary stays that way after a scan.
+- New books are found without a full library scan in more cases, for example in a folder named `1984` or beside a cover image in the author's folder.
 - A replaced cover image shows at once. Before, the old picture could stay.
+- Covers and author images can now be downloaded from servers that do not say what kind of file they send.
 - Searching for `%` or `_` finds only those characters. Before, it found everything.
 - "Not started" no longer lists e-books somebody is reading.
 - Books without a number in a series are no longer sorted before number 1 because of an empty number.
@@ -75,16 +88,20 @@ records, including differences nobody can see, are in `server/porting/*.md`.
 
 ## Podcasts
 
-- More feeds work: with an unescaped `&`, with a summary only, and on networks that mix IPv4 and IPv6.
+- More feeds work: with an unescaped `&`, with a summary only, and on networks that mix IPv4 and IPv6 or have only IPv6.
+- Please check podcasts on your own network: a feed, download or cover address is refused when any of the addresses behind its host name is private, unless you allowed that host. Before, one public address was enough.
 - Downloads follow redirects between http and https.
 - Spaces around titles in a feed are removed.
+- Episode dates written by yt-dlp are read.
 - Downloaded episodes carry the podcast's author as album artist and a standard date, so players such as Plex group them correctly.
 - A deleted podcast stays deleted: its waiting downloads stop.
 
 ## Schedules
 
-- Please check your own schedules: "every 2 hours from 1 to 23" now runs at 1, 3, 5 and so on, as the preview shows. Before, it ran at 2, 4, 6. The same holds for steps in days and minutes.
+- Please check your own schedules: "every 2 hours from 1 to 23" now runs at 1, 3, 5 and so on, as the preview shows. Before, it ran at 2, 4, 6. The same holds for steps in minutes, and for "every 2 days" or "every 3 months", which now count from 1.
+- Week-day ranges that end on Sunday, such as Friday to Sunday, now run on exactly those days. Before, they ran on others.
 - A schedule that is not valid is refused when you save it. Before, it could keep the server from starting.
+- Podcasts no longer silently stop being checked after the last podcast of a schedule was removed.
 
 ## Tools and matching
 
@@ -99,6 +116,7 @@ records, including differences nobody can see, are in `server/porting/*.md`.
 - The server is set up with environment variables only. The old start options such as `--port` are gone; the Docker image never needed them.
 - A database older than 2.35.0 is not opened. Start 2.38.0 once first; the message says so.
 - The server never downloads ffmpeg by itself. The Docker image contains it.
+- Behind nginx with `USE_X_ACCEL`, covers and files with a `%` in their path now work.
 - An unknown page address shows the app with its own "not found" page.
 
 ## For apps and scripts that use the API
