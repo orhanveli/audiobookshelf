@@ -68,7 +68,7 @@ The `overrides` in the root `package.json` apply to the whole workspace. Remove 
 
 One file per area, each a table (what legacy does, what this server does, why). Anything not listed in them is meant to match legacy exactly; a contract diff that no row covers is a bug.
 
-- [`porting/foundation.md`](porting/foundation.md): server, config, shared HTTP helpers (Plan 1 Tasks 2–7, S1–S7)
+- [`porting/foundation.md`](porting/foundation.md): server, config, shared HTTP helpers, serving the client (Plan 1 Tasks 2–7, S1–S7, Plan 5 Task 1)
 - [`porting/libraries.md`](porting/libraries.md): A1 libraries
 - [`porting/items.md`](porting/items.md): A2 items, files, covers, authors, series, cache, upload
 - [`porting/users-auth.md`](porting/users-auth.md): A3 me, users, API keys, OIDC, auth settings (Plan 1 Task 8 auth rows)
