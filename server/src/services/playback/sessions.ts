@@ -4,7 +4,7 @@ import type { Db } from '../../db'
 import type { ChapterObject } from '../../db/json-types'
 import { libraries, playbackSessions, type UserRow } from '../../db/schema'
 import { logger } from '../../lib/logger'
-import type { Plan3Ports, StreamHandle } from '../../ports'
+import type { Plan3Ports } from '../../ports'
 import { bookHasAudioTracks, bookIncludedAudioFiles, bookOldMetadataToJSON, bookTracklist, bookAuthorName } from '../../serializers/book'
 import { audioTrackFromStream } from '../../serializers/files'
 import { mediaProgressToOldJSON } from '../../serializers/media-progress'
@@ -241,10 +241,6 @@ export class PlaybackSessionService {
 
   getSession(sessionId: string): OpenPlaybackSession | undefined {
     return this.sessions.find((s) => s.id === sessionId)
-  }
-
-  getStream(sessionId: string): StreamHandle | null {
-    return this.getSession(sessionId)?.stream || null
   }
 
   /** Legacy `getDeviceInfo(req, clientDeviceInfo)`; the route passes the request's IP and user agent as `client`. */
