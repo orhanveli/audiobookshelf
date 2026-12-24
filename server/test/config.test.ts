@@ -12,6 +12,7 @@ describe('loadConfig defaults', () => {
       configPath: resolve('config'),
       metadataPath: resolve('metadata'),
       routerBasePath: '/audiobookshelf',
+      clientDistPath: resolve(import.meta.dir, '../../client/dist'),
       dbPath: join(resolve('config'), 'absdatabase.sqlite'),
       accessTokenExpiry: 3600,
       refreshTokenExpiry: 2592000,
@@ -37,13 +38,18 @@ describe('empty-string envs', () => {
   test('are treated as unset, except ROUTER_BASE_PATH (serve from root)', () => {
     const c = loadConfig({
       PORT: '', HOST: '', CONFIG_PATH: '', METADATA_PATH: '', NUSQLITE3_PATH: '', SQLITE_CUSTOM_LIB_PATH: '', FFMPEG_PATH: '',
-      FFPROBE_PATH: '', JWT_SECRET_KEY: '', USE_X_ACCEL: '', DISABLE_SSRF_REQUEST_FILTER: '', SSRF_REQUEST_FILTER_WHITELIST: '', EXP_PROXY_SUPPORT: '', ACCESS_TOKEN_EXPIRY: '', REFRESH_TOKEN_EXPIRY: '', REFRESH_TOKEN_GRACE_PERIOD: '', RATE_LIMIT_AUTH_MAX: '', RATE_LIMIT_AUTH_WINDOW: '', RATE_LIMIT_AUTH_MESSAGE: '', SOURCE: '', ALLOW_IFRAME: '', BACKUP_PATH: ''
+      FFPROBE_PATH: '', JWT_SECRET_KEY: '', USE_X_ACCEL: '', DISABLE_SSRF_REQUEST_FILTER: '', SSRF_REQUEST_FILTER_WHITELIST: '', EXP_PROXY_SUPPORT: '', ACCESS_TOKEN_EXPIRY: '', REFRESH_TOKEN_EXPIRY: '', REFRESH_TOKEN_GRACE_PERIOD: '', RATE_LIMIT_AUTH_MAX: '', RATE_LIMIT_AUTH_WINDOW: '', RATE_LIMIT_AUTH_MESSAGE: '', SOURCE: '', ALLOW_IFRAME: '', BACKUP_PATH: '', CLIENT_DIST_PATH: ''
     })
     expect(c).toEqual(loadConfig({}))
   })
   test('SQLITE_* pragmas keep an empty string (legacy checks for undefined only)', () => {
     expect(loadConfig({ SQLITE_MMAP_SIZE: '' }).sqlitePragmas).toEqual({ mmap_size: '' })
   })
+})
+
+test('CLIENT_DIST_PATH is made absolute', () => {
+  expect(loadConfig({ CLIENT_DIST_PATH: '/srv/client/' }).clientDistPath).toBe('/srv/client')
+  expect(loadConfig({ CLIENT_DIST_PATH: 'client' }).clientDistPath).toBe(resolve('client'))
 })
 
 describe('ROUTER_BASE_PATH (legacy normalizeBasePath)', () => {

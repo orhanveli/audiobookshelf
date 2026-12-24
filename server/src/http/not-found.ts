@@ -18,9 +18,9 @@ export const htmlDocument = (message: string): string => {
 }
 
 /**
- * Legacy has no catch-all route, so an unmatched request ends in Express's finalhandler (which also answers for
- * the static handlers and the client dist that this server does not have yet). It names the request URL as it
- * arrived, before Server.js prefixes the base path, so the pathname comes from the raw URL, not from routing.
+ * Legacy has no catch-all route, so an unmatched request ends in Express's finalhandler. Here it answers what neither a
+ * route nor the client build (`routes/client.ts`) did. It names the request URL as it arrived, before Server.js prefixes
+ * the base path, so the pathname comes from the raw URL, not from routing.
  * Deliberately not sent through the ETag middleware: finalhandler writes the response itself.
  * shortcut: the pathname is WHATWG-normalised by `new URL` (dot segments, a few encodings), Express prints the raw
  * request line; they only differ for unusual paths. Revisit if a contract case ever needs the raw form.

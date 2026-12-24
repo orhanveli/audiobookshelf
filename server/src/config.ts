@@ -1,5 +1,6 @@
 import { join, normalize, resolve } from 'node:path'
 import { toNumber } from './lib/legacy-utils'
+import { APP_ROOT } from './services/admin/filesystem'
 
 export class ConfigError extends Error {
   constructor(
@@ -19,6 +20,8 @@ export interface AppConfig {
   configPath: string
   metadataPath: string
   routerBasePath: string
+  /** CLIENT_DIST_PATH: the folder of the client build (absolute). */
+  clientDistPath: string
   dbPath: string
   nusqlite3Path?: string
   sqliteCustomLibPath?: string
@@ -135,6 +138,7 @@ export function loadConfig(env: Env): AppConfig {
     metadataPath: env.METADATA_PATH ? normalize(env.METADATA_PATH) : resolve('metadata'),
     // `??` like legacy: an explicit empty string means "serve from root".
     routerBasePath: normalizeBasePath(env.ROUTER_BASE_PATH ?? '/audiobookshelf'),
+    clientDistPath: env.CLIENT_DIST_PATH ? resolve(env.CLIENT_DIST_PATH) : join(APP_ROOT, 'client/dist'),
     dbPath: join(configPath, 'absdatabase.sqlite'),
     nusqlite3Path: opt(env.NUSQLITE3_PATH),
     sqliteCustomLibPath: opt(env.SQLITE_CUSTOM_LIB_PATH),

@@ -10,7 +10,7 @@ import { FfmpegRunner } from '../../src/media/ffmpeg'
 import { socketAwareFetch, startServer } from '../../src/serve'
 
 const dir = process.argv[2]!
-const config = loadConfig({ CONFIG_PATH: dir, METADATA_PATH: join(dir, 'metadata'), SQLITE_CUSTOM_LIB_PATH: process.env.SQLITE_CUSTOM_LIB_PATH, PORT: '0', HOST: '127.0.0.1' })
+const config = loadConfig({ CONFIG_PATH: dir, METADATA_PATH: join(dir, 'metadata'), CLIENT_DIST_PATH: join(dir, 'no-client'), SQLITE_CUSTOM_LIB_PATH: process.env.SQLITE_CUSTOM_LIB_PATH, PORT: '0', HOST: '127.0.0.1' })
 const deps = await buildDeps(config)
 assertCoreServices(deps.background)
 const sockets = deps.background.sockets

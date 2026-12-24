@@ -11,6 +11,7 @@ import { parityHeaders } from './http/parity-headers'
 import { logger } from './lib/logger'
 import { authRoutes } from './routes/auth'
 import { apiRouter } from './routes/api'
+import { clientRoutes } from './routes/client'
 import { feedRoutes } from './routes/feed'
 import { hlsRoutes } from './routes/hls'
 import { oidcRoutes } from './routes/oidc'
@@ -48,6 +49,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route(`${deps.config.routerBasePath}/public`, publicRoutes(deps))
   app.route(deps.config.routerBasePath, feedRoutes(deps))
   app.route(deps.config.routerBasePath, oidcRoutes(deps))
+  // Last: it answers every page path no route above has taken.
+  app.route(deps.config.routerBasePath, clientRoutes(deps))
   app.notFound((c) => implicitOptions(app, c) ?? notFound(c))
   // A handler must never throw on purpose (use legacy's status and body). If one does, answer with what Express's finalhandler
   // writes for an error in production, not Hono's default plain-text 500. Legacy's async handlers would instead end in

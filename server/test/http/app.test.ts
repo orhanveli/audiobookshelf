@@ -51,6 +51,7 @@ async function appFor(opts: { fixture?: boolean; env?: Record<string, string> } 
   const config = loadConfig({
     CONFIG_PATH: dir,
     METADATA_PATH: join(dir, 'metadata'),
+    CLIENT_DIST_PATH: join(dir, 'no-client'), // a local client build must not change the 404 cases
     SQLITE_CUSTOM_LIB_PATH: process.env.SQLITE_CUSTOM_LIB_PATH,
     ...opts.env
   })
