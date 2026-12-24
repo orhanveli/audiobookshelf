@@ -1,9 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { startSwapServer } from '../scripts/sw-swap-server.ts'
+import { bunChild } from './bun-child.ts'
 
-const LEGACY_DIST = fileURLToPath(new URL('../../legacy/client/dist', import.meta.url))
-const CLIENT_DIST = fileURLToPath(new URL('../dist', import.meta.url))
 const WORKBOX_DIR = fileURLToPath(new URL('../../legacy/client/node_modules/workbox-cdn/workbox/', import.meta.url))
 
 /** What the active worker answers to `{ type: 'version' }`, or null if it does not answer within a second. */
@@ -22,9 +20,21 @@ const workerVersion = (page: Page) =>
 // The legacy worker loads workbox from jsDelivr; serve legacy's own copy so the check needs no network.
 const serveWorkbox = (context: BrowserContext) => context.route('https://cdn.jsdelivr.net/npm/workbox-cdn@5.1.4/workbox/*', (route) => route.fulfill({ path: WORKBOX_DIR + new URL(route.request().url()).pathname.split('/').pop(), contentType: 'text/javascript' }))
 
+/** The legacy server with the legacy client; `swap` replaces it with the Bun server on the same origin. */
+async function startSwapServers() {
+  const child = bunChild('swap-servers.ts')
+  const { origin } = await child.next<{ origin: string }>()
+  const swap = async () => {
+    const swapped = child.next()
+    child.send('swap')
+    await swapped
+  }
+  return { origin, swap, stop: child.stop }
+}
+
 test('the new worker replaces the legacy one on the same URL and scope and clears only its cache', async ({ context, page }) => {
   await serveWorkbox(context)
-  const server = await startSwapServer(LEGACY_DIST)
+  const server = await startSwapServers()
   try {
     await page.goto(`${server.origin}/audiobookshelf/`)
     await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/audiobookshelf/sw.js'))
@@ -34,7 +44,7 @@ test('the new worker replaces the legacy one on the same URL and scope and clear
     // Another app under the same origin: its cache is not legacy's and must survive (P4-R44).
     await page.evaluate(async () => (await caches.open('other-app')).put('/other-app/x', new Response('x')))
 
-    server.swap(CLIENT_DIST)
+    await server.swap()
     await page.reload()
 
     await expect(page.locator('#app > *').first()).toBeAttached()
@@ -49,7 +59,7 @@ test('the new worker replaces the legacy one on the same URL and scope and clear
 
 test('an installed PWA opened on the start URL legacy served from its cache is reloaded into the new client', async ({ context, page }) => {
   await serveWorkbox(context)
-  const server = await startSwapServer(LEGACY_DIST)
+  const server = await startSwapServers()
   const start = `${server.origin}/audiobookshelf/?standalone=true`
   try {
     await page.goto(start)
@@ -57,7 +67,7 @@ test('an installed PWA opened on the start URL legacy served from its cache is r
     const cachedUrls = () => page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => r.url)))).flat())
     await expect.poll(async () => (await cachedUrls()).some((u) => u.includes('standalone=true'))).toBe(true)
 
-    server.swap(CLIENT_DIST)
+    await server.swap()
     // Legacy's worker answers the start URL from its precache, so this first launch gets the old page.
     await page.goto(start)
 

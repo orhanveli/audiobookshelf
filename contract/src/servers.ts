@@ -34,6 +34,12 @@ export interface StartOpts {
   env?: Record<string, string>
   /** Give each server its own media copy (isolated groups, so a case that changes media files can't affect the other server). Default: one shared copy. */
   ownMedia?: boolean
+  /** The client build the new server serves (absolute). Default: none, so a local build cannot change the contract answers. */
+  clientDist?: string
+  /** A module the new server's Bun loads first (absolute path), e.g. a stand-in for `fetch`. */
+  preload?: string
+  /** A fixed port, for a server that takes over another one's origin. Only with `only`. Default: a free one. */
+  port?: number
   /**
    * Called with `prepare:<name>` once a server's data is copied and rewritten (with that server's dirs, so a test can plant rows
    * in its DB before it starts), `spawn:<name>` just before it starts.
@@ -157,8 +163,10 @@ async function stopChild(child: Child) {
 }
 
 export async function startServers(opts: StartOpts & { only: 'legacy' }): Promise<{ legacy: ServerHandle; stop(): Promise<void> }>
+export async function startServers(opts: StartOpts & { only: 'next' }): Promise<{ next: ServerHandle; stop(): Promise<void> }>
 export async function startServers(opts?: StartOpts & { only?: undefined }): Promise<{ legacy: ServerHandle; next: ServerHandle; stop(): Promise<void> }>
 export async function startServers(opts: StartOpts = {}): Promise<any> {
+  if (opts.port !== undefined && !opts.only) throw new Error('startServers: `port` needs `only` (two servers cannot share one port)')
   const names = opts.only ? [opts.only] : (['legacy', 'next'] as const)
   if (names.includes('legacy') && !existsSync(LEGACY_ENTRY)) {
     throw new Error(`${LEGACY_ENTRY} is missing. Build it first: cd legacy && npm ci && npm run build:server`)
@@ -220,7 +228,7 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
 
     const handles: Record<string, ServerHandle> = {}
     for (const { name, dir, configDir, metadataDir, mediaDir } of prepared) {
-      const port = await freePort()
+      const port = opts.port ?? (await freePort())
       const logFile = path.join(dir, 'server.log')
       const env = serverEnv(process.env, caseEnv(opts.env, {
         NODE_ENV: 'production',
@@ -230,10 +238,10 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
         CONFIG_PATH: configDir,
         METADATA_PATH: metadataDir,
         ROUTER_BASE_PATH: BASE_PATH,
-        // Does not exist: a local client build must not change the answers. Legacy ignores it.
-        CLIENT_DIST_PATH: path.join(dir, 'no-client')
+        // The default does not exist: a local client build must not change the answers. Legacy ignores it.
+        CLIENT_DIST_PATH: opts.clientDist ?? path.join(dir, 'no-client')
       }))
-      const cmd = name === 'legacy' ? ['node', LEGACY_ENTRY] : ['bun', NEXT_ENTRY]
+      const cmd = name === 'legacy' ? ['node', LEGACY_ENTRY] : ['bun', ...(opts.preload ? ['--preload', opts.preload] : []), NEXT_ENTRY]
       opts.onStep?.(`spawn:${name}`)
       const child = Bun.spawn(cmd, { cwd: dir, env, stdout: Bun.file(logFile), stderr: Bun.file(logFile) })
       children.push(child)

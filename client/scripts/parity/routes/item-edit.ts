@@ -58,8 +58,14 @@ const MATCH_RESULTS = [
   { title: 'Book 1 (Other Edition)', author: 'Author One', publishedYear: '2010', descriptionPlain: 'Second match.', duration: 125, matchConfidence: 0.6 }
 ]
 
-async function stubSearch(page: Page) {
-  await page.route('**/api/search/books?**', (route) => route.fulfill({ json: MATCH_RESULTS }))
+async function stubSearch(page: Page, results: unknown[] = MATCH_RESULTS) {
+  await page.route(/\/api\/search\/(books|podcast)\?/, (route) => route.fulfill({ json: results }))
+}
+
+/** The Match tab without results. The answer is fixed too: the legacy server would ask the real provider. */
+async function emptyMatch(page: Page) {
+  await stubSearch(page, [])
+  await openMatch()(page)
 }
 
 /** Series chip input: its add button opens the inner modal. */
@@ -75,7 +81,7 @@ export const routes: ParityRoute[] = [
   { name: 'book-cover', path: `/item/${BOOK_1}`, actor: 'root', prepare: openTab('Cover') },
   { name: 'book-chapters', path: `/item/${BOOK_1}`, actor: 'root', prepare: openTab('Chapters') },
   { name: 'book-files', path: `/item/${BOOK_1}`, actor: 'root', prepare: openTab('Files') },
-  { name: 'book-match', path: `/item/${BOOK_1}`, actor: 'root', prepare: openMatch() },
+  { name: 'book-match', path: `/item/${BOOK_1}`, actor: 'root', prepare: emptyMatch },
   {
     name: 'book-match-results',
     path: `/item/${BOOK_1}`,
@@ -105,5 +111,5 @@ export const routes: ParityRoute[] = [
   { name: 'podcast-details', path: `/item/${PODCAST}`, actor: 'root', prepare: openTab('Details') },
   { name: 'podcast-episodes', path: `/item/${PODCAST}`, actor: 'root', prepare: openTab('Episodes') },
   { name: 'podcast-schedule', path: `/item/${PODCAST}`, actor: 'root', prepare: openTab('Schedule') },
-  { name: 'podcast-match', path: `/item/${PODCAST}`, actor: 'root', prepare: openMatch() }
+  { name: 'podcast-match', path: `/item/${PODCAST}`, actor: 'root', prepare: emptyMatch }
 ]

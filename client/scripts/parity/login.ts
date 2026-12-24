@@ -2,11 +2,11 @@ import type { Page } from '@playwright/test'
 import { FIXTURE_USERS } from '../../../contract/fixtures/users.ts'
 import type { Actor } from './types.ts'
 
-/** Access tokens per actor, fetched once per run (both apps talk to the same legacy server). */
-const tokens = new Map<Actor, string>()
+/** Access tokens per server and actor, fetched once per run. */
+const tokens = new Map<string, string>()
 
 async function accessToken(origin: string, basePath: string, actor: Exclude<Actor, 'anon'>): Promise<string> {
-  const cached = tokens.get(actor)
+  const cached = tokens.get(`${origin} ${actor}`)
   if (cached) return cached
   const res = await fetch(`${origin}${basePath}/login`, {
     method: 'POST',
@@ -17,7 +17,7 @@ async function accessToken(origin: string, basePath: string, actor: Exclude<Acto
   const { user } = (await res.json()) as { user: { accessToken?: string; token?: string } }
   const token = user.accessToken ?? user.token
   if (!token) throw new Error(`POST /login as ${actor} returned no access token`)
-  tokens.set(actor, token)
+  tokens.set(`${origin} ${actor}`, token)
   return token
 }
 

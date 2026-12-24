@@ -1,6 +1,7 @@
 /**
- * Screenshot parity between the legacy client and this one: each route of an area is opened in both apps (same legacy
- * server and data), screenshotted at fixed viewports and diffed. Output: client/.parity/<area>/ with report.html.
+ * Screenshot parity between the legacy client and this one: each route of an area is opened in both apps (the legacy
+ * app on the legacy server, this one on the Bun server, or on the legacy server too with E2E_SERVER=legacy; same fixture
+ * data), screenshotted at fixed viewports and diffed. Output: client/.parity/<area>/ with report.html.
  *
  * Needs the legacy build (see servers.ts), FFMPEG_PATH/FFPROBE_PATH and Playwright's Chromium.
  * Run: `bun client/scripts/parity/run.ts --area <name> [--route <name>] [--viewport desktop|mobile]`
@@ -13,8 +14,8 @@ import pixelmatch from 'pixelmatch'
 import { PNG } from 'pngjs'
 import { openAs } from './login.ts'
 import { renderReport, type ReportRow } from './report.ts'
-import { startParityServers } from './servers.ts'
-import { VIEWPORTS, type App, type ParityRoute, type ViewportName } from './types.ts'
+import { parityServer, startParityServers } from './servers.ts'
+import { LOCAL_ONLY_ARGS, VIEWPORTS, type App, type ParityRoute, type ViewportName } from './types.ts'
 
 // Toasts and motion would make two otherwise equal screens differ.
 const STABILIZE_CSS = `
@@ -85,7 +86,7 @@ async function capture(browser: Browser, app: App, origin: string, apiOrigin: st
     await page.addStyleTag({ content: STABILIZE_CSS })
     // A prepare step (open a menu, type a search) may fetch data or load fonts: settle again after it.
     if (route.prepare) {
-      await route.prepare(page, app)
+      await route.prepare(page, app, apiOrigin + basePath)
       await settle()
     }
     await page.waitForTimeout(300)
@@ -95,8 +96,8 @@ async function capture(browser: Browser, app: App, origin: string, apiOrigin: st
   }
 }
 
-const servers = await startParityServers()
-const browser = await chromium.launch()
+const servers = await startParityServers({ server: parityServer() })
+const browser = await chromium.launch({ args: LOCAL_ONLY_ARGS })
 const rows: ReportRow[] = []
 try {
   for (const route of selected) {
@@ -104,7 +105,7 @@ try {
     for (const viewport of viewports) {
       const base = `${route.name}-${viewport}`
       const legacyPng = PNG.sync.read(await capture(browser, 'legacy', servers.legacyOrigin, servers.legacyOrigin, servers.basePath, route, viewport))
-      const newPng = PNG.sync.read(await capture(browser, 'new', servers.clientOrigin, servers.legacyOrigin, servers.basePath, route, viewport))
+      const newPng = PNG.sync.read(await capture(browser, 'new', servers.clientOrigin, servers.apiOrigin, servers.basePath, route, viewport))
       const { width, height } = legacyPng
       const diff = new PNG({ width, height })
       const mismatchedPixels = newPng.width === width && newPng.height === height ? pixelmatch(legacyPng.data, newPng.data, diff.data, width, height, { threshold: 0.1 }) : width * height
