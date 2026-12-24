@@ -9,6 +9,7 @@ import { users, type UserRow } from '../../db/schema'
 import type { Plan3Ports } from '../../ports'
 import type { RequestOrigin } from '../../lib/http-types'
 import { logger } from '../../lib/logger'
+import { outgoingSignal } from '../../lib/outgoing'
 import { userToOldJSONForBrowser } from '../../serializers/user'
 import { isOpenIDAuthSettingsValid, type SettingsService } from '../settings'
 import type { ClientInfo, TokenService } from '../tokens'
@@ -166,6 +167,7 @@ export class OidcService {
     // v5 defaulted to client_secret_basic, v6 to client_secret_post: keep basic, with v5's encoding.
     const config = new client.Configuration(server, s.authOpenIDClientID!, { id_token_signed_response_alg: s.authOpenIDTokenSigningAlgorithm }, clientSecretBasicV5(s.authOpenIDClientSecret!))
     config.timeout = 10
+    config[client.customFetch] = (url, options) => fetch(url, { ...options, signal: outgoingSignal(options.signal) } as RequestInit)
     // v5 verified every id_token signature; v6 skips it unless asked, and refuses HS* when asked (verifyIdTokenSignature).
     if (!HMAC_HASH.has(s.authOpenIDTokenSigningAlgorithm!)) client.enableNonRepudiationChecks(config)
     // v5 allowed plain HTTP endpoints; keep providers on http working (porting/users-auth.md).
@@ -587,7 +589,7 @@ export class OidcService {
     }
     try {
       // Legacy `OidcAuthStrategy.js:467` axios.get: non-2xx throws; a JSON body is parsed, anything else stays text.
-      const res = await fetch(configUrl)
+      const res = await fetch(configUrl, { signal: outgoingSignal() })
       if (!res.ok) throw new Error(`Request failed with status code ${res.status}`)
       const text = await res.text()
       let data: unknown = text

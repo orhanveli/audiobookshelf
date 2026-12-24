@@ -189,9 +189,10 @@ export class CoverService {
 
   /**
    * `fileUtils.downloadImageFile`: `safeFetchOk` (axios' non-2xx rejection, P2-R40 protocol text); the content type must be `image/*`
-   * but not svg. Without a content type (upstream #4805) the bytes decide, before anything at `path` is replaced. Also used by
+   * but not svg. Without a content type (upstream #4805) the bytes decide. Written to `<path>.download`, a name that scans ignore, so
+   * what is at `path` is replaced only by a whole image. Also used by
    * `AuthorService.saveAuthorImage`, which does not check the bytes itself.
-   * An abort of `signal` rejects and removes what was written.
+   * A failure or an abort of `signal` rejects and removes what was written.
    */
   async downloadImageFile(url: string, path: string, signal?: AbortSignal): Promise<void> {
     logger.debug(`[fileUtils] Downloading file to ${path}`)
@@ -203,15 +204,14 @@ export class CoverService {
       await response.body?.cancel()
       throw new Error(`Invalid content type "${contentType}"`)
     }
-    const target = contentType ? path : `${path}.download`
+    const target = `${path}.download`
     try {
       await Bun.write(target, response)
       signal?.throwIfAborted()
-      if (contentType) return
-      if ('error' in (await this.checkFileIsValidImage(target))) throw new Error('Invalid content type ""')
+      if (!contentType && 'error' in (await this.checkFileIsValidImage(target))) throw new Error('Invalid content type ""')
       await rename(target, path)
     } catch (error) {
-      if (!contentType || signal?.aborted) await rm(target, { force: true })
+      await rm(target, { force: true })
       throw error
     }
   }

@@ -7,6 +7,7 @@ import type { LibraryFileObject } from '../../db/json-types'
 import { libraryFolders, libraryItems, podcasts, type LibraryFolderRow } from '../../db/schema'
 import { cronValidate } from '../../lib/cron-validate'
 import { logger } from '../../lib/logger'
+import { isStopping } from '../../lib/outgoing'
 import { sanitize } from '../../lib/sanitize'
 import { getTitleIgnorePrefix } from '../../lib/sorting'
 import { isSameOrSubPath } from '../../lib/upload-path'
@@ -138,7 +139,7 @@ export class PodcastCreateService {
       // Podcast cover will always go into library item folder
       const coverResponse = await covers.uploadCoverFromUrl(item, imageUrl, true)
       if (coverResponse.error) {
-        logger.error(`[PodcastController] Download cover error from "${imageUrl}": ${coverResponse.error}`)
+        if (!isStopping()) logger.error(`[PodcastController] Download cover error from "${imageUrl}": ${coverResponse.error}`)
       } else if (coverResponse.cover) {
         await this.addCoverFile(item, coverResponse.cover, '[PodcastController]')
       }

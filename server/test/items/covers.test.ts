@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
-import type http from 'node:http'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { CacheManager } from '../../src/services/cache-manager'
 import { AuthorService } from '../../src/services/items/authors'
+import { shouldIgnoreFile } from '../../src/lib/file-ignore'
 import { CoverService } from '../../src/services/items/covers'
 import { BASE, useTempDir } from '../auth/helpers'
 import { signedInApp } from './helpers'
@@ -137,6 +139,7 @@ describe('an aborted cover download', () => {
         if (pathname === '/silent') return over.promise.then(() => new Response('late'))
         const part = new ReadableStream({
           async start(out) {
+            if (pathname === '/whole') return out.enqueue(readFileSync(JPG)), out.close()
             out.enqueue(new Uint8Array(200_000).fill(1))
             await over.promise
             out.close()
@@ -163,12 +166,12 @@ describe('an aborted cover download', () => {
     })
     const abort = new AbortController()
     const download = (path: string) => covers.uploadCoverFromUrl({ id: ID, path: dir, isFile: false }, new URL(path, stub.url).href, true, abort.signal)
-    return { dir, abort, download }
+    return { dir, abort, download, covers }
   }
 
   for (const disabled of [false, true]) {
     const mode = `request filter ${disabled ? 'off' : 'on'}`
-    for (const [path, file] of [['/stalled', '.cover'], ['/untyped', '.cover.download']] as const) {
+    for (const [path, file] of [['/stalled', '.cover.download'], ['/untyped', '.cover.download']] as const) {
       test(`in the middle of the body: ends at once and leaves no file, also later (${path}, ${mode})`, async () => {
         const { dir, abort, download } = setup(disabled)
         const result = download(path)
@@ -183,6 +186,33 @@ describe('an aborted cover download', () => {
         expect(readdirSync(dir)).toEqual([])
       })
     }
+
+    test(`a connection that breaks off leaves the image that was there, and nothing else (${mode})`, async () => {
+      const { dir, covers } = setup(disabled)
+      const image = join(dir, 'author.jpg')
+      writeFileSync(image, 'the old image')
+      const broken = http.createServer((_req, res) => {
+        res.writeHead(200, { 'content-type': 'image/jpeg' }).write(Buffer.alloc(200_000, 1))
+        setTimeout(() => res.destroy(), 50)
+      })
+      await new Promise<void>((resolve) => broken.listen(0, '127.0.0.1', resolve))
+      try {
+        await expect(covers.downloadImageFile(`http://127.0.0.1:${(broken.address() as AddressInfo).port}/`, image)).rejects.toThrow()
+      } finally {
+        broken.close()
+      }
+      expect(readdirSync(dir)).toEqual(['author.jpg'])
+      expect(readFileSync(image, 'utf8')).toBe('the old image')
+    })
+
+    test(`what a crash left of a longer download is ignored by scans and replaced by the next one (${mode})`, async () => {
+      const { dir, covers } = setup(disabled)
+      for (const name of ['.cover.download', 'author.jpg.download']) expect(shouldIgnoreFile(`Author/Book/${name}`)).toBeTruthy()
+      writeFileSync(join(dir, 'author.jpg.download'), Buffer.alloc(500_000))
+      await covers.downloadImageFile(new URL('/whole', stub.url).href, join(dir, 'author.jpg'))
+      expect(readdirSync(dir)).toEqual(['author.jpg'])
+      expect(readFileSync(join(dir, 'author.jpg')).equals(readFileSync(JPG))).toBe(true)
+    })
 
     test(`before the answer: ends at once and keeps a file named cover that was there (${mode})`, async () => {
       const { dir, abort, download } = setup(disabled)

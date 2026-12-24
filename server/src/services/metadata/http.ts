@@ -1,3 +1,5 @@
+import { outgoingSignal } from '../../lib/outgoing'
+
 /** The `fetch` every provider takes, so unit tests replay recorded responses. */
 export type Fetch = typeof fetch
 
@@ -29,7 +31,7 @@ export async function httpGet(fetchFn: Fetch, url: string, { timeout, headers }:
   let res: Response
   let text: string
   try {
-    res = await fetchFn(url, { headers, signal: timeout ? AbortSignal.timeout(timeout) : undefined })
+    res = await fetchFn(url, { headers, signal: outgoingSignal(timeout ? AbortSignal.timeout(timeout) : null) })
     text = await res.text()
   } catch (error) {
     if (error instanceof DOMException && error.name === 'TimeoutError') throw new HttpError(`timeout of ${timeout}ms exceeded`)

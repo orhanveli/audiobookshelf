@@ -4,6 +4,7 @@ import { setImmediate } from 'node:timers/promises'
 import { eq, sql } from 'drizzle-orm'
 import { books, libraries, libraryItems, type LibraryFolderRow, type LibraryItemRow } from '../db/schema'
 import { LogLevel, logger } from '../lib/logger'
+import { removeOldPartials } from '../lib/partial-files'
 import { defaultLibrarySettings } from '../services/libraries/writes'
 import type { LibraryWithFolders } from '../services/libraries'
 import type { LibraryItemExpanded } from '../services/library-items'
@@ -283,11 +284,12 @@ export class LibraryScanner {
   private async scanFolder(library: LibraryWithFolders, folder: LibraryFolderRow): Promise<FolderScan> {
     const mediaType = library.mediaType as 'book' | 'podcast'
     const folderPath = folder.path!
-    const { files, unread } = await recurseFiles(folderPath)
+    const { files, unread, listed } = await recurseFiles(folderPath)
     const rootError = unread.find(({ path }) => !path)?.error
     if (rootError) throw new UnreadFolderError(`Library folder "${folderPath}" could not be read`, { cause: rootError })
 
     const result: FolderScan = { items: [], unread: unread.map(({ path }) => join(folderPath, path)), isEmpty: !files.length && !unread.length && !(await holdsFiles(folderPath)) }
+    await removeOldPartials(listed)
     const groups = Object.entries(groupFileItemsIntoLibraryItemDirs(mediaType, files, !!library.settings?.audiobooksOnly))
     if (!groups.length) logger.error(`Root path has no media folders: ${folderPath}`)
 

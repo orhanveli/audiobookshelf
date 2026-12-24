@@ -120,6 +120,7 @@ After every step a full dump of all tables is compared with the one before: no r
 | Rows of a sorted list show the same sort values in the same places | The order for sorts whose value the answer does not show (`UNSEEN_SORTS`), and of lists without a sort |
 | Cut pages and searches hold only rows the other server has too | Which of the unordered rows are on the page |
 | Legacy reads tags that are text | `GET /api/tags` with a tag that is not text beside another tag: legacy exits, on its own databases too (`admin.md`), so that read is left out there |
+| Images have the same format and dimensions | That they show the same picture: the two images have different ffmpeg versions, so the bytes differ |
 | The fixture's kinds of data | Real libraries: size, age and hand-edited rows |
 
 The contract suite compares the refused writes, the exact orders and the deletions on the fixture.

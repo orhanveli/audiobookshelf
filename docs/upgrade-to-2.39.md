@@ -343,6 +343,14 @@ The block needs free space for the unpacked backup, both in `/config` and in `/m
 
 The block doesn't delete the files it replaces. It moves them to the two new folders that the `Restored` line names, and each run makes its own. Your own backups in `/metadata/backups` and the files in `/metadata/cache` stay as they are.
 
+If you replaced a cover after that backup, the server can still show the replaced one, because it keeps small copies of covers in its cache. This command deletes only these copies. The server makes new ones, and you can run it again at any time:
+
+```sh
+docker exec audiobookshelf find /metadata/cache/covers /metadata/cache/images -type f -delete
+```
+
+Don't click Purge Items Cache or Purge All Cache for this. Both also delete the original audio files that an encode or embed keeps in `/metadata/cache/items`.
+
 When the server works and you no longer need the replaced files, you can delete these folders. Put the date and time from the `Restored` line in both names:
 
 ```sh
@@ -360,6 +368,25 @@ docker logs --tail 20 audiobookshelf
 ```
 
 If the log says that the database is older than the minimum supported 2.35.0, stop the new container and start 2.38.0 once with the same folders, then try again.
+
+If the last lines say `permission denied`, continue with the next section.
+
+### The log says `permission denied`
+
+The server may not read or write its own files, and it stops before it changes your database. The line with `FATAL` names the path and the user that the server runs as. Look up who owns the files. For the copy from step 2, use the name `abs-test`:
+
+```sh
+docker run --rm --volumes-from audiobookshelf:ro alpine ls -ldn /config /config/absdatabase.sqlite /metadata
+```
+
+The third and fourth columns are the numbers of the user and the group, for example `1000 1000`. The new container needs the same numbers:
+
+- If both are `0`, the files belong to root. Leave out `--user`.
+- Otherwise, use `--user` with these numbers, for example `--user 1000:1000`.
+
+To change it, remove the container with `docker stop` and `docker rm`, and run the `docker run` command from step 2 or 3 again with the right user. With Docker Compose, correct or remove the `user:` line and run `docker compose up -d`. Your data isn't in the container, so removing it deletes nothing.
+
+If the numbers are already the same, the path in the `FATAL` line belongs to someone else. Put that path at the end of the command above to see its owner.
 
 ### An encode failed because the disk was full
 

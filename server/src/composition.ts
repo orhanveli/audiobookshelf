@@ -31,7 +31,8 @@ import { SERVER_VERSION } from './version'
  * starts `deps.background`.
  */
 export async function buildDeps(config: AppConfig, opts: { ports?: Plan3Ports } = {}): Promise<AppDeps> {
-  mkdirSync(config.metadataPath, { recursive: true })
+  // Made here, not by the services that need them: without permission the start has to end before the database is changed.
+  for (const folder of ['cache/covers', 'cache/images', 'cache/items', 'logs/daily', 'logs/scans']) mkdirSync(join(config.metadataPath, folder), { recursive: true })
   // Legacy Server.js logs which outbound request filter mode is active.
   if (config.ssrf.expProxySupport) logger.info('[Server] Experimental Proxy Support Enabled, SSRF Request Filter was Disabled')
   else if (config.ssrf.disabled) logger.info('[Server] SSRF Request Filter Disabled')
