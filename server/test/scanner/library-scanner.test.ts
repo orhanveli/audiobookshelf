@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
+import { afterEach, describe, expect, setDefaultTimeout, setSystemTime, spyOn, test } from 'bun:test'
 import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
@@ -210,6 +210,44 @@ describe('scan', () => {
     await s.deps.db.update(books).set({ audioFiles: [{ ...audioFile, ino: '1' }] }).where(eq(books.id, (await s.book('Item')).id))
     await s.scan()
     expect((await s.book('Item')).audioFiles).toEqual([audioFile])
+  })
+})
+
+describe('unfinished uploads that a crash left', () => {
+  afterEach(() => void setSystemTime())
+  const leftover = () => `.${crypto.randomUUID()}.partial`
+  const inTwoDays = () => setSystemTime(new Date(Date.now() + 48 * 60 * 60 * 1000))
+
+  test('are removed wherever the scan lists files, once they are a day old', async () => {
+    const { dir, scan, put, putEbooks, items } = await scanSetup()
+    putEbooks(1)
+    for (const folder of ['', 'Book 01', 'New Author/New Book']) put(join(folder, leftover()), 'half')
+    const left = () => (readdirSync(dir, { recursive: true }) as string[]).filter((path) => path.endsWith('.partial'))
+    await scan()
+    expect(left()).toHaveLength(3)
+    inTwoDays()
+    await scan()
+    expect(left()).toEqual([])
+    expect(readdirSync(join(dir, 'Book 01'))).toEqual(['book.pdf'])
+    expect(await items()).toEqual(['Book 01'])
+  })
+
+  test.skipIf(isRoot)('do not disturb the scan of a read-only library', async () => {
+    const { dir, scan, put, putEbooks, lastTask } = await scanSetup()
+    putEbooks(1)
+    const name = leftover()
+    put(join('Book 01', name), 'half')
+    inTwoDays()
+    chmodSync(join(dir, 'Book 01'), 0o555)
+    try {
+      await scan()
+    } finally {
+      chmodSync(join(dir, 'Book 01'), 0o755)
+    }
+    expect(lastTask()).toMatchObject({ error: null, results: [1, 0, 0] })
+    expect(readdirSync(join(dir, 'Book 01')).sort()).toEqual([name, 'book.pdf'])
+    expect(logs.error).not.toHaveBeenCalled()
+    expect(logs.warn).toHaveBeenCalledWith(logPrefix('WARN'), expect.stringContaining(name))
   })
 })
 

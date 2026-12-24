@@ -67,6 +67,30 @@ export function zipEntries(zip: Uint8Array): string[] {
   return entries.sort()
 }
 
+/** Format and dimensions of an image, `jpeg 400x600`; `undefined` for bytes that are no JPEG, PNG or WebP. */
+export function imageSize(bytes: Uint8Array): string | undefined {
+  const b = Buffer.from(bytes)
+  const text = (from: number, to: number) => b.toString('latin1', from, to)
+  // A read past the end gives NaN, which is no size.
+  const be16 = (i: number) => b[i]! * 256 + b[i + 1]!
+  const le16 = (i: number) => b[i + 1]! * 256 + b[i]!
+  const size = (format: string, width: number, height: number) => (width > 0 && height > 0 ? `${format} ${width}x${height}` : undefined)
+
+  if (text(1, 4) === 'PNG') return size('png', be16(16) * 65536 + be16(18), be16(20) * 65536 + be16(22))
+  if (text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP') {
+    const kind = text(12, 16)
+    if (kind === 'VP8 ') return size('webp', le16(26) & 0x3fff, le16(28) & 0x3fff)
+    if (kind === 'VP8L') return size('webp', (le16(21) & 0x3fff) + 1, (((le16(23) * 65536 + le16(21)) >>> 14) & 0x3fff) + 1)
+    if (kind === 'VP8X') return size('webp', le16(24) + b[26]! * 65536 + 1, le16(27) + b[29]! * 65536 + 1)
+  }
+  if (be16(0) !== 0xffd8) return undefined
+  // Segments of a JPEG up to the frame header (SOF0 to SOF15 without DHT, JPG and DAC), which has the dimensions.
+  for (let i = 2; b[i] === 0xff; i += 2 + be16(i + 2)) {
+    const marker = b[i + 1]!
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return size('jpeg', be16(i + 7), be16(i + 5))
+  }
+}
+
 const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g
 
 /** What a `setup` writes gets a random id and the time of its request on each server: ids the database did not have, and times after `since`. */
@@ -86,7 +110,7 @@ const perServer = (r: Captured): Captured => {
 
 /** Each is recorded in `server/porting/*.md`, or is not a server's at all. `is` gets the bodies when statuses and headers agree. */
 const KNOWN: { reason: string; is: (c: ContractCase, a: Captured, b: Captured, ask: Context['ask']) => boolean | Promise<boolean> }[] = [
-  { reason: 'image bytes: the two images have different ffmpeg versions', is: (_, a, b) => (a.headers['content-type'] ?? '').startsWith('image/') && a.body.length > 0 && b.body.length > 0 },
+  { reason: 'image bytes: the two images have different ffmpeg versions', is: (_, a, b) => (a.headers['content-type'] ?? '').startsWith('image/') && imageSize(a.body) !== undefined && imageSize(a.body) === imageSize(b.body) },
   { reason: 'initial_padding and seek_preroll: the two images have different ffprobe versions', is: (c, a, b) => {
     const rest = (r: Captured) => ({ ...jsonBody(r), streams: jsonBody(r)?.streams?.map(({ initial_padding: _padding, seek_preroll: _preroll, ...stream }: any) => stream) })
     return /\/ffprobe\//.test(c.path) && !!jsonBody(a)?.streams && same(rest(a), rest(b))

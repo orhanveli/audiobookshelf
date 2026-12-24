@@ -1,5 +1,6 @@
 import type { Db } from '../../db'
 import { logger } from '../../lib/logger'
+import { isStopping } from '../../lib/outgoing'
 import { sanitize, stripAllTags } from '../../lib/sanitize'
 import type { LibraryItemExpanded } from '../library-items'
 import type { Fetch, Raw } from './http'
@@ -340,7 +341,7 @@ export class BookFinder {
     const books = await this.openLibrary.searchTitle(title, this.#providerResponseTimeout)
     if (this.verbose) logger.debug(`OpenLib Book Search Results: ${books.length || 0}`)
     if (books.errorCode) {
-      logger.error(`OpenLib Search Error ${books.errorCode}`)
+      if (!isStopping()) logger.error(`OpenLib Search Error ${books.errorCode}`)
       return []
     }
     const booksFiltered = this.filterSearchResults(books, title, author, maxTitleDistance, maxAuthorDistance)

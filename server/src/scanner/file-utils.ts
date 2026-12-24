@@ -74,6 +74,8 @@ export interface FolderListing {
   files: FilePathItem[]
   /** Folders, and entries that may be folders, that could not be read: nothing is known about the files at or below these paths. */
   unread: UnreadPath[]
+  /** The full path of every file that was listed, ignored ones too. */
+  listed: string[]
 }
 
 interface ListedFile {
@@ -143,7 +145,7 @@ export async function recurseFiles(path: string, relPathToReplace: string | null
     list = await listFiles(path, limitCalls(MAX_CALLS))
   } catch (error) {
     logger.error('[fileUtils] Recurse files error', error)
-    return { files: [], unread: [{ path: '', error: error as NodeJS.ErrnoException }] }
+    return { files: [], unread: [{ path: '', error: error as NodeJS.ErrnoException }], listed: [] }
   }
 
   const directoriesToIgnore = new Set<string>()
@@ -189,7 +191,7 @@ export async function recurseFiles(path: string, relPathToReplace: string | null
     logger.error(`[fileUtils] Recurse files could not read "${fullname}"`, error)
     unread.push({ path: relpath, error })
   }
-  return { files, unread }
+  return { files, unread, listed: list.filter(({ error }) => !error).map(({ fullname }) => fullname) }
 }
 
 export function getFilePathItemFromFileUpdate(update: Pick<PendingFileUpdate, 'path' | 'relPath'>): FilePathItem {

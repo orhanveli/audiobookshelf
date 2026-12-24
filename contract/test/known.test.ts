@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { compareKnown, type Context } from '../src/known'
+import { compareKnown, imageSize, type Context } from '../src/known'
 import type { Captured, ContractCase } from '../src/types'
 
 const answer = (body: unknown, headers: Record<string, string> = {}): Captured => {
@@ -29,11 +29,33 @@ describe('compareKnown', () => {
     expect(await reason(list(['a', 1], ['b', 1]), answer({ results: [{ id: 'b', size: 1 }, { id: 'a', size: 1 }], total: 2 }, { 'cache-control': 'no-store' }), get('/x'))).toBe('differs')
   })
 
-  test('an image may have other bytes, not another type or none', async () => {
-    const image = (bytes: number[], type = 'image/webp') => answer(new Uint8Array(bytes), { 'content-type': type })
-    expect(await reason(image([1]), image([2, 3]), get('/cover'))).toStartWith('image bytes')
-    expect(await reason(image([1]), image([2], 'image/jpeg'), get('/cover'))).toBe('differs')
-    expect(await reason(image([1]), image([]), get('/cover'))).toBe('differs')
+  test('an image may have other bytes, not another type, format or size', async () => {
+    const [c, image] = [get('/cover'), (bytes: Uint8Array, type = 'image/webp') => answer(bytes, { 'content-type': type })]
+    const u16 = (n: number) => [n >> 8, n & 255]
+    const jpeg = (width: number, height: number, sof = 0xc0) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc4, 0, 3, 9, 0xff, sof, 0, 17, 8, ...u16(height), ...u16(width), 3])
+    const png = (width: number, height: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, ...u16(width), 0, 0, ...u16(height), 8])
+    const riff = (kind: string, data: number[]) => new Uint8Array([...Buffer.from('RIFF....WEBP' + kind), 0, 0, 0, 0, ...data])
+    const lossy = (width: number, height: number, quality = 0) => riff('VP8 ', [quality, 0, 0, 0x9d, 1, 0x2a, width & 255, width >> 8, height & 255, height >> 8])
+    const lossless = (width: number, height: number) => {
+      const bits = (width - 1) | ((height - 1) << 14)
+      return riff('VP8L', [0x2f, bits & 255, (bits >> 8) & 255, (bits >> 16) & 255, bits >>> 24])
+    }
+    const extended = (width: number, height: number) => riff('VP8X', [0, 0, 0, 0, (width - 1) & 255, (width - 1) >> 8, 0, (height - 1) & 255, (height - 1) >> 8, 0])
+
+    expect(await reason(image(lossy(400, 600, 1)), image(lossy(400, 600, 2)), c)).toStartWith('image bytes')
+    const kinds = [jpeg(400, 600), jpeg(400, 600, 0xc2), png(400, 600), lossy(400, 600), lossless(400, 600), extended(400, 600)]
+    expect(kinds.map(imageSize)).toEqual(['jpeg 400x600', 'jpeg 400x600', 'png 400x600', 'webp 400x600', 'webp 400x600', 'webp 400x600'])
+    expect(await reason(image(lossy(400, 600)), image(lossy(400, 601)), c)).toBe('differs')
+    expect(await reason(image(lossy(400, 600)), image(jpeg(400, 600)), c)).toBe('differs')
+    expect(await reason(image(lossy(400, 600)), image(lossy(400, 600), 'image/jpeg'), c)).toBe('differs')
+    expect(await reason(image(lossy(400, 600)), image(new Uint8Array()), c)).toBe('differs')
+    // Nothing is known about bytes that are no image, so they are not called equal.
+    expect(await reason(image(new Uint8Array([1])), image(new Uint8Array([2, 3])), c)).toBe('differs')
+  })
+
+  test('the size of a real cover is read', async () => {
+    const cover = new Uint8Array(await Bun.file(`${import.meta.dir}/../fixtures/media/books/Author Two/Book Solo/cover.jpg`).arrayBuffer())
+    expect(imageSize(cover)).toMatch(/^jpeg [1-9]\d*x[1-9]\d*$/)
   })
 
   test('the time a setup wrote is not compared, an older one is', async () => {

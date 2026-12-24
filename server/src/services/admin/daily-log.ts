@@ -38,7 +38,7 @@ class DailyLog {
       appendFileSync(this.fullPath, JSON.stringify(entry) + '\n')
     } catch (error) {
       // Silent when the whole metadata dir is gone: its app is gone too (a test app's temp dir after the test).
-      if (existsSync(this.metadataPath)) logger.raw('log', '[DailyLog] Append log failed', error)
+      if (existsSync(this.metadataPath)) logger.raw('log', `[DailyLog] Append log failed: ${(error as Error).message}`)
     }
   }
 
@@ -182,7 +182,7 @@ export class DailyLogManager {
       mkdirSync(logsDir, { recursive: true })
       appendFileSync(join(logsDir, 'crash_logs.txt'), JSON.stringify(entry) + '\n')
     } catch (error) {
-      logger.raw('log', '[LogManager] Appended crash log', error)
+      logger.raw('log', `[LogManager] Failed to write the crash log: ${(error as Error).message}`)
     }
   }
 

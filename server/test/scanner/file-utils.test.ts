@@ -172,7 +172,7 @@ describe('recurseFiles', () => {
     test.each(['ENOENT', 'ENOTDIR'])('%s below the root: deleted meanwhile, not reported', async (code) => {
       write('Author/Book/1.mp3')
       for (const call of ['stat', 'readdir'] as const) {
-        await failing({ '/Author/Book': code }, call, async () => expect(await recurseFiles(root)).toEqual({ files: [], unread: [] }))
+        await failing({ '/Author/Book': code }, call, async () => expect(await recurseFiles(root)).toEqual({ files: [], unread: [], listed: [] }))
       }
     })
 

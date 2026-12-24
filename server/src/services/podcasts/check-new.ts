@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { libraryItems, podcasts } from '../../db/schema'
 import type { BaseDeps } from '../../deps'
 import { logger } from '../../lib/logger'
+import { isStopping } from '../../lib/outgoing'
 import { getPodcastFeed, type RssPodcastEpisode } from '../../lib/podcast-feed'
 import type { LibraryItemExpanded, PodcastExpanded } from '../library-items'
 
@@ -53,7 +54,7 @@ export class PodcastCheckNewService {
       .finally(() => clearTimeout(timer))
 
     if (!feed?.episodes) {
-      logger.error(`[PodcastManager] checkPodcastForNewEpisodes invalid feed payload for ${media.title} (ID: ${item.id})`, feed)
+      if (!isStopping()) logger.error(`[PodcastManager] checkPodcastForNewEpisodes invalid feed payload for ${media.title} (ID: ${item.id})`, feed)
       return null
     }
 
@@ -80,7 +81,8 @@ export class PodcastCheckNewService {
       logger.info(`[PodcastManager] No new episodes found for podcast "${item.media.title}"`)
     }
 
-    await this.finishEpisodeCheck(item)
+    // The feed was cut off, or the downloads are dropped: with the date saved, the next check would not find these episodes.
+    if (!isStopping()) await this.finishEpisodeCheck(item)
     return newEpisodes || []
   }
 

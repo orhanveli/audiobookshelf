@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { createConnection } from 'node:net'
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,7 +13,8 @@ import { bodyParser } from '../src/http/body'
 import { receiveUpload } from '../src/http/upload'
 import type { SocketService } from '../src/realtime/socket-service'
 import { listeningMessage, socketAwareFetch, startServer, stopServer } from '../src/serve'
-import { BASE, makeApp, useTempDir } from './auth/helpers'
+import { LogLevel } from '../src/lib/logger'
+import { BASE, logPrefix, logs, makeApp, useTempDir } from './auth/helpers'
 
 let dir: string
 beforeEach(() => {
@@ -168,6 +169,47 @@ describe('stopServer', () => {
     await Bun.sleep(20)
     expect(answer()).toEndWith('stored')
     socket.destroy()
+  })
+})
+
+describe('a request that is cut off', () => {
+  useTempDir()
+  const LINE = `[Server] POST ${BASE}/login: the connection was closed before the request had arrived`
+  const debugApp = async () => {
+    const { app, deps } = await makeApp({ env: { PORT: '0', HOST: '127.0.0.1' } })
+    deps.settings.serverSettings.logLevel = LogLevel.DEBUG
+    return { app, deps }
+  }
+
+  test.each(['by its client', 'by the stop'])('%s is one debug line, no error', async (by) => {
+    const { app, deps } = await debugApp()
+    const debug = spyOn(console, 'debug').mockImplementation(() => {})
+    const server = startServer((request, server) => app.fetch(request, { server }), deps.config)
+    const socket = createConnection({ port: server.port!, host: '127.0.0.1' }).on('error', () => {})
+    try {
+      socket.write(`POST ${BASE}/login HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 200\r\n\r\n{"a":`)
+      await Bun.sleep(100)
+      if (by === 'by the stop') await server.stop(true)
+      else socket.destroy()
+      await Bun.sleep(100)
+      expect(logs.error).not.toHaveBeenCalled()
+      expect(debug.mock.calls.filter(([, line]) => line === LINE)).toHaveLength(1)
+    } finally {
+      debug.mockRestore()
+      socket.destroy()
+      await server.stop(true)
+    }
+  })
+
+  test.each([
+    ['another error on a closed connection', new Error('disk'), true],
+    ['an AbortError while the connection is open', new DOMException('stopped', 'AbortError'), false]
+  ])('%s is still logged as an error', async (_label, error, closed) => {
+    const { app } = await debugApp()
+    const body = new ReadableStream({ pull: (controller) => controller.error(error) })
+    const res = await app.request(`${BASE}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, duplex: 'half', signal: closed ? AbortSignal.abort() : undefined } as RequestInit)
+    expect(res.status).toBe(500)
+    expect(logs.error).toHaveBeenCalledWith(logPrefix('ERROR'), `[Server] Unhandled error in POST ${BASE}/login`, error)
   })
 })
 

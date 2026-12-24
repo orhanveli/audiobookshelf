@@ -2,6 +2,7 @@ import type { BackgroundService } from '../background'
 import type { Notification, NotificationSettings } from '../db/json-types'
 import type { PodcastEpisodeRow, PodcastRow } from '../db/schema'
 import { logger } from '../lib/logger'
+import { outgoingSignal } from '../lib/outgoing'
 import type { LibraryItemExpanded, NotificationPort } from '../ports'
 import type { PortContext } from '../ports/context'
 import { notificationData } from '../services/admin/notifications'
@@ -228,7 +229,7 @@ export class NotificationService implements NotificationPort, BackgroundService 
     }
     try {
       // Deliberately unguarded, as legacy (Plan 2 owner decision 1, services/admin/notifications.ts:122). A private-address guard goes here.
-      const res = await fetch(appriseApiUrl ?? '', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(this.sendTimeoutMs) })
+      const res = await fetch(appriseApiUrl ?? '', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: outgoingSignal(AbortSignal.timeout(this.sendTimeoutMs)) })
       // axios rejects any status outside 2xx with this message.
       if (!res.ok) throw new Error(`Request failed with status code ${res.status}`)
       logger.debug(`[NotificationManager] sendNotification: ${notification.eventName}/${notification.id} response=`, await res.text())
