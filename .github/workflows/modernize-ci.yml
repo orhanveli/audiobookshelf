@@ -99,6 +99,9 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     env:
+      NUSQLITE3_PATH: ${{ github.workspace }}/.ci/nusqlite3/libnusqlite3.so
+      FFMPEG_PATH: /usr/bin/ffmpeg
+      FFPROBE_PATH: /usr/bin/ffprobe
       CONTRACT_NEXT_IMAGE: abs-next
       CONTRACT_LEGACY_IMAGE: abs-legacy
     steps:
@@ -120,6 +123,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
+      NUSQLITE3_PATH: ${{ github.workspace }}/.ci/nusqlite3/libnusqlite3.so
+      FFMPEG_PATH: /usr/bin/ffmpeg
+      FFPROBE_PATH: /usr/bin/ffprobe
       CONTRACT_NEXT_IMAGE: abs-next
       CONTRACT_LEGACY_IMAGE: ghcr.io/orhanveli/audiobookshelf:2.38.0
     steps:
