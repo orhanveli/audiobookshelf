@@ -4,6 +4,7 @@ import { assertCoreServices, buildDeps } from './composition'
 import { ConfigError, loadConfig } from './config'
 import { SchemaVersionError } from './db/schema-version'
 import { LogLevel, logger } from './lib/logger'
+import { warnWithoutClient } from './routes/client'
 import { listeningMessage, socketAwareFetch, startServer } from './serve'
 import { createShutdown, installProcessHandlers, SHUTDOWN_TIMEOUT_MS } from './shutdown'
 import { SERVER_VERSION } from './version'
@@ -37,6 +38,7 @@ async function main() {
   await startBackground(deps.background, 'beforeListen')
   const app = createApp(deps)
   logger.info(`[Server] Serving from base path "${config.routerBasePath || '/'}"`)
+  warnWithoutClient(config)
 
   // `buildDeps` already asserted this; repeated here to type `sockets`.
   assertCoreServices(deps.background)

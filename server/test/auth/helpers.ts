@@ -71,7 +71,7 @@ export const legacyTokens = (() => {
 /** App on a copy of the contract fixture DB (5 users, one API key), or on a fresh empty DB. `ports`: e.g. `recordingPorts().ports` (default: the real ports). */
 export async function makeApp(opts: { fixture?: boolean; env?: Record<string, string>; ports?: Plan3Ports } = {}) {
   if (opts.fixture !== false) copyFileSync(FIXTURE_DB, join(dir, 'absdatabase.sqlite'))
-  const config = loadConfig({ CONFIG_PATH: dir, METADATA_PATH: join(dir, 'metadata'), SQLITE_CUSTOM_LIB_PATH: process.env.SQLITE_CUSTOM_LIB_PATH, ...opts.env })
+  const config = loadConfig({ CONFIG_PATH: dir, METADATA_PATH: join(dir, 'metadata'), CLIENT_DIST_PATH: join(dir, 'no-client'), SQLITE_CUSTOM_LIB_PATH: process.env.SQLITE_CUSTOM_LIB_PATH, ...opts.env })
   const deps = await buildDeps(config, { ports: opts.ports })
   opened.push(deps)
   return { app: createApp(deps), deps }

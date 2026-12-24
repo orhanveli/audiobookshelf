@@ -141,7 +141,7 @@ describe('caseEnv', () => {
     expect(caseEnv(undefined, { PORT: '5' })).toEqual({ PORT: '5' })
   })
 
-  test.each(['PORT', 'HOST', 'CONFIG_PATH', 'METADATA_PATH', 'ROUTER_BASE_PATH', 'NODE_ENV', 'SKIP_BINARIES_CHECK'])('a case may not set the harness variable %s', (name) => {
+  test.each(['PORT', 'HOST', 'CONFIG_PATH', 'METADATA_PATH', 'ROUTER_BASE_PATH', 'NODE_ENV', 'SKIP_BINARIES_CHECK', 'CLIENT_DIST_PATH'])('a case may not set the harness variable %s', (name) => {
     expect(() => caseEnv({ [name]: 'x' }, { PORT: '5' })).toThrow(`case env may not set ${name}`)
   })
 })

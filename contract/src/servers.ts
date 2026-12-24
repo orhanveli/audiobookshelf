@@ -108,7 +108,7 @@ export function exitAfter(stop: () => Promise<void>, exit: (code: number) => voi
 }
 
 // Set by the harness itself; a case cannot move them (the servers must stay on their own ports and temp dirs).
-const HARNESS_ENV = ['PORT', 'HOST', 'CONFIG_PATH', 'METADATA_PATH', 'ROUTER_BASE_PATH', 'NODE_ENV', 'SKIP_BINARIES_CHECK']
+const HARNESS_ENV = ['PORT', 'HOST', 'CONFIG_PATH', 'METADATA_PATH', 'ROUTER_BASE_PATH', 'NODE_ENV', 'SKIP_BINARIES_CHECK', 'CLIENT_DIST_PATH']
 
 /** A case's `env` under the harness settings; the harness wins, and a case that tries to set one of its variables is an error. */
 export function caseEnv(fromCase: Record<string, string> | undefined, harness: Record<string, string>): Record<string, string> {
@@ -229,7 +229,9 @@ export async function startServers(opts: StartOpts = {}): Promise<any> {
         HOST: '127.0.0.1',
         CONFIG_PATH: configDir,
         METADATA_PATH: metadataDir,
-        ROUTER_BASE_PATH: BASE_PATH
+        ROUTER_BASE_PATH: BASE_PATH,
+        // Does not exist: a local client build must not change the answers. Legacy ignores it.
+        CLIENT_DIST_PATH: path.join(dir, 'no-client')
       }))
       const cmd = name === 'legacy' ? ['node', LEGACY_ENTRY] : ['bun', NEXT_ENTRY]
       opts.onStep?.(`spawn:${name}`)
