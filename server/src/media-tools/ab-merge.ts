@@ -4,6 +4,7 @@ import { lstat, readdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { isWritable } from '../lib/file-ops'
 import { logger } from '../lib/logger'
+import { removePartialsNextTo } from '../lib/partial-files'
 import type { TaskHandle } from '../ports'
 import type { PortContext } from '../ports/context'
 import { bookIncludedAudioFiles } from '../serializers/book'
@@ -152,6 +153,8 @@ export class AbMerge {
       task.setFailed({ text: 'Target directory is not writable', key: 'MessageTaskTargetDirectoryNotWritable' })
       return this.removeTask(task, true)
     }
+
+    await removePartialsNextTo(data.originalTrackPaths)
 
     if (!(await writeFFMetadataFile(data.ffmetadataObject, data.chapters ?? null, data.ffmetadataPath))) {
       logger.error(`[AudioMetadataManager] Failed to write ffmetadata file for audiobook "${data.libraryItemId}"`)

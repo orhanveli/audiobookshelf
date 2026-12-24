@@ -646,6 +646,15 @@ describe('AbMerge', () => {
     expect(readdirSync(libraryItemDir)).toEqual(["It's ü #1.m4b"])
   })
 
+  test('an encode removes the copy that a crash left in the book folder, and no file of another name', async () => {
+    const { merge, item, finished, libraryItemDir, target } = await setup()
+    writeFileSync(join(libraryItemDir, `.${crypto.randomUUID()}.partial`), 'half an m4b')
+    writeFileSync(join(libraryItemDir, ".It's ü #1.m4b"), 'may be the only copy')
+    await merge.startAudiobookMerge('user-1', item, {})
+    await until(() => finished().length > 0)
+    expect(readdirSync(libraryItemDir).sort()).toEqual([".It's ü #1.m4b", basename(target)])
+  })
+
   test('a library disk that is full when the m4b comes: the first track is whole, and nothing cut off is left for a scan', async () => {
     const { merge, item, finished, itemCachePath, libraryItemDir } = await setup()
     const { copyFile, rename } = fsPromises
@@ -670,7 +679,7 @@ describe('AbMerge', () => {
       for (const spy of spies) spy.mockRestore()
     }
     expect(finished()).toMatchObject([{ isFailed: true, error: 'Failed to move m4b file' }])
-    expect(copies).toEqual([".It's ü #1.m4b"]) // hidden from scans, also when a kill leaves it
+    expect(copies).toEqual([expect.stringMatching(/^\.[0-9a-f-]{36}\.partial$/)]) // hidden from scans, also when a kill leaves it
     expect(readdirSync(libraryItemDir)).toEqual(['01.mp3'])
     expect(trackIn(join(libraryItemDir, '01.mp3'))).toBe(0)
     expect(['01.mp3', '02.mp3'].map((name) => trackIn(join(itemCachePath, name)))).toEqual([0, 1])

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import type { Server } from 'node:http'
@@ -206,6 +206,27 @@ describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
     const { upload, root, as, fields, file } = await uploadSetup()
     expect(await upload.handleUpload(await as('admin'), fields({ title: 'T', author: 'A' }), [file('a.mp3'), file('b.mp3', '', true)])).toEqual({ kind: 'status', status: 500 })
     expect(existsSync(join(root, 'A'))).toBe(false)
+  })
+
+  test('nothing of an upload is visible until every file has been copied; an overwritten file is whole all the time', async () => {
+    const { upload, root, as, fields } = await uploadSetup()
+    mkdirSync(join(root, 'A/T'), { recursive: true })
+    writeFileSync(join(root, 'A/T/a.mp3'), 'old')
+    writeFileSync(join(root, 'A/T', `.${crypto.randomUUID()}.partial`), 'left by a crash')
+    const seen: string[][] = []
+    const file = (name: string) => ({
+      name,
+      mv: async (dest: string) => {
+        writeFileSync(dest, 'half')
+        const visible = readdirSync(join(root, 'A/T')).filter((entry) => !entry.startsWith('.'))
+        seen.push([...visible, readFileSync(join(root, 'A/T/a.mp3'), 'utf8')])
+        writeFileSync(dest, 'new')
+      }
+    })
+    expect(await upload.handleUpload(await as('admin', { update: true, delete: true }), fields({ title: 'T', author: 'A', overwrite: '1' }), [file('a.mp3'), file('b.mp3')])).toEqual({ kind: 'status', status: 200 })
+    expect(seen).toEqual([['a.mp3', 'old'], ['a.mp3', 'old']])
+    expect(readdirSync(join(root, 'A/T')).sort()).toEqual(['a.mp3', 'b.mp3'])
+    expect(readFileSync(join(root, 'A/T/a.mp3'), 'utf8')).toBe('new')
   })
 
   test('a failed move into an existing folder removes only the files this request created', async () => {

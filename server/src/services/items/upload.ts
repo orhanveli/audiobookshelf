@@ -6,7 +6,9 @@ import { checkCanAccessLibraryItem, canDelete, canUpdate, canUpload } from '../.
 import { canAccessLibrary } from '../../auth/library-access'
 import type { Db } from '../../db'
 import { libraryItems, type UserRow } from '../../db/schema'
+import { moveFile } from '../../lib/file-ops'
 import { logger } from '../../lib/logger'
+import { removePartials, withPartial } from '../../lib/partial-files'
 import {
   createUploadDirectory,
   errorCode,
@@ -124,16 +126,21 @@ export class UploadService {
     const createdFiles: string[] = []
     try {
       logger.info(`Uploading ${files.length} files to`, outputDirectory)
-      for (let i = 0; i < files.length; i++) {
-        const targetPath = join(outputDirectory, filenames[i] as string)
-        if (!overwrite) {
-          await reserveUploadFile(targetPath)
-          createdFiles.push(targetPath)
-        } else if (!existingFiles.has(filenames[i] as string)) {
-          createdFiles.push(targetPath)
-        }
-        await files[i]!.mv(targetPath)
+      if (!createdOutputDirectory) await removePartials(outputDirectory)
+      const names = filenames as string[]
+      /** Copies file `i` and all after it, then gives file `i` its name: nothing is visible before the slow part has ended. */
+      const store = async (i: number, dir: string): Promise<void> => {
+        if (i === files.length) return
+        await withPartial(dir, async (partial) => {
+          await files[i]!.mv(partial)
+          await store(i + 1, dir)
+          const targetPath = join(dir, names[i]!)
+          if (!overwrite) await reserveUploadFile(targetPath)
+          if (!overwrite || !existingFiles.has(names[i]!)) createdFiles.push(targetPath)
+          await moveFile(partial, targetPath)
+        })
       }
+      await store(0, outputDirectory)
       return { kind: 'status', status: 200 }
     } catch (error) {
       if (!(error instanceof UploadError)) logger.error('[MiscController] Failed to upload', outputDirectory, error)

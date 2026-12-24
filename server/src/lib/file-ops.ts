@@ -1,6 +1,6 @@
 // Legacy utils/fileUtils.js `isWritable` (:468-478), and fs-extra's file copy.
 import { createReadStream, createWriteStream } from 'node:fs'
-import { chmod, copyFile, lstat, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, lstat, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { logger } from './logger'
@@ -45,4 +45,15 @@ export async function copyFileOver(src: string, dest: string): Promise<void> {
     }
   }
   await chmod(dest, Number(srcStat.mode) & 0o7777)
+}
+
+/** express-fileupload's `moveFile`: when the rename fails, for any reason, the bytes go into `dest` in place. */
+export async function moveFile(src: string, dest: string): Promise<void> {
+  try {
+    await rename(src, dest)
+  } catch {
+    // Legacy always streams; `copyFile` is faster, but some network mounts refuse it (EPERM).
+    await copyFile(src, dest).catch(() => pipeline(createReadStream(src), createWriteStream(dest)))
+    await unlink(src)
+  }
 }

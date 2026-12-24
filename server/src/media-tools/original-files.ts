@@ -4,6 +4,7 @@ import { chmod, chown, copyFile, link, lstat, readdir, realpath, rename, rm, sta
 import { basename, dirname, extname, join } from 'node:path'
 import { copyFileOver } from '../lib/file-ops'
 import { logger } from '../lib/logger'
+import { UUID_V4, withPartial } from '../lib/partial-files'
 import { fitFilename } from '../lib/upload-path'
 
 /** Library or item cache may be on a case-insensitive mount (SMB share): paths that differ only in case count as one file. */
@@ -96,8 +97,6 @@ export async function copyBackup(src: string, path: string, logPrefix: string): 
   }
 }
 
-/** The names `crypto.randomUUID()` makes. Decides what is deleted at start: here and for the stream folders. */
-export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const isPartialBackup = (name: string) => name.endsWith('.partial') && UUID_V4.test(name.slice(0, -'.partial'.length))
 
 /** Startup: removes what a crash or a shutdown left of `copyBackup`, by its exact name, directly in the item folders of `itemsCachePath`. Never rejects. */
@@ -135,8 +134,9 @@ async function takePlaceOf(target: string, file: string): Promise<void> {
 
 /**
  * Puts the complete file `src` in the place of `original` by a rename, so `original` is whole at every moment. A symlink stays, the
- * file it points to is replaced; when that is on another volume, `src` is first copied next to it,
- * under a name with a dot: scans and the watcher ignore it.
+ * file it points to is replaced; when that is on another volume, `src` is first copied next to it.
+ * Scans and the watcher ignore the copy: `.<uuid>.partial`, then `.<name of src>` once it is complete. A mount can remove the target and fail
+ * the rename, so nothing ever deletes the complete copy that a crash leaves in that moment.
  */
 export async function replaceOriginal(src: string, original: string): Promise<void> {
   const target = await realpath(original)
@@ -146,8 +146,11 @@ export async function replaceOriginal(src: string, original: string): Promise<vo
     if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
     const ext = extname(src)
     const copy = freePath(join(dirname(target), fitFilename(`.${basename(src, ext).replace(/^\./, '')}`, ext)))
+    await withPartial(dirname(target), async (partial) => {
+      await copyFile(src, partial, constants.COPYFILE_EXCL)
+      await rename(partial, copy)
+    })
     try {
-      await copyFile(src, copy, constants.COPYFILE_EXCL)
       await takePlaceOf(target, copy)
     } catch (copyError) {
       await rm(copy, { force: true })

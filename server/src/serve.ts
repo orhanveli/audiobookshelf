@@ -1,6 +1,7 @@
 import { chmodSync } from 'node:fs'
 import { isIPv6 } from 'node:net'
 import type { AppConfig } from './config'
+import { trackWork, workingRequests } from './http/working-requests'
 import type { SocketService } from './realtime/socket-service'
 
 /**
@@ -25,19 +26,28 @@ export function startServer(handler: (request: Request, server: Bun.Server<undef
   return Bun.serve({ port: config.port, hostname: config.host, fetch: handler, maxRequestBodySize, ...socket } as Options)
 }
 
-/** The background services take up to 5 s of the shutdown's 10 (`SHUTDOWN_TIMEOUT_MS`). */
+/** How long a client may take at a stop to read its answer or to send its request. The background services take up to 5 s of the shutdown's 10 (`SHUTDOWN_TIMEOUT_MS`). */
 const HTTP_STOP_MS = 2000
+const STOP_CHECK_MS = 50
 
-/** Accepts nothing more and lets the open requests end; what is still open after `graceMs` (a paused download) is cut off. */
+/**
+ * Accepts nothing more and waits for the open requests. A handler that is working is waited for, also when its client has gone;
+ * the caller limits that (`createShutdown`). Once none is working, the clients get `graceMs`, then their connections are cut off.
+ */
 export async function stopServer(server: Bun.Server<undefined>, graceMs = HTTP_STOP_MS): Promise<void> {
-  const timer = setTimeout(() => void server.stop(true), graceMs)
-  await server.stop()
-  clearTimeout(timer)
+  const working = workingRequests(server)
+  let closed = false
+  void server.stop().then(() => (closed = true))
+  for (let left = graceMs; working.size || (!closed && left > 0); ) {
+    await Bun.sleep(STOP_CHECK_MS)
+    left = working.size ? graceMs : left - STOP_CHECK_MS
+  }
+  if (!closed) await server.stop(true)
 }
 
 /** The production `fetch`: Socket.IO requests (both mount paths) go to the socket engines, everything else to Hono. */
 export function socketAwareFetch(sockets: SocketService, app: { fetch: (request: Request, env: { server: Bun.Server<undefined> }) => Response | Promise<Response> }) {
-  return (request: Request, server: Bun.Server<undefined>) => sockets.handleRequest(request, server) ?? app.fetch(request, { server })
+  return (request: Request, server: Bun.Server<undefined>) => sockets.handleRequest(request, server) ?? trackWork(server, request, () => app.fetch(request, { server }))
 }
 
 /** The three forms of legacy Server.js's listen log line (the contract harness waits for the `HOST=127.0.0.1` one). `port` is the bound port. */

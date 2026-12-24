@@ -4,6 +4,7 @@ import { access, mkdir, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { isWritable } from '../lib/file-ops'
 import { logger } from '../lib/logger'
+import { removePartialsNextTo } from '../lib/partial-files'
 import type { TaskHandle, TaskString } from '../ports'
 import type { PortContext } from '../ports/context'
 import { bookIncludedAudioFiles } from '../serializers/book'
@@ -126,6 +127,8 @@ export class AudioMetadata {
         return { text: `Audio file "${basename(path)}" is not writable`, key: 'MessageTaskAudioFileNotWritable', subs: [basename(path)] }
       }
     }
+
+    await removePartialsNextTo(data.audioFiles.map((af) => af.path))
 
     // Ensure item cache dir exists
     let cacheDirCreated = false

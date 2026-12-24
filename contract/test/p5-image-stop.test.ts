@@ -10,6 +10,8 @@ const credentials = { username: 'root', password: 'image-check-only' }
 /** `docker stop` kills after this time; the exit code is then 137. */
 const STOP_LIMIT_MS = 10_000
 const TEST_TIMEOUT_MS = 180_000
+/** Unpacking them takes longer than the 2 s that a stop gives a client. */
+const METADATA_FILES = 12_000
 
 async function docker(...args: string[]): Promise<string> {
   const proc = Bun.spawn(['docker', ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
@@ -149,6 +151,8 @@ class ImageServer {
     return res
   }
 
+  upload = (form: FormData): Promise<Response> => fetch(`${this.url}/api/upload`, { method: 'POST', headers: { authorization: `Bearer ${this.token}` }, body: form })
+
   async request(path: string, method = 'GET', body?: unknown): Promise<any> {
     const text = await (await this.raw(path, method, body)).text()
     try {
@@ -237,7 +241,7 @@ describe.skipIf(!image)('the image is stopped while it works', () => {
       expect(await server.files('/media')).toEqual(originals)
 
       await server.startsClean()
-      expect(await server.itemCount(id)).toBeWithin(10, 300) // or the stop came after the scan
+      expect(await server.itemCount(id)).toBeWithin(10, 300) // 300 means the stop came too late to test anything
       const items = await server.scan(id)
       expect(new Set(items.map((item) => item.path)).size).toBe(300)
       expect(items).toHaveLength(300)
@@ -347,8 +351,22 @@ describe.skipIf(!image)('the image is stopped while it works', () => {
       const cached = await server.files(`/metadata/cache/items/${id}`)
       const kept = new Set([...hashes(left), ...hashes(cached)])
       expect(Object.entries(originals).filter(([, sha256]) => !kept.has(sha256))).toEqual([])
+      const m4b = 'books/Many Tracks/Many Tracks.m4b'
       const tracksLeft = Object.keys(left).filter((path) => path.endsWith('.wav')).length
       console.log(`docker ${how} during the move: ${tracksLeft} of 300 tracks still in the library`)
+      // Nothing cut off that a scan would take for a track: only originals, or the finished m4b.
+      const others = Object.entries(visible(left)).filter(([, sha256]) => !hashes(originals).includes(sha256))
+      if (how === 'kill') {
+        expect(tracksLeft).toBeWithin(1, 299) // else the kill came too late or too early to test anything
+        expect(others).toEqual([])
+      } else if (tracksLeft) {
+        // The move did not fit into the 4 s it gets.
+        expect(others).toEqual([])
+      } else {
+        expect(Object.keys(left)).toEqual([m4b])
+        const seconds = await server.offline(`ffprobe -v error -show_entries format=duration -of csv=p=0 '/media/${m4b}'`)
+        expect(Number(seconds)).toBeCloseTo(300, 0)
+      }
 
       await server.startsClean()
       await server.scan(library.id)
@@ -382,6 +400,60 @@ describe.skipIf(!image)('the image is stopped while it works', () => {
       expect(await server.files(`/metadata/streams/${first}`)).toEqual({})
       await play()
       expect(await server.errors()).toEqual([])
+    },
+    TEST_TIMEOUT_MS
+  )
+
+  test.each(['stop', 'kill'] as const)(
+    'docker %s while an upload is copied into the library',
+    async (how) => {
+      await using server = await ImageServer.create({ media: 'mkdir -p /media/books', small: { path: '/metadata', size: '1g' } })
+      const library = await server.addLibrary('book', '/media/books')
+      // The upload arrives in /metadata: on a tmpfs, because Docker's own disk may copy between two volumes in no time.
+      const file = new Uint8Array(400 * 1024 * 1024)
+      const names = ['1.mp3', '2.mp3']
+      const form = new FormData()
+      for (const [key, value] of Object.entries({ library: library.id, folder: library.folders[0].id, title: 'Uploaded' })) form.append(key, value)
+      names.forEach((name, i) => form.append(String(i), new File([file], name)))
+      const answer = server.upload(form).then((res) => res.status, () => 'none')
+      await server.exec('i=0; until find /media/books -type f -size +0 | grep -q .; do sleep 0.01; i=$((i + 1)); [ $i -lt 6000 ]; done')
+      await server.end(how)
+
+      const left = visible(await server.files('/media/books'))
+      const sha256 = new Bun.CryptoHasher('sha256').update(file).digest('hex')
+      const complete = Object.fromEntries(names.map((name) => [`Uploaded/${name}`, sha256]))
+      if (how === 'stop') {
+        expect(await answer).toBe(200)
+        expect(left).toEqual(complete)
+      } else {
+        console.log(`docker kill during the upload: ${Object.keys(left).length} of 2 files visible`)
+        expect([{}, complete]).toContainEqual(left)
+      }
+      await server.startsClean()
+    },
+    TEST_TIMEOUT_MS
+  )
+
+  test(
+    'docker stop during a restore, while the metadata files are unpacked',
+    async () => {
+      await using server = await ImageServer.create({ media: book('/media/books/One', 1, 2, 'mp3') })
+      const library = await server.addLibrary('book', '/media/books')
+      const [{ id }] = await server.scan(library.id)
+      const folder = `/metadata/items/${id}`
+      const count = async () => Number(await server.offline(`find ${folder} -type f | wc -l`))
+      await server.exec(`mkdir -p ${folder}; cd ${folder}; seq 1 ${METADATA_FILES} | split -l 1 -a 4 - file`)
+      const files = await count()
+      expect(files).toBeGreaterThanOrEqual(METADATA_FILES)
+      const { backups } = await server.request('/api/backups', 'POST')
+      await server.exec(`find ${folder} -type f -name 'file*' -delete`)
+
+      const answer = server.request(`/api/backups/${backups[0].id}/apply`).then(() => 'restored', String)
+      await until('the restore unpacks', () => server.exec(`find ${folder} -name 'file*' | grep -q .`).then(() => true, () => false))
+      await server.end('stop')
+      expect(await answer).toBe('restored')
+      expect(await count()).toBe(files)
+      await server.startsClean()
     },
     TEST_TIMEOUT_MS
   )
