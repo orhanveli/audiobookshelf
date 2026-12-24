@@ -166,8 +166,8 @@ function parseTags(format: Raw, verbose: boolean): Record<string, string> {
     file_tag_date: tryGrabTags(format, 'date', 'tyer', 'tye'),
     file_tag_composer: tryGrabTags(format, 'composer', 'tcom', 'tcm'),
     file_tag_publisher: tryGrabTags(format, 'publisher', 'tpub', 'tpb'),
-    // FFmpeg 9.1 names an ID3 comment with its language: comment-eng.
-    file_tag_comment: tryGrabTags(format, 'comment', 'comm', 'com', ...Object.keys(format.tags).filter((tag) => /^comment-[a-z]{3}$/i.test(tag))),
+    // FFmpeg 9.1 names an ID3 comment with its language, any three characters: comment-eng.
+    file_tag_comment: tryGrabTags(format, 'comment', 'comm', 'com', ...Object.keys(format.tags).filter((tag) => /^comment-.{3}$/i.test(tag))),
     file_tag_description: tryGrabTags(format, 'description', 'desc'),
     file_tag_genre: tryGrabTags(format, 'genre', 'tcon', 'tco'),
     file_tag_series: tryGrabTags(format, 'series', 'show', 'mvnm', 'movementname'),

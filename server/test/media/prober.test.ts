@@ -123,6 +123,7 @@ test('a comment is found with and without its language in the name', async () =>
   const comment = async (tags: Record<string, string>) => (await probedTags(tags)).tagComment
   expect(await comment({ comment: 'plain' })).toBe('plain')
   expect(await comment({ 'comment-eng': 'with language' })).toBe('with language')
+  expect(await comment({ 'comment-   ': 'three spaces' })).toBe('three spaces')
   expect(await comment({ 'comment-deu': 'first', 'comment-eng': 'second' })).toBe('first')
   expect(await comment({ 'comment-eng': 'with language', comment: 'plain' })).toBe('plain')
   expect(await comment({ 'comment-iTunNORM-eng': '0000' })).toBeUndefined()
