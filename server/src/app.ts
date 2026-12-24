@@ -56,7 +56,9 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // writes for an error in production, not Hono's default plain-text 500. Legacy's async handlers would instead end in
   // `unhandledRejection` and exit the process; that deviation is in porting/foundation.md. The error text is logged, never sent.
   app.onError((error, c) => {
-    logger.error(`[Server] Unhandled error in ${c.req.method} ${c.req.path}`, error)
+    // The client went away, or the stop cut it off, while its body was being read. Nobody gets this answer.
+    if (error.name === 'AbortError' && c.req.raw.signal.aborted) logger.debug(`[Server] ${c.req.method} ${c.req.path}: the connection was closed before the request had arrived`)
+    else logger.error(`[Server] Unhandled error in ${c.req.method} ${c.req.path}`, error)
     return errorPage(c, 500, 'Internal Server Error')
   })
   return app
