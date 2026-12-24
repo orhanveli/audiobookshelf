@@ -182,17 +182,56 @@ describe('addDownloadedEpisode', () => {
     expect((await t.item()).media.updatedAt).toEqual(updatedAt)
   })
 
-  test('a stale entry of a deleted file at the same path is replaced; its episode becomes the new one and keeps id and progress', async () => {
+  const URL = 'https://feed.test/ep1.mp3' // of `rssEpisode`, as is `guid-1`
+  test.each([
+    ['the same guid, whatever the address', { extraData: { guid: 'guid-1' }, enclosureURL: 'https://feed.test/moved.mp3' }, {}],
+    ['the same address, the feed has no guid', { extraData: { guid: 'old' }, enclosureURL: URL }, { guid: null }],
+    ['the same address, the stored one has no guid', { extraData: {}, enclosureURL: URL }, {}]
+  ])('a deleted episode downloaded again keeps id and progress, its stale file entry is replaced: %s', async (_name, stored, fromFeed) => {
     const t = await setup()
+    await t.setEpisode(t.one.id, stored)
     await rm(join(t.folder, 'ep1.mp3'))
-    expect(await t.service.add(await t.downloaded({ title: 'ep1' }))).toBe(true)
+    expect(await t.service.add(await t.downloaded({ title: 'ep1', ...fromFeed }))).toBe(true)
     const item = await t.item()
     expect(files(item).sort()).toEqual(['ep1.mp3', 'ep2.mp3'])
     expect(titles(item).sort()).toEqual(['Episode Two', 'ep1'])
     expect(item.media.numEpisodes).toBe(2)
     const ino = String((await stat(join(t.folder, 'ep1.mp3'), { bigint: true })).ino)
-    expect(item.media.podcastEpisodes.find((ep) => ep.id === t.one.id)).toMatchObject({ title: 'ep1', createdAt: t.one.createdAt, enclosureURL: 'https://feed.test/ep1.mp3', audioFile: { ino } })
+    expect(item.media.podcastEpisodes.find((ep) => ep.id === t.one.id)).toMatchObject({ title: 'ep1', createdAt: t.one.createdAt, enclosureURL: URL, audioFile: { ino } })
     expect(await t.db.select().from(mediaProgresses).where(eq(mediaProgresses.mediaItemId, t.one.id))).toHaveLength(1)
+    expect(await t.db.select().from(playlistMediaItems).where(eq(playlistMediaItems.mediaItemId, t.one.id))).toHaveLength(1)
+    expect(t.events()).toEqual(['item_updated', 'episode_added'])
+  })
+
+  test.each([
+    ['another guid, the same address', { extraData: { guid: 'old' }, enclosureURL: URL }, {}],
+    ['another address, no guid', { extraData: {}, enclosureURL: 'https://feed.test/old.mp3' }, { guid: null }],
+    ['nothing to compare', { extraData: {}, enclosureURL: null }, { guid: null }]
+  ])('another episode at the path of a deleted one is new: the old one goes with progress and playlist entries (%s)', async (_name, stored, fromFeed) => {
+    const t = await setup()
+    await t.setEpisode(t.one.id, stored)
+    await rm(join(t.folder, 'ep1.mp3'))
+    expect(await t.service.add(await t.downloaded({ title: 'ep1', ...fromFeed }))).toBe(true)
+    const item = await t.item()
+    expect(files(item).sort()).toEqual(['ep1.mp3', 'ep2.mp3'])
+    expect(titles(item)).toEqual(['Episode Two', 'ep1'])
+    expect(item.media.numEpisodes).toBe(2)
+    expect(item.media.podcastEpisodes.map((ep) => ep.id)).not.toContain(t.one.id)
+    for (const { id } of item.media.podcastEpisodes) expect(await t.db.select().from(mediaProgresses).where(eq(mediaProgresses.mediaItemId, id))).toEqual([])
+    expect(await t.db.select().from(mediaProgresses).where(eq(mediaProgresses.mediaItemId, t.one.id))).toEqual([])
+    expect(await t.db.select().from(playlistMediaItems).where(eq(playlistMediaItems.mediaItemId, t.one.id))).toEqual([])
+    expect(t.events()).toEqual(['playlist_removed', 'item_updated', 'episode_added'])
+  })
+
+  test('when the new episode cannot be written, the deleted one at its path keeps its row and progress', async () => {
+    const t = await setup()
+    await t.setEpisode(t.one.id, { extraData: { guid: 'old' } })
+    await rm(join(t.folder, 'ep1.mp3'))
+    const dl = await t.downloaded({ title: 'ep1' })
+    t.deps.sqlite.run("CREATE TRIGGER broken BEFORE UPDATE ON libraryItems BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    const before = await t.rows()
+    expect(((await t.service.add(dl).catch((error) => error)) as Error).message).toContain('disk full')
+    expect(await t.rows()).toEqual(before)
   })
 
   test('a name that was taken while the episode downloaded: the file there stays, the download gets another name', async () => {

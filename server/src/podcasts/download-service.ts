@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { lstat, mkdir, rename, rm } from 'node:fs/promises'
 import { checkCanAccessLibraryItem } from '../auth/item-access'
 import type { BackgroundService } from '../background'
@@ -70,6 +70,12 @@ function episodeFromRss(ep: RssPodcastEpisode, podcastId: string, audioFile: Aud
     updatedAt: now,
     podcastId
   }
+}
+
+/** By guid; by enclosure URL when one of them has no guid. */
+function isSameEpisode(a: PodcastEpisodeRow, b: PodcastEpisodeRow): boolean {
+  if (a.extraData?.guid && b.extraData?.guid) return a.extraData.guid === b.extraData.guid
+  return !!a.enclosureURL && a.enclosureURL === b.enclosureURL
 }
 
 /**
@@ -270,17 +276,26 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     const now = new Date()
     const audioFile = { ...audioFileFromProbe(libraryFile, probeData), index: 1 }
     const episode = episodeFromRss(dl.rssPodcastEpisode, media.id, audioFile, now)
-    // An episode whose file was deleted, and which no scan has removed yet: two episodes must not share the file
-    const known = media.podcastEpisodes.find((ep) => ep.audioFile?.metadata.path === dl.targetPath)
+    // Episodes whose file was deleted, and which no scan has removed yet: two episodes must not share the file. Podcasts may give every
+    // episode the same title, so only the same episode keeps its id, and with it the progress
+    const stale = media.podcastEpisodes.filter((ep) => ep.audioFile?.metadata.path === dl.targetPath)
+    const known = stale.find((ep) => isSameEpisode(ep, episode))
+    const removed = stale.filter((ep) => ep !== known)
+    const removedIds = removed.map((ep) => ep.id)
     if (known) Object.assign(episode, { id: known.id, index: known.index, createdAt: known.createdAt })
     // The path was free, so an entry that has it is that of a deleted file
     const libraryFiles = [...(item.libraryFiles ?? []).filter((file) => file.metadata.path !== dl.targetPath), libraryFile]
     // Legacy: the size was not kept up to date for podcasts in v2.20.0 and below
     const size = totalSize(libraryFiles)
-    const episodes = known ? media.podcastEpisodes.map((ep) => (ep === known ? episode : ep)) : [...media.podcastEpisodes, episode]
+    const kept = media.podcastEpisodes.filter((ep) => !removed.includes(ep))
+    const episodes = known ? kept.map((ep) => (ep === known ? episode : ep)) : [...kept, episode]
     const numEpisodes = episodes.length
     db.transaction(
       (tx) => {
+        if (removedIds.length) {
+          tx.delete(mediaProgresses).where(inArray(mediaProgresses.mediaItemId, removedIds)).run()
+          tx.delete(podcastEpisodes).where(inArray(podcastEpisodes.id, removedIds)).run()
+        }
         if (known) tx.update(podcastEpisodes).set(episode).where(eq(podcastEpisodes.id, known.id)).run()
         else tx.insert(podcastEpisodes).values(episode).run()
         tx.update(libraryItems).set({ libraryFiles, size, updatedAt: now }).where(eq(libraryItems.id, item.id)).run()
@@ -293,6 +308,8 @@ export class PodcastDownloadService implements PodcastDownloadPort, BackgroundSe
     Object.assign(item, { libraryFiles, size, updatedAt: now })
     Object.assign(media, { numEpisodes, podcastEpisodes: episodes })
 
+    // Has its own transactions and events, as in `removeOldestEpisode`
+    if (!this.stopped) await removeMediaItemsFromPlaylists({ db, ports: ports() }, removedIds).catch((error) => logger.error(`[PodcastManager] Failed to remove replaced episodes of podcast "${media.title}" from playlists`, error))
     if (dl.isAutoDownload) {
       await this.removeOldestEpisode(item, episode.id).catch((error) => logger.error(`[PodcastManager] Failed to remove the oldest episode of podcast "${media.title}"`, error))
     }
