@@ -198,13 +198,13 @@ export class FfmpegRunner {
   }
 
   /**
-   * Legacy `libs/nodeFfprobe`: its arguments, the parsed JSON (with `-show_error`, a file ffprobe cannot read answers
+   * Legacy `libs/nodeFfprobe`: its arguments and `-export_all` (mp4 atoms ffmpeg has no name for; other formats ignore it), the parsed JSON (with `-show_error`, a file ffprobe cannot read answers
    * `{ error: { code, string } }`), or rejects when ffprobe cannot run or with the `JSON.parse` error (legacy never reads stderr).
    * Also rejects when a signal ended ffprobe, and after `timeoutMs`, when it is killed (`porting/media.md`).
    * The file is passed after `-i` (legacy: bare last argument; same output) so a name starting with `-` is never an option (`porting/media.md`).
    */
   async ffprobeJson(file: string, timeoutMs = FFPROBE_TIMEOUT_MS): Promise<Record<string, unknown>> {
-    const args = ['-hide_banner', '-loglevel', 'fatal', '-show_error', '-show_format', '-show_streams', '-show_programs', '-show_chapters', '-show_private_data', '-print_format', 'json', '-i', file]
+    const args = ['-hide_banner', '-loglevel', 'fatal', '-show_error', '-show_format', '-show_streams', '-show_programs', '-show_chapters', '-show_private_data', '-export_all', '1', '-print_format', 'json', '-i', file]
     const proc = Bun.spawn([this.ffprobePath, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' })
     let stopped = false
     const kill = () => {
