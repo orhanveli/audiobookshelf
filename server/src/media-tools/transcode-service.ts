@@ -1,10 +1,10 @@
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { logger } from '../lib/logger'
+import { UUID_V4 } from '../lib/partial-files'
 import type { OpenPlaybackSession, StreamHandle, TranscodePort } from '../ports'
 import type { PortContext } from '../ports/context'
 import { deviceDescription } from '../services/playback/devices'
-import { UUID_V4 } from './original-files'
 import { Stream } from './stream'
 
 /** `TranscodePort`: the open HLS streams (legacy `PlaybackSessionManager`'s stream half). */

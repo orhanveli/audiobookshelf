@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import type { Server } from 'node:http'
@@ -208,12 +209,178 @@ describe('upload (legacy MiscController.handleUpload, uploadPath)', () => {
     expect(existsSync(join(root, 'A'))).toBe(false)
   })
 
+  test('nothing of an upload is visible until every file has been copied; an overwritten file is whole all the time', async () => {
+    const { upload, root, as, fields } = await uploadSetup()
+    mkdirSync(join(root, 'A/T'), { recursive: true })
+    writeFileSync(join(root, 'A/T/a.mp3'), 'old')
+    writeFileSync(join(root, 'A/T', `.${crypto.randomUUID()}.partial`), 'left by a crash')
+    const seen: string[][] = []
+    const file = (name: string) => ({
+      name,
+      mv: async (dest: string) => {
+        writeFileSync(dest, 'half')
+        const visible = readdirSync(join(root, 'A/T')).filter((entry) => !entry.startsWith('.'))
+        seen.push([...visible, readFileSync(join(root, 'A/T/a.mp3'), 'utf8')])
+        writeFileSync(dest, 'new')
+      }
+    })
+    expect(await upload.handleUpload(await as('admin', { update: true, delete: true }), fields({ title: 'T', author: 'A', overwrite: '1' }), [file('a.mp3'), file('b.mp3')])).toEqual({ kind: 'status', status: 200 })
+    expect(seen).toEqual([['a.mp3', 'old'], ['a.mp3', 'old']])
+    expect(readdirSync(join(root, 'A/T')).sort()).toEqual(['a.mp3', 'b.mp3'])
+    expect(readFileSync(join(root, 'A/T/a.mp3'), 'utf8')).toBe('new')
+  })
+
   test('a failed move into an existing folder removes only the files this request created', async () => {
     const { upload, root, as, fields, file } = await uploadSetup()
     mkdirSync(join(root, 'A/T'), { recursive: true })
     writeFileSync(join(root, 'A/T/old.mp3'), 'old')
     expect(await upload.handleUpload(await as('admin'), fields({ title: 'T', author: 'A' }), [file('a.mp3'), file('b.mp3', '', true)])).toEqual({ kind: 'status', status: 500 })
     expect([existsSync(join(root, 'A/T/old.mp3')), existsSync(join(root, 'A/T/a.mp3')), existsSync(join(root, 'A/T/b.mp3'))]).toEqual([true, false, false])
+  })
+
+  describe('two uploads of the same book at once', () => {
+    /** An upload by an admin whose copies wait for `go`; `entered` resolves once its first copy is asked for. */
+    async function racing() {
+      const setup = await uploadSetup()
+      const admin = await setup.as('admin', { update: true, delete: true })
+      const start = (names: string[], content: string, options: { overwrite?: boolean; fail?: boolean; early?: boolean; title?: string } = {}) => {
+        const entered = Promise.withResolvers<void>()
+        const go = Promise.withResolvers<void>()
+        const files = names.map((name) => ({
+          name,
+          mv: async (dest: string) => {
+            if (options.early) writeFileSync(dest, content)
+            entered.resolve()
+            await go.promise
+            if (options.fail) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+            writeFileSync(dest, content)
+          }
+        }))
+        const done = setup.upload.handleUpload(admin, setup.fields({ title: options.title ?? 'T', author: 'A', ...(options.overwrite ? { overwrite: '1' } : {}) }), files)
+        return { entered: entered.promise, go: go.resolve, done: done.then((result) => ('status' in result ? result.status : 0)) }
+      }
+      const book = join(setup.root, 'A/T')
+      const content = () => Object.fromEntries(readdirSync(book).sort().map((name) => [name, readFileSync(join(book, name), 'utf8')]))
+      return { ...setup, start, book, content }
+    }
+
+    test.each([
+      ['finds the names taken', false, 409],
+      ['runs into a full disk', true, 500]
+    ])('the first one, which made the folder, %s: the files of the second one, already confirmed, stay', async (_, fail, status) => {
+      const { start, content } = await racing()
+      const a = start(['1.mp3', '2.mp3'], 'A', { fail })
+      await a.entered
+      const b = start(['1.mp3', '2.mp3'], 'B')
+      b.go()
+      expect(await b.done).toBe(200)
+      a.go()
+      expect(await a.done).toBe(status)
+      expect(content()).toEqual({ '1.mp3': 'B', '2.mp3': 'B' })
+    })
+
+    test('an overwriting one that fails after it replaced a confirmed file does not remove that name', async () => {
+      const { start, content, book } = await racing()
+      const a = start(['1.mp3'], 'A')
+      await a.entered
+      const b = start(['1.mp3', '2.mp3'], 'B', { overwrite: true })
+      await b.entered
+      a.go()
+      expect(await a.done).toBe(200)
+      mkdirSync(join(book, '2.mp3')) // in the way of the second file of B
+      b.go()
+      expect(await b.done).toBe(500)
+      expect(readdirSync(book).sort()).toEqual(['1.mp3', '2.mp3'])
+      expect(readFileSync(join(book, '1.mp3'), 'utf8')).toBe('B')
+    })
+
+    test('an overwriting one that is confirmed keeps its files when the other one, which made the folder, fails', async () => {
+      const { start, content } = await racing()
+      const a = start(['1.mp3', '2.mp3'], 'A')
+      await a.entered
+      const b = start(['2.mp3'], 'B', { overwrite: true })
+      b.go()
+      expect(await b.done).toBe(200)
+      a.go()
+      expect(await a.done).toBe(409)
+      expect(content()).toEqual({ '2.mp3': 'B' })
+    })
+
+    test('the folder stays for the other one, which has not started to copy yet', async () => {
+      const { start, content } = await racing()
+      const a = start(['1.mp3'], 'A', { fail: true })
+      await a.entered
+      const b = start(['1.mp3'], 'B')
+      await b.entered
+      a.go()
+      expect(await a.done).toBe(500)
+      b.go()
+      expect(await b.done).toBe(200)
+      expect(content()).toEqual({ '1.mp3': 'B' })
+    })
+
+    test('both fail: the folders the first one made go with the last one', async () => {
+      const { start, root } = await racing()
+      const a = start(['1.mp3'], 'A', { fail: true })
+      await a.entered
+      const b = start(['1.mp3'], 'B', { fail: true, early: true })
+      await b.entered
+      a.go()
+      expect(await a.done).toBe(500)
+      b.go()
+      expect(await b.done).toBe(500)
+      expect(readdirSync(root)).toEqual([])
+    })
+
+    test('a mount that hangs holds up only the uploads into that folder', async () => {
+      const { start, content } = await racing()
+      const rename = fsPromises.rename
+      const reached = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const spy = spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
+        if (String(to).endsWith('/A/T/1.mp3')) {
+          reached.resolve()
+          await release.promise
+        }
+        return rename(from, to)
+      })
+      try {
+        const a = start(['1.mp3'], 'A')
+        a.go()
+        await reached.promise
+        const other = start(['1.mp3'], 'B', { title: 'Other' })
+        other.go()
+        expect(await Promise.race([other.done, Bun.sleep(1000).then(() => 'held up')])).toBe(200)
+        release.resolve()
+        expect(await a.done).toBe(200)
+        expect(content()).toEqual({ '1.mp3': 'A' })
+      } finally {
+        release.resolve()
+        spy.mockRestore()
+      }
+    })
+
+    test('the folder stays when the other one is already copying into it', async () => {
+      const { start, content } = await racing()
+      const a = start(['1.mp3'], 'A', { fail: true })
+      await a.entered
+      const b = start(['1.mp3'], 'B', { early: true })
+      await b.entered
+      a.go()
+      expect(await a.done).toBe(500)
+      b.go()
+      expect(await b.done).toBe(200)
+      expect(content()).toEqual({ '1.mp3': 'B' })
+    })
+  })
+
+  test('a name taken while the files were copied: 409, and only that file is there', async () => {
+    const { upload, root, as, fields, file } = await uploadSetup()
+    const last = file('b.mp3')
+    const files = [file('a.mp3'), { ...last, mv: async (dest: string) => (await last.mv(dest), writeFileSync(join(root, 'A/T/b.mp3'), 'not ours')) }]
+    expect(await upload.handleUpload(await as('admin'), fields({ title: 'T', author: 'A' }), files)).toMatchObject({ kind: 'json', status: 409 })
+    expect(readdirSync(join(root, 'A/T'))).toEqual(['b.mp3'])
+    expect(readFileSync(join(root, 'A/T/b.mp3'), 'utf8')).toBe('not ours')
   })
 
   test('an existing folder needs update permission: 403 "Forbidden" as text/plain', async () => {

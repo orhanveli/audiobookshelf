@@ -1,4 +1,4 @@
-import { access, lstat, mkdir, open, readdir, rm, rmdir, unlink } from 'node:fs/promises'
+import { access, lstat, mkdir, open, readdir, rmdir } from 'node:fs/promises'
 import { basename, dirname, extname, join, posix, relative } from 'node:path'
 import { logger } from './logger'
 
@@ -176,24 +176,4 @@ export async function reserveUploadFile(targetPath: string): Promise<void> {
     throw notWritableUploadError(error) ?? error
   }
   await handle.close()
-}
-
-/** Legacy `rollbackFailedUpload`: never touches directories or files that existed before this request. */
-export async function rollbackFailedUpload(outputDirectory: string, firstCreated: string | null, createdOutputDirectory: boolean, createdFiles: string[]): Promise<void> {
-  if (createdOutputDirectory) {
-    try {
-      await rm(outputDirectory, { recursive: true, force: true })
-    } catch (error) {
-      if (errorCode(error) !== 'ENOENT') logger.error('[uploadPath] Failed to remove partial upload', outputDirectory, error)
-    }
-    await removeEmptyCreatedDirectories(dirname(outputDirectory), firstCreated)
-    return
-  }
-  for (const filePath of createdFiles) {
-    try {
-      await unlink(filePath)
-    } catch (error) {
-      if (errorCode(error) !== 'ENOENT') logger.error('[uploadPath] Failed to remove partial upload file', filePath, error)
-    }
-  }
 }

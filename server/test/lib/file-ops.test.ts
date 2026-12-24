@@ -1,17 +1,16 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import * as fs from 'node:fs'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, chownSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { shouldIgnoreFile } from '../../src/lib/file-ignore'
-import { copyFileOver, copyToExisting, isWritable } from '../../src/lib/file-ops'
+import { copyFileOver, isWritable, moveFile } from '../../src/lib/file-ops'
 
 // @ts-expect-error legacy CommonJS, no types
 const legacy = (await import('../../../legacy/server/utils/fileUtils')).default as {
   isWritable(directory: string): Promise<boolean>
-  copyToExisting(src: string, dest: string): Promise<void>
 }
 // @ts-expect-error legacy CommonJS, no types
 const legacyFs = (await import('../../../legacy/server/libs/fsExtra')).default as { copy(src: string, dest: string, opts: { overwrite: boolean }): Promise<void> }
@@ -57,33 +56,6 @@ describe('isWritable', () => {
     const missing = join(dir, 'missing')
     expect(await legacy.isWritable(missing)).toBe(false)
     expect(await isWritable(missing)).toBe(false)
-  })
-})
-
-describe('copyToExisting', () => {
-  test("overwrites dest's bytes in place: same inode and mode", async () => {
-    const src = join(dir, 'src.bin')
-    const dest = join(dir, 'dest.bin')
-    writeFileSync(src, 'new bytes')
-    writeFileSync(dest, 'old bytes that were longer')
-    chmodSync(dest, 0o640)
-    const before = statSync(dest)
-    await copyToExisting(src, dest)
-    const after = statSync(dest)
-    expect(readFileSync(dest, 'utf8')).toBe('new bytes')
-    expect([after.ino, after.mode]).toEqual([before.ino, before.mode])
-  })
-
-  test('a missing src rejects with the same error as legacy and leaves dest as legacy does', async () => {
-    const run = async (impl: (s: string, d: string) => Promise<void>, name: string) => {
-      const dest = join(dir, `${name}.bin`)
-      writeFileSync(dest, 'keep?')
-      const error = (await impl(join(dir, 'nope.bin'), dest).catch((e: unknown) => e)) as NodeJS.ErrnoException
-      return { code: error.code, syscall: error.syscall, dest: readFileSync(dest, 'utf8') }
-    }
-    const legacyResult = await run(legacy.copyToExisting, 'legacy')
-    expect(legacyResult.code).toBe('ENOENT')
-    expect(await run(copyToExisting, 'ours')).toEqual(legacyResult)
   })
 })
 
@@ -196,5 +168,65 @@ describe('copyFileOver', () => {
       expect(await messageOf(copyFileOver(src(), dest()), dir)).toBe('ENOSPC')
       expect(existsSync(dest())).toBe(false)
     })
+  })
+})
+
+describe('moveFile', () => {
+  const src = () => join(dir, 'new.mp3')
+  const dest = () => join(dir, 'old.mp3')
+  beforeEach(() => {
+    writeFileSync(src(), 'new')
+    writeFileSync(dest(), 'original')
+  })
+  /** `moveFile` on a mount that refuses the rename, and the copy too when `copy` is given. */
+  async function refused(copy?: string) {
+    const fail = (name: 'rename' | 'copyFile', code: string) => spyOn(fsPromises, name).mockRejectedValue(Object.assign(new Error(code), { code }))
+    const spies = [fail('rename', 'EPERM'), ...(copy ? [fail('copyFile', copy)] : [])]
+    try {
+      return await moveFile(src(), dest()).then(() => 'moved', (error: NodeJS.ErrnoException) => error.code)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  }
+
+  test('a missing source leaves dest as it is', async () => {
+    rmSync(src())
+    expect(await moveFile(src(), dest()).catch((error: NodeJS.ErrnoException) => error.code)).toBe('ENOENT')
+    expect(readFileSync(dest(), 'utf8')).toBe('original')
+  })
+
+  test('a refused rename never touches a dest with content; the source stays', async () => {
+    expect(await refused()).toBe('EPERM')
+    expect([readFileSync(dest(), 'utf8'), readFileSync(src(), 'utf8')]).toEqual(['original', 'new'])
+  })
+
+  test.each([undefined, 'EPERM'])('a refused rename copies into an empty dest (a reserved name), copyFile failing with %p', async (copy) => {
+    writeFileSync(dest(), '')
+    expect(await refused(copy)).toBe('moved')
+    expect([readFileSync(dest(), 'utf8'), existsSync(src())]).toEqual(['new', false])
+  })
+
+  test('a mount that removes dest and then fails the rename: the new bytes are copied', async () => {
+    const rename = spyOn(fsPromises, 'rename').mockImplementation(async (_, to) => {
+      rmSync(to as string)
+      throw Object.assign(new Error('EIO'), { code: 'EIO' })
+    })
+    try {
+      await moveFile(src(), dest())
+    } finally {
+      rename.mockRestore()
+    }
+    expect([readFileSync(dest(), 'utf8'), existsSync(src())]).toEqual(['new', false])
+  })
+
+  test.each(['original', ''])('dest with the content %p keeps its mode, and its owner when the server may give files away', async (content) => {
+    writeFileSync(dest(), content)
+    chmodSync(dest(), 0o640)
+    const root = process.getuid!() === 0
+    if (root) chownSync(dest(), 1000, 1000)
+    await moveFile(src(), dest())
+    expect(readFileSync(dest(), 'utf8')).toBe('new')
+    expect(statSync(dest()).mode & 0o777).toBe(0o640)
+    if (root) expect([statSync(dest()).uid, statSync(dest()).gid]).toEqual([1000, 1000])
   })
 })
