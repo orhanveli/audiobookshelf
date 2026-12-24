@@ -81,7 +81,7 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 - Removing the oldest episode recomputes the item's size, replaces a stale file entry, and treats an unreadable date as none. Cost if wrong: one condition each.
 - OPML import: a failed feed's task shows only the host of its address, and the feed's explicit flag is stored. Cost if wrong: a less precise message, one value.
 - An episode downloads into a dot file beside its target and gets its name and rows while no scan is at the podcast. Nothing is held during the download itself. Cost if wrong: one rename.
-- A new download at the path of an episode whose file is gone takes over that episode, with its id and everyone's progress. Cost if wrong: one condition.
+- A new download at the path of an episode whose file is gone keeps that episode's id and everyone's progress only when it is the same episode, by guid or else by address. Any other old episode there is removed. Cost if wrong: one condition.
 - A queued download of a deleted podcast fails before it creates the folder. Cost if wrong: one lookup.
 
 ## Media tools (MT)
@@ -116,7 +116,7 @@ Two rules stand behind most of them: legacy wins over a brief, and a legacy bug 
 - A restored backup folder that cannot be used here is not taken over: restoring on a new machine is the main use, and the next start must work. Cost if wrong: one setting.
 - Only foreign key violations the backup did not already have refuse a restore. A damaged live database gets its own message with the steps to recover; the server does not swap the file itself. Cost if wrong: a file swap is added.
 - A restore empties the image cache only: the item cache can hold the only originals of an encoded book. The admin's own purge still removes everything. Cost if wrong: disk space.
-- A running quick match refuses a restore too. The match of a single author does not count. Cost if wrong: one more counter.
+- A running quick match refuses a restore too. The match of an author counts too. Cost if wrong: the admin waits.
 
 ## Upstream issues and security
 
