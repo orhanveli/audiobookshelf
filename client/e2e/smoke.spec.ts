@@ -18,15 +18,16 @@ const env = (name: string) =>
   (() => {
     throw new Error(`${name} is unset: run through playwright.config.ts (global-setup.ts)`)
   })()
-const legacyOrigin = env('E2E_LEGACY_ORIGIN')
+const apiOrigin = env('E2E_API_ORIGIN')
 const clientOrigin = env('E2E_CLIENT_ORIGIN')
 const basePath = env('E2E_BASE_PATH')
+const stubOrigin = env('E2E_STUB_ORIGIN')
 /** The app's URL for a path below the base path. */
 const app = (path: string) => `${clientOrigin}${basePath}${path}`
-const open = (page: Page, actor: Actor, path: string) => openAs(page, clientOrigin, legacyOrigin, basePath, actor, path)
+const open = (page: Page, actor: Actor, path: string) => openAs(page, clientOrigin, apiOrigin, basePath, actor, path)
 
 async function login(actor: Exclude<Actor, 'anon'>): Promise<string> {
-  const res = await fetch(`${legacyOrigin}${basePath}/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-return-tokens': 'true' }, body: JSON.stringify(FIXTURE_USERS[actor]) })
+  const res = await fetch(`${apiOrigin}${basePath}/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-return-tokens': 'true' }, body: JSON.stringify(FIXTURE_USERS[actor]) })
   expect(res.ok).toBe(true)
   const { user } = (await res.json()) as { user: { accessToken: string } }
   return user.accessToken
@@ -84,7 +85,7 @@ test('play with progress sync, add a bookmark, close the player', async ({ page 
   const syncBody = (await sync).postDataJSON() as { timeListened: number }
   expect(syncBody.timeListened).toBeGreaterThanOrEqual(20)
   const token = await login('user')
-  const progress = (await (await fetch(`${legacyOrigin}${basePath}/api/me/progress/${BOOK_1}`, { headers: { authorization: `Bearer ${token}` } })).json()) as { currentTime: number }
+  const progress = (await (await fetch(`${apiOrigin}${basePath}/api/me/progress/${BOOK_1}`, { headers: { authorization: `Bearer ${token}` } })).json()) as { currentTime: number }
   expect(progress.currentTime).toBeGreaterThan(0)
   // Paused, so the short track does not end (and the player move on) before the bookmark and the close.
   await player.getByRole('button', { name: 'Pause' }).click()
@@ -123,6 +124,45 @@ test('OIDC callback: ?accessToken= logs in and leaves the address bar', async ({
   await expect(page.getByText('Recently Added').first()).toBeVisible()
 })
 
+test('OIDC login: the whole way through the provider and back, then the provider logout', async ({ page }) => {
+  const issuer = `${stubOrigin}/users-auth`
+  const saved = await fetch(`${apiOrigin}${basePath}/api/auth-settings`, {
+    method: 'PATCH',
+    headers: { authorization: `Bearer ${await login('root')}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      authActiveAuthMethods: ['local', 'openid'],
+      authOpenIDIssuerURL: issuer,
+      authOpenIDAuthorizationURL: `${issuer}/authorize`,
+      authOpenIDTokenURL: `${issuer}/token`,
+      authOpenIDUserInfoURL: `${issuer}/userinfo`,
+      authOpenIDJwksURL: `${issuer}/jwks`,
+      authOpenIDLogoutURL: `${issuer}/logout`,
+      authOpenIDClientID: 'contract-client',
+      authOpenIDClientSecret: 'contract-secret',
+      authOpenIDSubfolderForRedirectURLs: basePath,
+      authOpenIDAutoRegister: true
+    })
+  })
+  expect(saved.ok).toBe(true)
+
+  // Every hop of the redirects, in order.
+  const hops: string[] = []
+  page.on('request', (r) => r.isNavigationRequest() && hops.push(r.url().split('?')[0]))
+  await page.goto(app('/login'))
+  await page.getByRole('link', { name: 'Login with OpenId' }).click()
+  await expect(page.getByText('Recently Added').first()).toBeVisible()
+  expect(hops).toEqual([app('/login'), app('/auth/openid'), `${issuer}/authorize`, app('/auth/openid/callback'), app('/login')])
+  expect(page.url()).not.toContain('accessToken')
+
+  // The provider's user, registered by this login.
+  await page.goto(app('/account'))
+  await expect(page.getByLabel('Username')).toHaveValue('oidcuser')
+  await page.getByRole('button', { name: 'logout Logout', exact: true }).click()
+  await page.waitForURL((u) => u.href.startsWith(`${issuer}/logout?`))
+  await page.goto(app('/account'))
+  await page.waitForURL((u) => u.pathname.endsWith('/login'))
+})
+
 test('language: switching to de changes the labels without a reload and survives one', async ({ page }) => {
   await open(page, 'user', '/account')
   await expect(page.getByText('Language', { exact: true })).toBeVisible()
@@ -137,7 +177,7 @@ test('language: switching to de changes the labels without a reload and survives
 
 test('upload: a fixture mp3 becomes a new item after the scan', async ({ page }) => {
   const headers = { authorization: `Bearer ${await login('root')}` }
-  const itemTotal = async () => ((await (await fetch(`${legacyOrigin}${basePath}/api/libraries/${BOOK_LIBRARY}/items?limit=1`, { headers })).json()) as { total: number }).total
+  const itemTotal = async () => ((await (await fetch(`${apiOrigin}${basePath}/api/libraries/${BOOK_LIBRARY}/items?limit=1`, { headers })).json()) as { total: number }).total
   const before = await itemTotal()
 
   await open(page, 'root', '/upload')
@@ -150,9 +190,10 @@ test('upload: a fixture mp3 becomes a new item after the scan', async ({ page })
 
   // Legacy's file watcher does not see the new folder under the macOS temp dir, so the scan is started here as an admin
   // would. It answers before it scans, so the item total is polled; the card's title comes from the mp3's tags.
-  const scan = await fetch(`${legacyOrigin}${basePath}/api/libraries/${BOOK_LIBRARY}/scan`, { method: 'POST', headers })
+  const scan = await fetch(`${apiOrigin}${basePath}/api/libraries/${BOOK_LIBRARY}/scan`, { method: 'POST', headers })
   expect(scan.ok).toBe(true)
-  await expect.poll(itemTotal).toBe(before + 1)
+  // The scan runs ffprobe, whose first launch on a machine can take seconds.
+  await expect.poll(itemTotal, { timeout: 30_000 }).toBe(before + 1)
   await page.goto(app(`/library/${BOOK_LIBRARY}/bookshelf`))
   await expect(page.locator('[id^="book-card-"]')).toHaveCount(before + 1)
 })
@@ -178,6 +219,41 @@ test('edit metadata, then match from a provider result', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page.getByRole('heading', { name: 'Book Solo Matched' }).first()).toBeVisible()
 })
+
+// The Bun server gets the providers' recorded answers from e2e/no-network.ts; legacy's axios would need its own stand-in.
+for (const { provider, label, isbn } of [
+  { provider: 'storytel.tr', label: 'Storytel (TR)', isbn: '9786052231289' },
+  { provider: 'dr', label: 'D&R (dr.com.tr)', isbn: '9789753638029' },
+  { provider: 'kitapyurdu', label: 'Kitapyurdu', isbn: '9786257751520' }
+]) {
+  test(`match from ${label}: search, pick the first result, save`, async ({ page }) => {
+    test.skip(process.env.E2E_SERVER === 'legacy', 'the provider answers are only stubbed in the Bun server')
+    await open(page, 'root', `/item/${BOOK_SOLO}`)
+    await page.locator('#item-page-wrapper button.icon-btn[aria-label="Edit"]').click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('tab', { name: 'Match' }).click()
+    await dialog.getByRole('button', { name: /^Provider/ }).click()
+    await page.getByRole('menuitem', { name: label, exact: true }).click()
+    // What the recordings were made with.
+    await dialog.locator('#match-wrapper').getByLabel('Search Title').fill('Kürk Mantolu Madonna')
+    await dialog.locator('#match-wrapper').getByLabel('Author', { exact: true }).fill('Sabahattin Ali')
+    const searched = page.waitForResponse((r) => r.url().includes('/api/search/books?') && new URL(r.url()).searchParams.get('provider') === provider)
+    await dialog.getByRole('button', { name: 'Search', exact: true }).click()
+    expect((await searched).ok()).toBe(true)
+    // In the tab: the dialog's own title is the item's, which is the same after the first match.
+    await dialog.locator('#match-wrapper').getByRole('heading', { name: 'Kürk Mantolu Madonna' }).first().click()
+
+    // The cover is a download from the provider's own host.
+    await dialog.locator('form').filter({ hasText: 'Cover' }).getByRole('checkbox').first().click()
+    const matched = page.waitForResponse((r) => r.url().endsWith(`/api/items/${BOOK_SOLO}/media`) && r.request().method() === 'PATCH')
+    await dialog.getByRole('button', { name: 'Submit', exact: true }).click()
+    expect((await matched).ok()).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('heading', { name: 'Kürk Mantolu Madonna' }).first()).toBeVisible()
+    const item = (await (await fetch(`${apiOrigin}${basePath}/api/items/${BOOK_SOLO}?expanded=1`, { headers: { authorization: `Bearer ${await login('root')}` } })).json()) as { media: { metadata: { title: string; authorName: string; isbn: string } } }
+    expect(item.media.metadata).toMatchObject({ title: 'Kürk Mantolu Madonna', authorName: 'Sabahattin Ali', isbn })
+  })
+}
 
 test('podcast: add from a feed, then queue an episode download from its feed', async ({ page }) => {
   const feedUrl = 'https://podcast.example/smoke.xml'
@@ -227,4 +303,44 @@ test('e-reader: turning a page saves an epubcfi location', async ({ page }) => {
   await page.locator('#reader iframe').first().waitFor()
   await page.keyboard.press('ArrowRight')
   expect(((await saved).postDataJSON() as { ebookLocation: string }).ebookLocation).toMatch(/^epubcfi\(/)
+})
+
+// Last: a restore replaces the database under every other flow.
+test('backup: create, change an item, restore brings the item back', async ({ page }) => {
+  const title = async () => {
+    const res = await fetch(`${apiOrigin}${basePath}/api/items/${BOOK_1}`, { headers: { authorization: `Bearer ${await login('root')}` } })
+    return ((await res.json()) as { media: { metadata: { title: string } } }).media.metadata.title
+  }
+  expect(await title()).toBe('Book 1')
+  await open(page, 'root', '/config/backups')
+  await page.getByRole('button', { name: 'Create Backup' }).click()
+  const row = page.locator('#backups tr').filter({ has: page.getByRole('button', { name: 'Restore', exact: true }) })
+  await expect(row).toHaveCount(1)
+
+  const changed = await fetch(`${apiOrigin}${basePath}/api/items/${BOOK_1}/media`, {
+    method: 'PATCH',
+    headers: { authorization: `Bearer ${await login('root')}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ metadata: { title: 'After the backup' } })
+  })
+  expect(changed.ok).toBe(true)
+  expect(await title()).toBe('After the backup')
+
+  // The server refuses a restore while a task runs, such as the file watcher's batch for the upload flow's file (10 s).
+  const runningTasks = async () => {
+    const res = await fetch(`${apiOrigin}${basePath}/api/tasks`, { headers: { authorization: `Bearer ${await login('root')}` } })
+    return ((await res.json()) as { tasks: { title: string; isFinished: boolean }[] }).tasks.filter((t) => !t.isFinished).map((t) => t.title)
+  }
+  await expect.poll(runningTasks, { timeout: 30_000, intervals: [1000] }).toEqual([])
+  await row.getByRole('button', { name: 'Restore', exact: true }).click()
+  const applied = page.waitForResponse((r) => /\/api\/backups\/[^/]+\/apply$/.test(r.url()))
+  const left = page.waitForEvent('framenavigated')
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore', exact: true }).click()
+  expect((await applied).ok()).toBe(true)
+  // As in legacy, `backup_applied` (every client reloads) races with this tab's own way to `?backup=1`.
+  await left
+  await expect(page).toHaveURL((u) => u.pathname.endsWith('/config/backups') && ['', '?backup=1'].includes(u.search))
+  await expect(row).toHaveCount(1)
+  expect(await title()).toBe('Book 1')
+  await page.goto(app(`/item/${BOOK_1}`))
+  await expect(page.getByRole('heading', { name: 'Book 1' }).first()).toBeVisible()
 })
