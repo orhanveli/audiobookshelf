@@ -7,6 +7,8 @@ const db = new Database(path.resolve(import.meta.dir, '../fixtures/data/config/a
 const solo = db.query<{ id: string }, []>("SELECT li.id FROM libraryItems li JOIN books b ON b.id = li.mediaId WHERE b.title = 'Book Solo'").get()!.id
 db.close()
 
+const written = { 'last-modified': '.+' } // each server's own ffmpeg writes the file, maybe a second apart
+
 export const cases: ContractCase[] = [
   {
     // No supportedMimeTypes and no forceDirectPlay: legacy starts an HLS transcode (playMethod 1, one m3u8 track).
@@ -24,8 +26,8 @@ export const cases: ContractCase[] = [
   { name: 'play: public track of a transcode session redirects to hls', method: 'GET', path: '/public/session/{{var:sid}}/track/1', as: 'anon', mutates: true, pairGroup: 'play-transcode', headerMasks: { location: '[0-9a-f-]{36}' /* session id */ }, bodyMasks: ['[0-9a-f-]{36}' /* the same id in the body */] },
 
   // `/hls/:stream/:file` on the live stream the transcode above opened (A4.4).
-  { name: 'hls: live stream playlist', method: 'GET', path: '/hls/{{var:sid}}/output.m3u8', as: 'anon', mutates: true, pairGroup: 'play-transcode' },
-  { name: 'hls: live stream segment', method: 'GET', path: '/hls/{{var:sid}}/output-0.ts', as: 'anon', mutates: true, pairGroup: 'play-transcode' },
+  { name: 'hls: live stream playlist', method: 'GET', path: '/hls/{{var:sid}}/output.m3u8', as: 'anon', mutates: true, pairGroup: 'play-transcode', headerMasks: written },
+  { name: 'hls: live stream segment', method: 'GET', path: '/hls/{{var:sid}}/output-0.ts', as: 'anon', mutates: true, pairGroup: 'play-transcode', headerMasks: written },
   // A segment far past what ffmpeg has written: 404, and legacy emits `stream_reset` (not visible to the harness) when the
   // stream decides to restart at that segment's time.
   { name: 'hls: live stream missing segment (404)', method: 'GET', path: '/hls/{{var:sid}}/output-999.ts', as: 'anon', mutates: true, pairGroup: 'play-transcode' },
