@@ -48,14 +48,14 @@ function openLive(dirs: Pick<ServerDirs, 'configDir'>) {
   return db
 }
 
-/** A hash of all rows per table, without the time of a user's last request. */
+/** A hash of all rows per table, without `updatedAt` (saving the same values again is no effect) and the time of a user's last request. */
 function fingerprint(server: ServerHandle): Map<string, unknown> {
   const db = openLive(server)
   try {
     const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()
     return new Map(tables.map(({ name }) => {
       const rows = db.query<Record<string, unknown>, []>(`SELECT * FROM "${name}"`).all()
-      return [name, Bun.hash(JSON.stringify(name === 'users' ? rows.map((r) => ({ ...r, lastSeen: 0, updatedAt: 0 })) : rows))]
+      return [name, Bun.hash(JSON.stringify(rows.map((r) => ({ ...r, updatedAt: 0, lastSeen: 0 }))))]
     }))
   } finally {
     db.close()
