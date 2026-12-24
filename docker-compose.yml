@@ -16,7 +16,7 @@ services:
       - config:/config
       - metadata:/metadata
     # environment:
-    #   TZ: Europe/Istanbul # your time zone, for the schedules
+    #   TZ: Etc/UTC # your time zone, for the schedules
     restart: unless-stopped
     healthcheck:
       # Keep the long timeout: while a large backup is restored, the server gives no answer for some seconds.

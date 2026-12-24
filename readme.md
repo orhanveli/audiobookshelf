@@ -79,7 +79,7 @@ bun run --cwd client typecheck
 bun run --cwd client test
 ```
 
-The server tests in `server/` and the comparison with 2.38.0 in `contract/` also need the old server. Build it once with Node.js 24, then run the tests. Two scanner tests fail with FFmpeg 9.1; if your system has that version, set `FFMPEG_PATH` and `FFPROBE_PATH` to an older one:
+The server tests in `server/` and the comparison with 2.38.0 in `contract/` also need the old server. Build it once with Node.js 24, then run the tests:
 
 ```sh
 (cd legacy && npm ci && npm run build:server)
@@ -95,7 +95,7 @@ The code is in four folders:
 
 ## Security
 
-See [SECURITY.md](SECURITY.md) to report a security problem.
+[SECURITY.md](SECURITY.md) describes how to report a security problem and what the server protects against. If GitHub shows no Report a vulnerability button for this repository, the private channel is turned off. Don't publish the details of a problem in that case.
 
 ## Credits and license
 

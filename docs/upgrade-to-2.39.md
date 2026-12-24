@@ -22,7 +22,7 @@ Check your schedules for backups, library scans, and podcast downloads. Simple o
 - Steps inside a range count from the start of the range. Hours `1-23/2` ran at 2, 4, 6, and so on; they now run at 1, 3, 5, and so on.
 - `*/2` in the day-of-month field ran on even days and now runs on odd days. Steps in the month field also count from 1, so `*/3` means January, April, July, and October.
 - In a list, each step applies only to its own part. Minutes `*/15,5` ran every minute; they now run at 0, 5, 15, 30, and 45.
-- Weekday ranges can end on Sunday: `fri-sun` means Friday to Sunday.
+- Weekday ranges that end on Sunday now mean the days they name. `fri-sun` ran from Sunday to Friday and now runs from Friday to Sunday. `mon-sun` ran only on Sunday and Monday and now runs every day.
 
 The server skips a stored library scan schedule that isn't valid and writes a line in the log. It refuses a new one when you save it.
 
@@ -73,7 +73,25 @@ Then list the folders and volumes your container uses. The left side is the fold
 docker inspect -f '{{range .Mounts}}{{if .Name}}{{.Name}}{{else}}{{.Source}}{{end}}{{println " ->" .Destination}}{{end}}' audiobookshelf
 ```
 
-The list must contain `/config` and `/metadata`. If one is missing, stop here: that data lives inside the container, and the commands in this guide don't copy it.
+List your own environment variables too. If the command prints nothing, you have none. The values can be secret, so don't share the output:
+
+```sh
+docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' audiobookshelf | grep -vE '^$|^(PATH|NODE_VERSION|YARN_VERSION|NUSQLITE3_DIR|NUSQLITE3_PATH)=|^(PORT=80|NODE_ENV=production|SOURCE=docker|CONFIG_PATH=/config|METADATA_PATH=/metadata)$'
+```
+
+The last command shows the other settings:
+
+```sh
+docker inspect -f 'user: {{.Config.User}}, network: {{.HostConfig.NetworkMode}}, restart: {{.HostConfig.RestartPolicy.Name}}' audiobookshelf
+```
+
+If you use `docker run` in step 2 or 3, give the new container the same settings:
+
+- Each environment variable as `-e NAME=value`. Without your `TZ`, all schedules run in another time zone.
+- The user, if there is one, as `--user VALUE`. Without it, the new server creates files that the old one can't change after you go back.
+- The network, if it isn't `default` or `bridge`, as `--network VALUE`.
+
+The list of folders must contain `/config` and `/metadata`. If one is missing, stop here: that data lives inside the container, and the commands in this guide don't copy it.
 
 Open the web app and look up the version at the bottom of the side bar. If it's older than 2.38.0, first move to `ghcr.io/orhanveli/audiobookshelf:2.38.0`, sign in once, and continue from there. If it's newer than 2.38.0, don't switch, because nobody has tested that database with this version.
 
@@ -82,44 +100,50 @@ Open the web app and look up the version at the bottom of the side bar. If it's 
 You can build the image yourself. This gives it the same name, so the other commands stay the same:
 
 ```sh
-git clone --branch feat/modernize-stack https://github.com/orhanveli/audiobookshelf.git audiobookshelf-source
+git clone --branch feat/modernize-stack https://github.com/orhanveli/audiobookshelf.git audiobookshelf-source &&
 docker build -t ghcr.io/orhanveli/audiobookshelf:2.39.0 audiobookshelf-source
 ```
 
-With an image you built yourself, skip each `docker pull` and `docker compose pull`.
+Docker uses your own build as long as it has this name. After 2.39.0 is published, get the published one with `docker pull ghcr.io/orhanveli/audiobookshelf:2.39.0`.
 
 ## 1. Make a backup
 
-Stop the server, so that the database doesn't change during the copy:
+The backup needs free space in your home folder, at most as much as `/config` and `/metadata` use now. This block stops the server, so that the database doesn't change during the copy, and saves both folders to one file in the folder `abs-backup` in your home folder:
 
 ```sh
-docker stop audiobookshelf
+mkdir -p "$HOME/abs-backup" &&
+docker stop audiobookshelf &&
+docker run --rm --volumes-from audiobookshelf:ro -v "$HOME/abs-backup:/backup" alpine sh -c '
+  f=/backup/audiobookshelf-$(date +%Y%m%d-%H%M%S).tar.gz &&
+  tar czf "$f.part" -C / config metadata &&
+  gzip -t "$f.part" &&
+  tar tzf "$f.part" | grep -qx config/absdatabase.sqlite &&
+  mv "$f.part" "$f" &&
+  echo "The backup is complete: ${f##*/}"'
 ```
 
-Save `/config` and `/metadata` to one file in a new folder, `abs-backup`:
-
-```sh
-mkdir -p abs-backup
-docker run --rm --volumes-from audiobookshelf:ro -v "$PWD/abs-backup:/backup" alpine tar czf /backup/before-2.39.tar.gz -C / config metadata
-```
-
-Check the file. The command must print `config/absdatabase.sqlite`:
-
-```sh
-tar tzf abs-backup/before-2.39.tar.gz | grep 'absdatabase.sqlite$'
-```
+The last line must say `The backup is complete` and name the file. Its name contains the date and time (UTC), so a new backup never replaces an older one. If that line is missing, you don't have a backup: a file that ends in `.part` isn't complete. Read the error, for example "No space left on device", and run the block again.
 
 This file doesn't contain your audiobooks and podcasts. Your usual backup of those files must exist too.
 
+The server is stopped now. Continue with step 2, or start it again with `docker start audiobookshelf`.
+
 ## 2. Try the new version on a copy
 
-Make the copy while the old server is still stopped:
+Make the copy. This block stops the server if it runs, and refuses to write over an earlier copy:
 
 ```sh
-docker volume create abs-test-config
-docker volume create abs-test-metadata
-docker run --rm --volumes-from audiobookshelf:ro -v abs-test-config:/copy/config -v abs-test-metadata:/copy/metadata alpine sh -c 'cp -a /config/. /copy/config/ && cp -a /metadata/. /copy/metadata/'
+docker stop audiobookshelf &&
+docker volume create abs-test-config &&
+docker volume create abs-test-metadata &&
+docker run --rm --volumes-from audiobookshelf:ro -v abs-test-config:/copy/config -v abs-test-metadata:/copy/metadata alpine sh -c '
+  if [ -n "$(ls -A /copy/config)$(ls -A /copy/metadata)" ]; then echo "There is an earlier copy. Remove it first."; exit 1; fi
+  cp -a /config/. /copy/config/ &&
+  cp -a /metadata/. /copy/metadata/ &&
+  echo "The copy is complete."'
 ```
+
+If the last line isn't `The copy is complete.`, remove the copy with the commands [at the end of this step](#remove-the-copy), and run the block again.
 
 Start your old server again. You can keep using it during the test:
 
@@ -127,21 +151,18 @@ Start your old server again. You can keep using it during the test:
 docker start audiobookshelf
 ```
 
-Now start the new version next to it, on port 13379. Replace `/path/to/audiobooks` and `/path/to/podcasts` with your own folders. The folder after the first colon must be the same as in your list from [Before you start](#before-you-start), or the server can't find your books. Keep `:ro` at the end: it makes the folder read-only, so the test can't change your files.
+Now start the new version next to it, on port 13379. Replace `/path/to/audiobooks` and `/path/to/podcasts` with your own folders. The folder after the first colon must be the same as in your list from [Before you start](#before-you-start), or the server can't find your books. Keep `:ro` at the end: it makes the folder read-only, so the test can't change your files. Add your own settings from that list too, such as `-e TZ=...`.
 
 ```sh
-mkdir -p abs-test-media
-docker pull ghcr.io/orhanveli/audiobookshelf:2.39.0
+mkdir -p "$HOME/abs-test-media" &&
 docker run -d --name abs-test -p 13379:80 \
   -v abs-test-config:/config \
   -v abs-test-metadata:/metadata \
   -v /path/to/audiobooks:/audiobooks:ro \
   -v /path/to/podcasts:/podcasts:ro \
-  -v "$PWD/abs-test-media:/test-media" \
+  -v "$HOME/abs-test-media:/test-media" \
   ghcr.io/orhanveli/audiobookshelf:2.39.0
 ```
-
-If your old container has environment variables, such as `TZ`, add each one with `-e NAME=value`.
 
 After a few seconds, look at the log. It must say `Init v2.39.0` and `Listening on`:
 
@@ -158,7 +179,11 @@ The copy is a full server with your settings:
 - If your backups are in a folder outside `/metadata`, don't add that folder to the copy. Two servers must not share one backup folder, because each one removes unfinished backup files there when it starts.
 - Uploads, podcast downloads, and encodes can't write to your read-only folders. For these tests, add a library in the copy that uses `/test-media`.
 
-Work through the [test list](#test-list). Then remove the copy. These commands delete only the test container and its two volumes:
+Work through the [test list](#test-list).
+
+### Remove the copy
+
+These commands delete only the test container and its two volumes. Your own data stays as it is:
 
 ```sh
 docker stop abs-test
@@ -168,7 +193,7 @@ docker volume rm abs-test-config abs-test-metadata
 
 ## 3. Switch
 
-If you used your old server after step 1, repeat step 1 with a new file name, such as `before-switch.tar.gz`. Wait until no scan, download, or encode runs.
+Wait until no scan, download, or encode runs. If you used your old server after step 1, run step 1 again, so that your newest backup has everything.
 
 Never run the old and the new server on the same folders at the same time.
 
@@ -183,25 +208,36 @@ Change only the `image` line in your `docker-compose.yml`:
 Then run these commands in the folder of that file:
 
 ```sh
-docker compose pull
 docker compose up -d
 ```
 
-If you don't have a compose file, you can start from the [example](../docker-compose.yml). It creates new, empty volumes for `/config` and `/metadata`; to keep your data, put your own folders there.
+If you don't have a compose file, you can start from the [example](../docker-compose.yml). First run the first block of [With `docker run`](#with-docker-run), so that the old container is out of the way. The example creates new, empty volumes for `/config` and `/metadata`; to keep your data, put your own folders there. If your list from [Before you start](#before-you-start) shows volume names instead of folders, name them at the end of the file. Without these lines, Compose creates new, empty volumes:
+
+```yaml
+volumes:
+  config:
+    external: true
+    name: your-config-volume
+  metadata:
+    external: true
+    name: your-metadata-volume
+```
 
 ### With `docker run`
 
-Stop the old container and keep it under another name:
+Stop the old container and keep it under another name. The last line makes sure that Docker never starts it again by itself, because two servers on the same database can damage it:
 
 ```sh
-docker stop audiobookshelf
-docker rename audiobookshelf audiobookshelf-2.38
+docker stop audiobookshelf &&
+docker rename audiobookshelf audiobookshelf-2.38 &&
+docker update --restart=no audiobookshelf-2.38
 ```
 
-Start the new one with your own folders, port, and environment variables. The folders are the ones in your list from [Before you start](#before-you-start):
+If you run this block a second time, Docker stops the new container and then reports that the name is in use. Start the container again with `docker start audiobookshelf`.
+
+Start the new one with your own folders, port, and settings from [Before you start](#before-you-start). If your list shows a volume name instead of a folder, write that name in front of the colon:
 
 ```sh
-docker pull ghcr.io/orhanveli/audiobookshelf:2.39.0
 docker run -d --name audiobookshelf --restart unless-stopped -p 13378:80 \
   -v /path/to/config:/config \
   -v /path/to/metadata:/metadata \
@@ -212,7 +248,11 @@ docker run -d --name audiobookshelf --restart unless-stopped -p 13378:80 \
 
 ### After the switch
 
-Open the web app and reload the page once, because your browser might still show the old app. Then check three places:
+Open the web app and reload the page once, because your browser might still show the old app.
+
+If the page asks you to create the first user, the server found an empty `/config` folder. Don't create a user. Your data is still in the old place: stop the new container, compare the folders with your list, and start it again with the right ones.
+
+Then check three places:
 
 1. The side bar shows v2.39.0.
 2. Your libraries and your listening progress are there.
@@ -222,7 +262,7 @@ Open the web app and reload the page once, because your browser might still show
 
 Your database works with both versions. We switched a test database from 2.39.0 to 2.38.0 and back, also after a forced stop, and no entry was lost. What you did on 2.39.0, such as listening progress and new books, stays. A backup made on 2.39.0 also restores on 2.38.0.
 
-Your schedules run at their old times again. If you encoded or embedded files, don't restore a backup on 2.38.0 before you save the originals: a restore there empties `/metadata/cache`, where they are kept.
+Your schedules run at their old times again. If you encoded or embedded files, don't restore a backup on 2.38.0 before you save the originals, as described in [An encode failed because the disk was full](#an-encode-failed-because-the-disk-was-full). A restore there empties `/metadata/cache`, where they are kept.
 
 ### With Docker Compose
 
@@ -238,26 +278,48 @@ docker compose up -d
 
 ### With `docker run`
 
-Remove the new container and start the old one again. Your data isn't in the container, so removing it deletes nothing:
+Remove the new container and start the old one again. Your data isn't in the container, so removing it deletes nothing. The first line stops the block if there is no old container to go back to:
 
 ```sh
-docker stop audiobookshelf
-docker rm audiobookshelf
-docker rename audiobookshelf-2.38 audiobookshelf
+docker container inspect -f 'Found {{.Name}}' audiobookshelf-2.38 &&
+docker stop audiobookshelf &&
+docker rm audiobookshelf &&
+docker rename audiobookshelf-2.38 audiobookshelf &&
+docker update --restart=unless-stopped audiobookshelf &&
 docker start audiobookshelf
 ```
 
-If you deleted the old container, use the `docker run` command from step 3 with `2.38.0` at the end.
+If you deleted the old container, remove the new one with `docker stop audiobookshelf` and `docker rm audiobookshelf`. Then use the `docker run` command from step 3 with `2.38.0` at the end.
 
-### Put the backup file back
+### Put a backup file back
 
-You need this only if the data itself is damaged. **Everything since that backup is lost**, including listening progress. The commands move the current database to the folder `/config/replaced` and then unpack the file from step 1:
+You need this only if the data itself is damaged. **Everything since that backup is lost**, including listening progress. List your backups, and choose the newest one from before the damage:
 
 ```sh
-docker stop audiobookshelf
-docker run --rm --volumes-from audiobookshelf -v "$PWD/abs-backup:/backup:ro" alpine sh -c 'mkdir -p /config/replaced && mv /config/absdatabase.sqlite* /config/replaced/ && tar xzf /backup/before-2.39.tar.gz -C /'
+ls -lh "$HOME/abs-backup"
+```
+
+Put its name in the third line of this block, after `FILE=`:
+
+```sh
+docker stop audiobookshelf &&
+docker run --rm --volumes-from audiobookshelf --mount "type=bind,source=$HOME/abs-backup,target=/backup,readonly" \
+  -e FILE=audiobookshelf-DATE-TIME.tar.gz \
+  alpine sh -c '
+  f="/backup/$FILE" && gzip -t "$f" &&
+  d=/config/replaced-$(date +%Y%m%d-%H%M%S) && mkdir "$d" &&
+  tar xzf "$f" -C "$d" --exclude "config/replaced-*" config &&
+  [ -s "$d/config/absdatabase.sqlite" ] &&
+  tar xzf "$f" -C / --exclude config --exclude metadata/cache &&
+  for x in /config/absdatabase.sqlite*; do [ ! -e "$x" ] || mv "$x" "$d/" || exit 1; done &&
+  mv "$d"/config/absdatabase.sqlite* /config/ &&
+  echo "Restored $FILE. The replaced database is in $d"' &&
 docker start audiobookshelf
 ```
+
+The block checks the whole backup before it changes the database. The database it replaces isn't deleted: it moves to a new folder in `/config`, and the last lines name that folder. Each run makes its own folder, so you can run the block again. The files in `/metadata/cache` stay as they are.
+
+If the line `Restored` is missing, the server stays stopped and your current database is still in its place. Read the error, correct it, and run the block again, or start the server with `docker start audiobookshelf`.
 
 ## Troubleshooting
 
@@ -269,7 +331,7 @@ Read the last lines of the log:
 docker logs --tail 20 audiobookshelf
 ```
 
-If the log says that the database is older than the minimum supported 2.35.0, start 2.38.0 once with the same folders, then try again.
+If the log says that the database is older than the minimum supported 2.35.0, stop the new container and start 2.38.0 once with the same folders, then try again.
 
 ### An encode failed because the disk was full
 
@@ -277,23 +339,41 @@ When you encode a book to M4B, the server first moves the original files to `/me
 
 Until the book is complete again, don't click Purge Items Cache or Purge All Cache in the settings: both delete these originals.
 
-1. Free some space on the disk.
+1. Free enough space on the disk for the whole book.
 2. Open the book in the web app. The last part of the address, after `/item/`, is the item ID.
-3. List the saved files. Replace `ITEM_ID` with the ID:
+3. List the saved files with their dates. Replace `ITEM_ID` with the ID:
 
    ```sh
    docker exec audiobookshelf ls -l /metadata/cache/items/ITEM_ID
    ```
 
-4. Copy them to the book's folder. Replace the ID, the file type, and the folder; `-n` keeps files that are already there:
+   An earlier encode or embed of the same book also leaves files here. If you see names with a number, such as `01 (2).mp3`, or if the book has folders such as `CD1` and `CD2`, skip step 4 and use the block for [one file](#copy-one-file) instead.
+
+4. Copy the files to the book's folder. Replace the ID, the folder, and the file type `mp3` if yours is different:
 
    ```sh
-   docker exec audiobookshelf sh -c 'cp -n /metadata/cache/items/ITEM_ID/*.mp3 "/audiobooks/Author/Book/"'
+   docker exec -e ITEM=ITEM_ID -e BOOK="/audiobooks/Author/Book" audiobookshelf sh -c '
+     cd "/metadata/cache/items/$ITEM" && for f in *.mp3; do
+       [ -e "$BOOK/$f" ] || { cp "$f" "$BOOK/.$f.part" && mv "$BOOK/.$f.part" "$BOOK/$f"; }
+       if cmp -s "$f" "$BOOK/$f"; then echo "OK $f"; else echo "NOT THE SAME $f"; fi
+     done'
    ```
+
+   Every line must start with `OK`. The block never replaces a file in the book's folder, and you can run it again. If a line says `NOT THE SAME`, the copy failed, or the book's folder has another file with that name. Free more space, or move that file out of the book's folder, and run the block again.
 
 5. In the menu of the book, click Re-Scan, and check that all files are there and play.
 
-If the book has folders such as `CD1` and `CD2`, copy each file to its own folder instead. Files with the same name have a number in the cache, for example `01 (2).mp3`; rename them when you copy them.
+Only after every file is `OK` can you purge the cache.
+
+#### Copy one file
+
+Compare the dates in the list to find the files of the last encode. Files with the same name get a number in the cache, so `01 (2).mp3` can be `01.mp3` from another folder, or a different version of the same file. Copy each one under its right name, and play it to be sure:
+
+```sh
+docker exec -e FROM="/metadata/cache/items/ITEM_ID/01 (2).mp3" -e TO="/audiobooks/Author/Book/CD2/01.mp3" audiobookshelf sh -c '
+  [ -e "$TO" ] || { cp "$FROM" "$TO.part" && mv "$TO.part" "$TO"; }
+  if cmp -s "$FROM" "$TO"; then echo "OK $TO"; else echo "NOT THE SAME $TO"; fi'
+```
 
 ## Test list
 
