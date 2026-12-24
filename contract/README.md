@@ -87,6 +87,43 @@ A missing header on one side is a difference for each of the exact ones; `etag` 
 ## Running
 `bun contract/src/run.ts [--case <substring>] [--shard <i>/<n>]`. `--case` keeps the cases whose name contains the text; `--shard 2/4` runs the second of four slices. Run groups, not cases, are split (a group is the shared read-only pair, one isolated case, or one `pairGroup`), by a stable hash of the group's first case name, so a group always lands in the same shard; the two options combine (filter first). A shard with no group exits 0. CI runs the four shards as a matrix (`contract` job in `.github/workflows/ci.yml`).
 
+## Running against images
+`CONTRACT_NEXT_IMAGE` and `CONTRACT_LEGACY_IMAGE` name the Docker images to start instead of the source trees; each works alone, unset means the source tree. The images must exist (`--pull never`).
+
+```sh
+docker build -t abs-next .
+docker build -f contract/legacy.Dockerfile --build-arg NEXT_IMAGE=abs-next -t abs-legacy contract
+CONTRACT_NEXT_IMAGE=abs-next CONTRACT_LEGACY_IMAGE=abs-legacy bun contract/src/run.ts
+```
+
+- `legacy.Dockerfile` puts released legacy 2.38.0 on the new image, so both servers use one ffmpeg. With another ffmpeg on one side (the released legacy image, or a local source tree), resized images, mp3 durations and the cases that show them differ. With only one server in a container on a Mac, its inode numbers are shorter and birth times are 0, so four `podcasts: create…` cases differ in `content-length`, and `filesystem: root` lists another `/`.
+- A container runs as you, on the host's network, with the run's temp root mounted at the same path, so ports, stub origins and the paths in the database mean the same inside and outside. It gets only the harness's and the case's environment; `SOURCE=docker` and the host's time zone go to both servers, since answers show them.
+- Containers are named `abs-p5-contract-<uuid>`. A watchdog process removes one when the harness ends in any way, SIGKILL included, also while the container is still being made (the temp root then stays, as it does without images).
+- On macOS the host network must reach the Mac's loopback both ways. OrbStack does.
+
+## Rollback check
+`bun contract/src/rollback.ts` exits 0 when it is safe to go back to legacy 2.38.0 after the new server has used a database. It takes about 4 to 5 minutes and uses the same two variables; use the released image for legacy (`ghcr.io/orhanveli/audiobookshelf:2.38.0`, pull it first).
+
+1. The new server gets every mutating case (`src/replay.ts`), except those that delete a library, item, user or API key of the fixture, or the only folder of its book library. They run on one database; after each group the logins, permissions, sign-in methods and API key are put back, because every other case needs them (step 4 checks changes of those). A case that is refused there, or answers 2xx but writes nothing (`updatedAt` alone does not count), while it writes on a fresh server, runs again with its group on the next copy of the fixture, until each such case has written in one database (10 today, most of them because a book can be shared only once). The run prints these cases and fails when one writes nowhere, answers 5xx where a fresh server does not, or when a fresh server refuses another set of cases than `src/refused.txt`.
+2. On copies of each of these databases, legacy answers the read-only cases like the new server: every GET, HEAD, OPTIONS and socket case, and those with their own `env` or `setup`. `KNOWN` in `src/known.ts` lists the accepted differences with their reasons; the run prints how often each occurred.
+3. On each database: legacy opens it and writes progress, a playlist and a setting; the new server opens it again; legacy restores the backup the new server made.
+4. On one more database the new server saves a full OpenID configuration, a limited user, another type, an inactive user and an inactive key. Nothing is put back: both servers must let the same logins and keys in, with the same rights and sign-in methods, and step 3 follows.
+5. With the journal in WAL mode, legacy is killed after its writes and the new server opens the data with the unmerged `-wal` file; then the other way round.
+
+After every step a full dump of all tables is compared with the one before: no row may be gone or changed, except what `OWN_WRITES` lists and what the step writes itself. A server that is killed at a stop, or exits with an error, fails the check.
+
+| Proves | Does not prove |
+|---|---|
+| Each case that writes on a fresh server has written in a database that legacy then opened | That it wrote all it writes on a fresh server: one changed table is enough, and a write that lands after the answer may be counted for the next case |
+| No row or column is lost or changed, both ways and after a restore | That files on disk (covers, audio, caches) are the same: they are not compared |
+| Legacy gives the same answers about this data | The same for writes that are refused or empty on the fixture, and for the `tools: … hidden item (403)` cases: on changed data they write, a moment apart on the two servers |
+| Rows of a sorted list show the same sort values in the same places | The order for sorts whose value the answer does not show (`UNSEEN_SORTS`), and of lists without a sort |
+| Cut pages and searches hold only rows the other server has too | Which of the unordered rows are on the page |
+| Legacy reads tags that are text | `GET /api/tags` with a tag that is not text beside another tag: legacy exits, on its own databases too (`admin.md`), so that read is left out there |
+| The fixture's kinds of data | Real libraries: size, age and hand-edited rows |
+
+The contract suite compares the refused writes, the exact orders and the deletions on the fixture.
+
 ## Case discovery
 `cases/index.ts` loads every `cases/*.ts` (not `index.ts`, not `pending/`) in file-name order; each file exports `cases: ContractCase[]`. Adding a case file registers it, there is no list to edit. `cases/pending/` is never loaded: it holds the cases of intended deviations, which differ from legacy on purpose (rows in `server/porting/*.md`).
 
@@ -116,4 +153,4 @@ Remote resources a route fetches (podcast feeds, cover URLs, a custom metadata p
 A server only gets `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_ALL`, `FFMPEG_PATH`, `FFPROBE_PATH`, `NUSQLITE3_PATH` and `SQLITE_CUSTOM_LIB_PATH` from the ambient environment, plus a case's own `env` and the harness's own settings (`NODE_ENV=production`, `PORT`, `HOST`, `CONFIG_PATH`, `METADATA_PATH`, `ROUTER_BASE_PATH`, `SKIP_BINARIES_CHECK`, `CLIENT_DIST_PATH` naming a folder that does not exist, unless the caller passes `clientDist`). An ambient `ALLOW_CORS`, `ALLOW_IFRAME`, `BACKUP_PATH`, `JWT_SECRET_KEY` etc. therefore can't change a run (`serverEnv` in `src/servers.ts`).
 
 ## Shutdown
-`startServers().stop()` is idempotent: repeated and concurrent calls (a second Ctrl-C included) share one shutdown. Each child gets SIGINT, then SIGKILL after 5s; the temp dir is removed after the children exit. A server counts as started only when it logged `Listening on http://127.0.0.1:<port>` for the port the harness picked and answers `/healthcheck`, so a stranger that grabbed the port between probing and spawn can't be mistaken for it.
+`startServers().stop()` is idempotent: repeated and concurrent calls (a second Ctrl-C included) share one shutdown. Each child gets SIGINT, then SIGKILL after 12 s (the new server's own limit is 10 s); the temp dir is removed after the children exit. A server counts as started only when it logged `Listening on http://127.0.0.1:<port>` for the port the harness picked and answers `/healthcheck`, so a stranger that grabbed the port between probing and spawn can't be mistaken for it.
