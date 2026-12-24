@@ -12,10 +12,6 @@ If you are a new contributor, the workflows will need to be manually approved be
 
 <!-- Please provide a brief summary of what your PR attempts to achieve. -->
 
-## Which issue is fixed?
-
-<!-- Which issue number does this PR fix? Ex: "Fixes #1234" -->
-
 ## In-depth Description
 
 <!--

@@ -5,7 +5,7 @@
  * `editor.loadHTML(input)` in both, with legacy VueTrix's paragraph config, and the hidden inputs must match byte for byte.
  * Inputs: every non-empty `description` in the contract fixture DB plus a fixed set.
  *
- * Needs `npm ci` in legacy/client (trix 1.3.1) and the Playwright Chromium build. Run: `bun client/scripts/trix-parity.ts`.
+ * Needs `scripts/fetch-legacy.sh && cd legacy/client && npm ci` (trix 1.3.1) and the Playwright Chromium build. Run: `bun client/scripts/trix-parity.ts`.
  */
 import { Database } from 'bun:sqlite'
 import { fileURLToPath } from 'node:url'

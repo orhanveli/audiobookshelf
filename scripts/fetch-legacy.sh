@@ -23,13 +23,21 @@ found=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || {
   exit 1
 }
 if [ "$found" != "$commit" ]; then
-  echo "fetch-legacy: the tag $tag is commit $found here, expected $commit. The original project has a tag of the same name: take the one of this fork." >&2
+  echo "fetch-legacy: the tag $tag is commit $found here, expected $commit. The original project has a tag of the same name. Replace it with the one of this fork: git fetch --force origin tag $tag" >&2
   exit 1
 fi
 
 # Unpacked beside it first: an interrupted run never leaves half an app in legacy/.
+tmp=
+cleanup() {
+  [ -n "$tmp" ] || return 0
+  rm -rf "$tmp" # only the folder this run made
+  echo "fetch-legacy: unpacking did not finish, there is no legacy/. Run this again." >&2
+}
+trap cleanup EXIT
 tmp=$(mktemp -d legacy.tmp.XXXXXX)
 git archive "$commit" -- "${paths[@]}" | tar -xf - -C "$tmp"
 chmod 755 "$tmp"
 mv "$tmp" legacy
+tmp=
 echo "fetch-legacy: unpacked $tag into legacy/. Build it with: (cd legacy && npm ci && npm run build:server)"

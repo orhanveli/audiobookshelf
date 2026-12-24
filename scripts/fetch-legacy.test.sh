@@ -31,7 +31,8 @@ new_repo() {
 
 run() { # run <expected exit code> <label>, from another folder than the repository
   local got=0
-  (cd "$t" && "$repo/scripts/fetch-legacy.sh") > "$t/out" 2>&1 || got=$?
+  # The outer redirect hides the shell's own "Terminated" line.
+  { (cd "$t" && "$repo/scripts/fetch-legacy.sh") > "$t/out" 2>&1; } 2> /dev/null || got=$?
   [ "$got" -eq "$1" ] || fail "$2: exit $got, want $1"
 }
 
@@ -65,4 +66,22 @@ echo "ok   tag missing"
 new_repo wrong
 cp "$script" "$repo/scripts/fetch-legacy.sh"
 run 1 "wrong commit"; says 'b7fc1d60de7e8b87bb6a47293bd4692374f891ac' "wrong commit"; no_leftover "wrong commit"
+says 'git fetch --force origin tag v2.38.0' "wrong commit"
 echo "ok   wrong commit"
+
+# stub_tar <last command>: a tar that unpacks a part of the app and then ends that way.
+stub_tar() {
+  mkdir -p "$t/bin"
+  printf '#!/bin/sh\necho half > "$4/index.js"\n%s\n' "$1" > "$t/bin/tar"
+  chmod +x "$t/bin/tar"
+}
+
+for how in 'exit 1' 'kill -TERM "$PPID"'; do
+  new_repo "unfinished-${how%% *}"
+  mkdir "$repo/legacy.tmp.other"
+  stub_tar "$how"
+  want=1; [ "$how" = 'exit 1' ] || want=143
+  PATH="$t/bin:$PATH" run "$want" "unpacking ends with $how"; says 'did not finish' "unpacking ends with $how"
+  [ "$(cd "$repo" && echo legacy*)" = legacy.tmp.other ] || fail "unpacking ends with $how: wrong folders left: $(cd "$repo" && echo legacy*)"
+  echo "ok   unpacking ends with $how"
+done

@@ -25,7 +25,7 @@ Every Plan 2 area copies these; the worked example is the libraries area and `ro
 
 ## Recipe: porting one API area
 
-Legacy (`legacy/`) is the oracle. Port behaviour, never invent it; where this file and legacy disagree, legacy wins.
+Legacy (`legacy/`, unpacked by `scripts/fetch-legacy.sh`) is the oracle. Port behaviour, never invent it; where this file and legacy disagree, legacy wins.
 Worked example: libraries read endpoints (`routes/api/libraries.ts`, `serializers/library.ts`, `http/permissions.ts`).
 
 1. **Read legacy first.** The controller (`legacy/server/controllers/<Area>Controller.js`), the routes in `routers/ApiRouter.js` (note their order), the models' `toOldJSON`, and `User.js` permission checks.
